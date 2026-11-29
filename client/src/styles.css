@@ -1082,7 +1082,7 @@ body:has(.note-list li.dragging) {
 .due-planner-head,
 .due-planner-body {
   display: grid;
-  grid-template-columns: 2rem repeat(3, 1fr) 2rem;
+  grid-template-columns: 2.75rem repeat(3, 1fr) 2.75rem;
 }
 
 .due-planner-head {
@@ -1101,6 +1101,7 @@ body:has(.note-list li.dragging) {
 .due-planner-move {
   display: grid;
   place-items: center;
+  justify-self: center;
   width: 2rem;
   height: 1.75rem;
   padding: 0;
