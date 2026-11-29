@@ -242,6 +242,9 @@ export function NotesPage({
     const ul = columnsRef.current;
     const list = listRef.current;
     if (!ul || !list) return;
+    // Trying the list's height below briefly leaves nothing to scroll, so the browser would jump the list to the
+    // top (e.g. on the once-a-minute re-render for due dates): where it was scrolled to is put back afterwards.
+    const scroll = list.scrollTop;
     if (columnTotal <= 1) {
       ul.style.height = "";
       ul.style.columnFill = "";
@@ -254,6 +257,7 @@ export function NotesPage({
         ul.style.columnFill = "balance";
       }
     }
+    list.scrollTop = scroll;
     // The browser only draws the line between columns where there are notes on both sides, so when the columns
     // to the right are empty, the notes in the last column with any get a line down their own right-hand edge.
     // (The note being dragged floats above the list, so it isn't in a column.)
