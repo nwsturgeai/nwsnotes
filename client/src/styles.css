@@ -1068,6 +1068,122 @@ body:has(.note-list li.dragging) {
   min-height: 100%;
 }
 
+/*
+ * The Planner tab: a column of hours, then today, tomorrow and the day after, from 06:00 at the top to
+ * 21:00 at the bottom. It fills the tab, with each quarter hour at most 10px tall (600px for the day).
+ */
+.due-planner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.due-planner-head,
+.due-planner-body {
+  display: grid;
+  grid-template-columns: 1.6rem repeat(3, 1fr);
+}
+
+.due-planner-head {
+  flex: none;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* Room above 06:00 and below 21:00 for their hour labels; the day itself is at most 600px. */
+.due-planner-body {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: calc(600px + 1rem);
+  padding: 0.5rem 0;
+}
+
+.due-planner-hours {
+  position: relative;
+}
+
+.due-planner-hours span {
+  position: absolute;
+  right: 0.3rem;
+  color: var(--muted);
+  font-size: 0.7rem;
+  line-height: 1;
+  transform: translateY(-50%);
+}
+
+.due-planner-day {
+  position: relative;
+  border-left: 1px solid var(--line);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.due-planner-day:last-child {
+  border-right: 1px solid var(--line);
+}
+
+/* A line at each hour, and a fainter dashed one at each half hour. */
+.due-planner-line {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 1px solid #cfcabe;
+  pointer-events: none;
+}
+
+.due-planner-line.half {
+  border-top: 1px dashed var(--line);
+}
+
+/* Today's hours already gone. */
+.due-planner-gone {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  background: repeating-linear-gradient(135deg, #ecebe6 0 4px, #f4f3ef 4px 8px);
+  cursor: not-allowed;
+}
+
+/* The chosen time (or, under a mouse or pen, the time it would pick): a line with its time on it. */
+.due-planner-marker {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 2px solid var(--accent);
+  pointer-events: none;
+}
+
+.due-planner-marker span {
+  position: absolute;
+  bottom: 1px;
+  left: 2px;
+  padding: 0 0.3rem;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.due-planner-marker span.below {
+  top: 0;
+  bottom: auto;
+}
+
+.due-planner-marker.hover {
+  border-top: 1px dashed var(--muted);
+}
+
+.due-planner-marker.hover span {
+  right: 2px;
+  left: auto;
+  background: var(--muted);
+}
+
 /* The due date's options ("Remind me?" and returning from Waiting), between the tabs and the buttons. */
 .due-date-options {
   display: flex;

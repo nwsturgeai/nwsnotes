@@ -105,6 +105,34 @@ test("a due date still to come is in the text colour, bold in its last week, and
   await expect(date).not.toHaveCSS("color", (await noteRow(page, "Buy milk").locator("time").evaluate((e) => getComputedStyle(e).color)));
 });
 
+test("the Planner tab picks a day and the nearest quarter hour, and shows the chosen one", async ({ page }) => {
+  await openNotes(page);
+  const row = noteRow(page, "Buy milk");
+  await row.getByText("Cr.").click();
+  const dialog = page.getByRole("dialog", { name: "Due date" });
+  // Today, tomorrow and the day after, by their weekdays' first three letters.
+  const weekday = (ahead: number) =>
+    new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short" }).format(new Date(Date.now() + ahead * DAY_MS)).slice(0, 3);
+  await expect(dialog.locator(".due-planner-head")).toHaveText([weekday(0), weekday(1), weekday(2)].join(""));
+
+  // Tomorrow's column, a little below 15:30 (6:00 at the top, 21:00 at the bottom): rounds to 15:30.
+  const tomorrow = dialog.getByRole("group", { name: new RegExp(`^${weekday(1)}:`) });
+  const box = (await tomorrow.boundingBox())!;
+  await tomorrow.click({ position: { x: box.width / 2, y: box.height * (38.3 / 60) } });
+  await expect(dialog.locator(".due-planner-marker.chosen")).toHaveText(`${weekday(1)} 15:30`);
+  // The Picker tab shows the same date and time.
+  const due = dayFromNow(1);
+  await pickerTab(dialog);
+  await expect(dialog.getByLabel("Due date")).toHaveValue(due.input);
+  await expect(dialog.getByLabel("Due time")).toHaveValue("15:30");
+  await dialog.getByRole("button", { name: "Set Date" }).click();
+  await expect(row.locator("time")).toHaveText(`Due ${due.shown} 15:30`);
+
+  // Opening it again shows the due date on the planner.
+  await row.locator("time").click();
+  await expect(dialog.locator(".due-planner-marker.chosen")).toHaveText(`${weekday(1)} 15:30`);
+});
+
 test("tapping a note's date in the list sets, changes or clears its due date", async ({ page }) => {
   await openNotes(page);
   const row = noteRow(page, "Buy milk");

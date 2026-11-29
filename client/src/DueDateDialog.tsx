@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Note } from "@nwsnotes/shared";
+import { DuePlanner } from "./DuePlanner";
 
 /**
  * A note's due date (ISO), whether it has no reminder ("Remind me?" unticked), and whether a Waiting note
@@ -85,7 +86,10 @@ function defaultDueDate(): Date {
   return date;
 }
 
-/** The due-date pop-up's tabs: "Planner" (first, shown when it opens) and "Picker" (the device's date and time pickers). */
+/**
+ * The due-date pop-up's tabs: "Planner" (first, shown when it opens: the next three days' hours, to tap a
+ * time on) and "Picker" (the device's date and time pickers). Both show and change the same date and time.
+ */
 type DueTab = "planner" | "picker";
 
 const DUE_TABS: { id: DueTab; label: string }[] = [
@@ -156,6 +160,15 @@ export function DueDateDialog({ due, newNote = false, onSet, onCancel }: Props) 
         ))}
       </div>
       <div className="due-date-panel" role="tabpanel" id={`due-date-panel-${tab}`} aria-labelledby={`due-date-tab-${tab}`}>
+        {tab === "planner" && (
+          <DuePlanner
+            chosen={valid ? chosen : undefined}
+            onPick={(date) => {
+              setDay(`${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`);
+              setTime(`${two(date.getHours())}:${two(date.getMinutes())}`);
+            }}
+          />
+        )}
         {tab === "picker" && (
           <div className="due-date-fields">
             <input type="date" aria-label="Due date" value={day} onChange={(event) => setDay(event.target.value)} />
