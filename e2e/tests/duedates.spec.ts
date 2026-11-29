@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { addArea, expect, noteRow, openNotes, test } from "./fixtures";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -15,13 +15,19 @@ function dayFromNow(daysAhead: number) {
   };
 }
 
+/** Shows the due-date pop-up's Picker tab, with the date and time boxes (it opens on the Planner tab). */
+async function pickerTab(dialog: Locator) {
+  await dialog.getByRole("tab", { name: "Picker" }).click();
+}
+
 /** Sets the due date of the note being added or edited (the button is in the expanded add area). */
 async function setDueDate(page: Page, day: string, time: string) {
   await addArea(page).getByRole("button", { name: /^(Set|Change) due date$/ }).click();
   const dialog = page.getByRole("dialog", { name: "Due date" });
+  await pickerTab(dialog);
   await dialog.getByLabel("Due date").fill(day);
   await dialog.getByLabel("Due time").fill(time);
-  await dialog.getByRole("button", { name: "Set Due Date" }).click();
+  await dialog.getByRole("button", { name: "Set Date" }).click();
   await expect(dialog).toHaveCount(0);
 }
 
@@ -53,7 +59,7 @@ test("a note's due date is shown instead of its created date, and can be changed
   // Clearing it shows the created date again.
   await noteRow(page, "Renew passport").getByRole("button", { name: "Edit note" }).click();
   await addArea(page).getByRole("button", { name: "Change due date" }).click();
-  await page.getByRole("dialog", { name: "Due date" }).getByRole("button", { name: "Clear Due Date" }).click();
+  await page.getByRole("dialog", { name: "Due date" }).getByRole("button", { name: "Clear Date" }).click();
   await addArea(page).getByRole("button", { name: "Update" }).click();
   await expect(date).toHaveText(/^Cr\. /);
   await page.reload();
@@ -65,8 +71,9 @@ test("the due-date pop-up needs a date and a time", async ({ page }) => {
   await page.getByRole("button", { name: "Show all tags" }).click();
   await addArea(page).getByRole("button", { name: "Set due date" }).click();
   const dialog = page.getByRole("dialog", { name: "Due date" });
+  await pickerTab(dialog);
   await dialog.getByLabel("Due date").fill("");
-  await expect(dialog.getByRole("button", { name: "Set Due Date" })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Set Date" })).toBeDisabled();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(addArea(page).getByRole("button", { name: "Set due date" })).toBeVisible();
 });
@@ -108,11 +115,12 @@ test("tapping a note's date in the list sets, changes or clears its due date", a
   await row.getByText("Cr.").click();
   const dialog = page.getByRole("dialog", { name: "Due date" });
   // No due date yet, so nothing to clear.
-  await expect(dialog.getByRole("button", { name: "Clear Due Date" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Clear Date" })).toHaveCount(0);
   const due = dayFromNow(12);
+  await pickerTab(dialog);
   await dialog.getByLabel("Due date").fill(due.input);
   await dialog.getByLabel("Due time").fill("10:45");
-  await dialog.getByRole("button", { name: "Set Due Date" }).click();
+  await dialog.getByRole("button", { name: "Set Date" }).click();
   await expect(dialog).toHaveCount(0);
   await expect(date).toHaveText(`Due ${due.shown} 10:45`);
   await page.reload();
@@ -120,9 +128,10 @@ test("tapping a note's date in the list sets, changes or clears its due date", a
 
   // A due date: the pop-up starts from it, and changes it.
   await date.click();
+  await pickerTab(dialog);
   await expect(dialog.getByLabel("Due time")).toHaveValue("10:45");
   await dialog.getByLabel("Due time").fill("16:00");
-  await dialog.getByRole("button", { name: "Set Due Date" }).click();
+  await dialog.getByRole("button", { name: "Set Date" }).click();
   await expect(date).toHaveText(`Due ${due.shown} 16:00`);
 
   // Cancel leaves it as it is.
@@ -134,7 +143,7 @@ test("tapping a note's date in the list sets, changes or clears its due date", a
   // Clearing it shows the created date again, and the note keeps its title and tags.
   const pillsBefore = await row.locator(".pills li").allTextContents();
   await date.click();
-  await dialog.getByRole("button", { name: "Clear Due Date" }).click();
+  await dialog.getByRole("button", { name: "Clear Date" }).click();
   await expect(date).toHaveText(/^Cr\. /);
   await page.reload();
   await expect(date).toHaveText(/^Cr\. /);
@@ -156,10 +165,11 @@ test("\"Remind me?\" unticked gives a due date with no reminder, shown by a cros
   await row.getByText("Cr.").click();
   await expect(remind).toBeChecked();
   const due = dayFromNow(5);
+  await pickerTab(dialog);
   await dialog.getByLabel("Due date").fill(due.input);
   await dialog.getByLabel("Due time").fill("11:00");
   await remind.uncheck();
-  await dialog.getByRole("button", { name: "Set Due Date" }).click();
+  await dialog.getByRole("button", { name: "Set Date" }).click();
   await expect(date).toHaveText(`Due ${due.shown} 11:00`);
   await expect(date.locator(".note-no-reminder")).toBeVisible();
   await expect(date).toHaveAttribute("title", / \(no reminder\)$/);
@@ -181,7 +191,7 @@ test("\"Remind me?\" unticked gives a due date with no reminder, shown by a cros
   // Ticked again: the reminder is back, and the bell goes.
   await noteRow(page, "Buy oat milk").locator("time").click();
   await remind.check();
-  await dialog.getByRole("button", { name: "Set Due Date" }).click();
+  await dialog.getByRole("button", { name: "Set Date" }).click();
   await expect(noteRow(page, "Buy oat milk").locator(".note-no-reminder")).toHaveCount(0);
   await expect(noteRow(page, "Buy oat milk").locator("time")).toHaveText(`Due ${due.shown} 11:00`);
 
@@ -202,9 +212,10 @@ test("\"Remind me?\" for a new note's due date starts as it was last set for a n
   // Unticked for one new note...
   await openForNewNote();
   await expect(remind).toBeChecked();
+  await pickerTab(dialog);
   await dialog.getByLabel("Due date").fill(due.input);
   await remind.uncheck();
-  await dialog.getByRole("button", { name: "Set Due Date" }).click();
+  await dialog.getByRole("button", { name: "Set Date" }).click();
   await addNote(page, "Call the garage");
   await expect(noteRow(page, "Call the garage").locator(".note-no-reminder")).toBeVisible();
 
@@ -222,7 +233,7 @@ test("\"Remind me?\" for a new note's due date starts as it was last set for a n
   // Ticked again for a new note: the next one starts ticked.
   await openForNewNote();
   await remind.check();
-  await dialog.getByRole("button", { name: "Set Due Date" }).click();
+  await dialog.getByRole("button", { name: "Set Date" }).click();
   await addNote(page, "Book the MOT");
   await expect(noteRow(page, "Book the MOT").locator(".note-no-reminder")).toHaveCount(0);
   await openForNewNote();
@@ -239,9 +250,10 @@ test("a Waiting note set to return when due goes back to Active when its due dat
   await row.getByText("Cr.").click();
   await expect(returns).toBeChecked();
   const due = dayFromNow(3);
+  await pickerTab(dialog);
   await dialog.getByLabel("Due date").fill(due.input);
   await dialog.getByLabel("Due time").fill("09:00");
-  await dialog.getByRole("button", { name: "Set Due Date" }).click();
+  await dialog.getByRole("button", { name: "Set Date" }).click();
   await expect(row.locator("time")).toHaveText(`Due ${due.shown} 09:00`);
   await expect(row.locator(".note-returns")).toHaveCount(0);
   await row.getByRole("button", { name: "Waiting" }).click();
@@ -252,12 +264,12 @@ test("a Waiting note set to return when due goes back to Active when its due dat
   // Unticked: no icon. The pop-up starts as the note has it.
   await row.locator("time").click();
   await returns.uncheck();
-  await dialog.getByRole("button", { name: "Set Due Date" }).click();
+  await dialog.getByRole("button", { name: "Set Date" }).click();
   await expect(row.locator(".note-returns")).toHaveCount(0);
   await row.locator("time").click();
   await expect(returns).not.toBeChecked();
   await returns.check();
-  await dialog.getByRole("button", { name: "Set Due Date" }).click();
+  await dialog.getByRole("button", { name: "Set Date" }).click();
   await expect(row.locator(".note-returns")).toBeVisible();
 
   // Due in a moment: once it's reached, the note is Active again, live, and the History says so.
@@ -334,9 +346,10 @@ test("tapping the date of the note being edited changes the due date saved with 
   await row.locator("time").click();
   const dialog = page.getByRole("dialog", { name: "Due date" });
   const due = dayFromNow(3);
+  await pickerTab(dialog);
   await dialog.getByLabel("Due date").fill(due.input);
   await dialog.getByLabel("Due time").fill("08:30");
-  await dialog.getByRole("button", { name: "Set Due Date" }).click();
+  await dialog.getByRole("button", { name: "Set Date" }).click();
   // Not saved until Update.
   await expect(row.locator("time")).toHaveText(/^Cr\. /);
   await addArea(page).getByRole("button", { name: "Update" }).click();
@@ -356,9 +369,10 @@ async function savedNote(page: Page, title: string) {
 /** Fills in and sets the due-date pop-up. */
 async function chooseDue(page: Page, day: string, time: string) {
   const dialog = page.getByRole("dialog", { name: "Due date" });
+  await pickerTab(dialog);
   await dialog.getByLabel("Due date").fill(day);
   await dialog.getByLabel("Due time").fill(time);
-  await dialog.getByRole("button", { name: "Set Due Date" }).click();
+  await dialog.getByRole("button", { name: "Set Date" }).click();
   await expect(dialog).toHaveCount(0);
 }
 
@@ -402,8 +416,9 @@ test("a long-form note's due date is set in its editor, saved straight away, and
   // Opening it again starts from it; clearing it is saved too.
   await row.getByRole("button", { name: "Edit note" }).click();
   await changeDue.click();
+  await pickerTab(page.getByRole("dialog", { name: "Due date" }));
   await expect(page.getByRole("dialog", { name: "Due date" }).getByLabel("Due time")).toHaveValue("19:15");
-  await page.getByRole("dialog", { name: "Due date" }).getByRole("button", { name: "Clear Due Date" }).click();
+  await page.getByRole("dialog", { name: "Due date" }).getByRole("button", { name: "Clear Date" }).click();
   await expect(setDue).toBeVisible();
   await expect.poll(async () => (await savedNote(page, "Garden plan"))?.dueDateTime).toBeUndefined();
   await editor.getByRole("button", { name: "Finish" }).click();
