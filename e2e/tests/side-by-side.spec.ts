@@ -69,6 +69,29 @@ test("the … button is always shown, and its menu ends with Side by side", asyn
   await expect(menu.getByRole("menuitem")).toHaveText(["Side by side"]);
 });
 
+test("with fewer than two tabs besides All, Side by side isn't offered, and … only shows for tabs that don't fit", async ({ page }) => {
+  // The seed's tabs are Work (1), Home (2) and On hold (3): leave only Work.
+  for (const id of [2, 3]) expect((await page.request.delete(`/api/tabs/${id}`)).ok()).toBe(true);
+  await page.reload();
+  const strip = page.getByRole("tablist", { name: "Tabs", exact: true });
+  await expect(strip.getByRole("tab")).toHaveText(["All", "Work"]);
+  await expect(strip.locator(".tab-more-button")).toHaveCount(0);
+
+  // Too narrow for both tabs: "…" holds the one that doesn't fit, and nothing else.
+  await page.setViewportSize({ width: 150, height: 800 });
+  await strip.getByRole("button", { name: "1 more tab" }).click();
+  await expect(page.getByRole("menu", { name: "1 more tab" }).getByRole("menuitem")).toHaveText(["Work"]);
+});
+
+test("deleting tabs while side by side, down to one besides All, goes back to one tab", async ({ page }) => {
+  await turnOn(page);
+  await column(page, 1).locator(".side-column-header").click();
+  for (const id of [2, 3]) expect((await page.request.delete(`/api/tabs/${id}`)).ok()).toBe(true);
+  // Another page's change reaches this one by live update.
+  await expect(page.locator(".side-column")).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Work", exact: true })).toHaveAttribute("aria-selected", "true");
+});
+
 test("Side by side shows a column per tab, with no tab strip and no filter row", async ({ page }) => {
   await turnOn(page);
   await expect(page.getByRole("tablist", { name: "Tabs", exact: true })).toHaveCount(0);

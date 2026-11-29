@@ -35,6 +35,11 @@ interface Props {
   sideBySide: boolean;
   /** Why side-by-side tabs can't be turned on just now (a narrow window, or no tabs besides "All"), if they can't: "Side by side" is greyed out with it as its hint. */
   sideBySideHint: string | undefined;
+  /**
+   * Whether "Side by side" is offered at all (at least two tabs besides "All"). If it is, the "…" button
+   * is always shown, to hold it; if not, only when some tabs don't fit.
+   */
+  sideBySideOffered: boolean;
   /** The "…" menu's "Side by side": turns the mode on. */
   onSideBySide: () => void;
   /** Where the notes page puts its edit-order button while side by side (just left of the icons). */
@@ -76,6 +81,7 @@ export function Header({
   editing,
   sideBySide,
   sideBySideHint,
+  sideBySideOffered,
   onSideBySide,
   toolsRef,
   notesPage,
@@ -134,6 +140,7 @@ export function Header({
             onSelectTab={onSelectTab}
             editing={editing}
             sideBySideHint={sideBySideHint}
+            sideBySideOffered={sideBySideOffered}
             onSideBySide={onSideBySide}
           />
         )}
@@ -310,8 +317,9 @@ function tabKey(tab: TabEntry): string {
 }
 
 /**
- * Which tabs fit in `width` (the strip's room for tabs, the always-shown "…" button left out), each at its
- * own width (`widths`, as measured). If they don't all fit, the first ones that fit are shown and the rest are listed in its menu,
+ * Which tabs fit in `width`, each at its own width (`widths`, as measured). `moreShown`: the "…" button
+ * is always shown, and `width` already leaves room for it. If they don't all fit, the first ones that fit
+ * (leaving room for the "…" button) are shown and the rest are listed in its menu,
  * in their usual order. The selected tab is always shown: if it would be hidden, it takes the place of
  * as many of the last shown tabs as it needs.
  */
@@ -320,11 +328,12 @@ function splitTabs(
   selectedId: number | undefined,
   width: number,
   widths: Map<string, number>,
+  moreShown: boolean,
 ): { shown: TabEntry[]; hidden: TabEntry[] } {
   const widthOf = (tab: TabEntry) => widths.get(tabKey(tab)) ?? 0;
   const span = (tabs: TabEntry[]) => tabs.reduce((sum, tab) => sum + widthOf(tab), 0) + Math.max(0, tabs.length - 1) * TAB_GAP_PX;
   if (span(all) <= width) return { shown: all, hidden: [] };
-  const room = width;
+  const room = moreShown ? width : width - MORE_BUTTON_PX - TAB_GAP_PX;
   const shown: TabEntry[] = [];
   for (const tab of all) {
     if (span([...shown, tab]) > room) break;
@@ -359,8 +368,12 @@ function TabStrip({
   onSelectTab,
   editing,
   sideBySideHint,
+  sideBySideOffered,
   onSideBySide,
-}: Pick<Props, "tabs" | "categories" | "allOnTop" | "tabCounts" | "selectedTabId" | "onSelectTab" | "editing" | "sideBySideHint" | "onSideBySide">) {
+}: Pick<
+  Props,
+  "tabs" | "categories" | "allOnTop" | "tabCounts" | "selectedTabId" | "onSelectTab" | "editing" | "sideBySideHint" | "sideBySideOffered" | "onSideBySide"
+>) {
   const all: TabEntry[] = [
     ...(allOnTop ? [{ id: undefined, name: ALL_TAB_NAME, count: tabCounts?.get("all") }] : []),
     ...tabs.map((tab) => ({ id: tab.id, name: tab.name, count: tabCounts?.get(tab.id), sharedOut: tabSharedOut(tab, categories) })),
@@ -401,7 +414,7 @@ function TabStrip({
     };
   }, []);
 
-  const { shown, hidden } = measuring ? { shown: all, hidden: [] } : splitTabs(all, selectedTabId, width - MORE_BUTTON_PX - TAB_GAP_PX, measured.widths);
+  const { shown, hidden } = measuring ? { shown: all, hidden: [] } : splitTabs(all, selectedTabId, sideBySideOffered ? width - MORE_BUTTON_PX - TAB_GAP_PX : width, measured.widths, sideBySideOffered);
   const stripClass = ["tab-strip", measuring && "measuring"].filter(Boolean).join(" ");
 
   return (
@@ -430,16 +443,19 @@ function TabStrip({
           </button>
         );
       })}
-      {/* Always shown: it holds "Side by side" as well as the tabs that don't fit. */}
-      <MoreTabs
-        tabs={hidden}
-        editing={editing}
-        onSelect={(id) => {
-          if (!editing) onSelectTab(id);
-        }}
-        sideBySideHint={sideBySideHint}
-        onSideBySide={onSideBySide}
-      />
+      {/* With "Side by side" offered it's always shown, to hold it; otherwise only for tabs that don't fit. */}
+      {(sideBySideOffered || hidden.length > 0) && (
+        <MoreTabs
+          tabs={hidden}
+          editing={editing}
+          onSelect={(id) => {
+            if (!editing) onSelectTab(id);
+          }}
+          sideBySideHint={sideBySideHint}
+          sideBySideOffered={sideBySideOffered}
+          onSideBySide={onSideBySide}
+        />
+      )}
     </div>
   );
 }
@@ -453,12 +469,14 @@ function MoreTabs({
   editing,
   onSelect,
   sideBySideHint,
+  sideBySideOffered,
   onSideBySide,
 }: {
   tabs: TabEntry[];
   editing: boolean;
   onSelect: (id: number | undefined) => void;
   sideBySideHint: string | undefined;
+  sideBySideOffered: boolean;
   onSideBySide: () => void;
 }) {
   /** Where the open menu sits, on the window (below the button, lined up with its right edge). */
@@ -527,20 +545,24 @@ function MoreTabs({
               {tabText(tab)}
             </button>
           ))}
-          {tabs.length > 0 && <div className="tab-more-divider" role="separator" />}
-          <button
-            type="button"
-            role="menuitem"
-            className="tag-option"
-            disabled={sideBySideHint !== undefined}
-            title={sideBySideHint ?? "Show several tabs side by side"}
-            onClick={() => {
-              setPosition(undefined);
-              onSideBySide();
-            }}
-          >
-            Side by side
-          </button>
+          {sideBySideOffered && (
+            <>
+              {tabs.length > 0 && <div className="tab-more-divider" role="separator" />}
+              <button
+                type="button"
+                role="menuitem"
+                className="tag-option"
+                disabled={sideBySideHint !== undefined}
+                title={sideBySideHint ?? "Show several tabs side by side"}
+                onClick={() => {
+                  setPosition(undefined);
+                  onSideBySide();
+                }}
+              >
+                Side by side
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>

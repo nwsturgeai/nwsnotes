@@ -188,7 +188,7 @@ If any text is typed into the search box, the list of notes shown in the main ar
 
 On a wide window, several tabs can be shown at once, side by side, each in its own column.
 
-The tabs "…" button is now always shown, even when every tab fits. At the end of its menu there's a new item, "Side by side", which turns the mode on.
+Once there are at least two tabs besides "All", the tabs "…" button is always shown, even when every tab fits. At the end of its menu there's a new item, "Side by side", which turns the mode on. With fewer tabs the mode isn't offered, and the "…" button only shows when some tabs don't fit.
 
 In side-by-side mode the tabs are not shown along the top or down the left. Instead the note list is split into columns, sized like the "Narrow" Columns setting. Each column has a header at its top with a dropdown listing the tabs; the column shows the notes of the tab chosen there. The same tab can't be shown in two columns.
 
@@ -200,8 +200,9 @@ In side-by-side mode there's no filter row and no search, and multi-select isn't
 
 ### Agreed technical decisions
 - **When it's available:** when at least two columns of 300px fit across the app: the app is at most 1280px wide, so on a window at least 600px wide. The count is worked out from the window's width (the app's own width, at most 1280px) whenever it changes.
-- **The "…" button** is always shown at the end of the top tab strip, even when every tab fits (so a little less room is left for the tabs). With tabs that don't fit, it's labelled as before ("3 more tabs"); otherwise "More tab options". Its menu lists the tabs that don't fit, as before, then a line, then "Side by side".
-  - "Side by side" is greyed out on a window too narrow for two columns, with the hint "Needs a wider window"; with no tabs besides "All", with the hint "Needs a tab besides All"; and while a note is being edited (the whole "…" button is then greyed out, as before).
+- **Only with at least two tabs besides "All":** with fewer, side-by-side mode isn't offered at all: there's no "Side by side" in the "…" menu, and the "…" button only shows when some tabs don't fit, as before. If tabs are deleted while the mode is on, the page goes back to one tab (and comes back to the columns if tabs are added again).
+- **The "…" button** (when side by side is offered) is always shown at the end of the top tab strip, even when every tab fits (so a little less room is left for the tabs). With tabs that don't fit, it's labelled as before ("3 more tabs"); otherwise "More tab options". Its menu lists the tabs that don't fit, as before, then a line, then "Side by side".
+  - "Side by side" is greyed out on a window too narrow for two columns, with the hint "Needs a wider window", and while a note is being edited (the whole "…" button is then greyed out, as before).
 - **Turning it on:** "Side by side" turns the mode on. The selected tab stays selected, and is in the Active column (see "The Active column" below).
 - **How many columns:** as many 300px columns as fit (`floor(width / 300)`: 2 to 4), but no more than there are tabs ("All" included). They share the width equally, with the same 1px line between them as the Columns setting's, and each lists its notes in a single column, whatever the Columns setting.
 - **Which tab is in each column:** remembered on this device (`nwsnotes.sideBySide`: whether the mode is on, the tab in each column, and which column is Active). When the mode is turned on for the first time, the columns show "All" and then the tabs in their usual order. Columns whose tab is deleted, and columns beyond those remembered (a wider window), are given the first tabs not already shown, in the usual order. A column whose remembered tab is shown in an earlier column is given another tab the same way.

@@ -320,9 +320,11 @@ export function App() {
   const appWidth = useAppWidth();
   const allColumnTabs: ColumnTab[] = [null, ...tabs.map((tab) => tab.id)];
   const sideCount = sideBySideColumnCount(appWidth, allColumnTabs.length);
-  const sideBySideAvailable = sideCount >= 2;
-  /** Why "Side by side" can't be chosen just now, if it can't. */
-  const sideBySideHint = sideBySideAvailable ? undefined : allColumnTabs.length < 2 ? "Needs a tab besides All" : "Needs a wider window";
+  /** Side by side is only offered with at least two tabs besides "All". */
+  const sideBySideOffered = tabs.length >= 2;
+  const sideBySideAvailable = sideBySideOffered && sideCount >= 2;
+  /** Why "Side by side" can't be chosen just now, if it's offered but can't. */
+  const sideBySideHint = sideBySideAvailable ? undefined : "Needs a wider window";
   /** Side by side just now: turned on, with room for two columns, and not while multi-select is on (it waits until that ends). */
   const sideBySide = state.screen === "notes" && sideSetting.on && sideBySideAvailable && !bulkActive;
   /** Set once side-by-side has been shown on this page load (when the page opens, the remembered Active column's tab is selected). */
@@ -427,6 +429,7 @@ export function App() {
             onSelectTab={selectTab}
             editing={tabsBlocked}
             sideBySide={sideBySide}
+            sideBySideOffered={sideBySideOffered}
             sideBySideHint={sideBySideHint}
             onSideBySide={() => {
               sideOpened.current = true;
