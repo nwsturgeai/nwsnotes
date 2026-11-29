@@ -1233,12 +1233,15 @@ body:has(.note-list li.dragging) {
 
 /* Smaller buttons than other pop-ups', close under the options. */
 .due-date-dialog .form-buttons {
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  gap: 0.4rem;
   margin-top: 0.5rem;
 }
 
+/* Up to four buttons ("Set & Save" and "Clear Date" too), each on one line, in one row on a phone. */
 .due-date-dialog .form-buttons .button {
-  padding: 0.3rem 0.7rem;
+  padding: 0.3rem 0.5rem;
+  white-space: nowrap;
 }
 
 .due-date-fields input {

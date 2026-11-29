@@ -53,7 +53,8 @@ A note is due
   - Below the tabs, a "Remind me?" tickbox: ticked for a new due date, otherwise as the note has it. Unticked, the note has a due date but no reminder (see "No reminder" below).
     - For a note being added, a new due date's tickbox starts as it was last set for a note being added on this device (kept in the browser's storage as `nwsnotes.newNoteRemind`, "off" while unticked). Notes already added, and long-form notes, aren't affected and don't change it.
   - Below it, a "Note returns from 'Waiting' when due?" tickbox: ticked for a new due date, otherwise as the note has it (see "Returning from Waiting" below).
-  - Buttons: "Set Date" (the green main button), "Clear Date" (only if the note has a due date) and "Cancel". Escape counts as Cancel.
+  - Buttons: "Set Date" (the green main button), "Set & Save" (see below), "Clear Date" (only if the note has a due date) and "Cancel". Escape counts as Cancel. Each label stays on one line; the four fit in one row on a phone.
+  - **Set & Save:** only for a regular note being added or edited, when the pop-up is opened from the add area's due-date button. It sets the due date and saves the note straight away, as Add or Update would (so the add area is cleared, or the edit finished). It's greyed out ("Give the note a title first") until the note has a title (typed, or written in stylus mode). It isn't shown when the pop-up is opened by tapping a date in the list, including the date of the note being edited, or in the long-form editor.
 - **Saved with the note:** the chosen date is only saved when Add or Update is tapped. Cancelling an edit drops it.
   - Unlike the tags, it doesn't carry over: after a note is added, the next new note starts with no due date.
 - **In the list:** a note with a due date shows "Due 12/11 20:00" under its buttons, in place of "Cr. …". Hovering shows "Due" or "Created" with the full date.

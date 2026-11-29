@@ -66,6 +66,54 @@ test("a note's due date is shown instead of its created date, and can be changed
   await expect(noteRow(page, "Renew passport").locator("time")).toHaveText(/^Cr\. /);
 });
 
+test("\"Set & Save\" sets a regular note's due date and saves it straight away, once it has a title", async ({ page }) => {
+  await openNotes(page);
+  await page.getByRole("button", { name: "Show all tags" }).click();
+  const dialog = page.getByRole("dialog", { name: "Due date" });
+  const setAndSave = dialog.getByRole("button", { name: "Set & Save" });
+  const due = dayFromNow(9);
+
+  // With no title yet, it can't be used.
+  await addArea(page).getByRole("button", { name: "Set due date" }).click();
+  await expect(setAndSave).toBeDisabled();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+
+  // A new note: added with its due date.
+  await page.getByRole("textbox", { name: "New note" }).fill("Pay the gas bill");
+  await addArea(page).getByRole("button", { name: "Set due date" }).click();
+  await pickerTab(dialog);
+  await dialog.getByLabel("Due date").fill(due.input);
+  await dialog.getByLabel("Due time").fill("12:15");
+  await setAndSave.click();
+  await expect(dialog).toHaveCount(0);
+  const date = noteRow(page, "Pay the gas bill").locator("time");
+  await expect(date).toHaveText(`Due ${due.shown} 12:15`);
+  await expect(page.getByRole("textbox", { name: "New note" })).toHaveValue("");
+  await expect(addArea(page).getByRole("button", { name: "Set due date" })).toBeVisible();
+
+  // A note being edited: updated with the new due date, and the edit finished.
+  await noteRow(page, "Pay the gas bill").getByRole("button", { name: "Edit note" }).click();
+  await addArea(page).getByRole("button", { name: "Change due date" }).click();
+  await pickerTab(dialog);
+  await dialog.getByLabel("Due time").fill("17:45");
+  await setAndSave.click();
+  await expect(date).toHaveText(`Due ${due.shown} 17:45`);
+  await expect(addArea(page).getByRole("button", { name: "Update" })).toHaveCount(0);
+  await page.reload();
+  await expect(noteRow(page, "Pay the gas bill").locator("time")).toHaveText(`Due ${due.shown} 17:45`);
+
+  // Tapping a date in the list has no "Set & Save": a note's own date saves straight away anyway...
+  await noteRow(page, "Pay the gas bill").locator("time").click();
+  await expect(dialog.getByRole("button", { name: "Set Date" })).toBeVisible();
+  await expect(setAndSave).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  // ...and nor does the date of the note being edited.
+  await noteRow(page, "Pay the gas bill").getByRole("button", { name: "Edit note" }).click();
+  await noteRow(page, "Pay the gas bill").locator("time").click();
+  await expect(dialog.getByRole("button", { name: "Set Date" })).toBeVisible();
+  await expect(setAndSave).toHaveCount(0);
+});
+
 test("the due-date pop-up needs a date and a time", async ({ page }) => {
   await openNotes(page);
   await page.getByRole("button", { name: "Show all tags" }).click();
@@ -437,6 +485,8 @@ test("a long-form note's due date is set in its editor, saved straight away, and
   // Saved as soon as it's set, without waiting for the 30-second window or Finish.
   const due = dayFromNow(9);
   await setDue.click();
+  // Long-form notes save their due date anyway, so there's no "Set & Save".
+  await expect(page.getByRole("dialog", { name: "Due date" }).getByRole("button", { name: "Set & Save" })).toHaveCount(0);
   await chooseDue(page, due.input, "19:15");
   await expect(changeDue).toHaveAttribute("title", `Due ${due.shown} 19:15`);
   await expect(changeDue).toHaveClass(/primary/);

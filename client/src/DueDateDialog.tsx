@@ -73,6 +73,13 @@ interface Props {
   newNote?: boolean;
   /** A new due date, or undefined for "Clear Date". */
   onSet: (due: Due | undefined) => void;
+  /**
+   * For a regular note being added or edited: "Set & Save" sets the due date and saves the note straight
+   * away (as Add or Update). Without it, there's no "Set & Save".
+   */
+  onSetAndSave?: (due: Due) => void;
+  /** Whether the note has a title yet, so "Set & Save" can be used. */
+  canSave?: boolean;
   onCancel: () => void;
 }
 
@@ -101,7 +108,7 @@ const DUE_TABS: { id: DueTab; label: string }[] = [
  * The app's own pop-up for choosing a note's due date: a fixed size, with two tabs filling the room above
  * the options and buttons ("Planner", and "Picker" with the device's date and time pickers).
  */
-export function DueDateDialog({ due, newNote = false, onSet, onCancel }: Props) {
+export function DueDateDialog({ due, newNote = false, onSet, onSetAndSave, canSave = false, onCancel }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const start = due ? new Date(due.dueDateTime) : defaultDueDate();
   // The pickers work in local time: "2026-11-09" and "20:00".
@@ -121,6 +128,16 @@ export function DueDateDialog({ due, newNote = false, onSet, onCancel }: Props) 
   // A date and time typed in local time; invalid while either box is empty or half-filled.
   const chosen = new Date(`${day}T${time}`);
   const valid = day !== "" && time !== "" && !Number.isNaN(chosen.getTime());
+
+  /** The due date chosen, with its options (remembering "Remind me?" for a note being added). */
+  function chosenDue(): Due {
+    if (newNote) rememberRemind(remind);
+    return {
+      dueDateTime: chosen.toISOString(),
+      ...(!remind && { noReminder: true as const }),
+      ...(returnWhenDue && { returnWhenDue: true as const }),
+    };
+  }
 
   return (
     <dialog
@@ -191,18 +208,22 @@ export function DueDateDialog({ due, newNote = false, onSet, onCancel }: Props) 
           type="button"
           className="button primary"
           disabled={!valid}
-          onClick={() => {
-            if (newNote) rememberRemind(remind);
-            onSet({
-              dueDateTime: chosen.toISOString(),
-              ...(!remind && { noReminder: true as const }),
-              ...(returnWhenDue && { returnWhenDue: true as const }),
-            });
-          }}
+          onClick={() => onSet(chosenDue())}
           autoFocus
         >
           Set Date
         </button>
+        {onSetAndSave && (
+          <button
+            type="button"
+            className="button"
+            disabled={!valid || !canSave}
+            title={canSave ? "Set the due date and save the note" : "Give the note a title first"}
+            onClick={() => onSetAndSave(chosenDue())}
+          >
+            Set &amp; Save
+          </button>
+        )}
         {due && (
           <button type="button" className="button" onClick={() => onSet(undefined)}>
             Clear Date

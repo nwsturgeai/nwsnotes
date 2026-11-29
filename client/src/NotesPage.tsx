@@ -841,7 +841,20 @@ export function NotesPage({
 
   /** The due date of the note being added or edited, saved with it when Add or Update is tapped. */
   const [dueDate, setDueDate] = useState<Due>();
-  const [choosingDueDate, setChoosingDueDate] = useState(false);
+  /**
+   * Whether the due-date pop-up for the note being added or edited is open: from the add area's button,
+   * or from tapping the date of the note being edited in the list (which has no "Set & Save").
+   */
+  const [choosingDueDate, setChoosingDueDate] = useState<false | "button" | "list">(false);
+  /** The add area's form, which "Set & Save" in the due-date pop-up submits (as Add or Update). */
+  const noteFormRef = useRef<HTMLFormElement>(null);
+  /** Set by "Set & Save": once the new due date is in place, the note is saved. */
+  const [saveAfterDue, setSaveAfterDue] = useState(false);
+  useEffect(() => {
+    if (!saveAfterDue) return;
+    setSaveAfterDue(false);
+    noteFormRef.current?.requestSubmit();
+  }, [saveAfterDue]);
 
   /**
    * The parent chosen for new notes in the Parent pop-up: a long-form note's id, null for none, or undefined
@@ -1876,7 +1889,7 @@ export function NotesPage({
                             // Another note being edited is saved first, as with the note's other buttons.
                             data-saves-edit={editing ? undefined : true}
                             disabled={editing ? saving : busy}
-                            onClick={() => (editing ? setChoosingDueDate(true) : setListDueNote(note))}
+                            onClick={() => (editing ? setChoosingDueDate("list") : setListDueNote(note))}
                           >
                             {date}
                           </button>
@@ -1929,6 +1942,17 @@ export function NotesPage({
             setDueDate(value);
             setChoosingDueDate(false);
           }}
+          // Set & Save (only from the add area's button): sets it, then saves the note as Add or Update would (once it has a title).
+          onSetAndSave={
+            choosingDueDate === "button"
+              ? (value) => {
+                  setDueDate(value);
+                  setChoosingDueDate(false);
+                  setSaveAfterDue(true);
+                }
+              : undefined
+          }
+          canSave={!titleEmpty}
           onCancel={() => setChoosingDueDate(false)}
         />
       )}
@@ -2012,6 +2036,7 @@ export function NotesPage({
 
       <div className={["new-note", editingNote && "editing", fullTagList && "full"].filter(Boolean).join(" ")}>
         <form
+          ref={noteFormRef}
           onSubmit={submit}
           onPointerDownCapture={(event) => {
             lastPointerType.current = event.pointerType;
@@ -2190,7 +2215,7 @@ export function NotesPage({
                   aria-label={dueDate ? "Change due date" : "Set due date"}
                   title={dueDate ? dueTitle(dueDate) : "Set due date"}
                   disabled={saving}
-                  onClick={() => setChoosingDueDate(true)}
+                  onClick={() => setChoosingDueDate("button")}
                 >
                   <FontAwesomeIcon icon={faAlarmClock} />
                 </button>
