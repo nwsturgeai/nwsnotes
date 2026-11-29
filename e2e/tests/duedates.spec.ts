@@ -113,7 +113,17 @@ test("the Planner tab picks a day and the nearest quarter hour, and shows the ch
   // Today, tomorrow and the day after, by their weekdays' first three letters.
   const weekday = (ahead: number) =>
     new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short" }).format(new Date(Date.now() + ahead * DAY_MS)).slice(0, 3);
-  await expect(dialog.locator(".due-planner-head")).toHaveText([weekday(0), weekday(1), weekday(2)].join(""));
+  const header = (ahead: number) => `${weekday(ahead)} ${dayFromNow(ahead).input.slice(8)}/${dayFromNow(ahead).input.slice(5, 7)}`;
+  const headers = dialog.locator(".due-planner-day-name");
+  await expect(headers).toHaveText([header(0), header(1), header(2)]);
+  // The arrows move the days one forward or one back, but not before today.
+  const earlier = dialog.getByRole("button", { name: "Earlier days" });
+  await expect(earlier).toBeDisabled();
+  await dialog.getByRole("button", { name: "Later days" }).click();
+  await expect(headers).toHaveText([header(1), header(2), header(3)]);
+  await earlier.click();
+  await expect(headers).toHaveText([header(0), header(1), header(2)]);
+  await expect(earlier).toBeDisabled();
 
   // Tomorrow's column, a little below 15:30 (6:00 at the top, 21:00 at the bottom): rounds to 15:30.
   const tomorrow = dialog.getByRole("group", { name: new RegExp(`^${weekday(1)}:`) });

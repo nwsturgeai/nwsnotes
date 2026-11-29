@@ -1,4 +1,6 @@
 import { useState, type MouseEvent as ReactMouseEvent } from "react";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faChevronLeft, faChevronRight } from "@fortawesome/free-solid-svg-icons";
 
 /** The planner's first and last hours: 06:00 at the top, 21:00 at the bottom. */
 const FIRST_HOUR = 6;
@@ -31,15 +33,30 @@ interface Props {
   onPick: (date: Date) => void;
 }
 
+/** The day a date is on, as midnight. */
+const dayOf = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
+
+/** Whole days from one day to another (midnights, so a clock change in between doesn't matter). */
+const daysBetween = (from: Date, to: Date) => Math.round((dayOf(to).getTime() - dayOf(from).getTime()) / 86_400_000);
+
 /**
- * The due-date pop-up's Planner tab: today, tomorrow and the day after as three columns, from 06:00 at the
- * top to 21:00 at the bottom with a line at each hour. Tapping a column picks that day at the nearest
+ * The due-date pop-up's Planner tab: three days as columns (today, tomorrow and the day after at first),
+ * from 06:00 at the top to 21:00 at the bottom with a line at each hour. Arrows either side of the headers
+ * move the days one back (not before today) or one forward. Tapping a column picks that day at the nearest
  * quarter hour (not one already gone). The chosen time is a line with its day and time on it.
  */
 export function DuePlanner({ chosen, onPick }: Props) {
   // When the pop-up opened: the three days, and how much of today has gone. Not updated while it's open.
   const [now] = useState(() => new Date());
-  const days = [0, 1, 2].map((ahead) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + ahead));
+  /**
+   * How many days after today the first column is. It starts at today, or, for a due date further ahead
+   * than the day after tomorrow, at the due date's day, so it's in view.
+   */
+  const [first, setFirst] = useState(() => {
+    const ahead = chosen ? daysBetween(now, chosen) : 0;
+    return ahead > 2 ? ahead : 0;
+  });
+  const days = [0, 1, 2].map((column) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + first + column));
   /** With a mouse or pen over a column: the slot the pointer is nearest, shown as a faint line with its time. */
   const [hover, setHover] = useState<{ column: number; slot: number } | undefined>();
 
@@ -53,15 +70,30 @@ export function DuePlanner({ chosen, onPick }: Props) {
   const chosenColumn = chosen ? days.findIndex((day) => day.toDateString() === chosen.toDateString()) : -1;
   const chosenFraction = chosen ? fractionOf(chosen) : -1;
   const showChosen = chosenColumn >= 0 && chosenFraction >= 0 && chosenFraction <= 1;
-  const gone = Math.min(1, Math.max(0, fractionOf(now)));
+  /** How much of each column has gone: none for days to come, part of today. */
+  const goneIn = (day: Date) => (daysBetween(now, day) > 0 ? 0 : Math.min(1, Math.max(0, fractionOf(now))));
 
   return (
     <div className="due-planner">
-      <div className="due-planner-head" aria-hidden>
-        <span />
+      <div className="due-planner-head">
+        <button
+          type="button"
+          className="due-planner-move"
+          aria-label="Earlier days"
+          title="One day earlier"
+          disabled={first === 0}
+          onClick={() => setFirst(first - 1)}
+        >
+          <FontAwesomeIcon icon={faChevronLeft} />
+        </button>
         {days.map((day) => (
-          <span key={day.getTime()}>{WEEKDAYS[day.getDay()]}</span>
+          <span key={day.getTime()} className="due-planner-day-name">
+            {WEEKDAYS[day.getDay()]} {two(day.getDate())}/{two(day.getMonth() + 1)}
+          </span>
         ))}
+        <button type="button" className="due-planner-move" aria-label="Later days" title="One day later" onClick={() => setFirst(first + 1)}>
+          <FontAwesomeIcon icon={faChevronRight} />
+        </button>
       </div>
       <div className="due-planner-body">
         <div className="due-planner-hours" aria-hidden>
@@ -90,8 +122,8 @@ export function DuePlanner({ chosen, onPick }: Props) {
               }}
               onPointerLeave={() => setHover(undefined)}
             >
-              {/* Today's hours already gone are greyed and can't be picked. */}
-              {column === 0 && gone > 0 && <div className="due-planner-gone" style={{ height: percent(gone) }} />}
+              {/* Time already gone (part of today) is greyed and can't be picked. */}
+              {goneIn(day) > 0 && <div className="due-planner-gone" style={{ height: percent(goneIn(day)) }} />}
               {Array.from({ length: SLOTS / 2 + 1 }, (_, half) => (
                 <div
                   key={half}
@@ -108,6 +140,8 @@ export function DuePlanner({ chosen, onPick }: Props) {
             </div>
           );
         })}
+        {/* Under the right arrow: empty. */}
+        <span />
       </div>
     </div>
   );

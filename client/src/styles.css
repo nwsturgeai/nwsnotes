@@ -1078,17 +1078,47 @@ body:has(.note-list li.dragging) {
   height: 100%;
 }
 
+/* The hours (and the left arrow above them), the three days, and room for the right arrow. */
 .due-planner-head,
 .due-planner-body {
   display: grid;
-  grid-template-columns: 1.6rem repeat(3, 1fr);
+  grid-template-columns: 2rem repeat(3, 1fr) 2rem;
 }
 
 .due-planner-head {
   flex: none;
+  align-items: center;
   font-size: 0.85rem;
   font-weight: 600;
   text-align: center;
+}
+
+.due-planner-day-name {
+  white-space: nowrap;
+}
+
+/* The arrows moving the days one back or one forward. */
+.due-planner-move {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 1.75rem;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--accent);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.due-planner-move:hover:not(:disabled) {
+  background: var(--pill-bg);
+}
+
+.due-planner-move:disabled {
+  color: var(--line);
+  cursor: default;
 }
 
 /* Room above 06:00 and below 21:00 for their hour labels; the day itself is at most 600px. */
@@ -1119,7 +1149,7 @@ body:has(.note-list li.dragging) {
   touch-action: manipulation;
 }
 
-.due-planner-day:last-child {
+.due-planner-day:nth-last-child(2) {
   border-right: 1px solid var(--line);
 }
 
