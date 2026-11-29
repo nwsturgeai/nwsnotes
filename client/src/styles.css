@@ -990,24 +990,238 @@ body:has(.note-list li.dragging) {
   font-weight: 700;
 }
 
+/* A pop-up's title line (the Parent, Share and Colour pop-ups). */
 .due-date-title {
   margin: 0 0 0.75rem;
   font-weight: 600;
 }
 
-.due-date-fields {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-bottom: 1rem;
+/*
+ * The due-date pop-up: a fixed size, as tall as it can be, so it never grows, shrinks or moves when the tab
+ * changes. The tabs fill the room above the options and buttons, which stay at the bottom; a thin edge
+ * (8px) and small buttons leave the tabs as much room as possible.
+ */
+.confirm-dialog.due-date-dialog {
+  width: min(28rem, calc(100vw - 1rem));
+  max-width: none;
+  height: min(50rem, 90vh);
+  max-height: none;
+  padding: 0.5rem;
+  box-sizing: border-box;
+  overflow: hidden;
 }
 
-/* The due date's options ("Remind me?" and returning from Waiting), between the date and time boxes and the buttons. */
+.due-date-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.due-date-dialog > * {
+  flex: none;
+}
+
+/* The tabs: a row of tab buttons, the chosen one joined to the panel under it. */
+.due-date-tabs {
+  display: flex;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.due-date-tab {
+  margin-bottom: -1px;
+  padding: 0.3rem 0.9rem;
+  border: 1px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.due-date-tab[aria-selected="true"] {
+  border-color: var(--line);
+  border-bottom-color: var(--surface);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.due-date-tab:hover:not([aria-selected="true"]) {
+  color: var(--text);
+}
+
+/* The chosen tab's content fills the room between the tabs and the options, scrolling if it's taller. */
+.due-date-dialog > .due-date-panel {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.5rem 0;
+}
+
+/* The Picker tab: the date box, then the time box well below it, both in the middle of the tab. */
+.due-date-fields {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3rem;
+  min-height: 100%;
+}
+
+/*
+ * The Planner tab: a column of hours, then today, tomorrow and the day after, from 06:00 at the top to
+ * 21:00 at the bottom. It fills the tab, with each quarter hour at most 10px tall (600px for the day).
+ */
+.due-planner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* The hours (and the left arrow above them), the three days, and room for the right arrow. */
+.due-planner-head,
+.due-planner-body {
+  display: grid;
+  grid-template-columns: 2.75rem repeat(3, 1fr) 2.75rem;
+}
+
+.due-planner-head {
+  flex: none;
+  align-items: center;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.due-planner-day-name {
+  white-space: nowrap;
+}
+
+/* The arrows moving the days one back or one forward. */
+.due-planner-move {
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  width: 2rem;
+  height: 1.75rem;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--accent);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.due-planner-move:hover:not(:disabled) {
+  background: var(--pill-bg);
+}
+
+.due-planner-move:disabled {
+  color: var(--line);
+  cursor: default;
+}
+
+/* Room above 06:00 and below 21:00 for their hour labels; the day itself is at most 600px. */
+.due-planner-body {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: calc(600px + 1rem);
+  padding: 0.5rem 0;
+}
+
+.due-planner-hours {
+  position: relative;
+}
+
+.due-planner-hours span {
+  position: absolute;
+  right: 0.3rem;
+  color: var(--muted);
+  font-size: 0.7rem;
+  line-height: 1;
+  transform: translateY(-50%);
+}
+
+.due-planner-day {
+  position: relative;
+  border-left: 1px solid var(--line);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.due-planner-day:nth-last-child(2) {
+  border-right: 1px solid var(--line);
+}
+
+/* A line at each hour, and a fainter dashed one at each half hour. */
+.due-planner-line {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 1px solid #cfcabe;
+  pointer-events: none;
+}
+
+.due-planner-line.half {
+  border-top: 1px dashed var(--line);
+}
+
+/* Today's hours already gone. */
+.due-planner-gone {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  background: repeating-linear-gradient(135deg, #ecebe6 0 4px, #f4f3ef 4px 8px);
+  cursor: not-allowed;
+}
+
+/* The chosen time (or, under a mouse or pen, the time it would pick): a line with its time on it. */
+.due-planner-marker {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 2px solid var(--accent);
+  pointer-events: none;
+}
+
+.due-planner-marker span {
+  position: absolute;
+  bottom: 1px;
+  left: 2px;
+  padding: 0 0.3rem;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.due-planner-marker span.below {
+  top: 0;
+  bottom: auto;
+}
+
+.due-planner-marker.hover {
+  border-top: 1px dashed var(--muted);
+}
+
+.due-planner-marker.hover span {
+  right: 2px;
+  left: auto;
+  background: var(--muted);
+}
+
+/* The due date's options ("Remind me?" and returning from Waiting), between the tabs and the buttons. */
 .due-date-options {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  margin: -0.25rem 0 1rem;
+  gap: 0.35rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
 }
 
 .due-date-options label {
@@ -1015,6 +1229,19 @@ body:has(.note-list li.dragging) {
   align-items: center;
   gap: 0.5rem;
   cursor: pointer;
+}
+
+/* Smaller buttons than other pop-ups', close under the options. */
+.due-date-dialog .form-buttons {
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+
+/* Up to four buttons ("Set & Save" and "Clear Date" too), each on one line, in one row on a phone. */
+.due-date-dialog .form-buttons .button {
+  padding: 0.3rem 0.5rem;
+  white-space: nowrap;
 }
 
 .due-date-fields input {

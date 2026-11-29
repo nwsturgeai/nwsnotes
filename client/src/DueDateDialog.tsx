@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Note } from "@nwsnotes/shared";
+import { DuePlanner } from "./DuePlanner";
 
 /**
  * A note's due date (ISO), whether it has no reminder ("Remind me?" unticked), and whether a Waiting note
@@ -70,8 +71,15 @@ interface Props {
    * this device, and the choice made here is remembered for the next one.
    */
   newNote?: boolean;
-  /** A new due date, or undefined for "Clear Due Date". */
+  /** A new due date, or undefined for "Clear Date". */
   onSet: (due: Due | undefined) => void;
+  /**
+   * For a regular note being added or edited: "Set & Save" sets the due date and saves the note straight
+   * away (as Add or Update). Without it, there's no "Set & Save".
+   */
+  onSetAndSave?: (due: Due) => void;
+  /** Whether the note has a title yet, so "Set & Save" can be used. */
+  canSave?: boolean;
   onCancel: () => void;
 }
 
@@ -85,8 +93,22 @@ function defaultDueDate(): Date {
   return date;
 }
 
-/** The app's own pop-up for choosing a note's due date, with the device's date and time pickers. */
-export function DueDateDialog({ due, newNote = false, onSet, onCancel }: Props) {
+/**
+ * The due-date pop-up's tabs: "Planner" (first, shown when it opens: the next three days' hours, to tap a
+ * time on) and "Picker" (the device's date and time pickers). Both show and change the same date and time.
+ */
+type DueTab = "planner" | "picker";
+
+const DUE_TABS: { id: DueTab; label: string }[] = [
+  { id: "planner", label: "Planner" },
+  { id: "picker", label: "Picker" },
+];
+
+/**
+ * The app's own pop-up for choosing a note's due date: a fixed size, with two tabs filling the room above
+ * the options and buttons ("Planner", and "Picker" with the device's date and time pickers).
+ */
+export function DueDateDialog({ due, newNote = false, onSet, onSetAndSave, canSave = false, onCancel }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const start = due ? new Date(due.dueDateTime) : defaultDueDate();
   // The pickers work in local time: "2026-11-09" and "20:00".
@@ -96,6 +118,7 @@ export function DueDateDialog({ due, newNote = false, onSet, onCancel }: Props) 
   const [remind, setRemind] = useState(() => (due ? due.noReminder !== true : !newNote || rememberedRemind()));
   // As the note has it; ticked for a new due date.
   const [returnWhenDue, setReturnWhenDue] = useState(due ? due.returnWhenDue === true : true);
+  const [tab, setTab] = useState<DueTab>("planner");
 
   useEffect(() => {
     const dialog = ref.current;
@@ -106,54 +129,104 @@ export function DueDateDialog({ due, newNote = false, onSet, onCancel }: Props) 
   const chosen = new Date(`${day}T${time}`);
   const valid = day !== "" && time !== "" && !Number.isNaN(chosen.getTime());
 
+  /** The due date chosen, with its options (remembering "Remind me?" for a note being added). */
+  function chosenDue(): Due {
+    if (newNote) rememberRemind(remind);
+    return {
+      dueDateTime: chosen.toISOString(),
+      ...(!remind && { noReminder: true as const }),
+      ...(returnWhenDue && { returnWhenDue: true as const }),
+    };
+  }
+
   return (
     <dialog
       ref={ref}
       className="confirm-dialog due-date-dialog"
-      aria-labelledby="due-date-title"
+      aria-label="Due date"
       // Escape (or the browser's own close) counts as Cancel.
       onCancel={(event) => {
         event.preventDefault();
         onCancel();
       }}
     >
-      <p id="due-date-title" className="due-date-title">
-        Due date
-      </p>
-      <div className="due-date-fields">
-        <input type="date" aria-label="Due date" value={day} onChange={(event) => setDay(event.target.value)} />
-        <input type="time" aria-label="Due time" value={time} onChange={(event) => setTime(event.target.value)} />
+      <div className="due-date-tabs" role="tablist" aria-label="Ways to choose the date">
+        {DUE_TABS.map(({ id, label }) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            id={`due-date-tab-${id}`}
+            className="due-date-tab"
+            aria-selected={tab === id}
+            aria-controls={`due-date-panel-${id}`}
+            tabIndex={tab === id ? 0 : -1}
+            onClick={() => setTab(id)}
+            onKeyDown={(event) => {
+              // Left and right arrows move between the tabs, as in any tab control.
+              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+              event.preventDefault();
+              const index = DUE_TABS.findIndex((each) => each.id === tab);
+              const next = DUE_TABS[(index + (event.key === "ArrowRight" ? 1 : DUE_TABS.length - 1)) % DUE_TABS.length]!;
+              setTab(next.id);
+              document.getElementById(`due-date-tab-${next.id}`)?.focus();
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="due-date-panel" role="tabpanel" id={`due-date-panel-${tab}`} aria-labelledby={`due-date-tab-${tab}`}>
+        {tab === "planner" && (
+          <DuePlanner
+            chosen={valid ? chosen : undefined}
+            onPick={(date) => {
+              setDay(`${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`);
+              setTime(`${two(date.getHours())}:${two(date.getMinutes())}`);
+            }}
+          />
+        )}
+        {tab === "picker" && (
+          <div className="due-date-fields">
+            <input type="date" aria-label="Due date" value={day} onChange={(event) => setDay(event.target.value)} />
+            <input type="time" aria-label="Due time" value={time} onChange={(event) => setTime(event.target.value)} />
+          </div>
+        )}
       </div>
       <div className="due-date-options">
-      <label>
-        <input type="checkbox" checked={remind} onChange={(event) => setRemind(event.target.checked)} />
-        Remind me?
-      </label>
-      <label>
-        <input type="checkbox" checked={returnWhenDue} onChange={(event) => setReturnWhenDue(event.target.checked)} />
-        Note returns from 'Waiting' when due?
-      </label>
+        <label>
+          <input type="checkbox" checked={remind} onChange={(event) => setRemind(event.target.checked)} />
+          Remind me?
+        </label>
+        <label>
+          <input type="checkbox" checked={returnWhenDue} onChange={(event) => setReturnWhenDue(event.target.checked)} />
+          Note returns from 'Waiting' when due?
+        </label>
       </div>
       <div className="form-buttons">
         <button
           type="button"
           className="button primary"
           disabled={!valid}
-          onClick={() => {
-            if (newNote) rememberRemind(remind);
-            onSet({
-              dueDateTime: chosen.toISOString(),
-              ...(!remind && { noReminder: true as const }),
-              ...(returnWhenDue && { returnWhenDue: true as const }),
-            });
-          }}
+          onClick={() => onSet(chosenDue())}
           autoFocus
         >
-          Set Due Date
+          Set Date
         </button>
+        {onSetAndSave && (
+          <button
+            type="button"
+            className="button"
+            disabled={!valid || !canSave}
+            title={canSave ? "Set the due date and save the note" : "Give the note a title first"}
+            onClick={() => onSetAndSave(chosenDue())}
+          >
+            Set &amp; Save
+          </button>
+        )}
         {due && (
           <button type="button" className="button" onClick={() => onSet(undefined)}>
-            Clear Due Date
+            Clear Date
           </button>
         )}
         <button type="button" className="button" onClick={onCancel}>

@@ -9,7 +9,7 @@ There should be an additional "due date" icon button underneath the other button
 Clicking this button should bring up a modal dialog where a date and time can be picked.
 If this note doesn't already have a dueDateTime set, then default to time 8pm and date today (if local time is before 8pm) otherwise tomorrow's date.
 If this note does already have a dueDateTime set, then the date and time pickers should show the selected value.
-The dialog should have buttons "Cancel" and "Set Due Date".  If this note already has a dueDateTime set, then there should be a third button "Clear Due Date".
+The dialog should have buttons "Cancel" and "Set Date".  If this note already has a dueDateTime set, then there should be a third button "Clear Date".
 Any Due Date populated on a note should be saved to the server whenever the note is saved (i.e. on creation or save-after-edit).
 
 In the notes-list view, if a note has a due-date, then that date and time should be displayed under the three right-hand buttons (instead of the creation date).
@@ -40,12 +40,21 @@ A note is due
   - It works offline like the rest of the note.
 - **The due-date button:** `fa-alarm-clock`, the outline ("regular") version, in the expanded new-note area, below the other buttons. It's there when adding a new regular note and when editing one, child notes included. It isn't shown in multi-select. Long-form notes have their own button in their editor (see "Long-form notes" below).
   - While the note being added or edited has a due date, the button is filled in green, like an active button. Its tooltip then says e.g. "Due 12/11 20:00"; otherwise "Set due date".
-- **The dialog:** the app's own pop-up, titled "Due date", with a date box and a time box (the device's own pickers).
+- **The dialog:** the app's own pop-up (named "Due date" for screen readers, with no title line), a fixed size so it never grows, shrinks or moves: as tall as `min(50rem, 90vh)` and `min(28rem, 100vw - 1rem)` wide, with an 8px edge and smaller buttons than other pop-ups, to leave as much room as possible.
+  - **Tabs:** most of the pop-up is a tab control with two tabs, "Planner" (first, shown when it opens; see below) and "Picker", which has a date box with a time box under it (the device's own pickers), 3rem apart, together in the middle of the tab. The tabs fill the room above the tickboxes and buttons, which stay at the bottom, and scroll if their content is taller. Left and right arrows move between the tabs.
+  - **The Planner tab:** three columns, today, tomorrow and the day after, each headed by its weekday's first three letters and date ("Mon 30/11"), with the hours 6 to 21 down the left.
+    - A left arrow (`fa-chevron-left`, "Earlier days") before the first header and a right arrow (`fa-chevron-right`, "Later days") after the last move the three days one day back or forward. The left arrow is greyed out once today is the first column. The empty space under the right arrow keeps the columns a little narrower.
+    - For a due date further ahead than the day after tomorrow, the planner starts with the due date's day as the first column, so it's in view. 06:00 is at the top and 21:00 at the bottom, with a solid line at each hour and a fainter dashed one at each half hour. It fills the tab, but each quarter hour is at most 10px tall (600px for the whole day), so on a small screen it's shorter and the whole day is always in view.
+    - Tapping a column picks that day at the nearest quarter hour, from 06:00 to 21:00. It doesn't save: it changes the date and time (the Picker tab shows them too), and Set Date sets them.
+    - The time already gone today (when the pop-up opened) is greyed with stripes and can't be picked.
+    - The chosen date and time, when it's on the planner, is a green line in its column with e.g. "Tue 14:30" on it, so a due date already set shows when the pop-up opens. A time from the Picker tab that isn't on a quarter hour shows where it falls.
+    - With a mouse or pen hovering over a column, a dashed grey line shows the time a tap would pick, with the time on it.
   - With no due date yet, it starts at 20:00 today, or tomorrow if it's already 20:00 or later.
-  - Below the date and time, a "Remind me?" tickbox: ticked for a new due date, otherwise as the note has it. Unticked, the note has a due date but no reminder (see "No reminder" below).
+  - Below the tabs, a "Remind me?" tickbox: ticked for a new due date, otherwise as the note has it. Unticked, the note has a due date but no reminder (see "No reminder" below).
     - For a note being added, a new due date's tickbox starts as it was last set for a note being added on this device (kept in the browser's storage as `nwsnotes.newNoteRemind`, "off" while unticked). Notes already added, and long-form notes, aren't affected and don't change it.
   - Below it, a "Note returns from 'Waiting' when due?" tickbox: ticked for a new due date, otherwise as the note has it (see "Returning from Waiting" below).
-  - Buttons: "Cancel", "Clear Due Date" (only if the note has a due date) and "Set Due Date" (the green main button). Escape counts as Cancel.
+  - Buttons: "Set Date" (the green main button), "Set & Save" (see below), "Clear Date" (only if the note has a due date) and "Cancel". Escape counts as Cancel. Each label stays on one line; the four fit in one row on a phone.
+  - **Set & Save:** only for a regular note being added or edited, when the pop-up is opened from the add area's due-date button. It sets the due date and saves the note straight away, as Add or Update would (so the add area is cleared, or the edit finished). It's greyed out ("Give the note a title first") until the note has a title (typed, or written in stylus mode). It isn't shown when the pop-up is opened by tapping a date in the list, including the date of the note being edited, or in the long-form editor.
 - **Saved with the note:** the chosen date is only saved when Add or Update is tapped. Cancelling an edit drops it.
   - Unlike the tags, it doesn't carry over: after a note is added, the next new note starts with no due date.
 - **In the list:** a note with a due date shows "Due 12/11 20:00" under its buttons, in place of "Cr. …". Hovering shows "Due" or "Created" with the full date.
@@ -82,7 +91,7 @@ A note is due
   - **Greyed out** until the title is first accepted (the note doesn't exist yet), with the tooltip "Accept the title first", and while a save is under way.
   - **Only the owner** sets it: it isn't shown on a note shared with you. Someone a tag is shared with who edits a long-form note keeps the owner's due date; sending a different one, or none, is refused ("Only <owner> can change the due dates of their notes.").
   - In stylus mode, finger taps on it work (it only opens the pop-up).
-- **Saved straight away** when "Set Due Date" or "Clear Due Date" is chosen, with any pending details and tag changes, rather than at the end of the 30-second window. Every later save of the note sends it too, since leaving it out would clear it.
+- **Saved straight away** when "Set Date" or "Clear Date" is chosen, with any pending details and tag changes, rather than at the end of the 30-second window. Every later save of the note sends it too, since leaving it out would clear it.
 - **In the list,** a long-form note's date can be tapped to set it, as for a regular note; the note is saved with its details unchanged.
 - **By text message,** "Due <when>" counts a long-form note just added, like any other.
 - **Child notes** keep their own due dates; a long-form note doesn't show anything about its children's.
