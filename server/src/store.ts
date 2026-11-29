@@ -937,11 +937,13 @@ export class NoteStore {
   /**
    * Edit-order mode: a note dragged onto tab `toTabId` from `fromTabId` (undefined: "All") gets the tags
    * that put it in that tab and take it out of the one it came from (see `tagsForTabMove`), Lifetime
-   * included, in one save. `baseModifiedDateTime`: refused (412) if the note has changed since.
+   * included, in one save. `baseModifiedDateTime`: refused (412) if the note has changed since. With
+   * `noteOrder` (dragged between side-by-side columns), the shared order is saved in the same change
+   * (`sharedIds` as for `setNoteOrder`).
    */
-  moveToTab(id: number, raw: unknown): Promise<Note> {
+  moveToTab(id: number, raw: unknown, sharedIds: ReadonlySet<number> = new Set()): Promise<Note> {
     return this.enqueue(async () => {
-      const body = (raw ?? {}) as Partial<Record<"toTabId" | "fromTabId" | "baseModifiedDateTime", unknown>>;
+      const body = (raw ?? {}) as Partial<Record<"toTabId" | "fromTabId" | "baseModifiedDateTime" | "noteOrder", unknown>>;
       const existing = this.notes.find((n) => n.id === id);
       if (!existing) throw new RequestError(404, `There is no note with id ${id}.`);
       const tabOf = (tabId: unknown, name: string) => {
@@ -960,6 +962,7 @@ export class NoteStore {
       const move = tagsForTabMove(existing, [...this.categories, LIFETIME_CATEGORY], to, from);
       if (!move.ok) throw new RequestError(400, move.error);
       if (move.changes.length === 0) throw new RequestError(400, `That note is already in "${to.name}".`);
+      const noteOrder = body.noteOrder === undefined || body.noteOrder === null ? undefined : this.validNoteOrder(body.noteOrder, sharedIds);
       const now = this.nextSaveTime();
       const note: Note = {
         ...existing,
@@ -967,7 +970,7 @@ export class NoteStore {
         tagsChangedDateTime: this.tagsChangedTime(existing, move.tagIds, now),
         tagIds: move.tagIds,
       };
-      await this.save(now, { notes: this.notes.map((n) => (n.id === id ? note : n)) }, {
+      await this.save(now, { notes: this.notes.map((n) => (n.id === id ? note : n)), ...(noteOrder && { noteOrder }) }, {
         record: { summary: `Moved ${label(note)} to tab "${to.name}"` },
       });
       return note;
@@ -1324,15 +1327,19 @@ export class NoteStore {
    */
   setNoteOrder(raw: unknown, sharedIds: ReadonlySet<number> = new Set()): Promise<number[]> {
     return this.enqueue(async () => {
-      const order = (raw as { noteOrder?: unknown } | undefined)?.noteOrder;
-      if (!Array.isArray(order) || !order.every((n) => Number.isInteger(n))) {
-        throw new RequestError(400, '"noteOrder" must be an array of note ids.');
-      }
-      const ids = new Set(this.notes.map((n) => n.id));
-      const noteOrder = [...new Set(order as number[])].filter((noteId) => ids.has(noteId) || sharedIds.has(noteId));
+      const noteOrder = this.validNoteOrder((raw as { noteOrder?: unknown } | undefined)?.noteOrder, sharedIds);
       await this.save(this.nextSaveTime(), { noteOrder }, { record: { summary: "Changed the order of the notes" } });
       return noteOrder;
     });
+  }
+
+  /** A note order as sent (note ids), keeping only existing notes' ids, once each (see `setNoteOrder`). */
+  private validNoteOrder(order: unknown, sharedIds: ReadonlySet<number>): number[] {
+    if (!Array.isArray(order) || !order.every((n) => Number.isInteger(n))) {
+      throw new RequestError(400, '"noteOrder" must be an array of note ids.');
+    }
+    const ids = new Set(this.notes.map((n) => n.id));
+    return [...new Set(order as number[])].filter((noteId) => ids.has(noteId) || sharedIds.has(noteId));
   }
 
   /** Deletes a tab, then saves. Notes aren't changed. */

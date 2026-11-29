@@ -7,8 +7,10 @@ import {
   useState,
   type FormEvent,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faAlarmClock, faBellSlash, faCircle, faEye, faFileLines } from "@fortawesome/free-regular-svg-icons";
 import {
@@ -91,6 +93,8 @@ import type { Page } from "./route";
 import { LeftTabStrip, LeftTabsToggle, type TabEntry } from "./Header";
 import { useLongPress } from "./longPress";
 import { useNoteDrag } from "./noteDrag";
+import { SideColumn } from "./SideBySide";
+import { columnRows, useColumnDrag } from "./columnDrag";
 import { extendUndo, offerUndo } from "./undo";
 import { columnCount, useFilterRowCollapsed, useFullTagList, useLeftTabsHidden, type ColumnsChoice } from "./stylusMode";
 
@@ -168,9 +172,50 @@ interface Props {
   onOpenNoteChange: (note: number | "new" | undefined, options?: { replace?: boolean; newEntry?: boolean }) => void;
   /** Set here to say which history entries Back and Forward pass over: long-form notes Cancel deleted. */
   historySkip: RefObject<((page: Page) => boolean) | undefined>;
+  /** Side-by-side tabs, when they're showing. */
+  sideBySide?: SideBySideView;
+  /** The header's slot for the edit-order button while side by side. */
+  headerTools: HTMLElement | null;
 }
 
 const OFFLINE_HINT = "Not available offline";
+
+/** The tags a tab filters on alone in their category (left off its notes' pills, as every note there has them). */
+function aloneTagIds(filters: Tab["categories"]): number[] {
+  return filters.filter((filter) => filter.tagIds.length === 1).map((filter) => filter.tagIds[0]!);
+}
+
+/** No filter-row choices (one object, so it stays the same between renders). */
+const NO_EXTRA_SELECTION: TagSelection = {};
+
+/** A list of notes as `noteItem` draws them: the one-tab list, or a side-by-side column. */
+interface NoteListView {
+  /** The notes it lists, in order (for "Move to top" and "Move to bottom"). */
+  listed: Note[];
+  /** Its tab's own filters (for the child-note counts). */
+  tabFilters: Tab["categories"];
+  /** Tags left off its notes' pills: those its tab filters on alone in their category. */
+  hideTagIds: number[];
+  /** The note being dragged in this list, following the pointer. */
+  drag?: { noteId: number; top: number; left: number; width: number; height: number };
+  /** Whether any note is being dragged (the move buttons are greyed out meanwhile). */
+  dragActive: boolean;
+  /** Handlers for a note's grip. */
+  grip: (noteId: number) => Record<string, (event: ReactPointerEvent<HTMLElement>) => void>;
+}
+
+/** What the notes page shows side by side (see Specs/tabs.md): the columns and what their headers do. */
+export interface SideBySideView {
+  /** Each column's tab (undefined for "All"), with its entry as the dropdowns show it. */
+  columns: { tab: Tab | undefined; entry: TabEntry }[];
+  /** The Active column's index: its tab is the selected tab. */
+  active: number;
+  /** Every tab, for the column dropdowns. */
+  tabEntries: TabEntry[];
+  onActivate: (index: number) => void;
+  onChoose: (index: number, tabId: number | undefined) => void;
+  onExpand: (index: number) => void;
+}
 
 /** A note's tags as dropdown selections: category id -> tag ids. */
 function selectionFor(note: Note, categories: Category[]): TagSelection {
@@ -216,6 +261,8 @@ export function NotesPage({
   openNote,
   onOpenNoteChange,
   historySkip,
+  sideBySide,
+  headerTools,
 }: Props) {
   const listRef = useRef<HTMLDivElement>(null);
   /** The note list's width, for how many columns fit (worked out again whenever it changes). */
@@ -229,7 +276,8 @@ export function NotesPage({
     });
     observer.observe(list);
     return () => observer.disconnect();
-  }, []);
+    // Side by side, the one-tab list isn't there; it's a new one when it comes back.
+  }, [sideBySide === undefined]);
   /** The note list's visible height: with several columns, each is filled to this before the next one starts. */
   const [listHeight, setListHeight] = useState(0);
   const columnTotal = columnCount(columns, listWidth);
@@ -452,7 +500,9 @@ export function NotesPage({
 
   /** The kind of pointer that last touched the new-note controls, for browsers whose clicks don't say. */
   const lastPointerType = useRef("");
-  const [extraSelection, setExtraSelection] = useExtraFilters(selectedTab?.id);
+  const [savedExtraSelection, setExtraSelection] = useExtraFilters(selectedTab?.id);
+  /** Side by side there's no filter row: its choices are kept for one-tab mode, but don't apply. */
+  const extraSelection = sideBySide ? NO_EXTRA_SELECTION : savedExtraSelection;
   /** The left strip is hidden by the eye button above it (in the header). */
   const [leftTabsHidden] = useLeftTabsHidden();
   const [fullTagListSetting, setFullTagList] = useFullTagList();
@@ -499,10 +549,7 @@ export function NotesPage({
    * has, so it shows. Other tags of the category (in a multi-select one) still show, as do the additional
    * filters' tags.
    */
-  const filteredAloneTagIds = useMemo(
-    () => tabFilters.filter((filter) => filter.tagIds.length === 1).map((filter) => filter.tagIds[0]!),
-    [tabFilters],
-  );
+  const filteredAloneTagIds = useMemo(() => aloneTagIds(tabFilters), [tabFilters]);
   const extraCategories = useMemo(
     () => categories.filter((category) => !tabFilters.some((filter) => filter.categoryId === category.id)),
     [categories, tabFilters],
@@ -520,6 +567,13 @@ export function NotesPage({
   const [searchOn, setSearchOn] = useState(false);
   const [searchText, setSearchText] = useState("");
   const searchWords = useMemo(() => searchText.toLowerCase().split(/\s+/).filter(Boolean), [searchText]);
+  // Side by side there's no search: an open one is closed.
+  const sideBySideOn = sideBySide !== undefined;
+  useEffect(() => {
+    if (!sideBySideOn) return;
+    setSearchOn(false);
+    setSearchText("");
+  }, [sideBySideOn]);
 
   /** The time due dates are compared with, updated each minute so they turn bold, then red, by themselves
    * (and the Properties filter's due-date rules follow along). */
@@ -564,6 +618,18 @@ export function NotesPage({
     );
     return orderNotes(matching, noteOrder);
   }, [notes, allFilters, noneFilters, properties, inLongFormTree, now, searchWords, noteOrder]);
+
+  /** Side by side: each column's notes, by its tab's own filters (the Active column's are the list's own). */
+  // The columns are a fresh object each render: what matters is which tabs they show, and those tabs' filters.
+  const columnFiltersKey = JSON.stringify(sideBySide?.columns.map((column) => [column.tab?.id ?? null, column.tab?.categories ?? []]));
+  const columnNotes = useMemo(
+    () =>
+      sideBySide?.columns.map((column, index) =>
+        index === sideBySide.active ? visibleNotes : orderNotes(notes.filter((note) => noteMatchesFilters(note, column.tab?.categories ?? [])), noteOrder),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [columnFiltersKey, sideBySide?.active, visibleNotes, notes, noteOrder],
+  );
 
   /** The filter row's ticked tags, as filters (the reset button only shows while there are some). */
   const extraFilters = useMemo(() => selectionToFilters(extraCategories, extraSelection), [extraCategories, extraSelection]);
@@ -630,7 +696,7 @@ export function NotesPage({
   ]);
 
   /** The extra pills after a note's tags: "Long Form", its parent's title, and a long-form note's child count. */
-  function specialPills(note: Note): ExtraPill[] {
+  function specialPills(note: Note, tabFilters: Tab["categories"]): ExtraPill[] {
     const pills: ExtraPill[] = [];
     if (isLongForm(note)) pills.push({ kind: "long-form", text: "Long Form" });
     // A child whose parent has gone (or isn't shared with you) shows no parent pill.
@@ -646,7 +712,8 @@ export function NotesPage({
         const text = shown === children.length ? `${children.length}` : `${shown} of ${children.length}`;
         const label = `${text} child ${children.length === 1 ? "note" : "notes"}`;
         // Tapping it ticks the note in the Long-form filter, listing it and everything under it.
-        const canTick = longFormOptions.some((option) => option.note.id === note.id) && !bulk && !ordering;
+        // Not side by side, with no filter row.
+        const canTick = !sideBySide && longFormOptions.some((option) => option.note.id === note.id) && !bulk && !ordering;
         pills.push({
           kind: "children",
           icon: faChartDiagram,
@@ -677,6 +744,22 @@ export function NotesPage({
     onDrop: (noteId, zone) => dropNoteOnTab(noteId, Number(zone.dataset.dropTab)),
   });
   const listedNotes = drag && dragList.current ? dragList.current : visibleNotes;
+  /** The one-tab list, as `noteItem` draws its notes. */
+  const oneTabList: NoteListView = {
+    listed: listedNotes,
+    tabFilters,
+    hideTagIds: filteredAloneTagIds,
+    drag,
+    dragActive: drag !== undefined,
+    grip: (noteId) => ({
+      ...gripHandlers(noteId),
+      onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
+        // What's shown stays as it is until the drop, whatever live updates arrive.
+        if (!drag) dragList.current = visibleNotes;
+        gripHandlers(noteId).onPointerDown(event);
+      },
+    }),
+  };
 
   /** Every note's id in the shared order (unordered notes after, oldest first), without `leaving`. */
   function fullOrderWithout(leaving: number): number[] {
@@ -686,18 +769,26 @@ export function NotesPage({
   }
 
   /**
-   * Saves the shared order with the note moved to `target` among the other listed notes: straight after
-   * the listed note above it (or before the first one). Notes this tab or its filters don't show keep
-   * their places, and every note is in the saved order. Shown at once; reverted if it fails.
+   * The shared order with the note moved to `target` among the other notes `listed`: straight after the
+   * listed note above it (or before the first one). Notes not listed keep their places.
    */
-  async function dropNote(noteId: number, target: number) {
-    const others = (dragList.current ?? visibleNotes).filter((note) => note.id !== noteId);
+  function orderWith(noteId: number, target: number, listed: Note[]): number[] {
+    const others = listed.filter((note) => note.id !== noteId);
     const order = fullOrderWithout(noteId);
     const above = others[target - 1];
     const below = others[0];
     const anchor = above ? order.indexOf(above.id) + 1 : below ? order.indexOf(below.id) : 0;
     const at = anchor < 0 ? order.length : anchor;
-    const next = [...order.slice(0, at), noteId, ...order.slice(at)];
+    return [...order.slice(0, at), noteId, ...order.slice(at)];
+  }
+
+  /**
+   * Saves the shared order with the note moved to `target` among the other listed notes: straight after
+   * the listed note above it (or before the first one). Notes this tab or its filters don't show keep
+   * their places, and every note is in the saved order. Shown at once; reverted if it fails.
+   */
+  async function dropNote(noteId: number, target: number, listed: Note[] = dragList.current ?? visibleNotes) {
+    const next = orderWith(noteId, target, listed);
     onNoteOrderChanged(next);
     try {
       offerUndo(await api.setNoteOrder({ noteOrder: next }));
@@ -759,11 +850,100 @@ export function NotesPage({
   }
 
   /** Edit-order mode's buttons: moves a note to the top or the bottom of the listed notes, and saves the order. */
-  function moveToEnd(noteId: number, end: "top" | "bottom") {
+  function moveToEnd(noteId: number, end: "top" | "bottom", listed: Note[]) {
     // Not a drag, so the order is worked out from the list as it is now.
     dragList.current = undefined;
-    void dropNote(noteId, end === "top" ? 0 : visibleNotes.length - 1);
+    void dropNote(noteId, end === "top" ? 0 : listed.length - 1, listed);
   }
+
+  // ---- Side by side: dragging notes within a column or into another (Specs/notes.md) ----
+
+  /** Each side-by-side column's scrolling list, by index. */
+  const columnLists = useRef<(HTMLElement | null)[]>([]);
+  /** Each column's notes as they were when a drag started: live updates don't change what's shown until the drop. */
+  const columnsAtDrag = useRef<Note[][]>(undefined);
+  /** Set while a dropped note arrives in its new column (see SideColumn's `holdScroll`); cleared once the columns have drawn it. */
+  const holdColumnScroll = useRef(false);
+  useLayoutEffect(() => {
+    holdColumnScroll.current = false;
+  });
+  /** The tab in side-by-side column `index` (undefined for "All"). */
+  const columnTab = (index: number) => sideBySide?.columns[index]?.tab;
+
+  /**
+   * Why column `to` can't take a note dragged from column `from`, if it can't: the same rules as dropping
+   * it onto a tab. Into "All", or a tab already showing it, only its place changes, so anything can go.
+   */
+  function columnRefusal(noteId: number, from: number, to: number): string | undefined {
+    const note = notes.find((n) => n.id === noteId);
+    const toTab = columnTab(to);
+    if (!note || !toTab) return undefined;
+    const move = tagsForTabMove(note, categories, toTab, columnTab(from));
+    if (!move.ok) return move.error;
+    if (move.changes.length === 0) return undefined;
+    if (note.shared) return `You can't change the tags of ${note.shared.ownerName}'s notes.`;
+    return undefined;
+  }
+
+  /**
+   * A note let go in column `to` at `target` (among its notes, the dragged one left out): within its own
+   * column it's just a new place. Into another, it also gets the tags that put it in that column's tab
+   * (and take it out of the one it came from), with no dialog, in one save with its new place.
+   */
+  async function dropIntoColumn(noteId: number, from: number, to: number, target: number) {
+    const listed = columnsAtDrag.current?.[to] ?? columnNotes?.[to] ?? [];
+    columnsAtDrag.current = undefined;
+    const note = notes.find((n) => n.id === noteId);
+    const toTab = columnTab(to);
+    const move = note && toTab && from !== to ? tagsForTabMove(note, categories, toTab, columnTab(from)) : undefined;
+    if (!note || !toTab || !move?.ok || move.changes.length === 0) {
+      dragList.current = undefined;
+      void dropNote(noteId, target, listed);
+      return;
+    }
+    const noteOrder = orderWith(noteId, target, listed);
+    // Shown at once: the new place, and the new tags (it isn't a note added, so the column doesn't jump to its bottom).
+    holdColumnScroll.current = true;
+    onNoteOrderChanged(noteOrder);
+    onNoteUpdated({ ...note, tagIds: move.tagIds });
+    setBusyNoteId(note.id);
+    try {
+      const moved = await api.moveNoteToTab(note.id, {
+        toTabId: toTab.id,
+        fromTabId: columnTab(from)?.id,
+        baseModifiedDateTime: note.lastModifiedDateTime,
+        noteOrder,
+      });
+      offerUndo(moved);
+      onNoteUpdated(moved);
+      setNotice({ text: `Moved to "${toTab.name}": ${move.changes.map((change) => describeTabMoveChange(change, categories)).join("; ")}` });
+    } catch (error) {
+      if (error instanceof ApiError && error.isUnauthorized) {
+        onSessionExpired();
+        return;
+      }
+      const reason = error instanceof ApiError && error.isNoteChanged ? NOTE_CHANGED_ELSEWHERE : error instanceof Error ? error.message : String(error);
+      setNotice({ text: `The note wasn't moved: ${reason}`, error: true });
+      // Back to the saved tags and order.
+      onNotesChanged();
+    } finally {
+      setBusyNoteId(undefined);
+    }
+  }
+
+  const { drag: columnDrag, gripHandlers: columnGripHandlers } = useColumnDrag(
+    columnLists,
+    columnRefusal,
+    (noteId, from, to, target) => void dropIntoColumn(noteId, from, to, target),
+    (reason) => {
+      columnsAtDrag.current = undefined;
+      setNotice({ text: reason, error: true });
+    },
+  );
+  // A drag that ends without a drop (Escape, let go outside the columns) leaves the columns showing what's current.
+  useEffect(() => {
+    if (!columnDrag) columnsAtDrag.current = undefined;
+  }, [columnDrag]);
 
   /** What the filters require of new notes, so they always match and stay visible. */
   const constraints = useMemo(() => constraintsFor(allFilters), [allFilters]);
@@ -791,14 +971,14 @@ export function NotesPage({
   // just leaves the list (archived, moved to the bin, or changed elsewhere), it stays where it is: the
   // browser keeps the notes in view from moving (scroll anchoring).
   useLayoutEffect(() => {
-    const key = JSON.stringify([selectedTab?.id ?? null, allFilters, noneFilters.map((none) => none.id), properties, longFormTicks, searchWords]);
+    const key = JSON.stringify([selectedTab?.id ?? null, allFilters, noneFilters.map((none) => none.id), properties, longFormTicks, searchWords, sideBySideOn]);
     const before = listShown.current;
     listShown.current = { key, length: visibleNotes.length };
     const jump = !before || before.key !== key || visibleNotes.length > before.length;
     const list = listRef.current;
     if (list && jump) list.scrollTop = scrollToTop.current ? 0 : list.scrollHeight;
     scrollToTop.current = false;
-  }, [visibleNotes.length, selectedTab?.id, allFilters, noneFilters, properties, longFormTicks, searchWords]);
+  }, [visibleNotes.length, selectedTab?.id, allFilters, noneFilters, properties, longFormTicks, searchWords, sideBySideOn]);
 
   /**
    * Puts a just-added note at the top of the tab: straight before the first note the tab lists (or at the
@@ -1302,7 +1482,9 @@ export function NotesPage({
 
   const listCheckHint = offline
     ? OFFLINE_HINT
-    : editingNote || longForm
+    : sideBySide
+      ? "Not available side by side"
+      : editingNote || longForm
       ? "Finish or cancel the edit first"
       : ordering
         ? "Finish ordering first"
@@ -1506,10 +1688,275 @@ export function NotesPage({
     return () => observer.disconnect();
   });
 
+  /** The edit-order button: in the filter row, or side by side in the header strip (for every column at once). */
+  const orderButton = (
+    <IconButton
+      icon={ordering ? faFinishOrdering : faArrowDownWideShort}
+      wide={ordering}
+      primary={ordering}
+      label={ordering ? "Finish ordering" : offline ? OFFLINE_HINT : editBlocked ? rowHint : "Edit order"}
+      savesEdit
+      disabled={!ordering && (editBlocked || offline)}
+      onClick={() => setOrdering(!ordering)}
+    />
+  );
+
+  /**
+   * One note in a list: the one-tab list, or a side-by-side column (`list` says which: its notes, its
+   * tab's filters, and the drag).
+   */
+  function noteItem(note: Note, list: NoteListView) {
+    const dragging = note.id === list.drag?.noteId;
+    const selected = bulk?.noteIds.includes(note.id) ?? false;
+    const lifetime = lifetimeOf(note);
+    // A tag's colour tints the row, shaded by its Lifetime (never Bin notes). While a coloured note is
+    // being edited it shows the edit highlight instead, whatever its Lifetime.
+    const editing = note.id === editingNote?.id;
+    const coloured = lifetime !== LIFETIME_BIN && noteHue(note, categories) !== undefined;
+    const hue = coloured && !editing ? noteHue(note, categories) : undefined;
+    const classes = [
+      dragging && "dragging",
+      editing && "editing",
+      hue !== undefined && "tinted",
+      !coloured && lifetime === LIFETIME_WAITING && "waiting",
+      !coloured && lifetime === LIFETIME_ARCHIVED && "archived",
+      lifetime === LIFETIME_BIN && "binned",
+      selected && "selected",
+      bulk && (bulk.changes.size > 0 || note.shared ? "selection-locked" : "selectable"),
+    ].filter(Boolean);
+    const busy = blocked || busyNoteId !== undefined || bulkActive;
+    // A note shared with you: its buttons follow what its owner lets you do.
+    const canEdit = !note.shared || allows(note.shared.permission, "edit");
+    const canBin = !note.shared || allows(note.shared.permission, "delete");
+    const hint = bulkActive
+      ? "Not while selecting notes"
+      : blocked
+        ? "Finish or cancel the current edit first"
+        : undefined;
+    return (
+      <li
+        key={note.id}
+        data-note-id={note.id}
+        className={classes.join(" ") || undefined}
+        style={{
+          ...(hue !== undefined && { background: noteBackground(note, hue) }),
+          ...(dragging && list.drag && { top: list.drag.top, left: list.drag.left, width: list.drag.width, height: list.drag.height }),
+        }}
+        // Multi-select: tapping anywhere on the row toggles it (the greyed buttons do nothing).
+        onClick={bulk ? () => toggleBulkNote(note.id) : undefined}
+        aria-selected={bulk ? selected : undefined}
+      >
+        {bulk && (
+          <span className="note-select" aria-hidden>
+            <FontAwesomeIcon icon={selected ? faCircleCheck : faCircle} />
+          </span>
+        )}
+        {ordering && (
+          <span
+            className="note-grip"
+            title="Drag to reorder"
+            {...list.grip(note.id)}
+          >
+            <FontAwesomeIcon icon={faGripVertical} />
+          </span>
+        )}
+        <div className="note-body">
+          {note.titleImage !== undefined ? <HandwrittenTitle image={note.titleImage} /> : <FormattedText text={note.titleText ?? ""} />}
+          <TagPills
+            tagIds={note.tagIds}
+            categories={categories}
+            extra={specialPills(note, list.tabFilters)}
+            hideTagIds={list.hideTagIds}
+            showSharing
+            // In multi-select the New pill is plain, so tapping it selects the note like the rest of the row.
+            // Offline it's plain too: resetting the New tags needs the server.
+            onNewClick={bulk || offline || !canEdit ? undefined : () => setConfirmResetNew(true)}
+            newClickDisabled={resettingNew}
+          />
+        </div>
+        {/* Right-aligned; they don't need to line up between notes. The creation date sits below. */}
+        <div className="note-side">
+        <div className="note-actions" data-saves-edit>
+          {ordering ? (
+            // Edit-order mode: instead of the usual buttons, move the note to the top or bottom of the tab.
+            <>
+              <IconButton
+                icon={faAnglesUp}
+                label="Move to top"
+                disabled={list.dragActive || list.listed[0]?.id === note.id}
+                onClick={() => moveToEnd(note.id, "top", list.listed)}
+              />
+              <IconButton
+                icon={faAnglesDown}
+                label="Move to bottom"
+                disabled={list.dragActive || list.listed.at(-1)?.id === note.id}
+                onClick={() => moveToEnd(note.id, "bottom", list.listed)}
+              />
+            </>
+          ) : canEdit ? (
+            <>
+          <IconButton
+            icon={faPen}
+            label={note.id === editingNote?.id ? "Editing this note" : (hint ?? "Edit note")}
+            disabled={busy || saving || note.id === editingNote?.id}
+            onClick={() => (isLongForm(note) ? openLongForm(note) : startEdit(note))}
+          />
+          {/* New and Active notes can be put on hold; anything else can be reinstated to Active. */}
+          {lifetime === LIFETIME_NEW || lifetime === LIFETIME_ACTIVE ? (
+            <IconButton
+              icon={faHourglass}
+              label={hint ?? "Waiting"}
+              disabled={busy}
+              onClick={() => void changeLifetime(note, "Waiting")}
+            />
+          ) : (
+            <IconButton
+              icon={faRotateLeft}
+              label={hint ?? "Reinstate"}
+              disabled={busy}
+              onClick={() => void changeLifetime(note, "Active")}
+            />
+          )}
+          {/* Anything not yet Archived or in the Bin can be archived; Archived notes can be binned. */}
+          {lifetime === LIFETIME_ARCHIVED ? (
+            canBin && (
+              <IconButton
+                icon={faTrashCan}
+                label={hint ?? "Move to bin"}
+                disabled={busy}
+                onClick={() => void changeLifetime(note, "Bin")}
+              />
+            )
+          ) : (
+            lifetime !== LIFETIME_BIN && (
+              <IconButton
+                icon={faBoxArchive}
+                label={hint ?? "Archive"}
+                disabled={busy}
+                onClick={() => void changeLifetime(note, "Archived")}
+              />
+            )
+          )}
+            </>
+          ) : (
+            // Read-only: no buttons, just a reminder whose note it is.
+            <span className="read-only-mark" title={`Shared by ${note.shared!.ownerName}, to read only`}>
+              <FontAwesomeIcon icon={faEye} />
+            </span>
+          )}
+        </div>
+        {/* The due date if the note has one, otherwise when it was created. */}
+        {(() => {
+          // A Waiting note that goes back to Active when its due date (still to come) is reached.
+          const returnsWhenDue =
+            note.dueDateTime !== undefined && note.returnWhenDue === true && lifetimeOf(note) === LIFETIME_WAITING && Date.parse(note.dueDateTime) > now;
+          const date = (
+            <time
+              className={["note-date", note.dueDateTime && dueClass(note.dueDateTime, now)].filter(Boolean).join(" ")}
+              dateTime={note.dueDateTime ?? note.createdDateTime}
+              title={`${note.dueDateTime ? "Due" : "Created"} ${new Date(note.dueDateTime ?? note.createdDateTime).toLocaleString()}${note.dueDateTime && note.noReminder ? " (no reminder)" : ""}${returnsWhenDue ? " (returns from Waiting)" : ""}`}
+            >
+              {pendingIds.has(note.id) && (
+                <FontAwesomeIcon icon={faClock} className="note-pending" title="Waiting to be saved (offline)" />
+              )}
+              {/* A due date with no reminder: a crossed-out bell before it. */}
+              {note.dueDateTime && note.noReminder && (
+                <FontAwesomeIcon icon={faBellSlash} className="note-no-reminder" title="No reminder" />
+              )}
+              {/* A Waiting note that goes back to Active when it's due. */}
+              {returnsWhenDue && (
+                <FontAwesomeIcon icon={faRotateLeft} className="note-returns" title="Returns from Waiting when due" />
+              )}
+              {note.dueDateTime ? "Due " : "Cr. "}
+              {formatNoteDate(note.dueDateTime ?? note.createdDateTime, note.dueDateTime !== undefined && note.allDay === true)}
+            </time>
+          );
+          // Tapping it sets, changes or clears the due date. Only a note's owner can; not while
+          // selecting notes or ordering them.
+          if (note.shared || bulk || ordering) return date;
+          return (
+            <button
+              type="button"
+              className="note-date-button"
+              aria-label={
+                note.dueDateTime
+                  ? `${dueTitle(dueOf(note)!, note.allDay === true)}${returnsWhenDue ? " (returns from Waiting)" : ""}: change due date`
+                  : "Set due date"
+              }
+              // Another note being edited is saved first, as with the note's other buttons.
+              data-saves-edit={editing ? undefined : true}
+              disabled={editing ? saving : busy}
+              onClick={() => (editing ? setChoosingDueDate("list") : setListDueNote(note))}
+            >
+              {date}
+            </button>
+          );
+        })()}
+        </div>
+      </li>
+    );
+  }
+
   return (
     <div className={fullTagList ? "notes-page full-tag-list" : "notes-page"}>
       {/* Always shown: even a tab that filters on every category has the search and edit-order buttons. */}
       {/* The left tab strip (if any tabs are set to "Left") beside the filter row and the list. */}
+      {sideBySide ? (
+        // Side by side: a column per tab, each with its tab dropdown, and no filter row (or left strip).
+        <div className="side-columns" style={{ gridTemplateColumns: `repeat(${sideBySide.columns.length}, minmax(0, 1fr))` }}>
+          {headerTools && createPortal(orderButton, headerTools)}
+          {sideBySide.columns.map((column, index) => {
+            const listed = (columnDrag && columnsAtDrag.current?.[index]) || (columnNotes?.[index] ?? []);
+            const filters = column.tab?.categories ?? [];
+            const list: NoteListView = {
+              listed,
+              tabFilters: filters,
+              hideTagIds: aloneTagIds(filters),
+              drag: columnDrag?.from === index ? columnDrag : undefined,
+              dragActive: columnDrag !== undefined,
+              grip: (noteId) => ({
+                ...columnGripHandlers(noteId, index),
+                onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
+                  // What's shown stays as it is until the drop, whatever live updates arrive.
+                  if (!columnDrag) columnsAtDrag.current = columnNotes;
+                  columnGripHandlers(noteId, index).onPointerDown(event);
+                },
+              }),
+            };
+            const dropHere = columnDrag !== undefined && columnDrag.over === index && columnDrag.from !== index;
+            const rows = columnRows(listed, index, columnDrag);
+            return (
+              <SideColumn
+                // By place, so a column keeps its list when its tab changes.
+                key={index}
+                index={index}
+                entry={column.entry}
+                tabEntries={sideBySide.tabEntries}
+                active={index === sideBySide.active}
+                blocked={tabsBlocked}
+                onActivate={() => sideBySide.onActivate(index)}
+                onChoose={(id) => sideBySide.onChoose(index, id)}
+                onExpand={() => sideBySide.onExpand(index)}
+                tabKey={String(column.entry.id ?? "all")}
+                length={listed.length}
+                scrollToTop={index === sideBySide.active ? scrollToTop : undefined}
+                holdScroll={holdColumnScroll}
+                empty={rows.length === 0}
+                listRef={(element) => {
+                  columnLists.current[index] = element;
+                }}
+                dropClass={dropHere ? (columnDrag.refused ? "drop-refused" : "drop-target") : undefined}
+                dropHint={dropHere ? columnDrag.refused : undefined}
+                emptyText={column.tab ? "No notes in this tab yet." : "No notes yet. Add your first one below."}
+              >
+                {rows.map((row) =>
+                  "gap" in row ? <li key="drag-gap" className="drag-gap" style={{ height: row.gap }} aria-hidden /> : noteItem(row.note, list),
+                )}
+              </SideColumn>
+            );
+          })}
+        </div>
+      ) : (
       <div className={leftTabs.length > 0 && leftTabsHidden ? "notes-body left-tabs-hidden" : "notes-body"}>
         {leftTabs.length > 0 && !leftTabsHidden && (
           <LeftTabStrip tabs={leftTabs} selectedTabId={selectedTab?.id} onSelectTab={onSelectTab} editing={tabsBlocked} />
@@ -1676,15 +2123,7 @@ export function NotesPage({
                   onClick={() => setRowCollapsed(!rowCollapsed)}
                 />
               )}
-              <IconButton
-                icon={ordering ? faFinishOrdering : faArrowDownWideShort}
-                wide={ordering}
-                primary={ordering}
-                label={ordering ? "Finish ordering" : offline ? OFFLINE_HINT : editBlocked ? rowHint : "Edit order"}
-                savesEdit
-                disabled={!ordering && (editBlocked || offline)}
-                onClick={() => setOrdering(!ordering)}
-              />
+              {orderButton}
             </div>
           </div>
 
@@ -1707,207 +2146,14 @@ export function NotesPage({
               <ul ref={columnsRef} style={{ columnCount: columnTotal }} onLoadCapture={fitColumns}>
                 {rows.map((row) => {
                   if ("gap" in row) return <li key="drag-gap" className="drag-gap" style={{ height: row.gap }} aria-hidden />;
-                  const note = row.note;
-                  const dragging = note.id === drag?.noteId;
-                  const selected = bulk?.noteIds.includes(note.id) ?? false;
-                  const lifetime = lifetimeOf(note);
-                  // A tag's colour tints the row, shaded by its Lifetime (never Bin notes). While a coloured note is
-                  // being edited it shows the edit highlight instead, whatever its Lifetime.
-                  const editing = note.id === editingNote?.id;
-                  const coloured = lifetime !== LIFETIME_BIN && noteHue(note, categories) !== undefined;
-                  const hue = coloured && !editing ? noteHue(note, categories) : undefined;
-                  const classes = [
-                    dragging && "dragging",
-                    editing && "editing",
-                    hue !== undefined && "tinted",
-                    !coloured && lifetime === LIFETIME_WAITING && "waiting",
-                    !coloured && lifetime === LIFETIME_ARCHIVED && "archived",
-                    lifetime === LIFETIME_BIN && "binned",
-                    selected && "selected",
-                    bulk && (bulk.changes.size > 0 || note.shared ? "selection-locked" : "selectable"),
-                  ].filter(Boolean);
-                  const busy = blocked || busyNoteId !== undefined || bulkActive;
-                  // A note shared with you: its buttons follow what its owner lets you do.
-                  const canEdit = !note.shared || allows(note.shared.permission, "edit");
-                  const canBin = !note.shared || allows(note.shared.permission, "delete");
-                  const hint = bulkActive
-                    ? "Not while selecting notes"
-                    : blocked
-                      ? "Finish or cancel the current edit first"
-                      : undefined;
-                  return (
-                    <li
-                      key={note.id}
-                      data-note-id={note.id}
-                      className={classes.join(" ") || undefined}
-                      style={{
-                        ...(hue !== undefined && { background: noteBackground(note, hue) }),
-                        ...(dragging && { top: drag.top, left: drag.left, width: drag.width, height: drag.height }),
-                      }}
-                      // Multi-select: tapping anywhere on the row toggles it (the greyed buttons do nothing).
-                      onClick={bulk ? () => toggleBulkNote(note.id) : undefined}
-                      aria-selected={bulk ? selected : undefined}
-                    >
-                      {bulk && (
-                        <span className="note-select" aria-hidden>
-                          <FontAwesomeIcon icon={selected ? faCircleCheck : faCircle} />
-                        </span>
-                      )}
-                      {ordering && (
-                        <span
-                          className="note-grip"
-                          title="Drag to reorder"
-                          {...gripHandlers(note.id)}
-                          onPointerDown={(event) => {
-                            // What's shown stays as it is until the drop, whatever live updates arrive.
-                            if (!drag) dragList.current = visibleNotes;
-                            gripHandlers(note.id).onPointerDown(event);
-                          }}
-                        >
-                          <FontAwesomeIcon icon={faGripVertical} />
-                        </span>
-                      )}
-                      <div className="note-body">
-                        {note.titleImage !== undefined ? <HandwrittenTitle image={note.titleImage} /> : <FormattedText text={note.titleText ?? ""} />}
-                        <TagPills
-                          tagIds={note.tagIds}
-                          categories={categories}
-                          extra={specialPills(note)}
-                          hideTagIds={filteredAloneTagIds}
-                          showSharing
-                          // In multi-select the New pill is plain, so tapping it selects the note like the rest of the row.
-                          // Offline it's plain too: resetting the New tags needs the server.
-                          onNewClick={bulk || offline || !canEdit ? undefined : () => setConfirmResetNew(true)}
-                          newClickDisabled={resettingNew}
-                        />
-                      </div>
-                      {/* Right-aligned; they don't need to line up between notes. The creation date sits below. */}
-                      <div className="note-side">
-                      <div className="note-actions" data-saves-edit>
-                        {ordering ? (
-                          // Edit-order mode: instead of the usual buttons, move the note to the top or bottom of the tab.
-                          <>
-                            <IconButton
-                              icon={faAnglesUp}
-                              label="Move to top"
-                              disabled={drag !== undefined || listedNotes[0]?.id === note.id}
-                              onClick={() => moveToEnd(note.id, "top")}
-                            />
-                            <IconButton
-                              icon={faAnglesDown}
-                              label="Move to bottom"
-                              disabled={drag !== undefined || listedNotes.at(-1)?.id === note.id}
-                              onClick={() => moveToEnd(note.id, "bottom")}
-                            />
-                          </>
-                        ) : canEdit ? (
-                          <>
-                        <IconButton
-                          icon={faPen}
-                          label={note.id === editingNote?.id ? "Editing this note" : (hint ?? "Edit note")}
-                          disabled={busy || saving || note.id === editingNote?.id}
-                          onClick={() => (isLongForm(note) ? openLongForm(note) : startEdit(note))}
-                        />
-                        {/* New and Active notes can be put on hold; anything else can be reinstated to Active. */}
-                        {lifetime === LIFETIME_NEW || lifetime === LIFETIME_ACTIVE ? (
-                          <IconButton
-                            icon={faHourglass}
-                            label={hint ?? "Waiting"}
-                            disabled={busy}
-                            onClick={() => void changeLifetime(note, "Waiting")}
-                          />
-                        ) : (
-                          <IconButton
-                            icon={faRotateLeft}
-                            label={hint ?? "Reinstate"}
-                            disabled={busy}
-                            onClick={() => void changeLifetime(note, "Active")}
-                          />
-                        )}
-                        {/* Anything not yet Archived or in the Bin can be archived; Archived notes can be binned. */}
-                        {lifetime === LIFETIME_ARCHIVED ? (
-                          canBin && (
-                            <IconButton
-                              icon={faTrashCan}
-                              label={hint ?? "Move to bin"}
-                              disabled={busy}
-                              onClick={() => void changeLifetime(note, "Bin")}
-                            />
-                          )
-                        ) : (
-                          lifetime !== LIFETIME_BIN && (
-                            <IconButton
-                              icon={faBoxArchive}
-                              label={hint ?? "Archive"}
-                              disabled={busy}
-                              onClick={() => void changeLifetime(note, "Archived")}
-                            />
-                          )
-                        )}
-                          </>
-                        ) : (
-                          // Read-only: no buttons, just a reminder whose note it is.
-                          <span className="read-only-mark" title={`Shared by ${note.shared!.ownerName}, to read only`}>
-                            <FontAwesomeIcon icon={faEye} />
-                          </span>
-                        )}
-                      </div>
-                      {/* The due date if the note has one, otherwise when it was created. */}
-                      {(() => {
-                        // A Waiting note that goes back to Active when its due date (still to come) is reached.
-                        const returnsWhenDue =
-                          note.dueDateTime !== undefined && note.returnWhenDue === true && lifetimeOf(note) === LIFETIME_WAITING && Date.parse(note.dueDateTime) > now;
-                        const date = (
-                          <time
-                            className={["note-date", note.dueDateTime && dueClass(note.dueDateTime, now)].filter(Boolean).join(" ")}
-                            dateTime={note.dueDateTime ?? note.createdDateTime}
-                            title={`${note.dueDateTime ? "Due" : "Created"} ${new Date(note.dueDateTime ?? note.createdDateTime).toLocaleString()}${note.dueDateTime && note.noReminder ? " (no reminder)" : ""}${returnsWhenDue ? " (returns from Waiting)" : ""}`}
-                          >
-                            {pendingIds.has(note.id) && (
-                              <FontAwesomeIcon icon={faClock} className="note-pending" title="Waiting to be saved (offline)" />
-                            )}
-                            {/* A due date with no reminder: a crossed-out bell before it. */}
-                            {note.dueDateTime && note.noReminder && (
-                              <FontAwesomeIcon icon={faBellSlash} className="note-no-reminder" title="No reminder" />
-                            )}
-                            {/* A Waiting note that goes back to Active when it's due. */}
-                            {returnsWhenDue && (
-                              <FontAwesomeIcon icon={faRotateLeft} className="note-returns" title="Returns from Waiting when due" />
-                            )}
-                            {note.dueDateTime ? "Due " : "Cr. "}
-                            {formatNoteDate(note.dueDateTime ?? note.createdDateTime, note.dueDateTime !== undefined && note.allDay === true)}
-                          </time>
-                        );
-                        // Tapping it sets, changes or clears the due date. Only a note's owner can; not while
-                        // selecting notes or ordering them.
-                        if (note.shared || bulk || ordering) return date;
-                        return (
-                          <button
-                            type="button"
-                            className="note-date-button"
-                            aria-label={
-                              note.dueDateTime
-                                ? `${dueTitle(dueOf(note)!, note.allDay === true)}${returnsWhenDue ? " (returns from Waiting)" : ""}: change due date`
-                                : "Set due date"
-                            }
-                            // Another note being edited is saved first, as with the note's other buttons.
-                            data-saves-edit={editing ? undefined : true}
-                            disabled={editing ? saving : busy}
-                            onClick={() => (editing ? setChoosingDueDate("list") : setListDueNote(note))}
-                          >
-                            {date}
-                          </button>
-                        );
-                      })()}
-                      </div>
-                    </li>
-                  );
+                  return noteItem(row.note, oneTabList);
                 })}
               </ul>
             )}
           </div>
         </div>
       </div>
+      )}
 
       {tabMove && (
         <TabMoveDialog

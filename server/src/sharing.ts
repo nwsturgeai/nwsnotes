@@ -496,7 +496,7 @@ export class Sharing {
   async moveToTab(user: User, id: number, raw: unknown): Promise<Note> {
     const resolved = await this.resolve(user.id, id);
     if (resolved.kind === "shared") throw new RequestError(400, `You can't change the tags of ${resolved.owner.displayName}'s notes.`);
-    return resolved.store.moveToTab(id, raw);
+    return resolved.store.moveToTab(id, raw, await this.sharedNoteIds(user.id));
   }
 
   /** Multi-select: only the user's own notes' tags can be changed. */

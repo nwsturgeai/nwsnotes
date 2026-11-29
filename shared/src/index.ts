@@ -415,6 +415,11 @@ export interface TabMoveRequest {
   fromTabId?: number;
   /** The note's lastModifiedDateTime when it was dropped: refused if it has changed since. */
   baseModifiedDateTime?: string;
+  /**
+   * Side by side, a note dragged into another column also gets a new place: the whole new shared order
+   * (as `PUT /api/notes/order` takes it), saved in the same change as the tags.
+   */
+  noteOrder?: number[];
 }
 
 /** One category's tags before and after a move to a tab (only categories that change). */

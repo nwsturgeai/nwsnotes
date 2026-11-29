@@ -1,0 +1,300 @@
+import type { Locator, Page } from "@playwright/test";
+import { expect, filterRow, openNotes, pills, selectTab, test } from "./fixtures";
+
+/*
+ * Side-by-side tabs (Specs/tabs.md, "Side-by-side tabs"): on a wide window, a column per tab.
+ * The seed has "All", "Work", "Home" and "On hold".
+ */
+
+const ALL = ["Plan the team meeting", "Buy milk", "Read the quarterly report", "Old invoice", "", "Holiday plans", "Book flights", "Garden ideas"];
+const WORK = ["Plan the team meeting", "Read the quarterly report", "Old invoice"];
+const HOME = ["Buy milk", "", "Holiday plans", "Book flights", "Garden ideas"];
+const ON_HOLD = ["Read the quarterly report"];
+
+/** The side-by-side column at `index` (from 0). */
+function column(page: Page, index: number): Locator {
+  return page.getByRole("region", { name: new RegExp(`^Column ${index + 1}: `) });
+}
+
+/** A column's tab dropdown button. */
+function columnTab(page: Page, index: number): Locator {
+  return column(page, index).getByRole("button", { name: /^Tab: / });
+}
+
+/** The titles a column lists, top to bottom (handwritten notes are ""). */
+async function columnTitles(page: Page, index: number): Promise<string[]> {
+  return column(page, index)
+    .locator("li[data-note-id] .note-body")
+    .evaluateAll((bodies) =>
+      bodies.map((body) => {
+        // The title is everything in the note's body apart from its pills.
+        const copy = body.cloneNode(true) as Element;
+        copy.querySelectorAll("ul").forEach((list) => list.remove());
+        return (copy.textContent ?? "").trim();
+      }),
+    );
+}
+
+async function expectColumn(page: Page, index: number, tab: string, titles: string[]) {
+  await expect(columnTab(page, index)).toHaveAccessibleName(`Tab: ${tab}`);
+  await expect.poll(() => columnTitles(page, index)).toEqual(titles);
+}
+
+/** Turns side-by-side mode on from the tabs "…" menu. */
+async function turnOn(page: Page) {
+  await page.getByRole("tablist", { name: "Tabs", exact: true }).locator(".tab-more-button").click();
+  await page.getByRole("menuitem", { name: "Side by side" }).click();
+  await expect(column(page, 0)).toBeVisible();
+}
+
+/** Chooses a tab in a column's dropdown. */
+async function chooseColumnTab(page: Page, index: number, tab: string) {
+  await columnTab(page, index).click();
+  await page.getByRole("menu", { name: "Tabs" }).getByRole("menuitemradio", { name: tab, exact: true }).click();
+}
+
+const isActive = (page: Page, index: number) => expect(column(page, index)).toHaveClass(/\bactive\b/);
+
+test.beforeEach(async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openNotes(page);
+});
+
+test("the … button is always shown, and its menu ends with Side by side", async ({ page }) => {
+  // Every tab fits, so the menu holds only "Side by side".
+  const more = page.getByRole("button", { name: "More tab options" });
+  await expect(more).toBeVisible();
+  await more.click();
+  const menu = page.getByRole("menu", { name: "More tab options" });
+  await expect(menu.getByRole("menuitem")).toHaveText(["Side by side"]);
+});
+
+test("Side by side shows a column per tab, with no tab strip and no filter row", async ({ page }) => {
+  await turnOn(page);
+  await expect(page.getByRole("tablist", { name: "Tabs", exact: true })).toHaveCount(0);
+  await expect(filterRow(page)).toHaveCount(0);
+  // 1280px holds four 300px columns: every tab, "All" first.
+  await expectColumn(page, 0, "All", ALL);
+  await expectColumn(page, 1, "Work", WORK);
+  await expectColumn(page, 2, "Home", HOME);
+  await expectColumn(page, 3, "On hold", ON_HOLD);
+  // The tab that was selected ("All") is the Active column; the others' pills are as on their tabs.
+  await isActive(page, 0);
+  await expect(pills(column(page, 1).locator("li[data-note-id]").filter({ hasText: "Read the quarterly report" }))).toHaveText(["Reading"]);
+  // On a narrower window, fewer columns.
+  await page.setViewportSize({ width: 900, height: 800 });
+  await expect(page.locator(".side-column")).toHaveCount(3);
+});
+
+test("the selected tab stays selected, in the Active column, and the filter row's choices come back afterwards", async ({ page }) => {
+  await selectTab(page, "Home");
+  await filterRow(page).getByRole("button", { name: /^Topic: / }).click();
+  await filterRow(page).getByRole("group", { name: "Topic", exact: true }).getByRole("checkbox", { name: /^Ideas\b/ }).check();
+  await page.keyboard.press("Escape");
+  await turnOn(page);
+  // The first time, the columns show every tab in order: "Home"'s column is Active, and isn't filtered.
+  await expectColumn(page, 0, "All", ALL);
+  await expectColumn(page, 2, "Home", HOME);
+  await isActive(page, 2);
+
+  await column(page, 2).getByRole("button", { name: "Show only this tab" }).click();
+  await expect(page.getByRole("tab", { name: "Home", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(filterRow(page)).toHaveClass(/\bfiltered\b/);
+});
+
+test("clicking a column's header makes it Active, and new notes go to its tab", async ({ page }) => {
+  await turnOn(page);
+  await column(page, 2).locator(".side-column-header").click();
+  await isActive(page, 2);
+  await expect(column(page, 0)).not.toHaveClass(/\bactive\b/);
+  // The address has the Active column's tab, in place (Back doesn't go to the column before).
+  await expect(page).toHaveURL(/\/\?tab=\d+$/);
+
+  await page.getByRole("textbox", { name: "New note" }).fill("Paint the fence");
+  await page.keyboard.press("Enter");
+  await expectColumn(page, 2, "Home", [...HOME, "Paint the fence"]);
+  await expectColumn(page, 0, "All", [...ALL, "Paint the fence"]);
+  await expectColumn(page, 1, "Work", WORK);
+});
+
+test("a column's dropdown changes its tab, and a tab shown in another column swaps with it", async ({ page }) => {
+  await turnOn(page);
+  await chooseColumnTab(page, 3, "Work");
+  // "Work" was in column 2, so the two swap; the column it was chosen in becomes Active.
+  await expectColumn(page, 3, "Work", WORK);
+  await expectColumn(page, 1, "On hold", ON_HOLD);
+  await isActive(page, 3);
+});
+
+test("the columns and the Active column are remembered on this device", async ({ page }) => {
+  await turnOn(page);
+  await chooseColumnTab(page, 0, "Home");
+  await column(page, 1).locator(".side-column-header").click();
+  await openNotes(page, "/");
+  // Opening the page selects the remembered Active column's tab.
+  await expectColumn(page, 0, "Home", HOME);
+  await expectColumn(page, 1, "Work", WORK);
+  await expectColumn(page, 2, "All", ALL);
+  await isActive(page, 1);
+  await expect(page).toHaveURL(/\/\?tab=\d+$/);
+});
+
+test("Show only this tab goes back to one tab, with that column's tab selected", async ({ page }) => {
+  await turnOn(page);
+  await column(page, 1).getByRole("button", { name: "Show only this tab" }).click();
+  await expect(page.locator(".side-column")).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Work", exact: true })).toHaveAttribute("aria-selected", "true");
+  // It stays off after a reload.
+  await page.reload();
+  await expect(page.getByRole("tab", { name: "Work", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".side-column")).toHaveCount(0);
+});
+
+test("on a window too narrow for two columns, one tab shows, and the columns come back when it widens", async ({ page }) => {
+  await turnOn(page);
+  await column(page, 1).locator(".side-column-header").click();
+  await page.setViewportSize({ width: 500, height: 800 });
+  await expect(page.locator(".side-column")).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Work", exact: true })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tablist", { name: "Tabs", exact: true }).locator(".tab-more-button").click();
+  const item = page.getByRole("menuitem", { name: "Side by side" });
+  await expect(item).toBeDisabled();
+  await expect(item).toHaveAttribute("title", "Needs a wider window");
+  await page.keyboard.press("Escape");
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expectColumn(page, 1, "Work", WORK);
+  await isActive(page, 1);
+});
+
+test("multi-select isn't available side by side", async ({ page }) => {
+  await turnOn(page);
+  await page.getByRole("button", { name: "Show all tags" }).click();
+  const listCheck = page.getByRole("button", { name: "Select notes to change their tags" });
+  await expect(listCheck).toBeDisabled();
+  await expect(listCheck).toHaveAttribute("title", "Not available side by side");
+});
+
+test("the column headers can't be used while a note being edited has no title", async ({ page }) => {
+  await turnOn(page);
+  await column(page, 0).locator("li[data-note-id]").filter({ hasText: "Buy milk" }).getByRole("button", { name: "Edit note" }).first().click();
+  await page.getByRole("textbox", { name: "Note title" }).fill("");
+  await expect(columnTab(page, 1)).toBeDisabled();
+  await column(page, 1).locator(".side-column-header").dispatchEvent("click");
+  await isActive(page, 0);
+});
+
+// ---- Ordering and dragging between columns (Specs/notes.md) ----
+
+/** A note in a column. */
+const columnNote = (page: Page, index: number, title: string) => column(page, index).locator("li[data-note-id]").filter({ hasText: title });
+
+/** Picks a note up by its grip and moves the pointer to (x, y), still held. */
+async function pickUpAndMove(page: Page, note: Locator, x: number, y: number) {
+  const grip = note.getByTitle("Drag to reorder");
+  const from = (await grip.boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x, y, { steps: 10 });
+}
+
+/** Drags a note to just below `below` (another note, in any column) and lets go. */
+async function dragBelow(page: Page, note: Locator, below: Locator) {
+  const box = (await below.boundingBox())!;
+  await pickUpAndMove(page, note, box.x + box.width / 2, box.y + box.height - 4);
+  await page.mouse.up();
+}
+
+const undoButton = (page: Page) => page.getByRole("banner").locator(".undo-button");
+
+async function turnOnOrdering(page: Page) {
+  await turnOn(page);
+  // Side by side, the edit-order button is in the header strip, and turns on every column's grips.
+  await page.getByRole("banner").getByRole("button", { name: "Edit order" }).click();
+  for (const index of [0, 1, 2, 3]) await expect(column(page, index).getByTitle("Drag to reorder").first()).toBeVisible();
+}
+
+test("Edit order in the header strip turns on every column's grips; a note dragged within its column moves there", async ({ page }) => {
+  await turnOnOrdering(page);
+  await dragBelow(page, columnNote(page, 2, "Garden ideas"), columnNote(page, 2, "Buy milk"));
+  await expectColumn(page, 2, "Home", ["Buy milk", "Garden ideas", "", "Holiday plans", "Book flights"]);
+  // One shared order: "All" follows.
+  await expectColumn(page, 0, "All", ["Plan the team meeting", "Buy milk", "Garden ideas", "Read the quarterly report", "Old invoice", "", "Holiday plans", "Book flights"]);
+});
+
+test("a note dragged into another column gets its tags and its place in one save, with no dialog, and one Undo", async ({ page }) => {
+  await turnOnOrdering(page);
+  const saved = page.waitForResponse((response) => /\/api\/notes\/\d+\/tab-move$/.test(response.url()));
+  const note = columnNote(page, 1, "Old invoice");
+  const below = (await columnNote(page, 2, "Buy milk").boundingBox())!;
+  await pickUpAndMove(page, note, below.x + below.width / 2, below.y + below.height - 4);
+  // The column under the pointer is highlighted, with a gap.
+  await expect(column(page, 2)).toHaveClass(/\bdrop-target\b/);
+  await expect(column(page, 2).locator(".drag-gap")).toHaveCount(1);
+  await page.mouse.up();
+  expect((await saved).ok()).toBe(true);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: 'Moved to "Home"' })).toHaveText('Moved to "Home": Area: Work → Home');
+
+  await expectColumn(page, 1, "Work", ["Plan the team meeting", "Read the quarterly report"]);
+  await expectColumn(page, 2, "Home", ["Buy milk", "Old invoice", "", "Holiday plans", "Book flights", "Garden ideas"]);
+  await expectColumn(page, 0, "All", ["Plan the team meeting", "Buy milk", "Old invoice", "Read the quarterly report", "", "Holiday plans", "Book flights", "Garden ideas"]);
+  // Saved: the same after a reload.
+  await page.reload();
+  await expectColumn(page, 2, "Home", ["Buy milk", "Old invoice", "", "Holiday plans", "Book flights", "Garden ideas"]);
+
+  // One Undo takes back both the tags and the place.
+  await expect(undoButton(page)).toHaveAccessibleName('Undo: Moved "Old invoice" to tab "Home"');
+  await undoButton(page).click();
+  await expectColumn(page, 1, "Work", WORK);
+  await expectColumn(page, 0, "All", ALL);
+});
+
+test("into All, or a tab already showing the note, only its place changes", async ({ page }) => {
+  await turnOnOrdering(page);
+  const tabMoves: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/tab-move")) tabMoves.push(request.url());
+  });
+  const order = page.waitForResponse((response) => response.url().endsWith("/api/notes/order") && response.ok());
+  await dragBelow(page, columnNote(page, 1, "Plan the team meeting"), columnNote(page, 0, "Garden ideas"));
+  await order;
+  await expectColumn(page, 0, "All", [...ALL.filter((title) => title !== "Plan the team meeting"), "Plan the team meeting"]);
+  await expectColumn(page, 1, "Work", ["Read the quarterly report", "Old invoice", "Plan the team meeting"]);
+  expect(tabMoves).toEqual([]);
+});
+
+test("a column that can't take the note is outlined in grey, and letting go there changes nothing", async ({ page }) => {
+  // A tab of New notes only: notes can't be made New.
+  expect((await page.request.post("/api/tabs", { data: { name: "Fresh", categories: [{ categoryId: -1, tagIds: [-1] }] } })).ok()).toBe(true);
+  await page.reload();
+  await turnOnOrdering(page);
+  await chooseColumnTab(page, 3, "Fresh");
+  await expectColumn(page, 3, "Fresh", ["Buy milk"]);
+
+  const below = (await columnNote(page, 3, "Buy milk").boundingBox())!;
+  await pickUpAndMove(page, columnNote(page, 1, "Old invoice"), below.x + below.width / 2, below.y + below.height + 20);
+  await expect(column(page, 3)).toHaveClass(/\bdrop-refused\b/);
+  await expect(column(page, 3)).toHaveAttribute("title", 'Notes can\'t be made New, so they can\'t be moved to "Fresh".');
+  await expect(column(page, 3).locator(".drag-gap")).toHaveCount(0);
+  await page.mouse.up();
+  await expect(page.getByRole("status").filter({ hasText: "can't be made New" })).toBeVisible();
+  await expectColumn(page, 1, "Work", WORK);
+  await expectColumn(page, 3, "Fresh", ["Buy milk"]);
+});
+
+test("Escape, or letting go on a column header, cancels the drag", async ({ page }) => {
+  await turnOnOrdering(page);
+  const header = (await column(page, 2).locator(".side-column-header").boundingBox())!;
+  await pickUpAndMove(page, columnNote(page, 1, "Old invoice"), header.x + header.width / 2, header.y + header.height / 2);
+  await page.mouse.up();
+  await expectColumn(page, 1, "Work", WORK);
+  await expectColumn(page, 2, "Home", HOME);
+
+  const below = (await columnNote(page, 2, "Buy milk").boundingBox())!;
+  await pickUpAndMove(page, columnNote(page, 1, "Old invoice"), below.x + below.width / 2, below.y + below.height - 4);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expectColumn(page, 1, "Work", WORK);
+  await expectColumn(page, 2, "Home", HOME);
+});

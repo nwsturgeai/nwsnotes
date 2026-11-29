@@ -10,7 +10,7 @@ import { useCallback, useEffect, useState } from "react";
 /** Sent on the window when a device setting changes: its key and new stored value. */
 const SETTING_CHANGED = "nwsnotes-setting-changed";
 
-function useDeviceSetting<T>(key: string, read: (stored: string | null) => T, write: (value: T) => string): [T, (value: T) => void] {
+export function useDeviceSetting<T>(key: string, read: (stored: string | null) => T, write: (value: T) => string): [T, (value: T) => void] {
   const [value, setValue] = useState<T>(() => {
     try {
       return read(window.localStorage.getItem(key));
