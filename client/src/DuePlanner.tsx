@@ -149,11 +149,11 @@ export function DuePlanner({ chosen, onPick }: Props) {
 
 const timeText = (date: Date) => `${two(date.getHours())}:${two(date.getMinutes())}`;
 
-/** A line across a column at a time, with a label on it (under the line near the top, so it isn't cut off). */
+/** A line across a column at a time, with a label centred on it. */
 function Marker({ className, fraction, label }: { className: string; fraction: number; label: string }) {
   return (
     <div className={`due-planner-marker ${className}`} style={{ top: percent(fraction) }}>
-      <span className={fraction < 0.08 ? "below" : undefined}>{label}</span>
+      <span>{label}</span>
     </div>
   );
 }
