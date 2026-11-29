@@ -1058,12 +1058,14 @@ body:has(.note-list li.dragging) {
   padding: 0.5rem 0;
 }
 
-/* The Picker tab: the date box, then the time box under it. */
+/* The Picker tab: the date box, then the time box well below it, both in the middle of the tab. */
 .due-date-fields {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 0.5rem;
+  align-items: center;
+  justify-content: center;
+  gap: 3rem;
+  min-height: 100%;
 }
 
 /* The due date's options ("Remind me?" and returning from Waiting), between the tabs and the buttons. */
