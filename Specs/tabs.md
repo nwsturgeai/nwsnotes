@@ -183,3 +183,45 @@ If any text is typed into the search box, the list of notes shown in the main ar
 - **While a note is being edited,** Left tabs are greyed out and can't be switched to, like Top tabs.
 - **The long-form editor** covers the left strip too, as it covers the filter row and the note list.
 - **Tests:** a new `left-tabs.spec.ts`: setting a tab (and "All") to Left moves it into the left strip, in order; switching tabs from the left strip; long names are cut short on one line; the filter row starts beside the strip; with no Left tabs there's no strip; the chevron button hides and shows the strip; going back in the History undoes a placement change.
+
+## Side-by-side tabs
+
+On a wide window, several tabs can be shown at once, side by side, each in its own column.
+
+Once there are at least two tabs besides "All", the tabs "…" button is always shown, even when every tab fits. At the end of its menu there's a new item, "Side by side", which turns the mode on. With fewer tabs the mode isn't offered, and the "…" button only shows when some tabs don't fit.
+
+In side-by-side mode the tabs are not shown along the top or down the left. Instead the note list is split into columns, sized like the "Narrow" Columns setting. Each column has a header at its top with a dropdown listing the tabs; the column shows the notes of the tab chosen there. The same tab can't be shown in two columns.
+
+One column is the Active column: the one whose header was clicked last. Its header is highlighted. New notes are added to the Active column's tab, with that tab's locked and required tags, as when it's the selected tab.
+
+Each column header has an expand icon. Clicking it leaves side-by-side mode, showing that column's tab on its own as usual.
+
+In side-by-side mode there's no filter row and no search, and multi-select isn't available. The mode, and which tab is in each column, is remembered on this device.
+
+### Agreed technical decisions
+- **When it's available:** when at least two columns of 300px fit across the app: the app is at most 1280px wide, so on a window at least 600px wide. The count is worked out from the window's width (the app's own width, at most 1280px) whenever it changes.
+- **Only with at least two tabs besides "All":** with fewer, side-by-side mode isn't offered at all: there's no "Side by side" in the "…" menu, and the "…" button only shows when some tabs don't fit, as before. If tabs are deleted while the mode is on, the page goes back to one tab (and comes back to the columns if tabs are added again).
+- **The "…" button** (when side by side is offered) is always shown at the end of the top tab strip, even when every tab fits (so a little less room is left for the tabs). With tabs that don't fit, it's labelled as before ("3 more tabs"); otherwise "More tab options". Its menu lists the tabs that don't fit, as before, then a line, then "Side by side".
+  - "Side by side" is greyed out on a window too narrow for two columns, with the hint "Needs a wider window", and while a note is being edited (the whole "…" button is then greyed out, as before).
+- **Turning it on:** "Side by side" turns the mode on. The selected tab stays selected, and is in the Active column (see "The Active column" below).
+- **How many columns:** as many 300px columns as fit (`floor(width / 300)`: 2 to 4), but no more than there are tabs ("All" included). They share the width equally, with the same 1px line between them as the Columns setting's, and each lists its notes in a single column, whatever the Columns setting.
+- **Which tab is in each column:** remembered on this device (`nwsnotes.sideBySide`: whether the mode is on, the tab in each column, and which column is Active). When the mode is turned on for the first time, the columns show "All" and then the tabs in their usual order. Columns whose tab is deleted, and columns beyond those remembered (a wider window), are given the first tabs not already shown, in the usual order. A column whose remembered tab is shown in an earlier column is given another tab the same way.
+- **Column header:** 40px tall, the height of the header, joined to its column like a tab to its list.
+  - On the left, the tab dropdown: a button with the tab's name (and its count, with Tab counts on, as in the tab strip; long names are cut short with "…") and `fa-chevron-down`. It opens a list like the tag dropdowns, of every tab in the usual order ("All" first), the column's own ticked. Choosing a tab shows it in this column. A tab already in another column swaps the two columns' tabs. The list closes on a click elsewhere, Escape, or a resize.
+  - On the right, the expand button (`fa-up-right-and-down-left-from-center`, "Show only this tab", 24px like the note buttons).
+  - **Active column:** its header looks like the selected tab: white, joined to the notes below, the name in bold, with a 3px accent-coloured bar across its top. The other columns' headers have the header strip's background.
+  - Clicking anywhere on a header (its dropdown or expand button included) makes that column the Active one.
+  - While a note is being edited, the headers can't be used: they're greyed out with the hint "Finish or cancel the edit first", like the tabs. As with the tabs, using one first saves an edit that has a title.
+- **The Active column** is the selected tab, as the address has it (`/?tab=3`), so everything that follows the selected tab follows it: new notes' locked and required tags, the long-form editor's "match the tab", and adding a note at the top. Clicking another column's header changes the address in place (it isn't a new History entry).
+  - When the selected tab changes by other means (Back or Forward, or the selected tab being deleted so "All" is selected): if a column shows the new tab, that column becomes Active; otherwise the new tab is put in the Active column.
+  - **When the page opens** in side-by-side mode: if the address names a tab (`/?tab=3`) that's in a column, that column is Active. Otherwise (no tab in the address, or one not in a column) the remembered Active column's tab is selected, and the address is updated to match, in place.
+- **Expand ("Show only this tab"):** turns the mode off and selects that column's tab. The columns are still remembered for the next time.
+- **Header strip:** the top tab strip (and its "…" button) and the left strip, with its hide button, aren't shown. The Undo button, the icons and the Settings cog stay where they are. The edit-order button moves to the header strip, just left of the icons (see [notes.md](notes.md)).
+- **No filter row or search:** each column lists every note its tab's own filters match. The filter row's remembered choices (and Properties and Long-form ticks) are kept, and apply again in one-tab mode. A search open when the mode is turned on is closed.
+- **Multi-select** isn't available: the list-check button is greyed out with the hint "Not available side by side".
+- **Scrolling:** each column scrolls on its own. Each jumps to its bottom (the newest notes) when the page opens, when its tab changes, and when a note is added to it (or to its top, for a note added at the top). It stays where it is when a note leaves it.
+- **The same note in several columns:** each shows it. Everything done to it (editing, Lifetime buttons, due date) changes every copy. While it's being edited, every copy has the edit highlight.
+- **A narrow window:** if the window becomes too narrow for two columns, the page shows one tab as usual, the Active column's (the mode isn't turned off, so the "…" menu's "Side by side" is greyed out until the window is wide enough again, and the columns then come back). Everything works as in one-tab mode meanwhile, multi-select included. If the window widens while multi-select is on, the columns wait until it ends.
+- **Tab counts and sharing icons** show in the column dropdowns and their lists as in the tab strip.
+- **The long-form editor** covers the columns, as it covers the note list.
+- **Tests:** a new `side-by-side.spec.ts`.

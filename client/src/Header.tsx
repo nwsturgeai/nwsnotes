@@ -31,6 +31,19 @@ interface Props {
    * blocked. With a title, using them saves the note first (see NotesPage's `data-saves-edit`).
    */
   editing: boolean;
+  /** Side-by-side tabs are showing: no tab strip (the notes page's columns each have a tab dropdown instead). */
+  sideBySide: boolean;
+  /** Why side-by-side tabs can't be turned on just now (a narrow window, or no tabs besides "All"), if they can't: "Side by side" is greyed out with it as its hint. */
+  sideBySideHint: string | undefined;
+  /**
+   * Whether "Side by side" is offered at all (at least two tabs besides "All"). If it is, the "…" button
+   * is always shown, to hold it; if not, only when some tabs don't fit.
+   */
+  sideBySideOffered: boolean;
+  /** The "…" menu's "Side by side": turns the mode on. */
+  onSideBySide: () => void;
+  /** Where the notes page puts its edit-order button while side by side (just left of the icons). */
+  toolsRef?: (element: HTMLElement | null) => void;
   onNavigate: (page: Page) => void;
   /** Set when a background reload of the notes failed. */
   refreshError?: string;
@@ -51,7 +64,7 @@ interface Props {
 }
 
 /** Why the tabs and the cog can't be used while a note is being edited. */
-const BLOCKED_HINT = "Finish or cancel the edit first";
+export const BLOCKED_HINT = "Finish or cancel the edit first";
 export const OFFLINE_HINT = "Not available offline";
 
 /** The strip across the top of the app, plus notices when the notes couldn't be reloaded or a new version is ready. */
@@ -66,6 +79,11 @@ export function Header({
   selectedTabId,
   onSelectTab,
   editing,
+  sideBySide,
+  sideBySideHint,
+  sideBySideOffered,
+  onSideBySide,
+  toolsRef,
   notesPage,
   onNavigate,
   refreshError,
@@ -98,11 +116,21 @@ export function Header({
 
   return (
     <>
-      <header className={page.name === "notes" ? (leftStrip && !leftTabsHidden ? "app-header notes-header with-left-tabs" : "app-header notes-header") : "app-header"}>
+      <header
+        className={
+          page.name === "notes"
+            ? sideBySide
+              ? "app-header notes-header side-by-side"
+              : leftStrip && !leftTabsHidden
+                ? "app-header notes-header with-left-tabs"
+                : "app-header notes-header"
+            : "app-header"
+        }
+      >
         {/* The top-left corner, above the left strip when there is one: the Undo button, only on the
             notes page and not offline (see Specs/undo.md). Kept when empty, so the tabs don't move. */}
         {page.name === "notes" && <div className="header-corner">{!offline && undo.button}</div>}
-        {page.name === "notes" && (
+        {page.name === "notes" && !sideBySide && (
           <TabStrip
             tabs={tabs}
             categories={categories}
@@ -111,8 +139,13 @@ export function Header({
             selectedTabId={selectedTabId}
             onSelectTab={onSelectTab}
             editing={editing}
+            sideBySideHint={sideBySideHint}
+            sideBySideOffered={sideBySideOffered}
+            onSideBySide={onSideBySide}
           />
         )}
+        {/* Side by side, the space the tabs would take, with the notes page's edit-order button at its right. */}
+        {page.name === "notes" && sideBySide && <div className="header-tools" ref={toolsRef} />}
         {back && (
           <a href={pathFor(back.page)} className="header-link" onClick={(event) => go(event, back.page)}>
             {back.label}
@@ -194,7 +227,7 @@ const MORE_BUTTON_PX = 36;
 export type TabEntry = { id: number | undefined; name: string; count?: number; sharedOut?: SharePermission };
 
 /** A tab's name and, with tab counts on, its count: only the name is cut short, so the count always shows. */
-function TabLabel({ tab }: { tab: TabEntry }) {
+export function TabLabel({ tab }: { tab: TabEntry }) {
   return (
     <>
       <span className="tab-name-text">{tab.name}</span>
@@ -205,7 +238,7 @@ function TabLabel({ tab }: { tab: TabEntry }) {
 }
 
 /** A tab's name with its count, e.g. "All (153)", for menus. */
-function tabText(tab: TabEntry): string {
+export function tabText(tab: TabEntry): string {
   return tab.count === undefined ? tab.name : `${tab.name} (${tab.count})`;
 }
 
@@ -284,8 +317,9 @@ function tabKey(tab: TabEntry): string {
 }
 
 /**
- * Which tabs fit in `width`, each at its own width (`widths`, as measured). If they don't all fit, the
- * first ones that fit (leaving room for the "…" button) are shown and the rest are listed in its menu,
+ * Which tabs fit in `width`, each at its own width (`widths`, as measured). `moreShown`: the "…" button
+ * is always shown, and `width` already leaves room for it. If they don't all fit, the first ones that fit
+ * (leaving room for the "…" button) are shown and the rest are listed in its menu,
  * in their usual order. The selected tab is always shown: if it would be hidden, it takes the place of
  * as many of the last shown tabs as it needs.
  */
@@ -294,11 +328,12 @@ function splitTabs(
   selectedId: number | undefined,
   width: number,
   widths: Map<string, number>,
+  moreShown: boolean,
 ): { shown: TabEntry[]; hidden: TabEntry[] } {
   const widthOf = (tab: TabEntry) => widths.get(tabKey(tab)) ?? 0;
   const span = (tabs: TabEntry[]) => tabs.reduce((sum, tab) => sum + widthOf(tab), 0) + Math.max(0, tabs.length - 1) * TAB_GAP_PX;
   if (span(all) <= width) return { shown: all, hidden: [] };
-  const room = width - MORE_BUTTON_PX - TAB_GAP_PX;
+  const room = moreShown ? width : width - MORE_BUTTON_PX - TAB_GAP_PX;
   const shown: TabEntry[] = [];
   for (const tab of all) {
     if (span([...shown, tab]) > room) break;
@@ -332,7 +367,13 @@ function TabStrip({
   selectedTabId,
   onSelectTab,
   editing,
-}: Pick<Props, "tabs" | "categories" | "allOnTop" | "tabCounts" | "selectedTabId" | "onSelectTab" | "editing">) {
+  sideBySideHint,
+  sideBySideOffered,
+  onSideBySide,
+}: Pick<
+  Props,
+  "tabs" | "categories" | "allOnTop" | "tabCounts" | "selectedTabId" | "onSelectTab" | "editing" | "sideBySideHint" | "sideBySideOffered" | "onSideBySide"
+>) {
   const all: TabEntry[] = [
     ...(allOnTop ? [{ id: undefined, name: ALL_TAB_NAME, count: tabCounts?.get("all") }] : []),
     ...tabs.map((tab) => ({ id: tab.id, name: tab.name, count: tabCounts?.get(tab.id), sharedOut: tabSharedOut(tab, categories) })),
@@ -373,7 +414,7 @@ function TabStrip({
     };
   }, []);
 
-  const { shown, hidden } = measuring ? { shown: all, hidden: [] } : splitTabs(all, selectedTabId, width, measured.widths);
+  const { shown, hidden } = measuring ? { shown: all, hidden: [] } : splitTabs(all, selectedTabId, sideBySideOffered ? width - MORE_BUTTON_PX - TAB_GAP_PX : width, measured.widths, sideBySideOffered);
   const stripClass = ["tab-strip", measuring && "measuring"].filter(Boolean).join(" ");
 
   return (
@@ -402,13 +443,17 @@ function TabStrip({
           </button>
         );
       })}
-      {hidden.length > 0 && (
+      {/* With "Side by side" offered it's always shown, to hold it; otherwise only for tabs that don't fit. */}
+      {(sideBySideOffered || hidden.length > 0) && (
         <MoreTabs
           tabs={hidden}
           editing={editing}
           onSelect={(id) => {
             if (!editing) onSelectTab(id);
           }}
+          sideBySideHint={sideBySideHint}
+          sideBySideOffered={sideBySideOffered}
+          onSideBySide={onSideBySide}
         />
       )}
     </div>
@@ -416,15 +461,29 @@ function TabStrip({
 }
 
 /**
- * The "…" button at the end of the tab strip, and its menu of the tabs that don't fit. Choosing one
- * selects it, so it moves into the strip (taking the last place there).
+ * The "…" button at the end of the tab strip, and its menu of the tabs that don't fit, then "Side by
+ * side". Choosing a tab selects it, so it moves into the strip (taking the last place there).
  */
-function MoreTabs({ tabs, editing, onSelect }: { tabs: TabEntry[]; editing: boolean; onSelect: (id: number | undefined) => void }) {
+function MoreTabs({
+  tabs,
+  editing,
+  onSelect,
+  sideBySideHint,
+  sideBySideOffered,
+  onSideBySide,
+}: {
+  tabs: TabEntry[];
+  editing: boolean;
+  onSelect: (id: number | undefined) => void;
+  sideBySideHint: string | undefined;
+  sideBySideOffered: boolean;
+  onSideBySide: () => void;
+}) {
   /** Where the open menu sits, on the window (below the button, lined up with its right edge). */
   const [position, setPosition] = useState<{ top: number; right: number }>();
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const label = `${tabs.length} more ${tabs.length === 1 ? "tab" : "tabs"}`;
+  const label = tabs.length === 0 ? "More tab options" : `${tabs.length} more ${tabs.length === 1 ? "tab" : "tabs"}`;
 
   function toggle() {
     const rect = buttonRef.current?.getBoundingClientRect();
@@ -486,6 +545,24 @@ function MoreTabs({ tabs, editing, onSelect }: { tabs: TabEntry[]; editing: bool
               {tabText(tab)}
             </button>
           ))}
+          {sideBySideOffered && (
+            <>
+              {tabs.length > 0 && <div className="tab-more-divider" role="separator" />}
+              <button
+                type="button"
+                role="menuitem"
+                className="tag-option"
+                disabled={sideBySideHint !== undefined}
+                title={sideBySideHint ?? "Show several tabs side by side"}
+                onClick={() => {
+                  setPosition(undefined);
+                  onSideBySide();
+                }}
+              >
+                Side by side
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>

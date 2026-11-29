@@ -129,6 +129,25 @@ In edit-order mode, a note can be dragged onto another tab's header and let go t
 - **Server:** `PUT /api/notes/:id/tab-move` with `{ toTabId, fromTabId?, baseModifiedDateTime }`. It works the tags out again from the note as it is (refused with 412 if it changed since the drop, 400 with the reason if the move isn't allowed or changes nothing), and saves them, Lifetime included, as one History change: 'Moved "Old invoice" to tab "Home"'.
 - **Tests:** `tab-move.spec.ts`.
 
+### Side-by-side tabs: ordering and dragging between columns
+In side-by-side mode (see [tabs.md](tabs.md)), notes can be dragged from one column into another, which changes both their place in the order and their tags, in one go.
+- **Edit-order button:** in the header strip, just left of the icons on the right (there's no filter row). It turns edit-order mode on and off for every column at once, with the same icons, hints and blocking as now. The Lifetime buttons ("Waiting → Archive", "Archived → Bin") aren't available side by side.
+- **In edit-order mode** every note in every column has its grip, and its "Move to top" and "Move to bottom" buttons, which work within its own column.
+- **Within a column:** dragging works as in one-tab mode, by that column's tab.
+- **Into another column:** while the pointer is over another column, the gap in the column it came from closes and a gap opens in that column, under the pointer; the column is highlighted (accent outline, dashed). The column under the pointer scrolls by itself near its top and bottom edges.
+  - The dragged note follows the pointer across the columns. Its copies in other columns (e.g. in "All", when dragging from "Work") are hidden during the drag, so the gap is the only place it shows.
+  - **Columns that can't take it** (a note shared with you, a tab filtering on "Shared with me" tags, a tab that only shows New notes: the same rules as dropping onto a tab) are outlined in grey, dashed, open no gap, and show the reason as a hint. Letting go there changes nothing, and the reason shows as a notice.
+  - Letting go anywhere else (outside the columns, or on a column header) cancels the drag, as does Escape. Column headers aren't drop targets.
+- **On drop into another column:**
+  - **Tags:** worked out by `tagsForTabMove(note, column's tab, the tab it came from)`, as for a drop onto a tab: the note gets what the new tab needs and loses the old tab's tags in categories the new tab doesn't filter on. From "All", nothing is taken off. Into "All", and into a tab that already shows the note, the tags don't change, only the order.
+  - **Order:** the note goes straight after the note it was dropped below in that column (or straight before that column's first note, if dropped at the top), as for a drop within a tab, by that column's notes.
+  - **No dialog:** every drop between columns is accepted straight away (the auto-accept tickbox isn't involved), and a notice says what changed, e.g. 'Moved to "Home": Area: Work → Home'.
+  - It's shown at once. It then leaves the column it came from if that tab no longer shows it; if that tab still does (e.g. "All"), it moves there to its new place in the shared order. It always shows in the column it was dropped in (with no filter row, nothing can hide it).
+- **Saving:** one request, one History entry and one undo step. `PUT /api/notes/:id/tab-move` takes an optional `noteOrder` (the whole new order, as `PUT /api/notes/order` takes it), saved in the same change as the tags; the History entry is as before ('Moved "Old invoice" to tab "Home"'). When only the order changes, it's saved as for a drop within a tab. If the save fails, the tags and the order go back as they were, and the error shows as a notice.
+- **Long-form notes:** only the dragged note moves; its children keep their tags, as for a drop onto a tab.
+- **Live updates** from another device mid-drag wait until the drop, as now.
+- **Tests:** `side-by-side.spec.ts`.
+
 ### Adding a note at the top
 - **How:** the note is added as usual, then the shared order is saved with the new note straight before the first note listed in the tab (as filtered), or at the very front if the tab lists none. It's then at the top of this tab, and in the same place relative to those notes on every other tab.
 - **Ctrl+Enter:** in the new-note title box (Cmd+Enter on a Mac). In stylus mode there's no text box, so only the long press applies.

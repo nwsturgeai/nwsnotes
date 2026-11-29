@@ -82,6 +82,31 @@ test("Columns: the first column is filled to the bottom of the list before notes
   await expect.poll(columnLefts).toBeGreaterThan(1);
 });
 
+test("Columns: the list stays where it's scrolled to when the page re-renders by itself (the once-a-minute due-date check)", async ({ page }) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 1000, height: 1000 });
+  await openSettings(page);
+  await columnChoice(page, "Narrow").click();
+  await page.getByRole("link", { name: "← Notes" }).click();
+  const ul = page.locator(".note-list ul").first();
+  await expect(ul).toHaveCSS("column-count", "3");
+
+  // On a short screen the notes fill every column, so the columns are balanced and the list scrolls.
+  await page.setViewportSize({ width: 1000, height: 300 });
+  const list = page.locator(".note-list");
+  await expect.poll(() => list.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(20);
+  const scrolled = await list.evaluate((el) => {
+    el.scrollTop = Math.floor((el.scrollHeight - el.clientHeight) / 2);
+    return el.scrollTop;
+  });
+  expect(scrolled).toBeGreaterThan(0);
+
+  await page.clock.runFor(61_000);
+  // A moment for React's re-render (and its layout effects) to run.
+  await page.clock.runFor(1_000);
+  expect(await list.evaluate((el) => el.scrollTop)).toBe(scrolled);
+});
+
 test("Columns: with empty columns to its right, the last column with notes has a line down its right-hand edge", async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 1000 });
   await openSettings(page);

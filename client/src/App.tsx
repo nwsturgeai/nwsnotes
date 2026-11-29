@@ -33,6 +33,8 @@ import { ServerLogPage } from "./ServerLogPage";
 import { SettingsPage, type SettingsSection } from "./SettingsPage";
 import { tabSharedOut } from "./sharingIcons";
 import { useColumns, useStylusMode, useTabCounts } from "./stylusMode";
+import { chooseColumnTab, columnTabs, sideBySideColumnCount, useAppWidth, useSideBySideSetting, type ColumnTab } from "./sideBySide";
+import type { TabEntry } from "./Header";
 import { TabEditPage } from "./TabEditPage";
 import type { TagSelection } from "./TagPickers";
 
@@ -285,11 +287,14 @@ export function App() {
 
   const endEdit = useCallback(() => setEditingNote(undefined), []);
 
-  /** Changing tab opens it as a new page in the browser's history, so Back goes to the tab before. */
+  /**
+   * Changing tab opens it as a new page in the browser's history, so Back goes to the tab before
+   * (`replace`: changes the address in place instead, as side-by-side columns do).
+   */
   const selectTab = useCallback(
-    (id: number | undefined) => {
+    (id: number | undefined, replace = false) => {
       // An open long-form note stays open.
-      if (id !== selectedTabId) navigate({ name: "notes", tab: id, note: lastNotes.current.note }, { newEntry: true });
+      if (id !== selectedTabId) navigate({ name: "notes", tab: id, note: lastNotes.current.note }, replace ? { replace: true } : { newEntry: true });
     },
     [selectedTabId, navigate],
   );
@@ -309,6 +314,66 @@ export function App() {
     return counts;
   }, [showTabCounts, notes, tabs]);
   const selectedTab = tabs.find((tab) => tab.id === selectedTabId);
+
+  // Side-by-side tabs (see Specs/tabs.md): the Active column is the selected tab.
+  const [sideSetting, setSideSetting] = useSideBySideSetting();
+  const appWidth = useAppWidth();
+  const allColumnTabs: ColumnTab[] = [null, ...tabs.map((tab) => tab.id)];
+  const sideCount = sideBySideColumnCount(appWidth, allColumnTabs.length);
+  /** Side by side is only offered with at least two tabs besides "All". */
+  const sideBySideOffered = tabs.length >= 2;
+  const sideBySideAvailable = sideBySideOffered && sideCount >= 2;
+  /** Why "Side by side" can't be chosen just now, if it's offered but can't. */
+  const sideBySideHint = sideBySideAvailable ? undefined : "Needs a wider window";
+  /** Side by side just now: turned on, with room for two columns, and not while multi-select is on (it waits until that ends). */
+  const sideBySide = state.screen === "notes" && sideSetting.on && sideBySideAvailable && !bulkActive;
+  /** Set once side-by-side has been shown on this page load (when the page opens, the remembered Active column's tab is selected). */
+  const sideOpened = useRef(false);
+  const selectedColumnTab: ColumnTab = selectedTab?.id ?? null;
+  const rememberedColumns = columnTabs(sideSetting.tabs, allColumnTabs, sideCount);
+  const rememberedActive = Math.max(0, Math.min(sideSetting.active, rememberedColumns.length - 1));
+  let shownColumns = rememberedColumns;
+  let activeColumn = rememberedColumns.indexOf(selectedColumnTab);
+  if (activeColumn < 0) {
+    activeColumn = rememberedActive;
+    // A tab selected by other means (Back, a deleted tab) goes into the Active column.
+    if (sideOpened.current) shownColumns = rememberedColumns.map((tab, index) => (index === activeColumn ? selectedColumnTab : tab));
+  }
+  /** Remembers `columns` (and the Active one): the columns beyond those shown keep their remembered tabs. */
+  const rememberColumns = useCallback(
+    (on: boolean, columns: ColumnTab[], active: number) => {
+      setSideSetting({ on, tabs: [...columns, ...sideSetting.tabs.filter((tab) => !columns.includes(tab))], active });
+    },
+    [setSideSetting, sideSetting.tabs],
+  );
+  useEffect(() => {
+    if (!sideBySide || page.name !== "notes") return;
+    if (!sideOpened.current) {
+      sideOpened.current = true;
+      // "/" names no tab (rather than "All"), so it opens at the remembered Active column too.
+      if (selectedTabId === undefined || !rememberedColumns.includes(selectedColumnTab)) {
+        const tab = rememberedColumns[rememberedActive] ?? null;
+        if (tab !== selectedColumnTab) {
+          navigate({ name: "notes", tab: tab ?? undefined, note: page.note }, { replace: true });
+          return;
+        }
+      }
+    }
+    const remembered = [...shownColumns, ...sideSetting.tabs.filter((tab) => !shownColumns.includes(tab))];
+    if (remembered.join() !== sideSetting.tabs.join() || activeColumn !== sideSetting.active) rememberColumns(true, shownColumns, activeColumn);
+  });
+  /** The tabs as the column dropdowns list them ("All" first), with their counts and sharing icons. */
+  const tabEntries: TabEntry[] = [
+    { id: undefined, name: ALL_TAB_NAME, count: tabCounts?.get("all") },
+    ...tabs.map((tab) => ({
+      id: tab.id,
+      name: tab.name,
+      count: tabCounts?.get(tab.id),
+      sharedOut: state.screen === "notes" ? tabSharedOut(tab, state.data.categories) : undefined,
+    })),
+  ];
+  /** The header's slot for the notes page's edit-order button (side by side, with no filter row to hold it). */
+  const [headerTools, setHeaderTools] = useState<HTMLElement | null>(null);
   // If the selected tab is deleted (here or on another page), or the address names one that isn't there, go back to "All".
   useEffect(() => {
     if (selectedTabId === undefined || state.screen !== "notes" || selectedTab) return;
@@ -363,6 +428,14 @@ export function App() {
             selectedTabId={selectedTab?.id}
             onSelectTab={selectTab}
             editing={tabsBlocked}
+            sideBySide={sideBySide}
+            sideBySideOffered={sideBySideOffered}
+            sideBySideHint={sideBySideHint}
+            onSideBySide={() => {
+              sideOpened.current = true;
+              rememberColumns(true, shownColumns, activeColumn);
+            }}
+            toolsRef={setHeaderTools}
             notesPage={lastNotes.current}
             onNavigate={navigate}
             refreshError={refreshError}
@@ -510,6 +583,25 @@ export function App() {
               ]}
               onSelectTab={selectTab}
               tabsBlocked={tabsBlocked}
+              sideBySide={
+                sideBySide
+                  ? {
+                      columns: shownColumns.map((id) => ({ tab: tabs.find((tab) => tab.id === id), entry: tabEntries.find((entry) => (entry.id ?? null) === id)! })),
+                      active: activeColumn,
+                      tabEntries,
+                      onActivate: (index) => selectTab(shownColumns[index] ?? undefined, true),
+                      onChoose: (index, id) => {
+                        rememberColumns(true, chooseColumnTab(shownColumns, index, id ?? null), index);
+                        selectTab(id, true);
+                      },
+                      onExpand: (index) => {
+                        rememberColumns(false, shownColumns, index);
+                        selectTab(shownColumns[index] ?? undefined, true);
+                      },
+                    }
+                  : undefined
+              }
+              headerTools={headerTools}
               openNote={page.name === "notes" ? page.note : undefined}
               onOpenNoteChange={(note, options) => navigate({ name: "notes", tab: selectedTab?.id, note }, options)}
               historySkip={historySkip}
