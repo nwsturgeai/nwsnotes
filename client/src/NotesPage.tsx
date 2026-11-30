@@ -80,11 +80,13 @@ import {
   childNotes,
   LONG_FORM_FILTER_ID,
   longFormCategory,
+  hierarchyTree,
   longFormTree,
   possibleParents,
   shortTitle,
   toggleLongFormTick,
   treeNoteIds,
+  type TreeEntry,
 } from "./parents";
 import { ParentDialog, ParentPill } from "./ParentDialog";
 import type { ExtraPill } from "./TagPills";
@@ -96,7 +98,7 @@ import { useNoteDrag } from "./noteDrag";
 import { SideColumn } from "./SideBySide";
 import { columnRows, useColumnDrag } from "./columnDrag";
 import { extendUndo, offerUndo } from "./undo";
-import { columnCount, useFilterRowCollapsed, useFullTagList, useLeftTabsHidden, type ColumnsChoice } from "./stylusMode";
+import { columnCount, useFilterRowCollapsed, useFullTagList, useLeftTabsHidden, useShowHierarchy, type ColumnsChoice } from "./stylusMode";
 
 const LONG_FORM_TITLE_FIRST = "Set the long-form note's title first";
 import { INK_SCALE, StylusPad, type StylusPadHandle } from "./StylusPad";
@@ -185,6 +187,14 @@ function aloneTagIds(filters: Tab["categories"]): number[] {
   return filters.filter((filter) => filter.tagIds.length === 1).map((filter) => filter.tagIds[0]!);
 }
 
+/** How far each level of Show in hierarchy indents a child note's title and pills (rem). */
+const HIERARCHY_INDENT = 1.5;
+
+/** Each note's indent in a hierarchy list, by id (only those indented at all). */
+function treeDepths(tree: TreeEntry[]): Map<number, number> {
+  return new Map(tree.filter(({ depth }) => depth > 0).map(({ note, depth }) => [note.id, depth]));
+}
+
 /** No filter-row choices (one object, so it stays the same between renders). */
 const NO_EXTRA_SELECTION: TagSelection = {};
 
@@ -200,6 +210,8 @@ interface NoteListView {
   drag?: { noteId: number; top: number; left: number; width: number; height: number };
   /** Whether any note is being dragged (the move buttons are greyed out meanwhile). */
   dragActive: boolean;
+  /** With Show in hierarchy: how far each listed note is indented (how many of its ancestors are listed above it). */
+  depths?: Map<number, number>;
   /** Handlers for a note's grip. */
   grip: (noteId: number) => Record<string, (event: ReactPointerEvent<HTMLElement>) => void>;
 }
@@ -607,7 +619,13 @@ export function NotesPage({
     setExtraSelection({ ...extraSelection, [LONG_FORM_FILTER_ID]: toggleLongFormTick(notes, longFormTicks, noteId, tick) });
   }
 
-  const visibleNotes = useMemo(() => {
+  /**
+   * Show in hierarchy: child notes are listed under their parents, indented. Not in edit-order mode, where
+   * the list is flat so any note can be dragged anywhere.
+   */
+  const [showHierarchy] = useShowHierarchy();
+  const hierarchyOn = showHierarchy && !ordering;
+  const visibleTree = useMemo(() => {
     const matching = notes.filter(
       (note) =>
         noteMatchesFilters(note, allFilters) &&
@@ -616,20 +634,26 @@ export function NotesPage({
         inLongFormTree(note) &&
         matchesSearch(note, searchWords),
     );
-    return orderNotes(matching, noteOrder);
-  }, [notes, allFilters, noneFilters, properties, inLongFormTree, now, searchWords, noteOrder]);
+    return hierarchyTree(orderNotes(matching, noteOrder), notes, hierarchyOn);
+  }, [notes, allFilters, noneFilters, properties, inLongFormTree, now, searchWords, noteOrder, hierarchyOn]);
+  const visibleNotes = useMemo(() => visibleTree.map(({ note }) => note), [visibleTree]);
+  const visibleDepths = useMemo(() => treeDepths(visibleTree), [visibleTree]);
 
   /** Side by side: each column's notes, by its tab's own filters (the Active column's are the list's own). */
   // The columns are a fresh object each render: what matters is which tabs they show, and those tabs' filters.
   const columnFiltersKey = JSON.stringify(sideBySide?.columns.map((column) => [column.tab?.id ?? null, column.tab?.categories ?? []]));
-  const columnNotes = useMemo(
+  const columnTrees = useMemo(
     () =>
       sideBySide?.columns.map((column, index) =>
-        index === sideBySide.active ? visibleNotes : orderNotes(notes.filter((note) => noteMatchesFilters(note, column.tab?.categories ?? [])), noteOrder),
+        index === sideBySide.active
+          ? visibleTree
+          : hierarchyTree(orderNotes(notes.filter((note) => noteMatchesFilters(note, column.tab?.categories ?? [])), noteOrder), notes, hierarchyOn),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [columnFiltersKey, sideBySide?.active, visibleNotes, notes, noteOrder],
+    [columnFiltersKey, sideBySide?.active, visibleTree, notes, noteOrder, hierarchyOn],
   );
+  const columnNotes = useMemo(() => columnTrees?.map((tree) => tree.map(({ note }) => note)), [columnTrees]);
+  const columnDepths = useMemo(() => columnTrees?.map(treeDepths), [columnTrees]);
 
   /** The filter row's ticked tags, as filters (the reset button only shows while there are some). */
   const extraFilters = useMemo(() => selectionToFilters(extraCategories, extraSelection), [extraCategories, extraSelection]);
@@ -749,6 +773,7 @@ export function NotesPage({
     listed: listedNotes,
     tabFilters,
     hideTagIds: filteredAloneTagIds,
+    depths: visibleDepths,
     drag,
     dragActive: drag !== undefined,
     grip: (noteId) => ({
@@ -1713,6 +1738,7 @@ export function NotesPage({
    */
   function noteItem(note: Note, list: NoteListView) {
     const dragging = note.id === list.drag?.noteId;
+    const depth = list.depths?.get(note.id) ?? 0;
     const selected = bulk?.noteIds.includes(note.id) ?? false;
     const lifetime = lifetimeOf(note);
     // A tag's colour tints the row, shaded by its Lifetime (never Bin notes). While a coloured note is
@@ -1766,7 +1792,7 @@ export function NotesPage({
             <FontAwesomeIcon icon={faGripVertical} />
           </span>
         )}
-        <div className="note-body">
+        <div className="note-body" style={depth ? { paddingLeft: `${depth * HIERARCHY_INDENT}rem` } : undefined}>
           {note.titleImage !== undefined ? <HandwrittenTitle image={note.titleImage} /> : <FormattedText text={note.titleText ?? ""} />}
           <TagPills
             tagIds={note.tagIds}
@@ -1918,6 +1944,7 @@ export function NotesPage({
               listed,
               tabFilters: filters,
               hideTagIds: aloneTagIds(filters),
+              depths: columnDepths?.[index],
               drag: columnDrag?.from === index ? columnDrag : undefined,
               dragActive: columnDrag !== undefined,
               grip: (noteId) => ({

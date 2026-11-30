@@ -105,6 +105,11 @@ export function useTabCounts(): [boolean, (on: boolean) => void] {
   return useDeviceSetting("nwsnotes.tabCounts", (stored) => stored === "on", onOff);
 }
 
+/** Whether the notes list shows child notes under their parents, indented (default off). */
+export function useShowHierarchy(): [boolean, (on: boolean) => void] {
+  return useDeviceSetting("nwsnotes.showHierarchy", (stored) => stored === "on", onOff);
+}
+
 /** The pen thicknesses to choose from, in CSS pixels. */
 export const PEN_WIDTHS = [1.5, 2.5, 4.5] as const;
 export const DEFAULT_PEN_WIDTH = 2.5;

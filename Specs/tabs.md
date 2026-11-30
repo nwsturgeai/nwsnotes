@@ -90,6 +90,13 @@ If any text is typed into the search box, the list of notes shown in the main ar
   - **What shows:** while it's on, every tab's name is followed by its count in brackets, e.g. "All (153)", "Work (12)", "Home (0)": in the top strip, the left strip (in the same vertical text) and the "…" menu.
   - **What's counted:** the notes the tab's own filters show, as when it's opened with nothing ticked in the filter row and no search. Bin notes count only if the tab's own filters include Bin. The filter row and search never change the counts, so they stay steady while filtering. They update straight away when notes change, here or (by live update) elsewhere.
   - **Long names:** only the name is cut short ("…"); the count always shows, e.g. "Very long na… (12)".
+- **Show in hierarchy:**
+  - **Setting:** a "Show in hierarchy" on/off switch in Settings, after Tab counts ("List child notes indented under their parents."). Off by default. Remembered on this device in local storage, like them.
+  - **Order:** while it's on, every notes list (each tab, "All", and each side-by-side column) lists each note's child notes straight under it, among themselves in the usual order, each followed by its own children, and so on. Notes with no parent in the list stay where they usually are.
+  - **Gaps:** a note whose parent the list doesn't show goes under its nearest ancestor the list does show (its parent's parent, and so on); with none shown, it's at the top level.
+  - **Indent:** a child note's title and pills are indented 1.5rem for each level (a grandchild 3rem, and so on). Its buttons and date stay where they are.
+  - **Edit-order mode:** the list is flat (the usual order, nothing indented), so any note can be dragged anywhere; finishing ordering shows the hierarchy again.
+  - **Tests:** `hierarchy.spec.ts`.
   - **Width:** while it's on, no top tab is narrower than 95px (instead of 75px), so fewer may fit before the "…" menu.
 - **Tabs menu:** no tab is narrower than 75px (95px with tab counts on; both were 20px less before tabs could show the sharing icons, see [sharing.md](sharing.md)). When the tabs can't all fit at that width, the app shows as many as fit, sharing the space, and puts the rest in a menu.
   - How many fit is worked out from the tab strip's actual width (measured whenever it changes), with no breakpoints.
