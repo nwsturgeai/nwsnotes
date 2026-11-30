@@ -15,7 +15,7 @@
 Nothing is built or installed on Google's side; it's a registration that gives the server credentials.
 1. Create a project (e.g. "nwsnotes").
 2. Turn on the Google Calendar API.
-3. Fill in the OAuth consent screen: app name, support email, the domain nwsnotes.com, the calendar scope. Leaving out a logo avoids an extra brand check.
+3. Fill in the OAuth consent screen: app name, support email, the domain nwsnotes.com, the calendar scope, and on the Branding page the home page, privacy policy and terms of service links (the public help pages `/docs/`, `/docs/privacy/` and `/docs/terms/`). Leaving out a logo avoids an extra brand check.
 4. Create an OAuth client ("Web application") with the redirect address `https://nwsnotes.com/api/google/callback`. Google gives a client ID and secret, which `deploy/set-google.sh` stores in `config.json` (`googleClientId`, `googleClientSecret`, with `publicUrl`), like `set-sms.sh`. Development and the tests need none of this: they use a fake Google (see "Technical decisions" below).
 
 #### Publishing status

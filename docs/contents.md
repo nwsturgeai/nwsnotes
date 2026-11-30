@@ -19,3 +19,5 @@
 17. [Sharing Tags with other people](sharing.md)
 18. [Google Calendar](google-calendar.md)
 19. [Adding notes by Alexa](alexa.md)
+20. [Privacy policy](privacy.md)
+21. [Terms of service](terms.md)
