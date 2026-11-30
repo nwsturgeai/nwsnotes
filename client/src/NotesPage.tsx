@@ -618,6 +618,10 @@ export function NotesPage({
   function tickLongForm(noteId: number, tick: boolean) {
     setExtraSelection({ ...extraSelection, [LONG_FORM_FILTER_ID]: toggleLongFormTick(notes, longFormTicks, noteId, tick) });
   }
+  /** Ticks only this long-form note in the filter, unticking any others (the child-count pill). */
+  function tickOnlyLongForm(noteId: number) {
+    setExtraSelection({ ...extraSelection, [LONG_FORM_FILTER_ID]: [noteId] });
+  }
 
   /**
    * Show in hierarchy: child notes are listed under their parents, indented. Not in edit-order mode, where
@@ -735,7 +739,7 @@ export function NotesPage({
         const shown = children.filter((child) => noteMatchesFilters(child, tabFilters)).length;
         const text = shown === children.length ? `${children.length}` : `${shown} of ${children.length}`;
         const label = `${text} child ${children.length === 1 ? "note" : "notes"}`;
-        // Tapping it ticks the note in the Long-form filter, listing it and everything under it.
+        // Tapping it ticks just this note in the Long-form filter (unticking any others), listing it and everything under it.
         // Not side by side, with no filter row.
         const canTick = !sideBySide && longFormOptions.some((option) => option.note.id === note.id) && !bulk && !ordering;
         pills.push({
@@ -745,7 +749,7 @@ export function NotesPage({
           label,
           ...(canTick && {
             title: `${label}: tap to show only this note and the notes inside it`,
-            onClick: () => tickLongForm(note.id, true),
+            onClick: () => tickOnlyLongForm(note.id),
             // Not mid-edit: the note being edited could leave the list.
             disabled: rowBlocked || editingNote !== undefined,
           }),
