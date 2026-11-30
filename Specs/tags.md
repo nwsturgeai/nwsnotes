@@ -53,6 +53,7 @@ All of the available tags in each category should be shown as pills.  Each new C
 A pill shows a dark background if the new/editing note has that Tag.  A pill shows a light background if the new/editing note does not have this tag.
 Clicking/tapping on the pill toggles whether the new/editing note has this Tag or not.  In stylus mode, finger touches on these pills does not cause them to toggle.
 For a single-select category, clicking on one of the tag pills in this category automatically deselects/un-tags any other tag pills from this category.
+While editing a note, double-clicking a tag pill sets that tag (whatever the double click's two clicks toggled; in a single-select category, in place of the category's other tag) and saves the note, as Update does. It doesn't apply to a new note. In stylus mode, finger double-taps are ignored like single ones.
 The Lifetime Category continues to be not-shown in full-tag-list mode.
 If the 250px area is too short to show all of the available tags, then the part of this area showing the tags should scroll vertically.  The textbox/canvas for typing the note title should never scroll.
 

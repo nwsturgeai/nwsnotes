@@ -163,7 +163,35 @@ test("editing a note changes its title and tags", async ({ page }) => {
   await expect(noteRow(page, "Plan the away day")).toBeVisible();
 });
 
-test("during an edit, another tab, another note's Edit button or the filter row saves the note first, then does what it does", async ({ page }) => {
+test("during an edit, double-clicking a tag pill sets that tag and saves the note", async ({ page }) => {
+  const area = addArea(page);
+  const title = page.getByRole("textbox", { name: "Note title" });
+  const pill = (category: string, tag: string) =>
+    area.getByRole("group", { name: category, exact: true }).getByRole("button", { name: tag, exact: true });
+
+  // A multi-select tag the note doesn't have is added; the typed title is saved with it.
+  await noteRow(page, "Plan the team meeting").getByRole("button", { name: "Edit note" }).click();
+  await title.fill("Plan the away day");
+  await pill("Topic", "Ideas").dblclick();
+  await expect(page.getByRole("textbox", { name: "New note" })).toHaveValue("");
+  await expect(pills(noteRow(page, "Plan the away day"))).toHaveText(["Work", "Ideas"]);
+
+  // A single-select tag replaces the category's other one.
+  await noteRow(page, "Plan the away day").getByRole("button", { name: "Edit note" }).click();
+  await pill("Area", "Home").dblclick();
+  await expect(page.getByRole("textbox", { name: "New note" })).toHaveValue("");
+  await expect(pills(noteRow(page, "Plan the away day"))).toHaveText(["Home", "Ideas"]);
+
+  // A tag the note already has stays set.
+  await noteRow(page, "Plan the away day").getByRole("button", { name: "Edit note" }).click();
+  await pill("Topic", "Ideas").dblclick();
+  await expect(page.getByRole("textbox", { name: "New note" })).toHaveValue("");
+  await expect(pills(noteRow(page, "Plan the away day"))).toHaveText(["Home", "Ideas"]);
+  await page.reload();
+  await expect(pills(noteRow(page, "Plan the away day"))).toHaveText(["Home", "Ideas"]);
+});
+
+test("during an edit, another tab,another note's Edit button or the filter row saves the note first, then does what it does", async ({ page }) => {
   const title = page.getByRole("textbox", { name: "Note title" });
 
   // Another tab: saved, then that tab is shown.

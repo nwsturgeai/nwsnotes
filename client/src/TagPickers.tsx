@@ -569,6 +569,8 @@ interface MixedProps extends Props {
   /** Categories shown as a dropdown (the others are pill lines). */
   collapsed: number[];
   onCollapsedChange: (categoryIds: number[]) => void;
+  /** Double-clicking a pill: called with the selection with that tag set (when editing, to save the note). */
+  onPillDoubleClick?: (selection: TagSelection) => void;
 }
 
 /**
@@ -590,6 +592,7 @@ export function MixedTagPicker({
   lastRow,
   collapsed,
   onCollapsedChange,
+  onPillDoubleClick,
 }: MixedProps) {
   if (categories.length === 0 && !lastRow) return null;
   const lockHint = tabName ? `set by the "${tabName}" tab's filters` : "set by this tab's filters";
@@ -646,6 +649,18 @@ export function MixedTagPicker({
               onChange({ ...selection, [category.id]: next });
             }
 
+            /**
+             * A double click's two clicks have toggled the pill twice by now. The tag is set (in a single-select
+             * category, alone), whatever that left.
+             */
+            function setAndFinish(tagId: number) {
+              if (!onPillDoubleClick) return;
+              const next = category.multiSelect ? (chosen.includes(tagId) ? chosen : [...chosen, tagId]) : [tagId];
+              const nextSelection = { ...selection, [category.id]: next };
+              onChange(nextSelection);
+              onPillDoubleClick(nextSelection);
+            }
+
             return (
               <div key={category.id} className="tag-pill-row" role="group" aria-label={category.name}>
                 {/* The name and the collapse button are one button: tapping either shows the category as a dropdown. */}
@@ -675,6 +690,7 @@ export function MixedTagPicker({
                       title={locked ? `${tagLabel(tag)} (${lockHint})` : unavailable ? `${tagLabel(tag)} (not shown in this tab)` : tagLabel(tag)}
                       disabled={disabled || locked || unavailable}
                       onClick={() => toggle(tag.id)}
+                      onDoubleClick={() => setAndFinish(tag.id)}
                     >
                       {locked && <FontAwesomeIcon icon={faLock} className="lock-icon" />}
                       {tagLabel(tag)}
