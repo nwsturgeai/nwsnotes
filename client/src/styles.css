@@ -1188,7 +1188,8 @@ body:has(.note-list li.dragging) {
 
 .due-planner-marker span {
   position: absolute;
-  bottom: 1px;
+  /* Centred on the line (the marker's top border, which is 2px). */
+  top: -1px;
   left: 2px;
   padding: 0 0.3rem;
   border-radius: 4px;
@@ -1198,11 +1199,7 @@ body:has(.note-list li.dragging) {
   font-weight: 600;
   line-height: 1.4;
   white-space: nowrap;
-}
-
-.due-planner-marker span.below {
-  top: 0;
-  bottom: auto;
+  transform: translateY(-50%);
 }
 
 .due-planner-marker.hover {
@@ -1210,6 +1207,7 @@ body:has(.note-list li.dragging) {
 }
 
 .due-planner-marker.hover span {
+  top: -0.5px;
   right: 2px;
   left: auto;
   background: var(--muted);

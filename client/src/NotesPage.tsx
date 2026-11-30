@@ -1310,14 +1310,14 @@ export function NotesPage({
    * Saves the note being edited, as Update does, and goes back to adding notes. Returns whether it was
    * saved: if not, the edit stays open with the error shown.
    */
-  async function saveEdit(): Promise<boolean> {
+  async function saveEdit(selection: TagSelection = editSelection): Promise<boolean> {
     if (!editingNote || saving) return false;
     const noteTitle = newTitle();
     if (!noteTitle) return false;
     setSaving(true);
     setSaveError(undefined);
     try {
-      const tagIds = selectedTagIds(userCategories, editSelection);
+      const tagIds = selectedTagIds(userCategories, selection);
       const updated = await offlineApi.updateNote(
         editingNote.id,
         { ...noteTitle, tagIds, ...dueRequest(dueDate), parentId: editParent ?? null },
@@ -1613,6 +1613,12 @@ export function NotesPage({
           categories={userCategories}
           selection={editSelection}
           onChange={setEditSelection}
+          // Double-clicking a pill sets that tag and saves the note, as Update does.
+          onPillDoubleClick={(selection) => {
+            void saveEdit(selection).then(() => {
+              if (!showCanvas) requestAnimationFrame(() => inputRef.current?.focus());
+            });
+          }}
           disabled={saving || editingNote.shared !== undefined}
           showSharing
           lastRow={parentRow}
@@ -2292,6 +2298,7 @@ export function NotesPage({
             lastPointerType.current = event.pointerType;
           }}
           onClickCapture={ignoreTouchWhileWriting}
+          onDoubleClickCapture={ignoreTouchWhileWriting}
         >
           {/* No "New note" heading; the text box is labelled for screen readers instead. */}
           <div className="new-note-row">
