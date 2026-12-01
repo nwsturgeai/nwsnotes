@@ -194,3 +194,39 @@ test("show in hierarchy: a note's caret hides the notes inside it, shown with a 
   await expect(longFormFilter(page).getByRole("checkbox", { name: /^Hotels/ })).not.toBeChecked();
   await expect(longFormFilter(page).getByRole("checkbox", { name: /^Holiday plans/ })).not.toBeChecked();
 });
+
+test("show in hierarchy: expanding or collapsing a note keeps it where it was in the list's view", async ({ page }) => {
+  const parent = await addNote(page.request, "Big project", { long: true });
+  for (let i = 1; i <= 8; i++) await addNote(page.request, `Step ${i}`, { parentId: parent.id });
+  // Enough notes after it that the list scrolls well past it either way.
+  for (let i = 1; i <= 25; i++) await addNote(page.request, `Filler ${i}`);
+  await openNotes(page);
+  await selectTab(page, "Home");
+  await turnOnHierarchy(page);
+  await noteList(page).getByRole("button", { name: "Hide the notes inside Big project" }).click();
+  await expect(noteRow(page, "Step 1")).toHaveCount(0);
+
+  // Scrolled so the note is in the middle of the list's view.
+  const rowTop = async () =>
+    noteRow(page, "Big project").first().evaluate((row) => row.getBoundingClientRect().top - row.closest(".note-list")!.getBoundingClientRect().top);
+  await noteRow(page, "Big project").first().evaluate((row) => {
+    const el = row.closest<HTMLElement>(".note-list")!;
+    el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientHeight / 3;
+  });
+  const before = await rowTop();
+  expect(before).toBeGreaterThan(50);
+
+  await noteList(page).getByRole("button", { name: "Show the notes inside Big project" }).click();
+  await expect(noteRow(page, "Step 8")).toBeVisible();
+  expect(Math.abs((await rowTop()) - before)).toBeLessThan(3);
+
+  await noteList(page).getByRole("button", { name: "Hide the notes inside Big project" }).click();
+  await expect(noteRow(page, "Step 8")).toHaveCount(0);
+  expect(Math.abs((await rowTop()) - before)).toBeLessThan(3);
+
+  // The same from the Long-form filter's grey tick.
+  await page.getByRole("button", { name: /^Long-form: / }).click();
+  await longFormFilter(page).getByRole("checkbox", { name: /^Big project/ }).click();
+  await expect(noteRow(page, "Step 8")).toBeAttached();
+  expect(Math.abs((await rowTop()) - before)).toBeLessThan(3);
+});
