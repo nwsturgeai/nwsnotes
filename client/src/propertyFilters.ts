@@ -12,6 +12,7 @@ export const PROPERTY_DUE_SET = 2;
 export const PROPERTY_DUE_TODAY = 3;
 export const PROPERTY_OVERDUE = 4;
 export const PROPERTY_HAS_PARENT = 5;
+export const PROPERTY_HAS_CHILDREN = 6;
 
 export const PROPERTIES_CATEGORY: Category = {
   id: PROPERTIES_CATEGORY_ID,
@@ -20,6 +21,7 @@ export const PROPERTIES_CATEGORY: Category = {
   tags: [
     { id: PROPERTY_LONG_FORM, name: "Long-form" },
     { id: PROPERTY_HAS_PARENT, name: "Has a parent note" },
+    { id: PROPERTY_HAS_CHILDREN, name: "Has any child notes" },
     { id: PROPERTY_DUE_SET, name: "Due date set" },
     { id: PROPERTY_DUE_TODAY, name: "Due today" },
     { id: PROPERTY_OVERDUE, name: "Overdue" },
@@ -33,14 +35,24 @@ function nextMidnight(now: number): number {
   return date.getTime();
 }
 
-/** Whether a note passes one property rule, at time `now` (ms). */
-export function noteHasProperty(note: Note, property: number, now: number): boolean {
+/** What the rules are checked against: the time (ms), and the ids of the notes that have child notes. */
+export type PropertyContext = { now: number; parentIds: ReadonlySet<number> };
+
+/** The ids of the notes some other note in `notes` sits inside (for "Has any child notes"). */
+export function parentNoteIds(notes: readonly Note[]): Set<number> {
+  return new Set(notes.flatMap((note) => (note.parentId === undefined ? [] : [note.parentId])));
+}
+
+/** Whether a note passes one property rule. */
+export function noteHasProperty(note: Note, property: number, { now, parentIds }: PropertyContext): boolean {
   const due = note.dueDateTime === undefined ? undefined : Date.parse(note.dueDateTime);
   switch (property) {
     case PROPERTY_LONG_FORM:
       return isLongForm(note);
     case PROPERTY_HAS_PARENT:
       return note.parentId !== undefined;
+    case PROPERTY_HAS_CHILDREN:
+      return parentIds.has(note.id);
     case PROPERTY_DUE_SET:
       return due !== undefined;
     case PROPERTY_DUE_TODAY:
@@ -59,11 +71,11 @@ export function noteHasProperty(note: Note, property: number, now: number): bool
  * With nothing ticked every note passes; otherwise any ticked rule will do, like the tag dropdowns. A
  * crossed rule then leaves out every note it matches.
  */
-export function noteMatchesProperties(note: Note, properties: number[], now: number): boolean {
+export function noteMatchesProperties(note: Note, properties: number[], context: PropertyContext): boolean {
   const ticked = properties.filter((id) => id > 0);
   return (
-    (ticked.length === 0 || ticked.some((property) => noteHasProperty(note, property, now))) &&
-    !properties.some((id) => id < 0 && noteHasProperty(note, -id, now))
+    (ticked.length === 0 || ticked.some((property) => noteHasProperty(note, property, context))) &&
+    !properties.some((id) => id < 0 && noteHasProperty(note, -id, context))
   );
 }
 

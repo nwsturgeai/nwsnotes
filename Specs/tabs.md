@@ -143,6 +143,7 @@ If any text is typed into the search box, the list of notes shown in the main ar
 - **Dropdown:** after the category dropdowns in the filter row (before "reset filters" and search) is a "Properties" check-list dropdown. It's on every tab, "All" included. Its options are rules about the note itself rather than its tags:
   - **Long-form:** long-form notes.
   - **Has a parent note:** child notes, i.e. notes added inside a long-form note.
+  - **Has any child notes:** notes that at least one other note has as its parent (whatever that note's tags, so it counts even if the child isn't listed).
   - **Due date set:** notes with a due date.
   - **Due today:** notes due before the next local midnight (so overdue ones too).
   - **Overdue:** notes whose due date has passed.

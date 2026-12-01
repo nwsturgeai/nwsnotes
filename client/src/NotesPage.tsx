@@ -77,7 +77,7 @@ import { autoAcceptingTabMoves, describeTabMoveChange, TabMoveDialog } from "./T
 import { FormattedText } from "./FormattedText";
 import { flashIgnoredTap } from "./ignoredTap";
 import { useCollapsedCategories, useExtraFilters } from "./extraFilters";
-import { PROPERTIES_CATEGORY, PROPERTIES_CATEGORY_ID, noteMatchesProperties, validProperties } from "./propertyFilters";
+import { PROPERTIES_CATEGORY, PROPERTIES_CATEGORY_ID, noteMatchesProperties, parentNoteIds, validProperties } from "./propertyFilters";
 import {
   childNotes,
   LONG_FORM_FILTER_ID,
@@ -601,6 +601,8 @@ export function NotesPage({
 
   /** The filter row's ticked "Properties" rules (kept with the row's tag choices, under a made-up category id). */
   const properties = useMemo(() => validProperties(extraSelection[PROPERTIES_CATEGORY_ID]), [extraSelection]);
+  /** What the Properties rules are checked against: the time, and which notes have child notes. */
+  const propertyContext = useMemo(() => ({ now, parentIds: parentNoteIds(notes) }), [now, notes]);
 
   /**
    * The "Long-form" dropdown's options: the long-form notes this tab shows when the filter row is clear,
@@ -644,12 +646,12 @@ export function NotesPage({
       (note) =>
         noteMatchesFilters(note, allFilters) &&
         hasNoTagIn(note, noneFilters) &&
-        noteMatchesProperties(note, properties, now) &&
+        noteMatchesProperties(note, properties, propertyContext) &&
         inLongFormTree(note) &&
         matchesSearch(note, searchWords),
     );
     return hierarchyTree(sortByCategory(orderNotes(matching, noteOrder), sortCategory), notes, hierarchyOn);
-  }, [notes, allFilters, noneFilters, properties, inLongFormTree, now, searchWords, noteOrder, hierarchyOn, sortCategory]);
+  }, [notes, allFilters, noneFilters, properties, inLongFormTree, propertyContext, searchWords, noteOrder, hierarchyOn, sortCategory]);
   const visibleNotes = useMemo(() => visibleTree.map(({ note }) => note), [visibleTree]);
   const visibleDepths = useMemo(() => treeDepths(visibleTree), [visibleTree]);
 
@@ -696,7 +698,7 @@ export function NotesPage({
   const filterCounts = useMemo(() => {
     const searchedAnywhere = notes.filter((note) => matchesSearch(note, searchWords));
     const searched = searchedAnywhere.filter(inLongFormTree);
-    const withProperties = searched.filter((note) => noteMatchesProperties(note, properties, now));
+    const withProperties = searched.filter((note) => noteMatchesProperties(note, properties, propertyContext));
     const byTag = new Map<number, number>();
     const byNone = new Map<number, number>();
     for (const category of extraCategories) {
@@ -717,13 +719,13 @@ export function NotesPage({
     const tagged = searched.filter((note) => noteMatchesFilters(note, allFilters) && hasNoTagIn(note, noneFilters));
     // A crossed rule's count (under its negative id) is of the notes it doesn't match.
     for (const rule of PROPERTIES_CATEGORY.tags) {
-      byProperty.set(rule.id, tagged.filter((note) => noteMatchesProperties(note, [rule.id], now)).length);
-      byProperty.set(-rule.id, tagged.filter((note) => noteMatchesProperties(note, [-rule.id], now)).length);
+      byProperty.set(rule.id, tagged.filter((note) => noteMatchesProperties(note, [rule.id], propertyContext)).length);
+      byProperty.set(-rule.id, tagged.filter((note) => noteMatchesProperties(note, [-rule.id], propertyContext)).length);
     }
     // The Long-form dropdown's: the notes listed if that long-form note were the only one ticked.
     const byLongForm = new Map<number, number>();
     const others = searchedAnywhere.filter(
-      (note) => noteMatchesFilters(note, allFilters) && hasNoTagIn(note, noneFilters) && noteMatchesProperties(note, properties, now),
+      (note) => noteMatchesFilters(note, allFilters) && hasNoTagIn(note, noneFilters) && noteMatchesProperties(note, properties, propertyContext),
     );
     for (const { note } of longFormOptions) {
       const tree = treeNoteIds(notes, [note.id]);
@@ -735,7 +737,7 @@ export function NotesPage({
     searchWords,
     inLongFormTree,
     properties,
-    now,
+    propertyContext,
     extraCategories,
     tabFilters,
     extraFilters,
@@ -1507,7 +1509,7 @@ export function NotesPage({
           });
         } else if (!hasNoTagIn(note, noneFilters)) {
           setNotice({ text: "Note added, but it has a tag that a \"(None)\" filter hides." });
-        } else if (!noteMatchesProperties(note, properties, Date.now())) {
+        } else if (!noteMatchesProperties(note, properties, { ...propertyContext, now: Date.now() })) {
           setNotice({ text: "Note added, but it doesn't match the Properties filter." });
         } else if (longFormTicks.length > 0 && !(note.parentId !== undefined && treeNoteIds(notes, longFormTicks).has(note.parentId))) {
           setNotice({ text: "Note added, but it doesn't match the Long-form filter." });
