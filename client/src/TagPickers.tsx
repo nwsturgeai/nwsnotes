@@ -118,6 +118,8 @@ interface Props {
   counts?: { byTag: ReadonlyMap<number, number>; byNone?: ReadonlyMap<number, number>; total: number };
   /** The filter row: each check-list starts with small "select all" and "clear selection" links. */
   selectAll?: boolean;
+  /** Check-lists: start with just a small "clear selection" link (when `selectAll` isn't set). */
+  clearSelection?: boolean;
   /** Your own shared tags show the sharing icon after their names. */
   showSharing?: boolean;
   /** The filter row: each check-list (but Lifetime's) ends with "(None)", for notes with none of its tags. */
@@ -157,6 +159,7 @@ export function TagPickers({
   checkLists,
   counts,
   selectAll,
+  clearSelection,
   showSharing,
   noneOption,
   indents,
@@ -185,6 +188,7 @@ export function TagPickers({
           onChange={(tagIds) => onChange({ ...selection, [category.id]: tagIds })}
           counts={counts}
           selectAll={selectAll}
+          clearSelection={clearSelection}
           showSharing={showSharing}
           noneOption={noneOption && !category.system}
           noneChosen={(selection[category.id] ?? []).includes(NONE_TAG_ID)}
@@ -211,6 +215,7 @@ interface DropdownProps {
   foldable?: boolean;
   triState?: boolean;
   selectAll?: boolean;
+  clearSelection?: boolean;
   showSharing?: boolean;
   /** The list ends with a "(None)" check-box (filter row only). */
   noneOption?: boolean;
@@ -249,6 +254,7 @@ function TagDropdown({
   onChange,
   counts,
   selectAll,
+  clearSelection,
   showSharing,
   noneOption,
   noneChosen,
@@ -266,6 +272,8 @@ function TagDropdown({
   const buttonRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const withNone = checkList && noneOption === true;
+  /** Check-lists: a first line of small links ("select all" and "clear selection", or just the latter). */
+  const withLinks = checkList && (selectAll === true || clearSelection === true);
   const names =
     withNone && noneChosen
       ? ["(None)"]
@@ -294,7 +302,7 @@ function TagDropdown({
     // Opens downwards when the whole list fits (e.g. in Settings); otherwise towards the side with more
     // room (upwards from the new-note area at the bottom). It's limited to the room there, and scrolls.
     const rows =
-      (checkList ? category.tags.length + (selectAll ? 1 : 0) + (withNone ? 1 : 0) : options.length + (tabTagIds ? 0 : 1)) +
+      (checkList ? category.tags.length + (withLinks ? 1 : 0) + (withNone ? 1 : 0) : options.length + (tabTagIds ? 0 : 1)) +
       (counts ? 1 : 0);
     const needed = Math.min(rows, LIST_MAX_ROWS) * LIST_ROW_PX + LIST_PADDING_PX;
     const spaceBelow = window.innerHeight - rect.bottom - 4 - LIST_MARGIN_PX;
@@ -428,16 +436,18 @@ function TagDropdown({
         >
           {/* "select all" ticks every tag (greyed out once they all are); "clear selection" unticks every tag
               and "(None)", but not a tag the tab fixes (greyed out once nothing else is ticked). */}
-          {checkList && selectAll && (
+          {withLinks && (
             <div className="tag-dropdown-links">
-              <button
-                type="button"
-                className="tag-dropdown-select-all"
-                disabled={category.tags.every((tag) => chosen.includes(tag.id))}
-                onClick={() => onChange(category.tags.map((tag) => tag.id))}
-              >
-                select all
-              </button>
+              {selectAll && (
+                <button
+                  type="button"
+                  className="tag-dropdown-select-all"
+                  disabled={category.tags.every((tag) => chosen.includes(tag.id))}
+                  onClick={() => onChange(category.tags.map((tag) => tag.id))}
+                >
+                  select all
+                </button>
+              )}
               <button
                 type="button"
                 className="tag-dropdown-select-all"

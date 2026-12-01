@@ -2204,6 +2204,11 @@ export function NotesPage({
                     onChange={(selection) => {
                       // One box changed: which, and whether it's now ticked.
                       const next = selection[LONG_FORM_FILTER_ID] ?? [];
+                      // "clear selection": untick them all.
+                      if (next.length === 0) {
+                        setExtraSelection({ ...extraSelection, [LONG_FORM_FILTER_ID]: [] });
+                        return;
+                      }
                       const added = next.find((id) => !longFormTicks.includes(id));
                       const removed = longFormTicks.find((id) => !next.includes(id));
                       if (added !== undefined) tickLongForm(added, true);
@@ -2211,6 +2216,7 @@ export function NotesPage({
                     }}
                     disabled={rowBlocked}
                     checkLists
+                    clearSelection
                     counts={{ byTag: filterCounts.byLongForm, total: filterCounts.total }}
                     indents={new Map(longFormOptions.map(({ note, depth }) => [note.id, depth]))}
                     foldable
