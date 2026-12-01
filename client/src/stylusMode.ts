@@ -58,6 +58,27 @@ export function useFullTagList(): [boolean, (on: boolean) => void] {
   return useDeviceSetting("nwsnotes.fullTagList", (stored) => stored !== "off", onOff);
 }
 
+/** The add/edit area's two standard heights (px): short, and tall (full-tag-list mode). */
+export const SHORT_AREA_HEIGHT = 150;
+export const TALL_AREA_HEIGHT = 250;
+/** From this height (px) up, the add/edit area is expanded (full-tag-list mode), with its extra buttons. */
+export const EXPANDED_AREA_HEIGHT = 180;
+
+/**
+ * A height the add/edit area has been dragged to (px), or undefined while it's at one of the standard
+ * heights (chosen by `useFullTagList`).
+ */
+export function useCustomAreaHeight(): [number | undefined, (height: number | undefined) => void] {
+  return useDeviceSetting(
+    "nwsnotes.addAreaHeight",
+    (stored) => {
+      const height = stored ? Number(stored) : NaN;
+      return Number.isFinite(height) && height > 0 ? Math.round(height) : undefined;
+    },
+    (height) => (height === undefined ? "" : String(Math.round(height))),
+  );
+}
+
 /** Whether the left tab strip is hidden (by the eye button above it). One setting for every tab. */
 export function useLeftTabsHidden(): [boolean, (on: boolean) => void] {
   return useDeviceSetting("nwsnotes.leftTabsHidden", (stored) => stored === "on", onOff);
