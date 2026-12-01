@@ -4084,3 +4084,17 @@ button.note-caret:disabled {
   filter: grayscale(1);
   opacity: 0.6;
 }
+
+/* While a long-form note's handwriting is shown smaller so it all fits (e.g. the tablet turned upright), how much smaller. */
+.stylus-pad-scale {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.75rem;
+  pointer-events: none;
+}
