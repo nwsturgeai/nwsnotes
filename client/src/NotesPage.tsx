@@ -669,6 +669,10 @@ export function NotesPage({
   }, [hierarchyOn, extraSelection, longFormOptions]);
   /** Hides the notes under this one in the list (a caret, or the Long-form filter's grey tick), or shows them again. */
   function toggleCollapsed(noteId: number) {
+    // The note stays where it is in the window while the notes under it come and go (see the list's scrolling below).
+    const list = listRef.current;
+    const row = list?.querySelector(`[data-note-id="${noteId}"]`);
+    if (list && row) collapseAnchor.current = { noteId, top: row.getBoundingClientRect().top - list.getBoundingClientRect().top };
     const next = new Set(collapsedIds);
     if (!next.delete(noteId)) next.add(noteId);
     setExtraSelection({ ...extraSelection, [LONG_FORM_COLLAPSED_ID]: [...next] });
@@ -1142,6 +1146,9 @@ export function NotesPage({
   /** A note was just added at the top, so the list scrolls to the top instead of the bottom. */
   const scrollToTop = useRef(false);
 
+  /** A note whose caret (or grey tick) was just used, and how far below the list's top it was then. */
+  const collapseAnchor = useRef<{ noteId: number; top: number }>(undefined);
+
   /** What the list last showed (the tab, its filter row and the search) and how many notes. */
   const listShown = useRef<{ key: string; length: number }>(undefined);
 
@@ -1155,7 +1162,13 @@ export function NotesPage({
     listShown.current = { key, length: visibleNotes.length };
     const jump = !before || before.key !== key || visibleNotes.length > before.length;
     const list = listRef.current;
-    if (list && jump) list.scrollTop = scrollToTop.current ? 0 : list.scrollHeight;
+    const anchor = collapseAnchor.current;
+    collapseAnchor.current = undefined;
+    const anchorRow = anchor && list?.querySelector(`[data-note-id="${anchor.noteId}"]`);
+    if (list && anchor && anchorRow) {
+      // Expanding or collapsing a note's children: it's put back where it was in the window, not jumped to the bottom.
+      list.scrollTop += anchorRow.getBoundingClientRect().top - list.getBoundingClientRect().top - anchor.top;
+    } else if (list && jump) list.scrollTop = scrollToTop.current ? 0 : list.scrollHeight;
     scrollToTop.current = false;
   }, [visibleNotes.length, selectedTab?.id, allFilters, noneFilters, properties, longFormTicks, searchWords, sideBySideOn]);
 
