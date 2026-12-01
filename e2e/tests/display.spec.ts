@@ -311,3 +311,76 @@ test("on a wide screen the new-note area is at most 768px wide and centred", asy
   expect(Math.abs(left - right)).toBeLessThan(2);
 });
 
+
+test("the add area's height is dragged with the mouse, remembered, and chevrons go back to the standard heights", async ({ page }) => {
+  const area = addArea(page);
+  const handle = page.getByRole("separator", { name: "Resize the add/edit area" });
+  const heightOf = async () => Math.round((await area.boundingBox())!.height);
+  async function dragBy(dy: number) {
+    const box = (await handle.boundingBox())!;
+    // Left of centre, clear of the chevrons.
+    const x = box.x + 40;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y - dy / 2);
+    await page.mouse.move(x, y - dy);
+    await page.mouse.up();
+  }
+  const toggles = page.locator(".area-toggle");
+
+  // Short: one up chevron.
+  expect(await heightOf()).toBe(150);
+  await expect(toggles).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Show all tags" })).toBeVisible();
+
+  // Between the two: one chevron to each, and the expanded area's buttons.
+  await dragBy(50);
+  expect(await heightOf()).toBe(200);
+  await expect(area).toHaveClass(/\bfull\b/);
+  await expect(toggles).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "Grow to the tall height" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Shrink to the short height" })).toBeVisible();
+
+  // Remembered on this device.
+  await page.reload();
+  expect(await heightOf()).toBe(200);
+
+  await page.getByRole("button", { name: "Grow to the tall height" }).click();
+  expect(await heightOf()).toBe(250);
+  await expect(toggles).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Show tag dropdowns" })).toBeVisible();
+
+  // Above the tall height: one down chevron back to it.
+  await dragBy(60);
+  expect(await heightOf()).toBe(310);
+  await expect(toggles).toHaveCount(1);
+  await page.getByRole("button", { name: "Shrink to the tall height" }).click();
+  expect(await heightOf()).toBe(250);
+
+  // Below the short height: one up chevron back to it, and the collapsed area.
+  await dragBy(-170);
+  expect(await heightOf()).toBe(80);
+  await expect(area).not.toHaveClass(/\bfull\b/);
+  await expect(toggles).toHaveCount(1);
+  await page.getByRole("button", { name: "Grow to the short height" }).click();
+  expect(await heightOf()).toBe(150);
+
+  // Dragged to within a few px of a standard height, it snaps to it.
+  await dragBy(97);
+  expect(await heightOf()).toBe(250);
+  await expect(page.getByRole("button", { name: "Show tag dropdowns" })).toBeVisible();
+});
+
+test("a finger doesn't drag the add area's height", async ({ page }) => {
+  const handle = page.getByRole("separator", { name: "Resize the add/edit area" });
+  const box = (await handle.boundingBox())!;
+  const x = box.x + 40;
+  const y = box.y + box.height / 2;
+  const touch = (type: string, ty: number) =>
+    handle.dispatchEvent(type, { pointerType: "touch", pointerId: 7, isPrimary: true, button: 0, clientX: x, clientY: ty });
+  await touch("pointerdown", y);
+  await touch("pointermove", y - 60);
+  await touch("pointerup", y - 60);
+  expect(Math.round((await addArea(page).boundingBox())!.height)).toBe(150);
+});

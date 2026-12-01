@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -110,9 +111,25 @@ import { useNoteDrag } from "./noteDrag";
 import { SideColumn } from "./SideBySide";
 import { columnRows, useColumnDrag } from "./columnDrag";
 import { extendUndo, offerUndo } from "./undo";
-import { columnCount, useFilterRowCollapsed, useFullTagList, useLeftTabsHidden, useShowHierarchy, type ColumnsChoice } from "./stylusMode";
+import {
+  columnCount,
+  SHORT_AREA_HEIGHT,
+  TALL_AREA_HEIGHT,
+  useCustomAreaHeight,
+  useFilterRowCollapsed,
+  useFullTagList,
+  useLeftTabsHidden,
+  useShowHierarchy,
+  type ColumnsChoice,
+} from "./stylusMode";
 
 const LONG_FORM_TITLE_FIRST = "Set the long-form note's title first";
+/** The add/edit area can't be dragged shorter than this (px). */
+const MIN_AREA_HEIGHT = 60;
+/** Room (px) always left above the add/edit area for the list when it's dragged taller. */
+const MIN_LIST_ROOM = 120;
+/** Dragged to within this many px of a standard height, the area snaps to it. */
+const AREA_SNAP = 8;
 import { INK_SCALE, StylusPad, type StylusPadHandle } from "./StylusPad";
 import {
   BulkTagPicker,
@@ -543,8 +560,112 @@ export function NotesPage({
    * canvas) and can't be expanded; the remembered setting isn't changed, so it comes back afterwards.
    */
   const handwrittenLongForm = longForm !== undefined && (longForm.note ? longForm.note.detailsImage !== undefined : stylusMode);
-  /** Whether the add/edit area is expanded (full-tag-list mode) just now. */
-  const fullTagList = fullTagListSetting && !handwrittenLongForm;
+  /** A height the add/edit area has been dragged to (remembered on this device), if not a standard one. */
+  const [customAreaHeight, setCustomAreaHeight] = useCustomAreaHeight();
+  /** The height while the divider is being dragged (saved when it's let go). */
+  const [dragAreaHeight, setDragAreaHeight] = useState<number>();
+  /** The height chosen for the add/edit area: dragged to, or one of the two standard heights. */
+  const chosenAreaHeight = dragAreaHeight ?? customAreaHeight ?? (fullTagListSetting ? TALL_AREA_HEIGHT : SHORT_AREA_HEIGHT);
+  /** The add/edit area's height just now (short while a handwritten long-form note is open). */
+  const areaHeight = handwrittenLongForm ? SHORT_AREA_HEIGHT : chosenAreaHeight;
+  /** Whether the add/edit area is expanded (full-tag-list mode) just now: anything taller than the short height. */
+  const fullTagList = !handwrittenLongForm && areaHeight > SHORT_AREA_HEIGHT;
+  /** The page, measured to keep the list some room when the add/edit area is dragged taller. */
+  const notesPageRef = useRef<HTMLDivElement>(null);
+  /** The area's height can't be changed with a handwritten long-form note open, nor in multi-select. */
+  const areaResizeDisabled = handwrittenLongForm || bulkActive;
+
+  function clampAreaHeight(height: number) {
+    const pageHeight = notesPageRef.current?.clientHeight ?? window.innerHeight;
+    const max = Math.max(TALL_AREA_HEIGHT, pageHeight - MIN_LIST_ROOM);
+    return Math.round(Math.min(max, Math.max(MIN_AREA_HEIGHT, height)));
+  }
+
+  function snapAreaHeight(height: number) {
+    for (const standard of [SHORT_AREA_HEIGHT, TALL_AREA_HEIGHT]) {
+      if (Math.abs(height - standard) <= AREA_SNAP) return standard;
+    }
+    return height;
+  }
+
+  /** Remembers the area's height: a standard one as the full-tag-list setting, any other as a custom height. */
+  function saveAreaHeight(height: number) {
+    if (height === SHORT_AREA_HEIGHT || height === TALL_AREA_HEIGHT) {
+      setFullTagList(height === TALL_AREA_HEIGHT);
+      setCustomAreaHeight(undefined);
+    } else {
+      setCustomAreaHeight(height);
+    }
+  }
+
+  /**
+   * Dragging the divider with a mouse or stylus (not a finger): up makes the area taller, down shorter.
+   * Saved when it's let go.
+   */
+  function startAreaResize(event: ReactPointerEvent<HTMLDivElement>) {
+    if (areaResizeDisabled || event.button !== 0 || event.pointerType === "touch") return;
+    event.preventDefault();
+    const handle = event.currentTarget;
+    const pointerId = event.pointerId;
+    const startY = event.clientY;
+    const startHeight = areaHeight;
+    let latest = startHeight;
+    try {
+      handle.setPointerCapture(pointerId);
+    } catch {
+      // Not capturable (e.g. the pointer already went): the drag still follows it over the handle.
+    }
+    function move(moveEvent: PointerEvent) {
+      if (moveEvent.pointerId !== pointerId) return;
+      latest = snapAreaHeight(clampAreaHeight(startHeight + startY - moveEvent.clientY));
+      setDragAreaHeight(latest);
+    }
+    function end(endEvent: PointerEvent) {
+      if (endEvent.pointerId !== pointerId) return;
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", end);
+      handle.removeEventListener("pointercancel", end);
+      if (latest !== startHeight) saveAreaHeight(latest);
+      setDragAreaHeight(undefined);
+    }
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+  }
+
+  /**
+   * The chevrons over the divider. At a standard height, one toggles to the other; dragged below the
+   * short height or above the tall one, one goes back to it; dragged between them, one goes to each.
+   */
+  const areaToggle = (direction: "up" | "down", label: string, target: number, pressed?: boolean) => (
+    <button
+      key={direction}
+      type="button"
+      className="area-toggle"
+      aria-pressed={pressed}
+      aria-label={label}
+      title={label}
+      // Not with a handwritten long-form note open (the area stays short for its canvas), nor in
+      // multi-select, which needs the pills. With a typed long-form note it can be changed.
+      disabled={areaResizeDisabled}
+      onClick={() => saveAreaHeight(target)}
+    >
+      <FontAwesomeIcon icon={direction === "up" ? faChevronUp : faChevronDown} />
+    </button>
+  );
+  const areaToggles =
+    areaHeight === SHORT_AREA_HEIGHT
+      ? [areaToggle("up", "Show all tags", TALL_AREA_HEIGHT, false)]
+      : areaHeight === TALL_AREA_HEIGHT
+        ? [areaToggle("down", "Show tag dropdowns", SHORT_AREA_HEIGHT, true)]
+        : areaHeight < SHORT_AREA_HEIGHT
+          ? [areaToggle("up", "Grow to the short height", SHORT_AREA_HEIGHT)]
+          : areaHeight > TALL_AREA_HEIGHT
+            ? [areaToggle("down", "Shrink to the tall height", TALL_AREA_HEIGHT)]
+            : [
+                areaToggle("up", "Grow to the tall height", TALL_AREA_HEIGHT),
+                areaToggle("down", "Shrink to the short height", SHORT_AREA_HEIGHT),
+              ];
   /** The add/edit area's categories shown as dropdowns rather than pills, for this tab (remembered on this device). */
   const [collapsedCategories, setCollapsedCategories] = useCollapsedCategories(selectedTab?.id);
 
@@ -2137,7 +2258,11 @@ export function NotesPage({
   }
 
   return (
-    <div className={fullTagList ? "notes-page full-tag-list" : "notes-page"}>
+    <div
+      className={fullTagList ? "notes-page full-tag-list" : "notes-page"}
+      ref={notesPageRef}
+      style={{ "--add-area-height": `${areaHeight}px` } as CSSProperties}
+    >
       {/* Always shown: even a tab that filters on every category has the search and edit-order buttons. */}
       {/* The left tab strip (if any tabs are set to "Left") beside the filter row and the list. */}
       {sideBySide ? (
@@ -2511,7 +2636,7 @@ export function NotesPage({
           tabName={selectedTab?.name}
           categories={userCategories}
           stylusMode={stylusMode}
-          bottom={fullTagList ? 250 : 150}
+          bottom={areaHeight}
           onSaved={(note, created) => {
             if (created) {
               onNoteAdded(note);
@@ -2532,24 +2657,33 @@ export function NotesPage({
         />
       )}
 
-      {/* The full-tag-list toggle sits over the divider between the list and the add/edit area. */}
+      {/*
+        The divider between the list and the add/edit area: dragged up or down to change the area's height,
+        with chevron buttons over it to go back to the standard heights.
+      */}
       <div className={longForm ? "area-divider over-editor" : "area-divider"}>
-        <button
-          type="button"
-          className="area-toggle"
-          aria-pressed={fullTagList}
-          aria-label={fullTagList ? "Show tag dropdowns" : "Show all tags"}
-          title={fullTagList ? "Show tag dropdowns" : "Show all tags"}
-          // Not with a handwritten long-form note open (the area stays collapsed for its canvas),
-          // nor in multi-select, which needs the pills. With a typed long-form note it can be toggled.
-          disabled={handwrittenLongForm || bulkActive}
-          onClick={() => setFullTagList(!fullTagList)}
-        >
-          <FontAwesomeIcon icon={fullTagList ? faChevronDown : faChevronUp} />
-        </button>
+        <div
+          className="area-resize"
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize the add/edit area"
+          aria-valuenow={areaHeight}
+          aria-valuemin={MIN_AREA_HEIGHT}
+          aria-disabled={areaResizeDisabled || undefined}
+          tabIndex={areaResizeDisabled ? -1 : 0}
+          onPointerDown={startAreaResize}
+          onKeyDown={(event) => {
+            if (areaResizeDisabled) return;
+            const step = event.key === "ArrowUp" ? 10 : event.key === "ArrowDown" ? -10 : 0;
+            if (step === 0) return;
+            event.preventDefault();
+            saveAreaHeight(snapAreaHeight(clampAreaHeight(areaHeight + step)));
+          }}
+        />
+        <div className="area-toggles">{areaToggles}</div>
       </div>
 
-      <div className={["new-note", editingNote && "editing", fullTagList && "full"].filter(Boolean).join(" ")}>
+      <div className={["new-note", editingNote && "editing", fullTagList && "full"].filter(Boolean).join(" ")} style={{ height: areaHeight }}>
         <form
           ref={noteFormRef}
           onSubmit={submit}
@@ -2675,7 +2809,7 @@ export function NotesPage({
                   <FontAwesomeIcon icon={faDeleteLeft} />
                 </button>
               )}
-              {/* In the expanded (250px) area: start a long-form note. With one open, it's finished first and the new one goes inside it. */}
+              {/* In the expanded area: start a long-form note. With one open, it's finished first and the new one goes inside it. */}
               {fullTagList && !editingNote && !bulk && (
                 <button
                   type="button"

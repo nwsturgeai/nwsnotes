@@ -1339,7 +1339,7 @@ body:has(.note-list li.dragging) {
 /* A short message over the bottom of the list (e.g. a new note hidden by the filters). */
 .toast {
   position: absolute;
-  bottom: calc(150px + 0.75rem);
+  bottom: calc(var(--add-area-height, 150px) + 0.75rem);
   left: 50%;
   /* Above the long-form editor, which covers the list. */
   z-index: 25;
@@ -1363,7 +1363,10 @@ body:has(.note-list li.dragging) {
   color: var(--muted);
 }
 
-/* Fixed at 150px; anything that doesn't fit scrolls inside it. Very little side padding, to give notes room. */
+/*
+ * 150px (short) unless dragged to another height (set inline); anything that doesn't fit scrolls inside
+ * it. Very little side padding, to give notes room.
+ */
 .new-note {
   flex: none;
   height: 150px;
@@ -1373,7 +1376,7 @@ body:has(.note-list li.dragging) {
   background: var(--bg);
 }
 
-/* Full-tag-list mode: the area grows to 250px, and the list shrinks to match. */
+/* Full-tag-list mode (250px, or any height taller than short): the list shrinks to match. */
 .new-note.full {
   height: 250px;
 }
@@ -1407,10 +1410,6 @@ body:has(.note-list li.dragging) {
   align-items: stretch;
 }
 
-.new-note.full .new-note-buttons {
-  align-self: flex-start;
-}
-
 .new-note.full .new-note-main > * {
   flex: none;
 }
@@ -1425,11 +1424,7 @@ body:has(.note-list li.dragging) {
   padding-bottom: 0.6rem;
 }
 
-.notes-page.full-tag-list .toast {
-  bottom: calc(250px + 0.75rem);
-}
-
-/* A zero-height strip on the divider, holding the round toggle centred over the line. */
+/* A zero-height strip on the divider, holding the drag handle along the line and the round toggles centred over it. */
 .area-divider {
   position: relative;
   z-index: 4;
@@ -1442,10 +1437,37 @@ body:has(.note-list li.dragging) {
   z-index: 21;
 }
 
-.area-toggle {
+/* Dragged up or down to change the add/edit area's height: a thin band along the divider. */
+.area-resize {
+  position: absolute;
+  top: -6px;
+  right: 0;
+  left: 0;
+  height: 12px;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.area-resize[aria-disabled="true"] {
+  cursor: default;
+}
+
+.area-resize:focus-visible {
+  outline: none;
+  background: linear-gradient(transparent 5px, var(--accent) 5px, var(--accent) 7px, transparent 7px);
+}
+
+/* One chevron, or two side by side (dragged between the standard heights). */
+.area-toggles {
   position: absolute;
   top: -12px;
   left: 50%;
+  display: flex;
+  gap: 6px;
+  transform: translateX(-50%);
+}
+
+.area-toggle {
   display: grid;
   place-items: center;
   width: 24px;
@@ -1457,7 +1479,6 @@ body:has(.note-list li.dragging) {
   color: var(--muted);
   font-size: 12px;
   cursor: pointer;
-  transform: translateX(-50%);
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
 }
 
@@ -1675,11 +1696,17 @@ body:has(.note-list li.dragging) {
 }
 
 /*
- * In the expanded area there's room for five underneath one another (208px of about 230px): with
- * Clear in stylus mode, or editing a handwritten note, there are five, never more.
+ * In the expanded area there's room for five underneath one another at the tall height (208px of about
+ * 230px): with Clear in stylus mode, or editing a handwritten note, there are five, never more. Dragged
+ * shorter, they wrap into more columns rather than being cut off.
  */
 .new-note.full .new-note-buttons {
-  grid-template-rows: repeat(5, auto);
+  display: flex;
+  flex-direction: column;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-self: stretch;
+  gap: 2px;
 }
 
 .lf-add-hint {
