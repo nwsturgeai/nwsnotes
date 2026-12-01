@@ -300,7 +300,7 @@ test("each tab change is a page in the browser's history: Back and Forward go be
   await expect(page).toHaveURL(/\/$/);
 });
 
-test('the filter row\'s "Properties" dropdown filters by long-form, parent note and due dates, with counts', async ({ page }) => {
+test('the filter row\'s "Properties" dropdown filters by long-form, parent and child notes and due dates, with counts', async ({ page }) => {
   // A fixed time (midday in London), and the seed with three due dates: one passed, one later today, one tomorrow.
   await page.clock.install({ time: new Date("2026-11-23T12:00:00Z") });
   const data = structuredClone(seed) as { notes: { id: number; dueDateTime?: string }[] };
@@ -310,7 +310,7 @@ test('the filter row\'s "Properties" dropdown filters by long-form, parent note 
   await openNotes(page);
 
   const properties = await openFilter(page, "Properties");
-  for (const [rule, count] of [["Long-form", 1], ["Has a parent note", 1], ["Due date set", 3], ["Due today", 2], ["Overdue", 1]] as const) {
+  for (const [rule, count] of [["Long-form", 1], ["Has a parent note", 1], ["Has any child notes", 1], ["Due date set", 3], ["Due today", 2], ["Overdue", 1]] as const) {
     await expect(properties.getByRole("checkbox", { name: new RegExp(`^${rule}`) }).locator("..")).toContainText(`(${count})`);
   }
   await expect(properties).toContainText("TOTAL: 8");
@@ -352,6 +352,14 @@ test('the filter row\'s "Properties" dropdown filters by long-form, parent note 
   await expectTitles(page, ["Plan the team meeting", "Buy milk", "Book flights"]);
   await tap(properties, "Has a parent note");
   await tap(properties, "Has a parent note");
+  // "Has any child notes" lists notes with a note inside them, and comes just after "Has a parent note".
+  expect(rules.findIndex((rule) => rule.startsWith("Has any child notes"))).toBe(rules.findIndex((rule) => rule.startsWith("Has a parent note")) + 1);
+  await tap(properties, "Has any child notes");
+  await expectTitles(page, ["Plan the team meeting", "Buy milk", "Holiday plans"]);
+  await tap(properties, "Has any child notes");
+  await expect(properties.getByRole("checkbox", { name: /^Not Has any child notes/ }).locator("../..")).toContainText("(7)");
+  await expectTitles(page, ["Plan the team meeting", "Buy milk"]);
+  await tap(properties, "Has any child notes");
   await properties.getByRole("checkbox", { name: /^Overdue/ }).check();
   await tap(properties, "Due today");
   await tap(properties, "Due today");

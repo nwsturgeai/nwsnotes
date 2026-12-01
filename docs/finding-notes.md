@@ -16,6 +16,7 @@ Then comes a **Properties** dropdown, for narrowing the list by the notes themse
 
 - **Long-form**: only long-form notes.
 - **Has a parent note**: notes added inside a long-form note.
+- **Has any child notes**: notes with at least one note inside them.
 - **Due date set**: notes with a due date.
 - **Due today**: notes due before midnight tonight, including overdue ones.
 - **Overdue**: notes whose due date has passed.
