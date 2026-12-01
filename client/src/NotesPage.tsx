@@ -750,7 +750,22 @@ export function NotesPage({
   /** The extra pills after a note's tags: "Long Form", its parent's title, and a long-form note's child count. */
   function specialPills(note: Note, tabFilters: Tab["categories"]): ExtraPill[] {
     const pills: ExtraPill[] = [];
-    if (isLongForm(note)) pills.push({ kind: "long-form", text: "Long Form" });
+    if (isLongForm(note)) {
+      // Red while it's the parent new notes go inside; tapping it makes it that parent (again to make it none).
+      // Not in multi-select, which needs the row's taps, nor side by side, which adds no notes.
+      const selected = newParent === note.id;
+      const canChoose = !sideBySide && !bulk && lifetimeOf(note) !== LIFETIME_BIN;
+      pills.push({
+        kind: "long-form",
+        text: "Long Form",
+        selected,
+        ...(canChoose && {
+          title: selected ? "New notes go inside this note: tap to stop" : "Tap to put new notes inside this note",
+          onClick: () => setNewParentChoice(selected ? null : note.id),
+          disabled: rowBlocked,
+        }),
+      });
+    }
     // A child whose parent has gone (or isn't shared with you) shows no parent pill.
     const parent = note.parentId === undefined ? undefined : notes.find((n) => n.id === note.parentId);
     if (parent?.titleText !== undefined) {

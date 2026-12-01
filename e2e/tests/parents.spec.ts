@@ -227,6 +227,41 @@ test("with one long-form note ticked in the filter, new notes start inside it", 
   expect((await savedNote(page.request, "Buy sun cream"))?.parentId).toBe(HOLIDAY_PLANS);
 });
 
+test("tapping a note's Long Form pill makes it the parent of new notes, and that pill is red", async ({ page }) => {
+  await addNote(page.request, "Garden plans", { long: true });
+  await openNotes(page);
+  await page.getByRole("button", { name: "Show all tags" }).click();
+  const longFormPill = (title: RegExp) => noteRow(page, title).getByRole("button", { name: "Long Form" });
+  const background = (title: RegExp) => noteRow(page, title).locator("li.long-form").evaluate((li) => getComputedStyle(li).backgroundColor);
+  const amber = await background(/^Holiday plans/);
+  await expect(longFormPill(/^Holiday plans/)).toHaveAttribute("aria-pressed", "false");
+
+  // Tapping it: new notes go inside it, and its pill turns red.
+  await longFormPill(/^Holiday plans/).click();
+  await expect(addArea(page).getByRole("button", { name: /^Parent: / })).toHaveText("Holiday plans");
+  await expect(longFormPill(/^Holiday plans/)).toHaveAttribute("aria-pressed", "true");
+  expect(await background(/^Holiday plans/)).toBe("rgb(198, 40, 40)");
+  expect(await background(/^Garden plans/)).toBe(amber);
+  const box = page.getByRole("textbox", { name: "New note" });
+  await box.fill("Pack bags");
+  await box.press("Enter");
+  await expect(noteRow(page, "Pack bags")).toBeVisible();
+  expect((await savedNote(page.request, "Pack bags"))?.parentId).toBe(HOLIDAY_PLANS);
+
+  // Tapping another moves the red to it; tapping the red one again leaves new notes with no parent.
+  await longFormPill(/^Garden plans/).click();
+  await expect(addArea(page).getByRole("button", { name: /^Parent: / })).toHaveText("Garden plans");
+  expect(await background(/^Garden plans/)).toBe("rgb(198, 40, 40)");
+  expect(await background(/^Holiday plans/)).toBe(amber);
+  await longFormPill(/^Garden plans/).click();
+  await expect(addArea(page).getByRole("button", { name: /^Parent: / })).toHaveText("(none)");
+  expect(await background(/^Garden plans/)).toBe(amber);
+
+  // Choosing a parent in the Parent pop-up turns that note's pill red too.
+  await chooseParent(page, "Holiday plans");
+  expect(await background(/^Holiday plans/)).toBe("rgb(198, 40, 40)");
+});
+
 test("the Parent pop-up can't make a loop, and a long-form note's parent is set in its editor", async ({ page }) => {
   const flights = await addNote(page.request, "Flight options", { long: true, parentId: HOLIDAY_PLANS });
   await openNotes(page);
