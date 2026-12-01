@@ -1257,7 +1257,8 @@ export class NoteStore {
 
   /**
    * Deletes a category: its tags come off every note (the notes stay, with their times unchanged, as for
-   * deleting a tag), and it's dropped from every tab's filter (a tab left with no filters shows every note).
+   * deleting a tag), and it's dropped from every tab's filter (a tab left with no filters shows every note)
+   * and sort.
    */
   deleteCategory(id: number): Promise<void> {
     return this.enqueue(async () => {
@@ -1270,9 +1271,15 @@ export class NoteStore {
         const tagIds = note.tagIds.filter((tagId) => !deleted.has(tagId));
         return tagIds.length === note.tagIds.length ? note : { ...note, tagIds };
       });
-      const tabs = this.tabs.map((tab) =>
-        tab.categories.some((filter) => filter.categoryId === id) ? { ...tab, categories: tab.categories.filter((filter) => filter.categoryId !== id) } : tab,
-      );
+      // A tab sorted by it goes back to the usual order.
+      const tabs = this.tabs.map((tab) => {
+        if (!tab.categories.some((filter) => filter.categoryId === id) && tab.sortCategoryId !== id) return tab;
+        const { sortCategoryId, ...rest } = tab;
+        return {
+          ...(sortCategoryId === id ? rest : tab),
+          categories: tab.categories.filter((filter) => filter.categoryId !== id),
+        };
+      });
       await this.save(
         this.nextSaveTime(),
         { categories: this.categories.filter((c) => c.id !== id), notes, tabs },

@@ -191,6 +191,21 @@ If any text is typed into the search box, the list of notes shown in the main ar
 - **The long-form editor** covers the left strip too, as it covers the filter row and the note list.
 - **Tests:** a new `left-tabs.spec.ts`: setting a tab (and "All") to Left moves it into the left strip, in order; switching tabs from the left strip; long names are cut short on one line; the filter row starts beside the strip; with no Left tabs there's no strip; the chevron button hides and shows the strip; going back in the History undoes a placement change.
 
+### Sorting a tab by a category
+A tab can have its notes sorted by a category: they're grouped by their tag in that category, in the category's tag order (e.g. High, then Medium, then Low).
+- **Stored on the tab:** an optional `sortCategoryId`, sent and checked with the tab's name and filters (`POST` and `PUT /api/tabs`). Tabs without it are in the usual order.
+- **Which categories:** any category, Lifetime and "Shared with me" included, except one the tab's filters fix to a single tag (every note would be in the same group). Choosing one of those is refused: 'The tab shows only one "<category>" tag, so sorting by "<category>" wouldn't change anything.'
+- **"All" can't be sorted:** its page keeps only the placement switch.
+- **The editor:** below the filters, a "Sort by" dropdown: "Nothing (the usual order)" (the default), then every category in the usual order. Categories the ticked filters fix to one tag are greyed out. Hint: "Groups the tab's notes by their tag in this category, in the category's tag order, with notes that have none last. Within each group, notes keep your order."
+- **Groups:** a note is in the group of its tag in the category; in a multi-select category with several, the first of them in the category's tag order. Lifetime uses the note's Lifetime (Active if it has none). Notes with no tag in the category come last, in one group. There are no headings between groups.
+- **Within a group:** notes keep the usual shared order.
+- **Show in hierarchy:** the groups are worked out first, then child notes are listed under their parents as usual, even when a child is in a different group from its parent.
+- **Side by side:** each column is sorted by its own tab's category, if it has one.
+- **Edit-order mode:** the list stays sorted. A note can only be dragged among the notes of its own group: the gap stays at the nearest place within the group. "Move to top" and "Move to bottom" move it to the top or bottom of its group, and are greyed out when it's already there. Dragging onto another tab works as usual. Dragging into another side-by-side column whose tab is sorted places the note within the group of the tags it will have there.
+- **Adding a note:** it goes at the bottom of its group (at the top of its group when added at the top).
+- **If the category goes:** deleting it clears the sort from every tab sorted by it. A tab sorted by "Shared with me" is in the usual order while nothing is shared with the user, and its editor then opens with "Nothing".
+- **Tests:** `tab-sort.spec.ts`.
+
 ## Side-by-side tabs
 
 On a wide window, several tabs can be shown at once, side by side, each in its own column.

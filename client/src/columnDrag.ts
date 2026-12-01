@@ -55,17 +55,20 @@ interface Active {
  * undefined if it can); `onDrop` gets the note, the columns it came from and went to, and the index
  * among the new column's notes (the dragged one left out). It isn't called when the note is let go where
  * it started, outside the columns, or over a column that refuses it (`onRefused` is, with the reason).
+ * `clamp`, if given, limits where in a column the note can go (a sorted tab keeps it among its group): it
+ * gets the note, the columns, and the index the pointer is at, and returns the nearest allowed index.
  */
 export function useColumnDrag(
   lists: RefObject<(HTMLElement | null)[]>,
   refusal: (noteId: number, from: number, to: number) => string | undefined,
   onDrop: (noteId: number, from: number, to: number, target: number) => void,
   onRefused: (reason: string) => void,
+  clamp?: (noteId: number, from: number, to: number, target: number) => number,
 ) {
   const [drag, setDrag] = useState<ColumnDrag>();
   const active = useRef<Active>(undefined);
-  const callbacks = useRef({ refusal, onDrop, onRefused });
-  callbacks.current = { refusal, onDrop, onRefused };
+  const callbacks = useRef({ refusal, onDrop, onRefused, clamp });
+  callbacks.current = { refusal, onDrop, onRefused, clamp };
 
   function refusedFor(a: Active): string | undefined {
     return a.over === undefined || a.over === a.from ? undefined : callbacks.current.refusal(a.noteId, a.from, a.over);
@@ -103,7 +106,8 @@ export function useColumnDrag(
     if (!list) return a.start;
     const y = a.clientY + list.scrollTop;
     const index = mids.findIndex((mid) => mid > y);
-    return index < 0 ? mids.length : index;
+    const target = index < 0 ? mids.length : index;
+    return callbacks.current.clamp ? callbacks.current.clamp(a.noteId, a.from, a.over, target) : target;
   }
 
   function update(a: Active) {

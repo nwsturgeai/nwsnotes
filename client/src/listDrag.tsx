@@ -93,7 +93,8 @@ function visibleBounds(scroller: HTMLElement): { top: number; bottom: number } {
  * started, so the gap opening (and columns re-balancing) doesn't move them. The list, or the page around
  * it, scrolls when the pointer is near the top or bottom edge. `onDrop` gets the dragged row's id and the
  * index among the other draggable rows where it was dropped; it isn't called if the row is dropped where
- * it started, or the drag is cancelled (Escape).
+ * it started, or the drag is cancelled (Escape). `clamp`, if given, limits where a row can go: it gets the
+ * row's id and the index the pointer is at, and returns the nearest index the row may be dropped at.
  */
 export function useListDrag(
   listRef: RefObject<HTMLElement | null>,
@@ -101,8 +102,11 @@ export function useListDrag(
   itemSelector = "[data-drag-id]",
   idOf: (item: HTMLElement) => number = (item) => Number(item.dataset.dragId),
   zones?: DropZones,
+  clamp?: (id: number, target: number) => number,
 ) {
   const [drag, setDrag] = useState<ListDrag>();
+  const clampRef = useRef(clamp);
+  clampRef.current = clamp;
   const active = useRef<Active>(undefined);
   const onDropRef = useRef(onDrop);
   onDropRef.current = onDrop;
@@ -125,6 +129,12 @@ export function useListDrag(
 
   /** The index among the other rows where the pointer would drop the dragged one. */
   function targetAt(a: Active): number {
+    const target = pointerTarget(a);
+    return clampRef.current ? clampRef.current(a.id, target) : target;
+  }
+
+  /** The index among the other rows the pointer is at. */
+  function pointerTarget(a: Active): number {
     const x = a.clientX;
     const y = a.clientY + a.scroller.scrollTop;
     // Rows in the same column share a left edge; pick the column the pointer is over.

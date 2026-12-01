@@ -10,8 +10,13 @@ export interface NoteDrag extends ListDrag {
  * Dragging notes by their grips in edit-order mode: the shared list drag (see listDrag.tsx), with the
  * note list's items identified by `data-note-id`. The note list itself is what scrolls.
  */
-export function useNoteDrag(listRef: RefObject<HTMLElement | null>, onDrop: (noteId: number, target: number) => void, zones?: DropZones) {
-  const { drag, gripHandlers } = useListDrag(listRef, onDrop, "li[data-note-id]", (item) => Number(item.dataset.noteId), zones);
+export function useNoteDrag(
+  listRef: RefObject<HTMLElement | null>,
+  onDrop: (noteId: number, target: number) => void,
+  zones?: DropZones,
+  clamp?: (noteId: number, target: number) => number,
+) {
+  const { drag, gripHandlers } = useListDrag(listRef, onDrop, "li[data-note-id]", (item) => Number(item.dataset.noteId), zones, clamp);
   const noteDrag: NoteDrag | undefined = drag && { ...drag, noteId: drag.id };
   return { drag: noteDrag, gripHandlers };
 }

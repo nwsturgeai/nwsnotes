@@ -52,6 +52,8 @@ import {
   LIFETIME_WAITING,
   noteMatchesFilters,
   orderNotes,
+  sortByCategory,
+  sortGroupOf,
   tagLabel,
   tagsForTabMove,
   validateTitle,
@@ -202,6 +204,8 @@ const NO_EXTRA_SELECTION: TagSelection = {};
 interface NoteListView {
   /** The notes it lists, in order (for "Move to top" and "Move to bottom"). */
   listed: Note[];
+  /** What its tab is sorted by, if it's sorted ("Move to top" and "Move to bottom" stay within the note's group). */
+  sortCategory: Category | undefined;
   /** Its tab's own filters (for the child-note counts). */
   tabFilters: Tab["categories"];
   /** Tags left off its notes' pills: those its tab filters on alone in their category. */
@@ -629,6 +633,12 @@ export function NotesPage({
    */
   const [showHierarchy] = useShowHierarchy();
   const hierarchyOn = showHierarchy && !ordering;
+  /** The category a tab is sorted by, if it's sorted (and the category still exists). */
+  const sortCategoryOf = useCallback(
+    (tab: Tab | undefined) => (tab?.sortCategoryId === undefined ? undefined : categories.find((category) => category.id === tab.sortCategoryId)),
+    [categories],
+  );
+  const sortCategory = sortCategoryOf(selectedTab);
   const visibleTree = useMemo(() => {
     const matching = notes.filter(
       (note) =>
@@ -638,23 +648,35 @@ export function NotesPage({
         inLongFormTree(note) &&
         matchesSearch(note, searchWords),
     );
-    return hierarchyTree(orderNotes(matching, noteOrder), notes, hierarchyOn);
-  }, [notes, allFilters, noneFilters, properties, inLongFormTree, now, searchWords, noteOrder, hierarchyOn]);
+    return hierarchyTree(sortByCategory(orderNotes(matching, noteOrder), sortCategory), notes, hierarchyOn);
+  }, [notes, allFilters, noneFilters, properties, inLongFormTree, now, searchWords, noteOrder, hierarchyOn, sortCategory]);
   const visibleNotes = useMemo(() => visibleTree.map(({ note }) => note), [visibleTree]);
   const visibleDepths = useMemo(() => treeDepths(visibleTree), [visibleTree]);
 
   /** Side by side: each column's notes, by its tab's own filters (the Active column's are the list's own). */
   // The columns are a fresh object each render: what matters is which tabs they show, and those tabs' filters.
-  const columnFiltersKey = JSON.stringify(sideBySide?.columns.map((column) => [column.tab?.id ?? null, column.tab?.categories ?? []]));
+  const columnFiltersKey = JSON.stringify(
+    sideBySide?.columns.map((column) => [column.tab?.id ?? null, column.tab?.categories ?? [], column.tab?.sortCategoryId ?? null]),
+  );
   const columnTrees = useMemo(
     () =>
       sideBySide?.columns.map((column, index) =>
         index === sideBySide.active
           ? visibleTree
-          : hierarchyTree(orderNotes(notes.filter((note) => noteMatchesFilters(note, column.tab?.categories ?? [])), noteOrder), notes, hierarchyOn),
+          : hierarchyTree(
+              sortByCategory(
+                orderNotes(
+                  notes.filter((note) => noteMatchesFilters(note, column.tab?.categories ?? [])),
+                  noteOrder,
+                ),
+                sortCategoryOf(column.tab),
+              ),
+              notes,
+              hierarchyOn,
+            ),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [columnFiltersKey, sideBySide?.active, visibleTree, notes, noteOrder, hierarchyOn],
+    [columnFiltersKey, sideBySide?.active, visibleTree, notes, noteOrder, hierarchyOn, sortCategoryOf],
   );
   const columnNotes = useMemo(() => columnTrees?.map((tree) => tree.map(({ note }) => note)), [columnTrees]);
   const columnDepths = useMemo(() => columnTrees?.map(treeDepths), [columnTrees]);
@@ -766,15 +788,22 @@ export function NotesPage({
 
   /** The list as it was when a drag started: live updates don't change what's shown until the drop. */
   const dragList = useRef<Note[]>(undefined);
-  const { drag, gripHandlers } = useNoteDrag(listRef, (noteId, target) => void dropNote(noteId, target), {
-    // Any tab but "All" (which has no data-drop-tab) and the one showing.
-    selector: '[data-drop-tab]:not([aria-selected="true"])',
-    onDrop: (noteId, zone) => dropNoteOnTab(noteId, Number(zone.dataset.dropTab)),
-  });
+  const { drag, gripHandlers } = useNoteDrag(
+    listRef,
+    (noteId, target) => void dropNote(noteId, target),
+    {
+      // Any tab but "All" (which has no data-drop-tab) and the one showing.
+      selector: '[data-drop-tab]:not([aria-selected="true"])',
+      onDrop: (noteId, zone) => dropNoteOnTab(noteId, Number(zone.dataset.dropTab)),
+    },
+    // On a sorted tab, a note can only be dragged among its own group.
+    (noteId, target) => withinGroup(noteId, target, dragList.current ?? visibleNotes, sortCategory),
+  );
   const listedNotes = drag && dragList.current ? dragList.current : visibleNotes;
   /** The one-tab list, as `noteItem` draws its notes. */
   const oneTabList: NoteListView = {
     listed: listedNotes,
+    sortCategory,
     tabFilters,
     hideTagIds: filteredAloneTagIds,
     depths: visibleDepths,
@@ -790,6 +819,31 @@ export function NotesPage({
     }),
   };
 
+  /**
+   * On a tab sorted by `category`: the nearest place to `target` (an index among the `listed` notes other
+   * than this one) that keeps the note among the notes of its own group. `tagIds`: the tags it will
+   * have there, if not its own (dragged into another column). Not sorted: `target` as it is.
+   */
+  function withinGroup(noteId: number, target: number, listed: Note[], category: Category | undefined, tagIds?: number[]): number {
+    const note = notes.find((n) => n.id === noteId) ?? listed.find((n) => n.id === noteId);
+    if (!category || !note) return target;
+    const group = sortGroupOf(note, category, tagIds);
+    const groups = listed.filter((n) => n.id !== noteId).map((n) => sortGroupOf(n, category));
+    const first = groups.findIndex((g) => g >= group);
+    const after = groups.findIndex((g) => g > group);
+    const low = first < 0 ? groups.length : first;
+    const high = after < 0 ? groups.length : after;
+    return Math.min(Math.max(target, low), high);
+  }
+
+  /** Whether a note is already at the top (or bottom) of the list, or of its group in a sorted list. */
+  function atEndOfGroup(note: Note, end: "top" | "bottom", list: NoteListView): boolean {
+    const index = list.listed.findIndex((n) => n.id === note.id);
+    const next = list.listed[end === "top" ? index - 1 : index + 1];
+    if (!next) return true;
+    return list.sortCategory !== undefined && sortGroupOf(next, list.sortCategory) !== sortGroupOf(note, list.sortCategory);
+  }
+
   /** Every note's id in the shared order (unordered notes after, oldest first), without `leaving`. */
   function fullOrderWithout(leaving: number): number[] {
     return orderNotes(notes, noteOrder)
@@ -799,14 +853,19 @@ export function NotesPage({
 
   /**
    * The shared order with the note moved to `target` among the other notes `listed`: straight after the
-   * listed note above it (or before the first one). Notes not listed keep their places.
+   * listed note above it (or before the first one). Notes not listed keep their places. On a list sorted
+   * by `category`, where the note above is in another group (the note is going to the top of its own),
+   * it goes straight before the note below instead, so it comes first among its group. `tagIds`: the
+   * tags it will have, if not its own.
    */
-  function orderWith(noteId: number, target: number, listed: Note[]): number[] {
+  function orderWith(noteId: number, target: number, listed: Note[], category?: Category, tagIds?: number[]): number[] {
     const others = listed.filter((note) => note.id !== noteId);
     const order = fullOrderWithout(noteId);
     const above = others[target - 1];
-    const below = others[0];
-    const anchor = above ? order.indexOf(above.id) + 1 : below ? order.indexOf(below.id) : 0;
+    const below = others[target];
+    const note = notes.find((n) => n.id === noteId);
+    const sameGroup = (other: Note) => !category || !note || sortGroupOf(other, category) === sortGroupOf(note, category, tagIds);
+    const anchor = above && (!below || sameGroup(above)) ? order.indexOf(above.id) + 1 : below ? order.indexOf(below.id) : 0;
     const at = anchor < 0 ? order.length : anchor;
     return [...order.slice(0, at), noteId, ...order.slice(at)];
   }
@@ -816,8 +875,8 @@ export function NotesPage({
    * the listed note above it (or before the first one). Notes this tab or its filters don't show keep
    * their places, and every note is in the saved order. Shown at once; reverted if it fails.
    */
-  async function dropNote(noteId: number, target: number, listed: Note[] = dragList.current ?? visibleNotes) {
-    const next = orderWith(noteId, target, listed);
+  async function dropNote(noteId: number, target: number, listed: Note[] = dragList.current ?? visibleNotes, category = sortCategory) {
+    const next = orderWith(noteId, target, listed, category);
     onNoteOrderChanged(next);
     try {
       offerUndo(await api.setNoteOrder({ noteOrder: next }));
@@ -878,11 +937,14 @@ export function NotesPage({
     }
   }
 
-  /** Edit-order mode's buttons: moves a note to the top or the bottom of the listed notes, and saves the order. */
-  function moveToEnd(noteId: number, end: "top" | "bottom", listed: Note[]) {
+  /**
+   * Edit-order mode's buttons: moves a note to the top or the bottom of the listed notes (of its group, on
+   * a sorted tab), and saves the order. `category`: what the list is sorted by, if it is.
+   */
+  function moveToEnd(noteId: number, end: "top" | "bottom", listed: Note[], category: Category | undefined) {
     // Not a drag, so the order is worked out from the list as it is now.
     dragList.current = undefined;
-    void dropNote(noteId, end === "top" ? 0 : listed.length - 1, listed);
+    void dropNote(noteId, withinGroup(noteId, end === "top" ? 0 : listed.length - 1, listed, category), listed, category);
   }
 
   // ---- Side by side: dragging notes within a column or into another (Specs/notes.md) ----
@@ -927,10 +989,10 @@ export function NotesPage({
     const move = note && toTab && from !== to ? tagsForTabMove(note, categories, toTab, columnTab(from)) : undefined;
     if (!note || !toTab || !move?.ok || move.changes.length === 0) {
       dragList.current = undefined;
-      void dropNote(noteId, target, listed);
+      void dropNote(noteId, target, listed, sortCategoryOf(columnTab(to)));
       return;
     }
-    const noteOrder = orderWith(noteId, target, listed);
+    const noteOrder = orderWith(noteId, target, listed, sortCategoryOf(columnTab(to)), move.tagIds);
     // Shown at once: the new place, and the new tags (it isn't a note added, so the column doesn't jump to its bottom).
     holdColumnScroll.current = true;
     onNoteOrderChanged(noteOrder);
@@ -967,6 +1029,15 @@ export function NotesPage({
     (reason) => {
       columnsAtDrag.current = undefined;
       setNotice({ text: reason, error: true });
+    },
+    // A sorted column takes the note only among its group (by the tags it would have there).
+    (noteId, from, to, target) => {
+      const listed = columnsAtDrag.current?.[to] ?? columnNotes?.[to] ?? [];
+      const category = sortCategoryOf(columnTab(to));
+      const note = notes.find((n) => n.id === noteId);
+      const toTab = columnTab(to);
+      const move = note && toTab && from !== to ? tagsForTabMove(note, categories, toTab, columnTab(from)) : undefined;
+      return withinGroup(noteId, target, listed, category, move?.ok ? move.tagIds : undefined);
     },
   );
   // A drag that ends without a drop (Escape, let go outside the columns) leaves the columns showing what's current.
@@ -1015,8 +1086,14 @@ export function NotesPage({
    */
   function addToTopOfTab(note: Note) {
     const order = fullOrderWithout(note.id);
-    const first = visibleNotes.find((listed) => listed.id !== note.id);
-    const at = first ? Math.max(0, order.indexOf(first.id)) : 0;
+    const listed = visibleNotes.filter((other) => other.id !== note.id);
+    const first = listed[0];
+    // On a sorted tab, before the earliest listed note in the shared order, so it's first in its group.
+    const at = sortCategory && listed.length > 0
+      ? Math.min(order.length, ...listed.map((other) => order.indexOf(other.id)).filter((index) => index >= 0))
+      : first
+        ? Math.max(0, order.indexOf(first.id))
+        : 0;
     const next = [...order.slice(0, at), note.id, ...order.slice(at)];
     scrollToTop.current = true;
     onNoteOrderChanged(next);
@@ -1819,14 +1896,14 @@ export function NotesPage({
               <IconButton
                 icon={faAnglesUp}
                 label="Move to top"
-                disabled={list.dragActive || list.listed[0]?.id === note.id}
-                onClick={() => moveToEnd(note.id, "top", list.listed)}
+                disabled={list.dragActive || atEndOfGroup(note, "top", list)}
+                onClick={() => moveToEnd(note.id, "top", list.listed, list.sortCategory)}
               />
               <IconButton
                 icon={faAnglesDown}
                 label="Move to bottom"
-                disabled={list.dragActive || list.listed.at(-1)?.id === note.id}
-                onClick={() => moveToEnd(note.id, "bottom", list.listed)}
+                disabled={list.dragActive || atEndOfGroup(note, "bottom", list)}
+                onClick={() => moveToEnd(note.id, "bottom", list.listed, list.sortCategory)}
               />
             </>
           ) : canEdit ? (
@@ -1946,6 +2023,7 @@ export function NotesPage({
             const filters = column.tab?.categories ?? [];
             const list: NoteListView = {
               listed,
+              sortCategory: sortCategoryOf(column.tab),
               tabFilters: filters,
               hideTagIds: aloneTagIds(filters),
               depths: columnDepths?.[index],
