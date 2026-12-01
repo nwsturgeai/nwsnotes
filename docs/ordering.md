@@ -11,6 +11,8 @@ Tap the **edit order** button at the far right of the filter row (the one with l
 
 Tap the button again (now a clipboard with a tick) when you've finished.
 
+On a tab that's sorted by a Category (see [Tabs](tabs.md)), the notes stay in their groups: a note can only be dragged within its own group, and the double arrows move it to the top or the bottom of its group.
+
 ## Moving a note to another tab
 
 While you're putting notes in order, you can also drag a note onto another tab's name (along the top or down the left) and let go. A box lists how the note's tags will change, for example "Area: Work → Home". Choose **OK** to move it, or **Cancel**. If you do nothing, it's moved after 3 seconds.

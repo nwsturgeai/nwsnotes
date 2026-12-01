@@ -62,6 +62,12 @@ function TabForm({
     Object.fromEntries((existing?.categories ?? []).map((filter) => [filter.categoryId, filter.tagIds])),
   );
   const [placement, setPlacement] = useState<TabPlacement>(existing?.placement ?? "top");
+  // A sort by a category that's gone (e.g. "Shared with me", once nothing is shared) starts cleared.
+  const [sortCategoryId, setSortCategoryId] = useState<number | undefined>(() =>
+    categories.some((category) => category.id === existing?.sortCategoryId) ? existing?.sortCategoryId : undefined,
+  );
+  /** Categories the filters fix to a single tag: sorting by one wouldn't change anything. */
+  const singleTagCategories = new Set(categories.filter((category) => selection[category.id]?.length === 1).map((category) => category.id));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -96,6 +102,7 @@ function TabForm({
         .filter((filter) => filter.tagIds.length > 0),
       ...(placement === "left" && { placement }),
       ...(spokenName.trim() !== "" && { spokenName }),
+      ...(sortCategoryId !== undefined && { sortCategoryId }),
     };
     const check = validateTab(request, tabs, categories, existing);
     if (!check.ok) {
@@ -169,6 +176,26 @@ function TabForm({
             </>
           )}
         </fieldset>
+
+        <label htmlFor="tab-sort">Sort by</label>
+        <select
+          id="tab-sort"
+          value={sortCategoryId ?? ""}
+          disabled={busy}
+          aria-describedby="tab-sort-hint"
+          onChange={(event) => setSortCategoryId(event.target.value === "" ? undefined : Number(event.target.value))}
+        >
+          <option value="">Nothing (the usual order)</option>
+          {categories.map((category) => (
+            <option key={category.id} value={category.id} disabled={singleTagCategories.has(category.id)}>
+              {category.name}
+            </option>
+          ))}
+        </select>
+        <p className="hint" id="tab-sort-hint">
+          Groups the tab's notes by their tag in this category, in the category's tag order, with notes that have none
+          last. Within each group, notes keep your order.
+        </p>
 
         {error && (
           <p className="save-error" role="alert">

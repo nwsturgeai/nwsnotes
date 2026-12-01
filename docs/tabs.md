@@ -18,6 +18,12 @@ Tap a tab in Settings to change it or delete it. Deleting a tab doesn't delete a
 
 New notes added while a tab is open get its Tags automatically, so they appear in that tab. If the tab allows several Tags from one Category, you'll be asked to pick one.
 
+## Sorting a tab
+
+A tab can keep its notes grouped by a Category, for example all the High priority notes, then Medium, then Low. Open the tab in Settings and choose the Category under **Sort by**. The groups follow the order of the Tags in that Category, and notes without any of its Tags come last. Within each group, notes stay in your own order. Lifetime and Shared with me can be chosen too. "All" can't be sorted.
+
+When putting notes in order on a sorted tab, a note can only be moved within its own group. See [Putting notes in order](ordering.md).
+
 ## Tabs down the left
 
 If you have lots of tabs, some can go in a narrow strip down the left of the screen instead. Open the tab in Settings and switch it to **Left**. "All" can go on the left too.

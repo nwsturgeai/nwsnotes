@@ -3285,7 +3285,8 @@ body:has(.dragging) {
   font-weight: 600;
 }
 
-.category-form input[type="text"] {
+.category-form input[type="text"],
+.category-form select {
   max-width: 24rem;
 }
 
@@ -3746,8 +3747,10 @@ body:has(.dragging) {
   min-width: 0;
 }
 
-/* The dialog's dropdowns (what each person may do, and the person to add): roomy, like its email box. */
-.share-dialog select {
+/* The dialog's dropdowns (what each person may do, and the person to add): roomy, like its email box.
+   A tab's "Sort by" dropdown looks the same. */
+.share-dialog select,
+.category-form select {
   padding: 0.4rem 0.6rem;
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -3758,12 +3761,14 @@ body:has(.dragging) {
   cursor: pointer;
 }
 
-.share-dialog select:disabled {
+.share-dialog select:disabled,
+.category-form select:disabled {
   opacity: 0.6;
   cursor: default;
 }
 
-.share-dialog select:focus-visible {
+.share-dialog select:focus-visible,
+.category-form select:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }

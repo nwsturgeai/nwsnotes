@@ -289,6 +289,11 @@ export interface Tab {
   placement?: TabPlacement;
   /** An easier name to say when adding notes by text message. Missing: none. */
   spokenName?: string;
+  /**
+   * The category the tab's notes are sorted by (see `sortByCategory`). Missing: the usual shared order.
+   * Lifetime and "Shared with me" can be chosen, but not a category the tab filters to a single tag.
+   */
+  sortCategoryId?: number;
 }
 
 /** Body of PUT /api/notes/order: the shared order of the notes, for every tab. */
@@ -311,6 +316,30 @@ export function orderNotes<T extends { id: number }>(notes: T[], noteOrder: numb
   return [...listed, ...notes.filter((note) => !position.has(note.id))];
 }
 
+/**
+ * Which of a tab's sort groups a note is in: the place, in the category's tag order, of the first of its
+ * tags in `category` (its Lifetime, for Lifetime), or after them all if it has none. `tagIds`: the
+ * note's tags, if not its own (a note about to be moved to another tab).
+ */
+export function sortGroupOf(note: Note, category: Category, tagIds: number[] = note.tagIds): number {
+  const ids = category.id === LIFETIME_CATEGORY_ID ? [lifetimeOf({ ...note, tagIds })] : tagIds;
+  const index = category.tags.findIndex((tag) => ids.includes(tag.id));
+  return index < 0 ? category.tags.length : index;
+}
+
+/**
+ * Notes (already in the shared order) sorted by `category`, for a tab that's sorted by it: grouped by
+ * their tag in it, in the category's tag order, with notes that have none last. Within each group they
+ * keep the order they're in. No category (or one that no longer exists): as they are.
+ */
+export function sortByCategory<T extends Note>(notes: T[], category: Category | undefined): T[] {
+  if (!category) return notes;
+  return notes
+    .map((note, index) => ({ note, index, group: sortGroupOf(note, category) }))
+    .sort((a, b) => a.group - b.group || a.index - b.index)
+    .map(({ note }) => note);
+}
+
 /** Body of POST /api/tabs and PUT /api/tabs/:id. */
 export interface TabRequest {
   name: string;
@@ -319,6 +348,8 @@ export interface TabRequest {
   placement?: TabPlacement;
   /** An easier name to say when adding notes by text message; missing or empty means none. */
   spokenName?: string;
+  /** The category the tab's notes are sorted by; missing means the usual shared order. */
+  sortCategoryId?: number;
 }
 
 /** Where a tab shows on the notes page: along the top, or down the left-hand side. */
@@ -1169,6 +1200,15 @@ export function validateTab(
   if (input.placement !== undefined && input.placement !== "top" && input.placement !== "left") {
     return { ok: false, error: '"placement" must be "top" or "left".' };
   }
+  let sortCategoryId: number | undefined;
+  if (input.sortCategoryId !== undefined && input.sortCategoryId !== null) {
+    const sortCategory = categories.find((c) => c.id === input.sortCategoryId);
+    if (!sortCategory) return { ok: false, error: `Category ${String(input.sortCategoryId)} doesn't exist, so the tab can't be sorted by it.` };
+    if (filters.some((filter) => filter.categoryId === sortCategory.id && filter.tagIds.length === 1)) {
+      return { ok: false, error: `The tab shows only one "${sortCategory.name}" tag, so sorting by "${sortCategory.name}" wouldn't change anything.` };
+    }
+    sortCategoryId = sortCategory.id;
+  }
   // Top is the usual place, so only "left" is stored.
   return {
     ok: true,
@@ -1177,6 +1217,7 @@ export function validateTab(
       categories: filters,
       ...(input.placement === "left" && { placement: "left" }),
       ...(spokenName !== "" && { spokenName }),
+      ...(sortCategoryId !== undefined && { sortCategoryId }),
     },
   };
 }
