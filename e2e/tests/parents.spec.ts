@@ -161,11 +161,19 @@ test("the Long-form filter's caret buttons fold away and show the notes inside a
   await expect(longFormFilter(page).locator("label")).toHaveText([/^Holiday plans/, /^Flight options/, /^Airlines/]);
 });
 
-test("tapping a long-form note's child count shows it with the notes inside it", async ({ page }) => {
+test("tapping a long-form note's child count shows only it with the notes inside it", async ({ page }) => {
+  await addNote(page.request, "Reading list", { long: true });
   await openNotes(page);
+  // Another note ticked beforehand is unticked by the tap.
+  await page.getByRole("button", { name: /^Long-form: / }).click();
+  await longFormFilter(page).getByRole("checkbox", { name: /^Reading list/ }).check();
+  await longFormFilter(page).getByRole("checkbox", { name: /^Holiday plans/ }).check();
+  await page.getByRole("button", { name: /^Long-form: / }).click();
   await noteRow(page, /^Holiday plans/).locator("li.children").getByRole("button").click();
   expect(await noteTitles(page)).toEqual(["Holiday plans", "Book flights"]);
   await expect(page.getByRole("button", { name: /^Long-form: Holiday plans/ })).toBeVisible();
+  await page.getByRole("button", { name: /^Long-form: / }).click();
+  await expect(longFormFilter(page).getByRole("checkbox", { name: /^Reading list/ })).not.toBeChecked();
 });
 
 test("the Parent line sets, changes and clears the parent of notes being added and edited", async ({ page }) => {
