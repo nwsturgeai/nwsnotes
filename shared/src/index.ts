@@ -1,9 +1,11 @@
 import { nameClashesWithSpokenName, spokenNameError } from "./sms";
+import { noteMatchesProperties, PROPERTIES_CATEGORY, type PropertyContext } from "./properties";
 
 export * from "./sms";
 export * from "./spokenDue";
 export * from "./calendarText";
 export * from "./alexa";
+export * from "./properties";
 
 /** A single note, as stored on the server and sent to the website. */
 export interface Note {
@@ -294,6 +296,11 @@ export interface Tab {
    * Lifetime and "Shared with me" can be chosen, but not a category the tab filters to a single tag.
    */
   sortCategoryId?: number;
+  /**
+   * Rules about the notes themselves (see `PROPERTIES_CATEGORY`), as the filter row's Properties dropdown
+   * stores them: a ticked rule's id, or a crossed one's negative. Missing: none.
+   */
+  properties?: number[];
 }
 
 /** Body of PUT /api/notes/order: the shared order of the notes, for every tab. */
@@ -350,6 +357,8 @@ export interface TabRequest {
   spokenName?: string;
   /** The category the tab's notes are sorted by; missing means the usual shared order. */
   sortCategoryId?: number;
+  /** Ticked (id) and crossed (negative id) Properties rules; missing or empty means none. */
+  properties?: number[];
 }
 
 /** Where a tab shows on the notes page: along the top, or down the left-hand side. */
@@ -1123,6 +1132,14 @@ export function noteMatchesFilters(note: Note, filters: TabFilter[], includeBin 
 }
 
 /**
+ * True if a tab (the built-in "All" when undefined) shows a note: it matches the tab's tag filters and
+ * its Properties rules (see `noteMatchesProperties`).
+ */
+export function noteMatchesTab(note: Note, tab: Pick<Tab, "categories" | "properties"> | undefined, context: PropertyContext): boolean {
+  return noteMatchesFilters(note, tab?.categories ?? []) && noteMatchesProperties(note, tab?.properties ?? [], context);
+}
+
+/**
  * Checks a tab being added (`existing` undefined) or edited, against all current tabs and categories.
  * Returns the cleaned request: name trimmed, filters in category order with their tags in tag order.
  */
@@ -1192,10 +1209,32 @@ export function validateTab(
     }
     filters.push({ categoryId: category.id, tagIds: category.tags.map((tag) => tag.id).filter((id) => tagIds.includes(id)) });
   }
-  if (filters.length === 0) {
-    return { ok: false, error: `A tab needs at least one tag; otherwise it would show the same notes as "${ALL_TAB_NAME}".` };
-  }
   filters.sort((a, b) => a.categoryId - b.categoryId);
+
+  if (input.properties !== undefined && input.properties !== null && !Array.isArray(input.properties)) {
+    return { ok: false, error: "The tab's properties must be a list." };
+  }
+  const rawProperties = (input.properties ?? []) as unknown[];
+  for (const [index, id] of rawProperties.entries()) {
+    if (typeof id !== "number" || !PROPERTIES_CATEGORY.tags.some((rule) => rule.id === Math.abs(id))) {
+      return { ok: false, error: `Property ${String(id)} doesn't exist.` };
+    }
+    if (rawProperties.some((other, before) => before < index && Math.abs(other as number) === Math.abs(id))) {
+      const rule = PROPERTIES_CATEGORY.tags.find((tag) => tag.id === Math.abs(id))!;
+      return { ok: false, error: `The property "${rule.name}" appears twice.` };
+    }
+  }
+  // In the dropdown's order.
+  const properties = PROPERTIES_CATEGORY.tags.flatMap((rule) =>
+    rawProperties.includes(rule.id) ? [rule.id] : rawProperties.includes(-rule.id) ? [-rule.id] : [],
+  );
+
+  if (filters.length === 0 && properties.length === 0) {
+    return {
+      ok: false,
+      error: `A tab needs at least one tag or property; otherwise it would show the same notes as "${ALL_TAB_NAME}".`,
+    };
+  }
 
   if (input.placement !== undefined && input.placement !== "top" && input.placement !== "left") {
     return { ok: false, error: '"placement" must be "top" or "left".' };
@@ -1218,6 +1257,7 @@ export function validateTab(
       ...(input.placement === "left" && { placement: "left" }),
       ...(spokenName !== "" && { spokenName }),
       ...(sortCategoryId !== undefined && { sortCategoryId }),
+      ...(properties.length > 0 && { properties }),
     },
   };
 }

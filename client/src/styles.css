@@ -2801,6 +2801,18 @@ button.parent-dialog-caret:hover {
   margin-top: 0.5rem;
 }
 
+/* A tab's filter: its category dropdowns, then Properties, flowing as one row. */
+.tab-filter-pickers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-top: 0.5rem;
+}
+
+.tab-filter-pickers .tag-pickers {
+  display: contents;
+}
+
 /* The new-note dropdowns' text can't be selected (a drag or long press would otherwise highlight it). */
 .new-note .tag-pickers {
   -webkit-user-select: none;

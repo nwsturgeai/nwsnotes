@@ -1,4 +1,4 @@
-import { ALL_TAB_NAME, isLongForm, noteMatchesFilters, orderNotes, withoutMarkers, type Note, type NotesData, type Tab } from "@nwsnotes/shared";
+import { ALL_TAB_NAME, isLongForm, noteMatchesTab, orderNotes, propertyContextOf, withoutMarkers, type Note, type NotesData, type Tab } from "@nwsnotes/shared";
 import type { Email } from "./email.js";
 
 /** Dates are shown in UK time, as everyone using nwsnotes is in the UK. */
@@ -44,11 +44,11 @@ function lineOf(note: Note, notes: Note[], now: Date): Line {
     : { title: "Handwritten note", handwritten: true, extras };
 }
 
-/** The notes a tab shows, as the notes page lists them (in the shared order, Bin notes hidden unless it ticks Bin). */
+/** The notes a tab shows, as the notes page lists them (in the shared order, Bin notes hidden unless it ticks Bin, by its tags and Properties). */
 export function notesShownIn(tab: Tab | "all", data: Pick<NotesData, "notes" | "noteOrder">): Note[] {
-  const filters = tab === "all" ? [] : tab.categories;
+  const context = propertyContextOf(data.notes);
   return orderNotes(
-    data.notes.filter((note) => noteMatchesFilters(note, filters)),
+    data.notes.filter((note) => noteMatchesTab(note, tab === "all" ? undefined : tab, context)),
     data.noteOrder,
   );
 }

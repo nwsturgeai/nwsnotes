@@ -397,6 +397,65 @@ test('the filter row\'s "Properties" dropdown filters by long-form, parent and c
   await expect(filterRow(page)).not.toHaveClass(/\bfiltered\b/);
 });
 
+test("a tab's own definition can use the Properties rules, ticked or crossed", async ({ page }) => {
+  // A fixed time (midday in London), and the seed with three due dates: one passed, one later today, one tomorrow.
+  await page.clock.install({ time: new Date("2026-11-23T12:00:00Z") });
+  const data = structuredClone(seed) as { notes: { id: number; dueDateTime?: string }[] };
+  const dueDates: Record<number, string> = { 1: "2026-11-23T10:00:00.000Z", 2: "2026-11-23T20:00:00.000Z", 9: "2026-11-24T10:00:00.000Z" };
+  for (const note of data.notes) if (dueDates[note.id]) note.dueDateTime = dueDates[note.id];
+  expect((await page.request.post("/api/test/reset", { data })).ok()).toBe(true);
+
+  // In the editor, Properties comes after the categories: here Home notes with a due date.
+  await page.goto("/settings/tabs/new");
+  await page.getByLabel("Name", { exact: true }).fill("Home due");
+  await page.getByRole("button", { name: /^Area: / }).click();
+  await page.getByRole("group", { name: "Area" }).getByRole("checkbox", { name: /^Home/ }).check();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /^Properties: / }).click();
+  await page.getByRole("group", { name: "Properties" }).getByRole("checkbox", { name: /^Due date set/ }).check();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Save" }).click();
+  const tabs = page.locator("section").filter({ has: page.getByRole("heading", { name: "Tabs", exact: true }) });
+  await expect(tabs.getByRole("link", { name: /^Home due/ }).locator(".pills li")).toHaveText(["Home", "Due date set"]);
+
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await selectTab(page, "Home due");
+  await expectTitles(page, ["Buy milk", "Garden ideas"]);
+  // The filter row's Properties narrow it further, and their counts are of the tab's notes.
+  const properties = await openFilter(page, "Properties");
+  await expect(properties).toContainText("TOTAL: 2");
+  await expect(properties.getByRole("checkbox", { name: /^Due today/ }).locator("..")).toContainText("(1)");
+  await properties.getByRole("checkbox", { name: /^Due today/ }).check();
+  await expectTitles(page, ["Buy milk"]);
+  await filterRow(page).getByRole("button", { name: "Reset filters" }).click();
+
+  // A second click crosses a rule: the tab then leaves out the notes it matches. A tab can use only properties.
+  await page.goto("/settings/tabs/new");
+  await page.getByLabel("Name", { exact: true }).fill("Short");
+  await page.getByRole("button", { name: /^Properties: / }).click();
+  const rules = page.getByRole("group", { name: "Properties" });
+  await rules.locator("label").filter({ hasText: /^Long-form/ }).locator("input").click();
+  await rules.locator("label").filter({ hasText: /^Long-form/ }).locator("input").click();
+  await expect(page.getByRole("button", { name: /^Properties: / })).toHaveText("not Long-form");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(tabs.getByRole("link", { name: /^Short/ }).locator(".pills li")).toHaveText(["not Long-form"]);
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await selectTab(page, "Short");
+  await expectTitles(page, ALL.filter((title) => title !== "Holiday plans"));
+  // Remembered when the editor is opened again.
+  await page.getByRole("link", { name: "Settings" }).click();
+  await tabs.getByRole("link", { name: /^Short/ }).click();
+  await expect(page.getByRole("button", { name: /^Properties: / })).toHaveText("not Long-form");
+
+  // Checked by the server: rules must exist, and a tab needs a tag or a property.
+  const bad = await page.request.post("/api/tabs", { data: { name: "Bad", categories: [], properties: [99] } });
+  expect(bad.status()).toBe(400);
+  const empty = await page.request.post("/api/tabs", { data: { name: "Empty", categories: [], properties: [] } });
+  expect(empty.status()).toBe(400);
+  expect(await empty.text()).toContain("at least one tag or property");
+});
+
 type SavedCategory = { id: number; name: string; multiSelect: boolean; tags: { id: number; name: string }[] };
 type NotesData = { categories: SavedCategory[]; tabs: { name: string; categories: unknown }[] };
 
