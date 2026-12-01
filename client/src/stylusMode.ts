@@ -61,6 +61,8 @@ export function useFullTagList(): [boolean, (on: boolean) => void] {
 /** The add/edit area's two standard heights (px): short, and tall (full-tag-list mode). */
 export const SHORT_AREA_HEIGHT = 150;
 export const TALL_AREA_HEIGHT = 250;
+/** From this height (px) up, the add/edit area is expanded (full-tag-list mode), with its extra buttons. */
+export const EXPANDED_AREA_HEIGHT = 180;
 
 /**
  * A height the add/edit area has been dragged to (px), or undefined while it's at one of the standard

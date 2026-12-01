@@ -1376,7 +1376,7 @@ body:has(.note-list li.dragging) {
   background: var(--bg);
 }
 
-/* Full-tag-list mode (250px, or any height taller than short): the list shrinks to match. */
+/* Full-tag-list mode (250px, or any height from 180px up): the list shrinks to match. */
 .new-note.full {
   height: 250px;
 }

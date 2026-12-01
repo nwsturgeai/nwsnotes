@@ -113,6 +113,7 @@ import { columnRows, useColumnDrag } from "./columnDrag";
 import { extendUndo, offerUndo } from "./undo";
 import {
   columnCount,
+  EXPANDED_AREA_HEIGHT,
   SHORT_AREA_HEIGHT,
   TALL_AREA_HEIGHT,
   useCustomAreaHeight,
@@ -568,8 +569,8 @@ export function NotesPage({
   const chosenAreaHeight = dragAreaHeight ?? customAreaHeight ?? (fullTagListSetting ? TALL_AREA_HEIGHT : SHORT_AREA_HEIGHT);
   /** The add/edit area's height just now (short while a handwritten long-form note is open). */
   const areaHeight = handwrittenLongForm ? SHORT_AREA_HEIGHT : chosenAreaHeight;
-  /** Whether the add/edit area is expanded (full-tag-list mode) just now: anything taller than the short height. */
-  const fullTagList = !handwrittenLongForm && areaHeight > SHORT_AREA_HEIGHT;
+  /** Whether the add/edit area is expanded (full-tag-list mode, with its extra buttons) just now: 180px or taller. */
+  const fullTagList = !handwrittenLongForm && areaHeight >= EXPANDED_AREA_HEIGHT;
   /** The page, measured to keep the list some room when the add/edit area is dragged taller. */
   const notesPageRef = useRef<HTMLDivElement>(null);
   /** The area's height can't be changed with a handwritten long-form note open, nor in multi-select. */
