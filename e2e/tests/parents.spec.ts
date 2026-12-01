@@ -115,6 +115,17 @@ test("the Long-form filter lists the tab's long-form notes as a tree, and shows 
   await list.getByRole("checkbox", { name: /^Holiday plans/ }).uncheck();
   await expect(list.getByRole("checkbox", { name: /^Flight options/ })).not.toBeChecked();
 
+  // "clear selection" (the list's only link) unticks them all, and is greyed out once nothing is ticked.
+  const clear = list.getByRole("button", { name: "clear selection" });
+  await expect(list.getByRole("button", { name: "select all" })).toHaveCount(0);
+  await expect(clear).toBeDisabled();
+  await list.getByRole("checkbox", { name: /^Holiday plans/ }).check();
+  await clear.click();
+  await expect(list.getByRole("checkbox", { name: /^Holiday plans/ })).not.toBeChecked();
+  await expect(list.getByRole("checkbox", { name: /^Flight options/ })).not.toBeChecked();
+  await expect(clear).toBeDisabled();
+  await expect(noteRow(page, "Buy milk")).toBeVisible();
+
   // Remembered for the tab, like the other filters.
   await list.getByRole("checkbox", { name: /^Flight options/ }).check();
   await page.reload();

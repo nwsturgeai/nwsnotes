@@ -35,6 +35,7 @@ import {
   faPen,
   faReplyAll,
   faRotateLeft,
+  faSitemap,
   faTrashCan,
   faX,
   type IconDefinition,
@@ -642,11 +643,12 @@ export function NotesPage({
   }
 
   /**
-   * Show in hierarchy: child notes are listed under their parents, indented. Not in edit-order mode, where
-   * the list is flat so any note can be dragged anywhere.
+   * Show in hierarchy, each tab's own ("All" too): child notes are listed under their parents, indented.
+   * Not in edit-order mode, where the list is flat so any note can be dragged anywhere.
    */
-  const [showHierarchy] = useShowHierarchy();
-  const hierarchyOn = showHierarchy && !ordering;
+  const [showHierarchy, setShowHierarchy] = useShowHierarchy();
+  const tabHierarchy = showHierarchy(selectedTab?.id);
+  const hierarchyOn = tabHierarchy && !ordering;
   /** The category a tab is sorted by, if it's sorted (and the category still exists). */
   const sortCategoryOf = useCallback(
     (tab: Tab | undefined) => (tab?.sortCategoryId === undefined ? undefined : categories.find((category) => category.id === tab.sortCategoryId)),
@@ -692,11 +694,11 @@ export function NotesPage({
                 sortCategoryOf(column.tab),
               ),
               notes,
-              hierarchyOn,
+              showHierarchy(column.tab?.id) && !ordering,
             ),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [columnFiltersKey, sideBySide?.active, visibleTree, notes, noteOrder, hierarchyOn, sortCategoryOf, propertyContext],
+    [columnFiltersKey, sideBySide?.active, visibleTree, notes, noteOrder, showHierarchy, ordering, sortCategoryOf, propertyContext],
   );
   const columnNotes = useMemo(() => columnTrees?.map((tree) => tree.map(({ note }) => note)), [columnTrees]);
   const columnDepths = useMemo(() => columnTrees?.map(treeDepths), [columnTrees]);
@@ -2204,6 +2206,11 @@ export function NotesPage({
                     onChange={(selection) => {
                       // One box changed: which, and whether it's now ticked.
                       const next = selection[LONG_FORM_FILTER_ID] ?? [];
+                      // "clear selection": untick them all.
+                      if (next.length === 0) {
+                        setExtraSelection({ ...extraSelection, [LONG_FORM_FILTER_ID]: [] });
+                        return;
+                      }
                       const added = next.find((id) => !longFormTicks.includes(id));
                       const removed = longFormTicks.find((id) => !next.includes(id));
                       if (added !== undefined) tickLongForm(added, true);
@@ -2211,6 +2218,7 @@ export function NotesPage({
                     }}
                     disabled={rowBlocked}
                     checkLists
+                    clearSelection
                     counts={{ byTag: filterCounts.byLongForm, total: filterCounts.total }}
                     indents={new Map(longFormOptions.map(({ note, depth }) => [note.id, depth]))}
                     foldable
@@ -2278,6 +2286,14 @@ export function NotesPage({
                   onClick={() => setRowCollapsed(!rowCollapsed)}
                 />
               )}
+              {/* This tab's own Show in hierarchy (remembered on this device); edit-order mode lists the notes flat. */}
+              <IconButton
+                icon={faSitemap}
+                label={ordering ? "Show in hierarchy (not while editing the order)" : "Show in hierarchy"}
+                disabled={ordering}
+                pressed={tabHierarchy}
+                onClick={() => setShowHierarchy(selectedTab?.id, !tabHierarchy)}
+              />
               {orderButton}
             </div>
           </div>

@@ -9,7 +9,6 @@ These are kept separately on each of your devices, so your phone and tablet can 
 - **Stylus mode:** write notes with a pen. See [Handwriting with a stylus](handwriting.md).
 - **Columns:** how the notes are laid out on wider screens. **Single** is always one column. **Wide**, **Medium** and **Narrow** fit as many columns as the screen has room for, at least 500, 400 or 300 pixels wide each.
 - **Tab counts:** show each tab's number of notes. See [Tabs](tabs.md).
-- **Show in hierarchy:** list each child note straight under its parent, indented, and its own children indented again.
 - **Pen:** the pen's thickness, while stylus mode is on.
 
 ## For your notes
