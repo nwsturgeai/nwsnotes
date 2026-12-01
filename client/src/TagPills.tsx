@@ -26,6 +26,8 @@ export interface ExtraPill {
   disabled?: boolean;
   /** Its accessible name, when the text alone doesn't say enough (e.g. a bare count). */
   label?: string;
+  /** Shown as chosen (red): a "Long Form" pill whose note is the parent new notes go inside. */
+  selected?: boolean;
 }
 
 /** Lifetime tags notes don't show: Active is the usual state, and Waiting, Archived and Bin rows have their own colour. */
@@ -88,9 +90,16 @@ export function TagPills({
           </>
         );
         return (
-          <li key={`extra-${index}`} className={`special ${pill.kind}${pill.onClick ? " clickable" : ""}`} title={pill.onClick ? undefined : (pill.title ?? pill.label)}>
+          <li key={`extra-${index}`} className={`special ${pill.kind}${pill.onClick ? " clickable" : ""}${pill.selected ? " selected" : ""}`} title={pill.onClick ? undefined : (pill.title ?? pill.label)}>
             {pill.onClick ? (
-              <button type="button" title={pill.title} aria-label={pill.label} disabled={pill.disabled} onClick={pill.onClick}>
+              <button
+                type="button"
+                title={pill.title}
+                aria-label={pill.label}
+                aria-pressed={pill.selected}
+                disabled={pill.disabled}
+                onClick={pill.onClick}
+              >
                 {content}
               </button>
             ) : (
