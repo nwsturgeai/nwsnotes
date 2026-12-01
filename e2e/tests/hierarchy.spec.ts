@@ -120,3 +120,77 @@ test("tabs never switched follow the old one-for-every-tab Show in hierarchy set
   await selectTab(page, "All");
   await expect(hierarchyButton(page)).toHaveAttribute("aria-pressed", "true");
 });
+
+const noteList = (page: Page) => page.locator(".note-list");
+const longFormFilter = (page: Page) => page.getByRole("group", { name: "Long-form", exact: true });
+const longFormButton = (page: Page) => page.getByRole("button", { name: /^Long-form: / });
+
+test("show in hierarchy: a note's caret hides the notes inside it, shown with a grey tick in the Long-form filter", async ({ page }) => {
+  const hotels = await addNote(page.request, "Hotels", { long: true, parentId: HOLIDAY_PLANS });
+  await addNote(page.request, "Pick a hotel", { parentId: hotels.id });
+  await openNotes(page);
+  await selectTab(page, "Home");
+
+  // Off: no carets.
+  await expect(noteList(page).getByRole("button", { name: /the notes inside/ })).toHaveCount(0);
+
+  // On: a caret (pointing down) on each note with notes under it; the others keep the space, so titles line up.
+  await turnOnHierarchy(page);
+  await expect(noteList(page).getByRole("button", { name: /^Hide the notes inside/ })).toHaveCount(2);
+  const caret = noteList(page).getByRole("button", { name: "Hide the notes inside Holiday plans" });
+  await expect(caret).toHaveAttribute("aria-expanded", "true");
+  await expect(caret.locator("svg")).toHaveClass(/fa-caret-down/);
+  const titleX = async (title: string) => (await noteRow(page, title).first().locator(".note-tree-content").boundingBox())!.x;
+  expect(await titleX("Garden ideas")).toBe(await titleX("Holiday plans"));
+
+  // Collapsing hides everything inside it, all the way down; the caret points right.
+  await caret.click();
+  const collapsed = await noteTitles(page);
+  expect(collapsed.slice(collapsed.indexOf("Holiday plans"))).toEqual(["Holiday plans", "Garden ideas"]);
+  const showCaret = noteList(page).getByRole("button", { name: "Show the notes inside Holiday plans" });
+  await expect(showCaret).toHaveAttribute("aria-expanded", "false");
+  await expect(showCaret.locator("svg")).toHaveClass(/fa-caret-right/);
+  await expect(page.getByRole("button", { name: "Reset filters" })).toBeVisible();
+
+  // The Long-form filter shows it with a grey tick, folded there too.
+  await longFormButton(page).click();
+  const list = longFormFilter(page);
+  const holidayBox = list.getByRole("checkbox", { name: /^Holiday plans/ });
+  await expect(holidayBox).toBeChecked();
+  await expect(holidayBox).toHaveClass(/grey-tick/);
+  await expect(list.locator("label")).toHaveText([/^Holiday plans/]);
+
+  // Clicking the grey tick shows the notes again, and leaves it unticked.
+  await holidayBox.click();
+  await expect(holidayBox).not.toBeChecked();
+  await expect(holidayBox).not.toHaveClass(/grey-tick/);
+  await expect(list.locator("label")).toHaveText([/^Holiday plans/, /^Hotels/]);
+  const shown = await noteTitles(page);
+  expect(shown.slice(shown.indexOf("Holiday plans"))).toEqual(["Holiday plans", "Book flights", "Hotels", "Pick a hotel", "Garden ideas"]);
+  await expect(noteList(page).getByRole("button", { name: "Hide the notes inside Holiday plans" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // Collapsing an inner note hides only what's inside it; expanding from the caret leaves it unticked in the filter.
+  await noteList(page).getByRole("button", { name: "Hide the notes inside Hotels" }).click();
+  await expect(noteRow(page, "Pick a hotel")).toHaveCount(0);
+  await expect(noteRow(page, "Book flights")).toBeVisible();
+
+  // Remembered for this tab on this device: switching tabs and back, and reloading, keep it.
+  await selectTab(page, "All");
+  await expect(noteRow(page, "Pick a hotel")).toBeVisible();
+  await selectTab(page, "Home");
+  await expect(noteRow(page, "Pick a hotel")).toHaveCount(0);
+  await page.reload();
+  await selectTab(page, "Home");
+  await expect(noteRow(page, "Book flights")).toBeVisible();
+  await expect(noteRow(page, "Pick a hotel")).toHaveCount(0);
+  await longFormButton(page).click();
+  await expect(longFormFilter(page).getByRole("checkbox", { name: /^Hotels/ })).toHaveClass(/grey-tick/);
+  await page.keyboard.press("Escape");
+
+  await noteList(page).getByRole("button", { name: "Show the notes inside Hotels" }).click();
+  await expect(noteRow(page, "Pick a hotel")).toBeVisible();
+  await longFormButton(page).click();
+  await expect(longFormFilter(page).getByRole("checkbox", { name: /^Hotels/ })).not.toBeChecked();
+  await expect(longFormFilter(page).getByRole("checkbox", { name: /^Holiday plans/ })).not.toBeChecked();
+});

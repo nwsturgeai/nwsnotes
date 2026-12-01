@@ -129,6 +129,13 @@ interface Props {
   /** Check-lists: options ticked because of another one (a ticked note's child notes), which can't be unticked themselves. */
   implied?: { ids: ReadonlySet<number>; hint: string };
   /**
+   * Check-lists: options shown with a grey tick (a long-form note whose children are hidden in the list),
+   * whatever their own tick. Clicking the box calls `onClick` instead of ticking; with `foldable`, the
+   * options under them start folded each time the list opens. "clear selection" calls `onClear` instead
+   * of choosing nothing, so it can clear the grey ticks too.
+   */
+  greyed?: { ids: ReadonlySet<number>; hint: string; onClick: (tagId: number) => void; onClear: () => void };
+  /**
    * Check-lists with `indents` (a tree, each option followed by those under it): an option with options
    * under it gets a caret button that folds them away (at every depth) or shows them again. All start
    * shown each time the list opens.
@@ -164,6 +171,7 @@ export function TagPickers({
   noneOption,
   indents,
   implied,
+  greyed,
   foldable,
   triState,
 }: Props) {
@@ -194,6 +202,7 @@ export function TagPickers({
           noneChosen={(selection[category.id] ?? []).includes(NONE_TAG_ID)}
           indents={indents}
           implied={implied}
+          greyed={greyed}
           foldable={foldable}
           triState={triState && (checkLists || category.multiSelect)}
         />
@@ -212,6 +221,7 @@ interface DropdownProps {
   counts?: Props["counts"];
   indents?: Props["indents"];
   implied?: Props["implied"];
+  greyed?: Props["greyed"];
   foldable?: boolean;
   triState?: boolean;
   selectAll?: boolean;
@@ -260,6 +270,7 @@ function TagDropdown({
   noneChosen,
   indents,
   implied,
+  greyed,
   foldable,
   triState,
 }: DropdownProps) {
@@ -307,7 +318,8 @@ function TagDropdown({
     const needed = Math.min(rows, LIST_MAX_ROWS) * LIST_ROW_PX + LIST_PADDING_PX;
     const spaceBelow = window.innerHeight - rect.bottom - 4 - LIST_MARGIN_PX;
     const spaceAbove = rect.top - 4 - LIST_MARGIN_PX;
-    setFolded(new Set());
+    // Options with a grey tick start with the options under them folded away.
+    setFolded(new Set(greyed?.ids ?? []));
     setPosition(
       spaceBelow >= needed || spaceBelow >= spaceAbove
         ? { left: rect.left, top: rect.bottom + 4, room: spaceBelow }
@@ -451,8 +463,8 @@ function TagDropdown({
               <button
                 type="button"
                 className="tag-dropdown-select-all"
-                disabled={!noneChosen && chosen.every((id) => id === lockedTagId)}
-                onClick={() => onChange(lockedTagId !== undefined ? [lockedTagId] : [])}
+                disabled={!noneChosen && chosen.every((id) => id === lockedTagId) && (greyed?.ids.size ?? 0) === 0}
+                onClick={() => (greyed ? greyed.onClear() : onChange(lockedTagId !== undefined ? [lockedTagId] : []))}
               >
                 clear selection
               </button>
@@ -460,17 +472,31 @@ function TagDropdown({
           )}
           {checkList ? (
             checkRows.map(({ tag, indent, hasChildren }) => {
-              const locked = tag.id === lockedTagId || implied?.ids.has(tag.id) === true;
+              const grey = greyed?.ids.has(tag.id) === true;
+              const locked = !grey && (tag.id === lockedTagId || implied?.ids.has(tag.id) === true);
               const crossed = triState === true && chosen.includes(-tag.id);
               const isFolded = folded.has(tag.id);
               const label = (
                 <label
                   key={tag.id}
-                  className={locked ? "locked" : undefined}
-                  title={tag.id === lockedTagId ? lockHint : locked ? implied?.hint : undefined}
+                  className={grey ? "greyed" : locked ? "locked" : undefined}
+                  title={grey ? greyed?.hint : tag.id === lockedTagId ? lockHint : locked ? implied?.hint : undefined}
                   style={!foldable && indent > 0 ? { paddingLeft: `${0.75 + indent * 1.25}rem` } : undefined}
                 >
-                  {crossed ? (
+                  {grey ? (
+                    // Its children are hidden: clicking shows them again (and unfolds them here).
+                    <input
+                      type="checkbox"
+                      className="grey-tick"
+                      checked
+                      onChange={() => {
+                        const next = new Set(folded);
+                        next.delete(tag.id);
+                        setFolded(next);
+                        greyed?.onClick(tag.id);
+                      }}
+                    />
+                  ) : crossed ? (
                     // A box the app draws, so it can hold a cross; checked to a screen reader, whose name starts "Not".
                     <span className="tri-state-box">
                       <input type="checkbox" checked onChange={() => cycle(tag.id)} />
