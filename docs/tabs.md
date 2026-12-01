@@ -41,3 +41,7 @@ Switch on **Tab counts** in Settings to see how many notes each tab has, for exa
 ## Order of tabs
 
 In Settings, drag tabs by their grips, or use the arrows. "All" always stays first.
+
+## Show in hierarchy
+
+Tap the **hierarchy** button near the right end of the filter row (just before edit order) to list each child note straight under its parent, indented, with its own children indented again. Tap it again to list them as usual. Each tab, "All" included, has its own setting, remembered on this device. While you're editing the order the list is flat, so the button is greyed out.

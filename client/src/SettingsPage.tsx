@@ -35,7 +35,7 @@ import { reminderState, turnOffReminders, turnOnReminders, type ReminderState } 
 import { hueColour } from "./colours";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { pathFor, type Page } from "./route";
-import { COLUMN_CHOICES, PEN_WIDTHS, usePenWidth, useShowHierarchy, type ColumnsChoice } from "./stylusMode";
+import { COLUMN_CHOICES, PEN_WIDTHS, usePenWidth, type ColumnsChoice } from "./stylusMode";
 import { DragGrip, draggedStyle, rowsWithGap, useListDrag } from "./listDrag";
 import { SettingsSharingIcon } from "./sharingIcons";
 import { TagPills } from "./TagPills";
@@ -288,7 +288,6 @@ export function SettingsPage({
   const [busy, setBusy] = useState(false);
   /** Read by each canvas when it opens, so there's no need to pass it around. */
   const [penWidth, setPenWidth] = usePenWidth();
-  const [showHierarchy, setShowHierarchy] = useShowHierarchy();
   /** The result of the last Lifetime button, shown under the buttons. */
   const [result, setResult] = useState<{ text: string; error?: boolean }>();
 
@@ -401,7 +400,7 @@ export function SettingsPage({
         </p>
       )}
 
-      {/* Stylus mode, Columns, Tab counts and Show in hierarchy side by side; all are remembered on this device only. */}
+      {/* Stylus mode, Columns and Tab counts side by side; all are remembered on this device only. */}
       <section className="device-settings">
         <div>
           <label className="switch">
@@ -443,14 +442,6 @@ export function SettingsPage({
             <span className="switch-label">Tab counts</span>
           </label>
           <p>Show each tab's number of notes beside its name.</p>
-        </div>
-        <div>
-          <label className="switch">
-            <input type="checkbox" role="switch" checked={showHierarchy} onChange={(event) => setShowHierarchy(event.target.checked)} />
-            <span className="switch-track" aria-hidden="true" />
-            <span className="switch-label">Show in hierarchy</span>
-          </label>
-          <p>List child notes indented under their parents.</p>
         </div>
         <p className="device-note">These settings are remembered on this device only.</p>
       </section>
