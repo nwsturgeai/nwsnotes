@@ -1,8 +1,11 @@
 import { useState, type FormEvent } from "react";
 import {
   ALL_TAB_NAME,
+  PROPERTIES_CATEGORY,
+  PROPERTIES_CATEGORY_ID,
   SPOKEN_NAME_MAX_LENGTH,
   TAB_NAME_MAX_LENGTH,
+  validProperties,
   validateTab,
   type Category,
   type Tab,
@@ -61,6 +64,8 @@ function TabForm({
   const [selection, setSelection] = useState<TagSelection>(() =>
     Object.fromEntries((existing?.categories ?? []).map((filter) => [filter.categoryId, filter.tagIds])),
   );
+  /** The Properties rules: a ticked rule's id, or a crossed one's negative. */
+  const [properties, setProperties] = useState<number[]>(() => validProperties(existing?.properties));
   const [placement, setPlacement] = useState<TabPlacement>(existing?.placement ?? "top");
   // A sort by a category that's gone (e.g. "Shared with me", once nothing is shared) starts cleared.
   const [sortCategoryId, setSortCategoryId] = useState<number | undefined>(() =>
@@ -103,6 +108,7 @@ function TabForm({
       ...(placement === "left" && { placement }),
       ...(spokenName.trim() !== "" && { spokenName }),
       ...(sortCategoryId !== undefined && { sortCategoryId }),
+      ...(properties.length > 0 && { properties }),
     };
     const check = validateTab(request, tabs, categories, existing);
     if (!check.ok) {
@@ -158,23 +164,24 @@ function TabForm({
 
         <fieldset>
           <legend>Show notes with</legend>
-          {categories.length === 0 ? (
-            <p className="hint">There are no categories yet. Add one in Settings first.</p>
-          ) : (
-            <>
-              <p className="hint">
-                Tick the tags to show. A note must have at least one ticked tag from each category you use.
-              </p>
-              <TagPickers
-                categories={categories}
-                selection={selection}
-                onChange={setSelection}
-                disabled={busy}
-                checkLists
-                showSharing
-              />
-            </>
-          )}
+          <p className="hint">
+            {categories.length === 0 && "There are no categories yet, so only properties can be used. "}
+            Tick the tags to show. A note must have at least one ticked tag from each category you use. In Properties,
+            each box ticks, then crosses (notes without it), then clears: a note must have one of the ticked properties
+            and none of the crossed ones.
+          </p>
+          <div className="tab-filter-pickers">
+            <TagPickers categories={categories} selection={selection} onChange={setSelection} disabled={busy} checkLists showSharing />
+            {/* Rules about the notes themselves, as in the notes page's filter row. */}
+            <TagPickers
+              categories={[PROPERTIES_CATEGORY]}
+              selection={{ [PROPERTIES_CATEGORY_ID]: properties }}
+              onChange={(next) => setProperties(validProperties(next[PROPERTIES_CATEGORY_ID]))}
+              disabled={busy}
+              checkLists
+              triState
+            />
+          </div>
         </fieldset>
 
         <label htmlFor="tab-sort">Sort by</label>

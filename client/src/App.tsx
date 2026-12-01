@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ALL_TAB_NAME, noteMatchesFilters, type Category, type Me, type Note, type NotesData, type Tab } from "@nwsnotes/shared";
+import { ALL_TAB_NAME, noteMatchesFilters, noteMatchesTab, propertyContextOf, type Category, type Me, type Note, type NotesData, type Tab } from "@nwsnotes/shared";
 import { ApiError, api } from "./api";
 import { useUpdateReady } from "./appUpdate";
 import { CategoryEditPage } from "./CategoryEditPage";
@@ -310,7 +310,8 @@ export function App() {
   const tabCounts = useMemo(() => {
     if (!showTabCounts || !notes) return undefined;
     const counts = new Map<number | "all", number>([["all", notes.filter((note) => noteMatchesFilters(note, [])).length]]);
-    for (const tab of tabs) counts.set(tab.id, notes.filter((note) => noteMatchesFilters(note, tab.categories)).length);
+    const context = propertyContextOf(notes);
+    for (const tab of tabs) counts.set(tab.id, notes.filter((note) => noteMatchesTab(note, tab, context)).length);
     return counts;
   }, [showTabCounts, notes, tabs]);
   const selectedTab = tabs.find((tab) => tab.id === selectedTabId);

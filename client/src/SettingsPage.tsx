@@ -14,7 +14,9 @@ import {
   NOTE_LIMIT_SHOWN_FROM,
   TABS_MAX,
   allows,
+  PROPERTIES_CATEGORY,
   tagLabel,
+  validProperties,
   type Category,
   type Me,
   type Note,
@@ -681,6 +683,11 @@ export function SettingsPage({
                       categories={categories}
                       allLifetime
                       showSharing
+                      extra={validProperties(tab.properties).map((id) => ({
+                        kind: "property",
+                        text: `${id < 0 ? "not " : ""}${PROPERTIES_CATEGORY.tags.find((rule) => rule.id === Math.abs(id))!.name}`,
+                        title: PROPERTIES_CATEGORY.name,
+                      }))}
                     />
                   </div>
                 </a>

@@ -13,10 +13,11 @@ import { SharingIcons } from "./sharingIcons";
 
 /**
  * A pill after a note's tags that isn't a tag, each kind in its own colour: "Long Form" (amber), a
- * child note's parent (purple), and a long-form note's child count (purple, after an icon).
+ * child note's parent (purple), a long-form note's child count (purple, after an icon), and a tab's
+ * Properties rule in the settings list (amber, like "Long Form").
  */
 export interface ExtraPill {
-  kind: "long-form" | "parent" | "children";
+  kind: "long-form" | "parent" | "children" | "property";
   text: string;
   icon?: IconDefinition;
   /** Shown on hover. */

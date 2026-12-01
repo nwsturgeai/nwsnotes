@@ -51,6 +51,12 @@ import {
   LIFETIME_NEW,
   LIFETIME_WAITING,
   noteMatchesFilters,
+  noteMatchesProperties,
+  noteMatchesTab,
+  parentNoteIds,
+  PROPERTIES_CATEGORY,
+  PROPERTIES_CATEGORY_ID,
+  validProperties,
   orderNotes,
   sortByCategory,
   sortGroupOf,
@@ -77,7 +83,6 @@ import { autoAcceptingTabMoves, describeTabMoveChange, TabMoveDialog } from "./T
 import { FormattedText } from "./FormattedText";
 import { flashIgnoredTap } from "./ignoredTap";
 import { useCollapsedCategories, useExtraFilters } from "./extraFilters";
-import { PROPERTIES_CATEGORY, PROPERTIES_CATEGORY_ID, noteMatchesProperties, parentNoteIds, validProperties } from "./propertyFilters";
 import {
   childNotes,
   LONG_FORM_FILTER_ID,
@@ -206,8 +211,9 @@ interface NoteListView {
   listed: Note[];
   /** What its tab is sorted by, if it's sorted ("Move to top" and "Move to bottom" stay within the note's group). */
   sortCategory: Category | undefined;
-  /** Its tab's own filters (for the child-note counts). */
+  /** Its tab's own filters and Properties rules (for the child-note counts). */
   tabFilters: Tab["categories"];
+  tabProperties: number[];
   /** Tags left off its notes' pills: those its tab filters on alone in their category. */
   hideTagIds: number[];
   /** The note being dragged in this list, following the pointer. */
@@ -603,14 +609,20 @@ export function NotesPage({
   const properties = useMemo(() => validProperties(extraSelection[PROPERTIES_CATEGORY_ID]), [extraSelection]);
   /** What the Properties rules are checked against: the time, and which notes have child notes. */
   const propertyContext = useMemo(() => ({ now, parentIds: parentNoteIds(notes) }), [now, notes]);
+  /** The tab's own Properties rules (its definition's, not the filter row's): notes must match both. */
+  const tabProperties = useMemo(() => validProperties(selectedTab?.properties), [selectedTab]);
+  const inTabProperties = useCallback(
+    (note: Note) => noteMatchesProperties(note, tabProperties, propertyContext),
+    [tabProperties, propertyContext],
+  );
 
   /**
    * The "Long-form" dropdown's options: the long-form notes this tab shows when the filter row is clear,
    * as a tree (each one's long-form child notes indented under it). With none, there's no dropdown.
    */
   const longFormOptions = useMemo(
-    () => longFormTree(notes.filter((note) => isLongForm(note) && noteMatchesFilters(note, tabFilters)), noteOrder),
-    [notes, tabFilters, noteOrder],
+    () => longFormTree(notes.filter((note) => isLongForm(note) && noteMatchesFilters(note, tabFilters) && inTabProperties(note)), noteOrder),
+    [notes, tabFilters, inTabProperties, noteOrder],
   );
   /** The ticked long-form notes (kept with the row's tag choices, under a made-up category id), if they're still options. */
   const longFormTicks = useMemo(() => {
@@ -646,19 +658,25 @@ export function NotesPage({
       (note) =>
         noteMatchesFilters(note, allFilters) &&
         hasNoTagIn(note, noneFilters) &&
+        inTabProperties(note) &&
         noteMatchesProperties(note, properties, propertyContext) &&
         inLongFormTree(note) &&
         matchesSearch(note, searchWords),
     );
     return hierarchyTree(sortByCategory(orderNotes(matching, noteOrder), sortCategory), notes, hierarchyOn);
-  }, [notes, allFilters, noneFilters, properties, inLongFormTree, propertyContext, searchWords, noteOrder, hierarchyOn, sortCategory]);
+  }, [notes, allFilters, noneFilters, inTabProperties, properties, inLongFormTree, propertyContext, searchWords, noteOrder, hierarchyOn, sortCategory]);
   const visibleNotes = useMemo(() => visibleTree.map(({ note }) => note), [visibleTree]);
   const visibleDepths = useMemo(() => treeDepths(visibleTree), [visibleTree]);
 
   /** Side by side: each column's notes, by its tab's own filters (the Active column's are the list's own). */
   // The columns are a fresh object each render: what matters is which tabs they show, and those tabs' filters.
   const columnFiltersKey = JSON.stringify(
-    sideBySide?.columns.map((column) => [column.tab?.id ?? null, column.tab?.categories ?? [], column.tab?.sortCategoryId ?? null]),
+    sideBySide?.columns.map((column) => [
+      column.tab?.id ?? null,
+      column.tab?.categories ?? [],
+      column.tab?.properties ?? [],
+      column.tab?.sortCategoryId ?? null,
+    ]),
   );
   const columnTrees = useMemo(
     () =>
@@ -668,7 +686,7 @@ export function NotesPage({
           : hierarchyTree(
               sortByCategory(
                 orderNotes(
-                  notes.filter((note) => noteMatchesFilters(note, column.tab?.categories ?? [])),
+                  notes.filter((note) => noteMatchesTab(note, column.tab, propertyContext)),
                   noteOrder,
                 ),
                 sortCategoryOf(column.tab),
@@ -678,7 +696,7 @@ export function NotesPage({
             ),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [columnFiltersKey, sideBySide?.active, visibleTree, notes, noteOrder, hierarchyOn, sortCategoryOf],
+    [columnFiltersKey, sideBySide?.active, visibleTree, notes, noteOrder, hierarchyOn, sortCategoryOf, propertyContext],
   );
   const columnNotes = useMemo(() => columnTrees?.map((tree) => tree.map(({ note }) => note)), [columnTrees]);
   const columnDepths = useMemo(() => columnTrees?.map(treeDepths), [columnTrees]);
@@ -696,7 +714,7 @@ export function NotesPage({
    * with its own ticks left out.
    */
   const filterCounts = useMemo(() => {
-    const searchedAnywhere = notes.filter((note) => matchesSearch(note, searchWords));
+    const searchedAnywhere = notes.filter((note) => matchesSearch(note, searchWords) && inTabProperties(note));
     const searched = searchedAnywhere.filter(inLongFormTree);
     const withProperties = searched.filter((note) => noteMatchesProperties(note, properties, propertyContext));
     const byTag = new Map<number, number>();
@@ -735,6 +753,7 @@ export function NotesPage({
   }, [
     notes,
     searchWords,
+    inTabProperties,
     inLongFormTree,
     properties,
     propertyContext,
@@ -748,7 +767,7 @@ export function NotesPage({
   ]);
 
   /** The extra pills after a note's tags: "Long Form", its parent's title, and a long-form note's child count. */
-  function specialPills(note: Note, tabFilters: Tab["categories"]): ExtraPill[] {
+  function specialPills(note: Note, tabFilters: Tab["categories"], tabProperties: number[]): ExtraPill[] {
     const pills: ExtraPill[] = [];
     if (isLongForm(note)) {
       // Red while it's the parent new notes go inside; tapping it makes it that parent (again to make it none).
@@ -775,7 +794,7 @@ export function NotesPage({
       // Direct children only (not in the Bin): how many this tab shows (ignoring the filter row), of how many.
       const children = childNotes(notes, note.id);
       if (children.length > 0) {
-        const shown = children.filter((child) => noteMatchesFilters(child, tabFilters)).length;
+        const shown = children.filter((child) => noteMatchesTab(child, { categories: tabFilters, properties: tabProperties }, propertyContext)).length;
         const text = shown === children.length ? `${children.length}` : `${shown} of ${children.length}`;
         const label = `${text} child ${children.length === 1 ? "note" : "notes"}`;
         // Tapping it ticks just this note in the Long-form filter (unticking any others), listing it and everything under it.
@@ -822,6 +841,7 @@ export function NotesPage({
     listed: listedNotes,
     sortCategory,
     tabFilters,
+    tabProperties,
     hideTagIds: filteredAloneTagIds,
     depths: visibleDepths,
     drag,
@@ -1522,6 +1542,8 @@ export function NotesPage({
               ? "Note added, but it doesn't match this tab, so it isn't shown here."
               : "Note added, but this tab doesn't show New notes.",
           });
+        } else if (!noteMatchesProperties(note, tabProperties, { ...propertyContext, now: Date.now() })) {
+          setNotice({ text: "Note added, but it doesn't match this tab's properties, so it isn't shown here." });
         } else if (!hasNoTagIn(note, noneFilters)) {
           setNotice({ text: "Note added, but it has a tag that a \"(None)\" filter hides." });
         } else if (!noteMatchesProperties(note, properties, { ...propertyContext, now: Date.now() })) {
@@ -1895,7 +1917,7 @@ export function NotesPage({
           <TagPills
             tagIds={note.tagIds}
             categories={categories}
-            extra={specialPills(note, list.tabFilters)}
+            extra={specialPills(note, list.tabFilters, list.tabProperties)}
             hideTagIds={list.hideTagIds}
             showSharing
             // In multi-select the New pill is plain, so tapping it selects the note like the rest of the row.
@@ -2042,6 +2064,7 @@ export function NotesPage({
               listed,
               sortCategory: sortCategoryOf(column.tab),
               tabFilters: filters,
+              tabProperties: column.tab?.properties ?? [],
               hideTagIds: aloneTagIds(filters),
               depths: columnDepths?.[index],
               drag: columnDrag?.from === index ? columnDrag : undefined,

@@ -1,9 +1,10 @@
-import { isLongForm, type Category, type Note } from "@nwsnotes/shared";
+import { isLongForm, type Category, type Note } from "./index";
 
 /**
- * The filter row's "Properties" dropdown: rules about a note itself rather than its tags. It's shown
- * with the tag dropdowns' own component, as a made-up category whose "tags" are the rules. Its id is
- * never a real category's (user categories start at 1, Lifetime is -1).
+ * The "Properties" rules: about a note itself rather than its tags. A tab can use them in its own filter
+ * (`Tab.properties`), and the filter row has them as a dropdown. Both are shown with the tag dropdowns'
+ * own component, as a made-up category whose "tags" are the rules. Its id is never a real category's
+ * (user categories start at 1, Lifetime is -1).
  */
 export const PROPERTIES_CATEGORY_ID = -1000;
 
@@ -77,6 +78,11 @@ export function noteMatchesProperties(note: Note, properties: number[], context:
     (ticked.length === 0 || ticked.some((property) => noteHasProperty(note, property, context))) &&
     !properties.some((id) => id < 0 && noteHasProperty(note, -id, context))
   );
+}
+
+/** What the rules are checked against, for `notes` (all of them, so it's known which have child notes). */
+export function propertyContextOf(notes: readonly Note[], now = Date.now()): PropertyContext {
+  return { now, parentIds: parentNoteIds(notes) };
 }
 
 /** The ticked and crossed rules that still exist, in the dropdown's order (a rule is never both). */
