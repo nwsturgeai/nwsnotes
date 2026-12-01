@@ -27,6 +27,8 @@ import {
   faCirclePlus,
   faCircleUp,
   faDeleteLeft,
+  faCaretDown,
+  faCaretRight,
   faGripVertical,
   faHourglass,
   faListCheck,
@@ -86,6 +88,8 @@ import { flashIgnoredTap } from "./ignoredTap";
 import { useCollapsedCategories, useExtraFilters } from "./extraFilters";
 import {
   childNotes,
+  collapseTree,
+  LONG_FORM_COLLAPSED_ID,
   LONG_FORM_FILTER_ID,
   longFormCategory,
   hierarchyTree,
@@ -223,6 +227,11 @@ interface NoteListView {
   dragActive: boolean;
   /** With Show in hierarchy: how far each listed note is indented (how many of its ancestors are listed above it). */
   depths?: Map<number, number>;
+  /**
+   * With Show in hierarchy (one-tab list only): the notes with notes under them in the list, each with a
+   * caret that hides those notes (`collapsed`) or shows them again.
+   */
+  collapse?: { parents: ReadonlySet<number>; collapsed: ReadonlySet<number>; toggle: (noteId: number) => void };
   /** Handlers for a note's grip. */
   grip: (noteId: number) => Record<string, (event: ReactPointerEvent<HTMLElement>) => void>;
 }
@@ -649,13 +658,28 @@ export function NotesPage({
   const [showHierarchy, setShowHierarchy] = useShowHierarchy();
   const tabHierarchy = showHierarchy(selectedTab?.id);
   const hierarchyOn = tabHierarchy && !ordering;
+  /**
+   * With Show in hierarchy (and the filter row, so not side by side): the notes whose caret hides the notes
+   * under them (kept with the row's choices, under a made-up id), if they're still Long-form options.
+   */
+  const collapsedIds = useMemo(() => {
+    if (!hierarchyOn) return new Set<number>();
+    const options = new Set(longFormOptions.map(({ note }) => note.id));
+    return new Set((extraSelection[LONG_FORM_COLLAPSED_ID] ?? []).filter((id) => options.has(id)));
+  }, [hierarchyOn, extraSelection, longFormOptions]);
+  /** Hides the notes under this one in the list (a caret, or the Long-form filter's grey tick), or shows them again. */
+  function toggleCollapsed(noteId: number) {
+    const next = new Set(collapsedIds);
+    if (!next.delete(noteId)) next.add(noteId);
+    setExtraSelection({ ...extraSelection, [LONG_FORM_COLLAPSED_ID]: [...next] });
+  }
   /** The category a tab is sorted by, if it's sorted (and the category still exists). */
   const sortCategoryOf = useCallback(
     (tab: Tab | undefined) => (tab?.sortCategoryId === undefined ? undefined : categories.find((category) => category.id === tab.sortCategoryId)),
     [categories],
   );
   const sortCategory = sortCategoryOf(selectedTab);
-  const visibleTree = useMemo(() => {
+  const { tree: visibleTree, parents: treeParents } = useMemo(() => {
     const matching = notes.filter(
       (note) =>
         noteMatchesFilters(note, allFilters) &&
@@ -665,8 +689,22 @@ export function NotesPage({
         inLongFormTree(note) &&
         matchesSearch(note, searchWords),
     );
-    return hierarchyTree(sortByCategory(orderNotes(matching, noteOrder), sortCategory), notes, hierarchyOn);
-  }, [notes, allFilters, noneFilters, inTabProperties, properties, inLongFormTree, propertyContext, searchWords, noteOrder, hierarchyOn, sortCategory]);
+    // A collapsed note's caret hides the notes under it, all the way down.
+    return collapseTree(hierarchyTree(sortByCategory(orderNotes(matching, noteOrder), sortCategory), notes, hierarchyOn), collapsedIds);
+  }, [notes, allFilters, noneFilters, inTabProperties, properties, inLongFormTree, propertyContext, searchWords, noteOrder, hierarchyOn, sortCategory, collapsedIds]);
+  /** Collapsed notes that have notes under them in the list: their caret points right, and the Long-form filter shows them with a grey tick. */
+  const hidingChildren = useMemo(() => new Set([...collapsedIds].filter((id) => treeParents.has(id))), [collapsedIds, treeParents]);
+  /** Whether a note is hidden by a collapsed note above it (its parent, or that note's parent, and so on). */
+  function insideCollapsed(note: Note): boolean {
+    const seen = new Set<number>([note.id]);
+    let parentId = note.parentId;
+    while (parentId !== undefined && !seen.has(parentId)) {
+      if (collapsedIds.has(parentId)) return true;
+      seen.add(parentId);
+      parentId = notes.find((other) => other.id === parentId)?.parentId;
+    }
+    return false;
+  }
   const visibleNotes = useMemo(() => visibleTree.map(({ note }) => note), [visibleTree]);
   const visibleDepths = useMemo(() => treeDepths(visibleTree), [visibleTree]);
 
@@ -707,7 +745,8 @@ export function NotesPage({
   const extraFilters = useMemo(() => selectionToFilters(extraCategories, extraSelection), [extraCategories, extraSelection]);
 
   /** Whether the row narrows the list at all: a tag, "(None)", property or long-form note ticked (the reset button shows, and the row is yellow). */
-  const rowFiltering = extraFilters.length > 0 || noneFilters.length > 0 || properties.length > 0 || longFormTicks.length > 0;
+  const rowFiltering =
+    extraFilters.length > 0 || noneFilters.length > 0 || properties.length > 0 || longFormTicks.length > 0 || hidingChildren.size > 0;
 
   /**
    * The filter row's note counts: for each tag, the notes listed if it were the only tag ticked in its
@@ -846,6 +885,7 @@ export function NotesPage({
     tabProperties,
     hideTagIds: filteredAloneTagIds,
     depths: visibleDepths,
+    ...(hierarchyOn && !sideBySide && { collapse: { parents: treeParents, collapsed: hidingChildren, toggle: toggleCollapsed } }),
     drag,
     dragActive: drag !== undefined,
     grip: (noteId) => ({
@@ -1554,6 +1594,8 @@ export function NotesPage({
           setNotice({ text: "Note added, but it doesn't match the Long-form filter." });
         } else if (!matchesSearch(note, searchWords)) {
           setNotice({ text: "Note added, but it doesn't match the search." });
+        } else if (insideCollapsed(note)) {
+          setNotice({ text: "Note added, but it's inside a note whose notes are hidden." });
         } else if (atTop && note.id < 0) {
           setNotice({ text: "Added at the bottom: adding at the top isn't available offline." });
         }
@@ -1861,6 +1903,10 @@ export function NotesPage({
   function noteItem(note: Note, list: NoteListView) {
     const dragging = note.id === list.drag?.noteId;
     const depth = list.depths?.get(note.id) ?? 0;
+    const collapse = list.collapse;
+    /** Carets only while some listed note has notes under it. */
+    const carets = collapse !== undefined && collapse.parents.size > 0;
+    const collapsed = collapse?.collapsed.has(note.id) === true;
     const selected = bulk?.noteIds.includes(note.id) ?? false;
     const lifetime = lifetimeOf(note);
     // A tag's colour tints the row, shaded by its Lifetime (never Bin notes). While a coloured note is
@@ -1914,7 +1960,32 @@ export function NotesPage({
             <FontAwesomeIcon icon={faGripVertical} />
           </span>
         )}
-        <div className="note-body" style={depth ? { paddingLeft: `${depth * HIERARCHY_INDENT}rem` } : undefined}>
+        <div
+          className={carets ? "note-body note-tree" : "note-body"}
+          style={depth ? { paddingLeft: `${depth * HIERARCHY_INDENT}rem` } : undefined}
+        >
+          {/* Show in hierarchy: a note with notes under it has a caret that hides them (and shows them again).
+              The others keep its space, so titles at the same level line up. */}
+          {carets &&
+            (collapse.parents.has(note.id) ? (
+              <button
+                type="button"
+                className="note-caret"
+                aria-expanded={!collapsed}
+                aria-label={`${collapsed ? "Show" : "Hide"} the notes inside ${note.titleText !== undefined ? shortTitle(note, 40) : "this note"}`}
+                title={editingNote ? "Finish or cancel the edit first" : collapsed ? "Show the notes inside it" : "Hide the notes inside it"}
+                disabled={rowBlocked || editingNote !== undefined}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  collapse.toggle(note.id);
+                }}
+              >
+                <FontAwesomeIcon icon={collapsed ? faCaretRight : faCaretDown} />
+              </button>
+            ) : (
+              <span className="note-caret" aria-hidden />
+            ))}
+          <div className="note-tree-content">
           {note.titleImage !== undefined ? <HandwrittenTitle image={note.titleImage} /> : <FormattedText text={note.titleText ?? ""} />}
           <TagPills
             tagIds={note.tagIds}
@@ -1927,6 +1998,7 @@ export function NotesPage({
             onNewClick={bulk || offline || !canEdit ? undefined : () => setConfirmResetNew(true)}
             newClickDisabled={resettingNew}
           />
+          </div>
         </div>
         {/* Right-aligned; they don't need to line up between notes. The creation date sits below. */}
         <div className="note-side">
@@ -2226,6 +2298,15 @@ export function NotesPage({
                       ids: new Set([...(longFormShown ?? [])].filter((id) => !longFormTicks.includes(id))),
                       hint: "Ticked because a note it's inside is ticked",
                     }}
+                    // Show in hierarchy: notes whose caret hides the notes under them have a grey tick; clicking it shows them again.
+                    {...(hierarchyOn && {
+                      greyed: {
+                        ids: hidingChildren,
+                        hint: "The notes inside it are hidden: click to show them",
+                        onClick: toggleCollapsed,
+                        onClear: () => setExtraSelection({ ...extraSelection, [LONG_FORM_FILTER_ID]: [], [LONG_FORM_COLLAPSED_ID]: [] }),
+                      },
+                    })}
                   />
                 )}
                 {/* Rules about the notes themselves (long-form, due dates), after the category dropdowns: each box ticks, then crosses (notes without it), then clears. */}

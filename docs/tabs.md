@@ -45,3 +45,5 @@ In Settings, drag tabs by their grips, or use the arrows. "All" always stays fir
 ## Show in hierarchy
 
 Tap the **hierarchy** button near the right end of the filter row (just before edit order) to list each child note straight under its parent, indented, with its own children indented again. Tap it again to list them as usual. Each tab, "All" included, has its own setting, remembered on this device. While you're editing the order the list is flat, so the button is greyed out.
+
+With it on, a note with notes inside it has a small triangle left of its title. Tap it to hide the notes inside it (all the way down), and again to show them. In the **Long-form** filter, a note whose notes are hidden has a grey tick; tapping that shows them again too. Like your other filter choices, this is remembered for each tab on this device.

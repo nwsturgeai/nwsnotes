@@ -9,6 +9,12 @@ import { descendantIds, isLongForm, lifetimeOf, LIFETIME_BIN, orderNotes, withou
  */
 export const LONG_FORM_FILTER_ID = -1001;
 
+/**
+ * With Show in hierarchy: the notes whose children are hidden by their caret in the list (shown with a
+ * grey tick in the Long-form filter). Kept with the row's other choices, under this made-up id.
+ */
+export const LONG_FORM_COLLAPSED_ID = -1002;
+
 /** A note's title as pills and lists show it: formatting markers taken out, and cut to `max` characters with "…". */
 export function shortTitle(note: Note, max: number): string {
   const title = withoutMarkers(note.titleText ?? "");
@@ -84,6 +90,25 @@ export function hierarchyTree(listed: Note[], all: Note[], on: boolean): TreeEnt
   // Anything left over would be in a loop (the server never allows one): listed at the top level anyway.
   for (const note of listed) visit(note, 0);
   return tree;
+}
+
+/**
+ * A hierarchy list with the notes under each collapsed note left out (all the way down), and which of the
+ * listed notes have notes under them in the full list (so a caret, collapsed or not).
+ */
+export function collapseTree(tree: TreeEntry[], collapsed: ReadonlySet<number>): { tree: TreeEntry[]; parents: Set<number> } {
+  const parents = new Set<number>();
+  const shown: TreeEntry[] = [];
+  /** While set, entries deeper than this are under a collapsed note. */
+  let hiddenBelow: number | undefined;
+  tree.forEach((entry, index) => {
+    const hasChildren = (tree[index + 1]?.depth ?? -1) > entry.depth;
+    if (hasChildren) parents.add(entry.note.id);
+    if (hiddenBelow !== undefined && entry.depth > hiddenBelow) return;
+    hiddenBelow = hasChildren && collapsed.has(entry.note.id) ? entry.depth : undefined;
+    shown.push(entry);
+  });
+  return { tree: shown, parents };
 }
 
 /** The made-up category the Long-form dropdown shows: its "tags" are the tree's notes. Other people's notes say whose. */
