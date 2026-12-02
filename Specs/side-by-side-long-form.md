@@ -18,6 +18,9 @@ note open at the same time (two, or three with a third column).
 - **An existing note** opens in the column whose copy was clicked. When the same note is shown in several
   columns, it's the one clicked, not the note's first or Active column.
 - **A new long-form note** ("Create long-form note") opens in the Active column.
+- **A note can only be open in one column at a time.** While it's open, its copies in other columns can't
+  open it (*proposed:* their edit button greyed out with a hint such as "Already open in another
+  column").
 - The editor fills its whole column, covering the column's header, down to the add-note area.
 - **What the covered header held** is hidden and can't be used until that column's long-form note is
   closed: the tab dropdown and expand button; in the first column, Undo; in the last column, the header
@@ -98,6 +101,13 @@ note open at the same time (two, or three with a third column).
   editor opens, and it's dropped from the address (in place).
 - One-tab mode is unchanged.
 
+### The rest of the page while editors are open
+- **Columns without an editor** work as usual: regular notes can be edited in place, and their headers
+  (tab dropdown, expand button, the "…" menu, Undo's place) work as normal, apart from what's below.
+- **Reorder notes** (and so dragging notes between columns) is greyed out while any long-form editor is
+  open. If it's on when an editor opens, it's turned off.
+- **Undo** is blocked while any long-form editor is open, as it is now.
+
 ### Other behaviour
 - **The note leaving its column:** if a note's tags or lifetime change so its column's tab no longer
   matches it, its editor stays open in that column.
@@ -107,27 +117,68 @@ note open at the same time (two, or three with a third column).
 
 These come from the list of problems; they're decided one by one and moved up into "Decided".
 
-1. **The same note in two columns:** clicking a long-form note that's already open in another column:
-   open a second copy (two editors on one note, kept in step), go to the existing one, or not allowed?
-2. **Related notes open together:** e.g. a note open in one column while its parent is open in another;
-   cancelling a new note (which deletes it) that another column's editor has as parent; a note's parent
-   changed while the parent is open elsewhere.
-3. **The rest of each column while editors are open:** the "lock everything else" option no longer works,
-   since another column must still be able to open its own note. What's still allowed in a column with no
-   editor: editing a regular note in place, dragging notes between columns, Reorder notes? And in the
-   column headers: are they greyed out only for columns with an editor, or for all?
-4. **When Finish can't complete** (a refused save, offline), for a layout change or for leaving the mode,
+1. **Related notes open together** (being worked through: the cases are listed under "Related notes:
+   the cases" below).
+2. **When Finish can't complete** (a refused save, offline), for a layout change or for leaving the mode,
    with one or several editors: does the column stay (squeezing the layout), or is the edit kept some
    other way? (Leaving the mode and narrowing the window both finish editors.)
-5. **Undo:** blocked while any long-form note is open (as now, with one), or only for some actions?
-6. **A narrow column:** how the title row, tag dropdowns and bottom toolbar fit in a ~300px column (wrap,
+3. **A narrow column:** how the title row, tag dropdowns and bottom toolbar fit in a ~300px column (wrap,
    collapse into a menu, fewer buttons); whether the tags band starts shown by the column's shape rather
    than the window's; and whether handwritten details shown scaled down (the "75%" label) is acceptable
    as the usual case.
-7. **Active column vs. parent:** with the parent selected in one column and another column made Active
+4. **Active column vs. parent:** with the parent selected in one column and another column made Active
    by a click, new regular notes go inside the selected parent, with the tags set when it was selected.
    Should anything else that follows the Active column (adding at the top, the scroll jump to a new note)
    follow the parent's column instead?
+
+### Related notes: the cases
+
+Today only one long-form note can be open and it covers everything, so none of these can happen. Side by
+side, the other columns are live, so each needs an answer. A proposal is given for each.
+
+**A. A note and its parent (or child) both open**
+- **A1. Parent loops from unsaved changes.** The Parent pill greys out a note's own descendants, using
+  saved data. If editor 1 moves note A inside B while editor 2 moves B inside A, before either is saved
+  (the autosave is every 30 seconds), the second save is refused by the server (no loops), with an error
+  in that editor. *Proposed:* side by side, a Parent pill change is saved straight away (so the other
+  editor's pill already greys it out).
+- **A2. Changing the parent of a note open elsewhere.** No problem expected (each editor saves only its own
+  note's parent). *Proposed:* nothing special; confirm.
+
+**B. A new note deleted by Cancel** (after its title was accepted)
+- **B1. Another open editor has it as parent** (that note's Parent pill was set to the new note). The
+  server clears that note's parent when the new one is deleted, but the other editor still holds it, so its
+  next save names a deleted parent and is refused. *Proposed:* the other editor's Parent pill clears to
+  "none" (as its saved note did), with no notice.
+- **B2. It was the selected parent.** *Proposed:* none is selected afterwards, as for any selected editor
+  that closes (already decided for finishing).
+- **B3. Regular notes added inside it meanwhile** lose their parent pill, as today. *Proposed:* unchanged.
+
+**C. An open note's copies in other columns** (its list copies stay visible elsewhere)
+- **C1. The edit button:** can't open it (decided: one column at a time).
+- **C2. Lifetime buttons** (New / Active / Waiting / Archive / Bin) on a copy. Moving an open note to the Bin
+  from another column would leave an editor open on a note in the Bin. Its editor has no lifetime buttons,
+  so this would be the only way to change it while open. *Proposed:* greyed out on copies of open notes,
+  with the same hint as the edit button.
+- **C3. The due-date button** on a copy, while the editor has its own due-date button: two places change
+  the same field, and the editor's next save could put back the old date. *Proposed:* greyed out on copies,
+  as C2.
+- **C4. "Convert to long-form note"** isn't relevant (it's for regular notes). Other list-copy buttons, if
+  any, *proposed:* greyed out the same way.
+
+**D. A regular note edited in place, related to an open long-form note**
+- **D1. Giving it an open long-form note as parent** with its Parent pill (including a new note whose title
+  has been accepted). *Proposed:* allowed, as for any long-form note.
+- **D2. Converting it to long-form** ("Convert to long-form note") while editing it: which column does the
+  new editor open in? Editing happens in the full-width add area, not in a column. *Proposed:* the Active
+  column, finishing any editor already open there (as "Create long-form note"); it's then selected as the
+  parent, as an existing note opening is.
+
+**E. Changes from elsewhere** (another device, another browser tab, or someone a tag is shared with)
+- **E1.** Today: an open editor isn't changed by live updates, and the last save wins. *Proposed:*
+  unchanged, for each editor separately. This includes a parent deleted elsewhere (Empty Bin on another
+  device): the open child's next save would name a deleted parent and be refused. *Proposed:* as B1, its
+  Parent pill clears when the list reloads without that parent.
 
 ## Tests
 - Additions to `side-by-side.spec.ts` (and `longform.spec.ts` where one-tab behaviour is touched).
