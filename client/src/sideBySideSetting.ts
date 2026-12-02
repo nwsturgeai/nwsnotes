@@ -63,26 +63,27 @@ export function sideBySideColumnCount(width: number, tabCount: number): number {
 
 /**
  * The tab in each of `count` columns: the remembered ones, in order, leaving out tabs that are gone
- * and repeats, then the first tabs not already shown (in `allTabs`' order, "All" first) for the rest.
+ * (the same tab can be in several columns), then the first tabs not already shown (in `allTabs`' order,
+ * "All" first) for the rest.
  */
 export function columnTabs(remembered: ColumnTab[], allTabs: ColumnTab[], count: number): ColumnTab[] {
   const shown: ColumnTab[] = [];
   for (const tab of remembered) {
     if (shown.length >= count) break;
-    if (allTabs.includes(tab) && !shown.includes(tab)) shown.push(tab);
+    if (allTabs.includes(tab)) shown.push(tab);
   }
   for (const tab of allTabs) {
     if (shown.length >= count) break;
     if (!shown.includes(tab)) shown.push(tab);
   }
+  // With fewer tabs than columns (can't happen, as the count is limited by the tabs), repeat the first.
+  while (shown.length < count && allTabs.length > 0) shown.push(allTabs[0]!);
   return shown;
 }
 
-/** Shows `tab` in column `index`: a tab already in another column swaps places with this column's. */
+/** Shows `tab` in column `index`, whether or not another column shows it too. */
 export function chooseColumnTab(tabs: ColumnTab[], index: number, tab: ColumnTab): ColumnTab[] {
   const next = [...tabs];
-  const other = next.indexOf(tab);
-  if (other >= 0) next[other] = next[index]!;
   next[index] = tab;
   return next;
 }

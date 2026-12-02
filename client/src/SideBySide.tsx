@@ -42,7 +42,7 @@ interface ColumnProps {
   onExpand: () => void;
   /** What the column lists, as it changes: when the tab changes it jumps to the bottom (the newest notes). */
   tabKey: string;
-  /** How many notes it lists: when there are more (a note was added), it jumps to the bottom. */
+  /** How many notes it lists: when there are more (a note was added), the Active column jumps to the bottom. */
   length: number;
   /** Set when a note was just added at the top: the jump goes to the top instead (only the Active column's). */
   scrollToTop?: RefObject<boolean>;
@@ -92,13 +92,17 @@ export function SideColumn({
   const ownList = useRef<HTMLDivElement>(null);
   /** What the list last showed, and how many notes. */
   const shown = useRef<{ key: string; length: number }>(undefined);
-  // Like the one-tab list: to the bottom when it opens, when its tab changes and when a note is added to it.
+  // Like the one-tab list: to the bottom when it opens, when its tab changes and (the Active column only)
+  // when a note is added to it. The other columns stay where they are, e.g. a second copy of the Active
+  // column's tab kept on older notes.
   useLayoutEffect(() => {
     const before = shown.current;
     shown.current = { key: tabKey, length };
     const list = ownList.current;
-    const jump = !before || before.key !== tabKey || (length > before.length && !holdScroll.current);
+    const jump = !before || before.key !== tabKey || (active && length > before.length && !holdScroll.current);
     if (list && jump) list.scrollTop = scrollToTop?.current ? 0 : list.scrollHeight;
+    // `active` isn't a dependency: becoming Active isn't a reason to jump.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabKey, length, scrollToTop, holdScroll]);
 
   const label = `Column ${index + 1}: ${entry.name}`;
