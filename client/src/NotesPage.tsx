@@ -296,6 +296,8 @@ interface OpenEditor {
   note: Note | undefined;
   /** The note's id: its own, or once a new note's title has been accepted (undefined before then). */
   id: number | undefined;
+  /** Side by side: the column it fills. Otherwise it's the one-tab editor, covering everything above the add area. */
+  side: boolean;
   /** Side by side: the column it fills. */
   column: number;
   /** The note has just become long-form (its details get the focus). */
@@ -312,6 +314,9 @@ interface NextEditor {
   note?: Note;
   converted?: boolean;
 }
+
+/** Why an editor's column is hidden: the tablet was turned, or the window made narrower. */
+type HeldReason = "turned" | "narrow";
 
 let nextEditorKey = 1;
 
@@ -425,9 +430,9 @@ export function NotesPage({
   /** The key of the editor whose note new regular notes go inside: side by side, the one whose parent button is selected. */
   const [selectedEditor, setSelectedEditor] = useState<number>();
   /** The one editor of one-tab mode. */
-  const oneTabEditor = sideBySideOn ? undefined : editors[0];
+  const oneTabEditor = editors.find((editor) => !editor.side);
   /** The editor whose note new regular notes go inside: the one open in one-tab mode, or the selected one side by side. */
-  const parentEditor = sideBySideOn ? editors.find((editor) => editor.key === selectedEditor) : editors[0];
+  const parentEditor = sideBySideOn ? editors.find((editor) => editor.key === selectedEditor) : oneTabEditor;
   /** The note new regular notes go inside, once its title has been accepted. */
   const longFormId = parentEditor?.id;
   /** One-tab mode, before a new long-form note's title is first accepted: regular notes can't be added. */
@@ -489,7 +494,7 @@ export function NotesPage({
   /** Side by side: shows the editor in `column`. An existing note becomes the selected parent; a new one waits for its title. */
   function showSideEditor(column: number, note: Note | undefined, options: { converted?: boolean; parentId?: number }) {
     setOrdering(false);
-    const editor: OpenEditor = { key: nextEditorKey++, note, id: note?.id, column, ...options };
+    const editor: OpenEditor = { key: nextEditorKey++, note, id: note?.id, side: true, column, ...options };
     setEditors((was) => [...was.filter((other) => other.column !== column), editor]);
     if (note) selectEditor(editor.key, column);
   }
@@ -500,7 +505,7 @@ export function NotesPage({
    */
   function showLongForm(note: Note | undefined, options: { converted?: boolean; parentId?: number } = {}) {
     setOrdering(false);
-    setEditors([{ key: nextEditorKey++, note, id: note?.id, column: 0, ...options }]);
+    setEditors((was) => [...was.filter((editor) => editor.side), { key: nextEditorKey++, note, id: note?.id, side: false, column: 0, ...options }]);
     if (!selectionBeforeLongForm.current) selectionBeforeLongForm.current = { tabId: selectedTab?.id, selection: tagSelection };
     const before = selectionBeforeLongForm.current;
     startChildTags(before.tabId === selectedTab?.id ? before.selection : {});
@@ -518,7 +523,7 @@ export function NotesPage({
   }
 
   /** Each open editor's Finish (set by the editor), by key. */
-  const finishers = useRef(new Map<number, { current: (() => Promise<boolean>) | undefined }>());
+  const finishers = useRef(new Map<number, { current: ((close?: boolean) => Promise<boolean>) | undefined }>());
   function finisherFor(key: number) {
     let finisher = finishers.current.get(key);
     if (!finisher) finishers.current.set(key, (finisher = { current: undefined }));
@@ -566,7 +571,7 @@ export function NotesPage({
 
   /** Finishes the one-tab editor, if it's open (see `finishFor`). */
   function finishOneTab(next: NextEditor | undefined, byHistory: boolean): Promise<boolean> {
-    const key = editorsRef.current[0]?.key;
+    const key = editorsRef.current.find((editor) => !editor.side)?.key;
     return key === undefined ? Promise.resolve(false) : finishFor(key, next, byHistory);
   }
 
@@ -596,11 +601,11 @@ export function NotesPage({
     finishers.current.delete(key);
     const byHistory = leftByHistory.current;
     leftByHistory.current = false;
-    if (sideBySideOn) {
+    if (editor.side) {
       // No other editor takes over as the parent: none is selected.
       setEditors((was) => was.filter((other) => other.key !== key));
       setSelectedEditor((was) => (was === key ? undefined : was));
-      if (next) showSideEditor(editor.column, next.note, { converted: next.converted, parentId: next.parentId });
+      if (next && sideBySideOn) showSideEditor(editor.column, next.note, { converted: next.converted, parentId: next.parentId });
       return;
     }
     if (next?.note) {
@@ -615,7 +620,7 @@ export function NotesPage({
   }
 
   function closeLongForm() {
-    setEditors([]);
+    setEditors((was) => was.filter((editor) => editor.side));
     const before = selectionBeforeLongForm.current;
     selectionBeforeLongForm.current = undefined;
     onTagSelectionChange(before && before.tabId === selectedTab?.id ? before.selection : {});
@@ -632,9 +637,8 @@ export function NotesPage({
     if (!created) return;
     const editor = editorsRef.current.find((other) => other.key === key);
     // A new note's address gets its id once its title is accepted (one-tab mode); side by side it becomes the selected parent.
-    if (sideBySideOn) {
-      if (editor) selectEditor(key, editor.column);
-    } else onOpenNoteChange(note.id, { replace: true });
+    if (editor?.side) selectEditor(key, editor.column);
+    else if (!editor?.side) onOpenNoteChange(note.id, { replace: true });
   }
 
   // ---- Side by side: which editor is the parent of new notes (Specs/side-by-side-long-form.md) ----
@@ -688,7 +692,13 @@ export function NotesPage({
   const parentKey = parentEditor?.key;
   const hadParent = useRef(false);
   useEffect(() => {
-    if (!sideBySideOn) return;
+    if (!sideBySideOn) {
+      if (hadParent.current) {
+        hadParent.current = false;
+        onTagSelectionChange({});
+      }
+      return;
+    }
     if (parentKey === undefined) {
       if (hadParent.current) {
         hadParent.current = false;
@@ -703,19 +713,87 @@ export function NotesPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [parentKey, selectedTab?.id, sideBySideOn]);
 
-  // Turning the mode on or off (or the window going too narrow for it) closes the editors, which save as they go.
-  const wasSideBySide = useRef(sideBySideOn);
+  // ---- Side by side: editors whose column goes, and the screen turning (Specs/side-by-side-long-form.md) ----
+
+  /** How many columns show (none in one-tab mode). */
+  const shownColumns = sideBySide?.columns.length ?? 0;
+  /** Editors whose column isn't showing: the window got narrower, or the tablet was turned, and they couldn't be finished. */
+  const [held, setHeld] = useState<Record<number, HeldReason>>({});
+  const isHeld = (editor: OpenEditor) => editor.side && editor.column >= shownColumns;
+
+  // The screen turning (as `screen.orientation` says, not just the window's size) is told apart from a window
+  // made narrower: a turned screen holds a column that no longer fits, a narrower window finishes it.
+  const orientationType = useRef(screen.orientation?.type);
+  /** When the screen was last turned: a column going just after that is held, not finished. */
+  const turnedAt = useRef(-Infinity);
+  const justTurned = () => performance.now() - turnedAt.current < 2000;
   useEffect(() => {
-    if (wasSideBySide.current === sideBySideOn) return;
-    wasSideBySide.current = sideBySideOn;
-    if (hadParent.current) {
-      hadParent.current = false;
-      onTagSelectionChange({});
+    const check = () => {
+      const type = screen.orientation?.type;
+      if (type !== orientationType.current) turnedAt.current = performance.now();
+      orientationType.current = type;
+    };
+    window.addEventListener("resize", check);
+    screen.orientation?.addEventListener?.("change", check);
+    return () => {
+      window.removeEventListener("resize", check);
+      screen.orientation?.removeEventListener?.("change", check);
+    };
+  }, []);
+
+  // Columns that go: their editors are finished (as Finish does); one that can't be (a refused save), or on a
+  // tablet that was turned, is held: hidden but kept as it is, with a notice, until it can be shown or finished.
+  useEffect(() => {
+    const going = editorsRef.current.filter((editor) => editor.side && editor.column >= shownColumns);
+    setHeld((was) => {
+      const next: Record<number, HeldReason> = {};
+      for (const editor of going) next[editor.key] = was[editor.key] ?? (justTurned() ? "turned" : "narrow");
+      return Object.keys(next).length === Object.keys(was).length && Object.keys(next).every((key) => was[Number(key)] === next[Number(key)]) ? was : next;
+    });
+    if (going.length === 0) return;
+    // Hidden, so none of them is the selected parent.
+    setSelectedEditor((key) => (going.some((editor) => editor.key === key) ? undefined : key));
+    if (justTurned()) return;
+    for (const editor of going) if (!held[editor.key]) void finishFor(editor.key, undefined, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownColumns]);
+
+  /**
+   * Finishes every open editor (as their Finish buttons do), then does `action`: leaving side by side
+   * (Expand, Settings). If any can't be finished, all stay open and `action` isn't done, nor later.
+   */
+  async function finishAllThen(action: () => void) {
+    const open = editorsRef.current.filter((editor) => editor.side);
+    if (open.length === 0) {
+      action();
+      return;
     }
-    setEditors([]);
-    setSelectedEditor(undefined);
-    finishers.current.clear();
-    nextEditor.current.clear();
+    // First every editor saves (staying open): if any can't, none is closed. Only then do they all close.
+    const saved = await Promise.all(open.map((editor) => finishers.current.get(editor.key)?.current?.(false) ?? false));
+    if (!saved.every(Boolean)) return;
+    const closed = await Promise.all(open.map((editor) => finishFor(editor.key, undefined, false)));
+    if (closed.every(Boolean)) action();
+  }
+
+  // While any editor is open (either mode) the screen is locked to the orientation it was in when the first
+  // one opened, so turning the tablet changes nothing. Only where the browser allows it (an installed app, or fullscreen).
+  const anyEditor = editors.length > 0;
+  useEffect(() => {
+    const orientation = screen.orientation as (ScreenOrientation & { lock?: (type: string) => Promise<void> }) | undefined;
+    if (!anyEditor || !orientation?.lock) return;
+    orientation.lock(orientation.type).catch(() => undefined);
+    return () => {
+      try {
+        orientation.unlock();
+      } catch {
+        // Not locked (or not allowed): nothing to undo.
+      }
+    };
+  }, [anyEditor]);
+
+  // A one-tab editor still open when the columns come back (the window widened, and it couldn't be finished) is finished.
+  useEffect(() => {
+    if (sideBySideOn && editorsRef.current.some((editor) => !editor.side)) void finishOneTab(undefined, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sideBySideOn]);
 
@@ -2254,7 +2332,7 @@ export function NotesPage({
     ].filter(Boolean);
     const busy = blocked || busyNoteId !== undefined || bulkActive;
     /** A note can only be open in one column at a time: its copies in the others can't open it. */
-    const openElsewhere = sideBySideOn && editors.some((editor) => editor.id === note.id);
+    const openElsewhere = editors.some((editor) => editor.id === note.id);
     // A note shared with you: its buttons follow what its owner lets you do.
     const canEdit = !note.shared || allows(note.shared.permission, "edit");
     const canBin = !note.shared || allows(note.shared.permission, "delete");
@@ -2470,6 +2548,8 @@ export function NotesPage({
         stylusMode={stylusMode}
         bottom={areaHeight}
         inColumn={inColumn}
+        held={isHeld(editor)}
+        column={isHeld(editor) ? undefined : editor.column}
         parentButton={
           inColumn
             ? {
@@ -2498,6 +2578,21 @@ export function NotesPage({
       ref={notesPageRef}
       style={{ "--add-area-height": `${areaHeight}px` } as CSSProperties}
     >
+      {/* Columns whose editor is kept, hidden (the window or the tablet turned), until it can be shown or finished. */}
+      {editors
+        .filter((editor) => isHeld(editor))
+        .map((editor) => (
+          <div className="held-notice" role="status" key={editor.key}>
+            <span>
+              {(held[editor.key] ?? "narrow") === "turned"
+                ? `Column ${editor.column + 1} is hidden while the tablet is ${screen.orientation?.type?.startsWith("portrait") ? "upright" : "turned sideways"}. Turn it back to see it.`
+                : `Column ${editor.column + 1} is hidden because the window is too narrow. Make it wider to see it.`}
+            </span>
+            <button type="button" className="button" onClick={() => void finishFor(editor.key, undefined, false)}>
+              Finish it
+            </button>
+          </div>
+        ))}
       {/* Always shown: even a tab that filters on every category has the search and edit-order buttons. */}
       {/* The left tab strip (if any tabs are set to "Left") beside the filter row and the list. */}
       {sideBySide ? (
@@ -2527,7 +2622,6 @@ export function NotesPage({
             };
             const dropHere = columnDrag !== undefined && columnDrag.over === index && columnDrag.from !== index;
             const rows = columnRows(listed, index, columnDrag);
-            const editor = editors.find((open) => open.column === index);
             return (
               <SideColumn
                 // By place, so a column keeps its list when its tab changes.
@@ -2539,7 +2633,7 @@ export function NotesPage({
                 blocked={tabsBlocked}
                 onActivate={() => sideBySide.onActivate(index)}
                 onChoose={(id) => sideBySide.onChoose(index, id)}
-                onExpand={() => sideBySide.onExpand(index)}
+                onExpand={() => void finishAllThen(() => sideBySide.onExpand(index))}
                 tabKey={String(column.entry.id ?? "all")}
                 length={listed.length}
                 scrollToTop={index === sideBySide.active ? scrollToTop : undefined}
@@ -2551,7 +2645,7 @@ export function NotesPage({
                 dropClass={dropHere ? (columnDrag.refused ? "drop-refused" : "drop-target") : undefined}
                 dropHint={dropHere ? columnDrag.refused : undefined}
                 cornerRef={index === 0 ? sideBySide.cornerRef : undefined}
-                editor={editor ? longFormEditor(editor, true) : undefined}
+                covered={editors.some((open) => open.side && open.column === index)}
                 onPressList={editingNote === undefined ? () => pressColumn(index) : undefined}
                 menu={
                   index === sideBySide.columns.length - 1
@@ -2561,7 +2655,7 @@ export function NotesPage({
                         onToggleOrder: () => setOrdering(!ordering),
                         onShowThird: sideBySide.onShowThird,
                         settingsBlocked: sideBySide.settingsBlocked,
-                        onSettings: sideBySide.onSettings,
+                        onSettings: () => void finishAllThen(sideBySide.onSettings),
                         iconsRef: sideBySide.iconsRef,
                       }
                     : undefined
@@ -2866,8 +2960,20 @@ export function NotesPage({
         />
       )}
 
-      {/* One-tab mode: the editor covers everything above the add area. Side by side, each is in its own column. */}
+      {/* One-tab mode: the editor covers everything above the add area. */}
       {oneTabEditor && longFormEditor(oneTabEditor, false)}
+      {/*
+        Side by side: each editor is over its own column. They're all in this one place, whether or not their
+        column is showing, so a hidden column's editor keeps its state and comes back as it was.
+      */}
+      {editors.some((editor) => editor.side) && (
+        <div
+          className="side-editors"
+          style={{ bottom: areaHeight, gridTemplateColumns: `repeat(${Math.max(shownColumns, 1)}, minmax(0, 1fr))` }}
+        >
+          {editors.filter((editor) => editor.side).map((editor) => longFormEditor(editor, true))}
+        </div>
+      )}
 
       {/*
         The divider between the list and the add/edit area: dragged up or down to change the area's height,

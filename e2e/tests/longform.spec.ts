@@ -458,3 +458,21 @@ test("details are saved by themselves after 30 seconds", async ({ page }) => {
   expect((await savedNote(page, "Autosaved"))?.detailsText).toBe("Saved without Finish");
   await expect(editor(page)).toBeVisible();
 });
+
+test("the screen is locked to its orientation while a long-form note is open, and unlocked when it closes", async ({ page }) => {
+  await openNotes(page);
+  await page.evaluate(() => {
+    const w = window as unknown as { __locks: string[]; __unlocks: number };
+    w.__locks = [];
+    w.__unlocks = 0;
+    (screen.orientation as unknown as { lock: (type: string) => Promise<void> }).lock = async (type: string) => void w.__locks.push(type);
+    screen.orientation.unlock = () => void w.__unlocks++;
+  });
+  const calls = () => page.evaluate(() => { const w = window as unknown as { __locks: string[]; __unlocks: number }; return `${w.__locks.length}/${w.__unlocks}`; });
+  expect(await calls()).toBe("0/0");
+  await startLongForm(page, "Locked trip");
+  expect(await calls()).toBe("1/0");
+  await editor(page).getByRole("button", { name: "Finish" }).click();
+  await expect(editor(page)).toHaveCount(0);
+  await expect.poll(calls).toBe("1/1");
+});

@@ -482,7 +482,7 @@ async function addWorkPlan(page: Page) {
 }
 
 /** The long-form editor in a column. */
-const columnEditor = (page: Page, index: number) => column(page, index).getByRole("dialog", { name: "Long-form note" });
+const columnEditor = (page: Page, index: number) => page.locator(`[role="dialog"][aria-label="Long-form note"][data-column="${index}"]`);
 
 /** An editor's parent button: pressed while new regular notes go inside its note. */
 const parentButton = (page: Page, index: number) => columnEditor(page, index).getByRole("button", { name: "New notes go inside this note" });
@@ -686,4 +686,193 @@ test("a new note cancelled before its title is accepted leaves the selection as 
   await columnEditor(page, 0).getByRole("button", { name: "Cancel" }).click();
   await expect(columnEditor(page, 0)).toHaveCount(0);
   await expect(page.locator(".new-note").getByRole("group", { name: "Parent" })).toBeVisible();
+});
+
+// ---- Finishing editors when the mode or the columns change ----
+
+/** A note's saved details, as the server has them (the app saves in the background, so poll). */
+async function savedDetails(page: Page, title: string) {
+  const data = (await (await page.request.get("/api/notes")).json()) as { notes: { titleText?: string; detailsText?: string }[] };
+  return data.notes.find((note) => note.titleText === title)?.detailsText;
+}
+
+/** Types into an open editor's details. */
+async function typeDetails(page: Page, index: number, text: string) {
+  await columnEditor(page, index).getByRole("textbox", { name: "Details" }).fill(text);
+}
+
+/** A computer's window: made narrower, the screen doesn't turn (on the tablet project, a narrow viewport counts as upright). */
+async function keepOrientation(page: Page) {
+  await page.evaluate(() => {
+    Object.defineProperty(screen.orientation, "type", { get: () => "landscape-primary", configurable: true });
+    window.dispatchEvent(new Event("resize"));
+  });
+}
+
+/** Changes Holiday plans on the server, so a Finish of an open editor of it is refused (the note changed elsewhere). */
+async function changeHolidayPlansElsewhere(page: Page) {
+  const response = await page.request.put("/api/notes/7", { data: { titleText: "Holiday plans", tagIds: [2], detailsText: "Theirs", parentId: null } });
+  expect(response.ok()).toBe(true);
+}
+
+const conflictQuestion = (page: Page) => page.locator("dialog.confirm-dialog").filter({ hasText: "changed" });
+
+test("Expand finishes every open editor first, as Finish does, and a new note whose title wasn't accepted is discarded", async ({ page }) => {
+  await turnOn(page, true);
+  await openEditor(page, 0, "Holiday plans");
+  await typeDetails(page, 0, "Pack the bags");
+  await column(page, 1).locator(".side-column-header").click();
+  await page.getByRole("button", { name: "Show all tags" }).click();
+  await page.locator(".new-note").getByRole("button", { name: "Create long-form note" }).click();
+  await columnEditor(page, 1).getByRole("textbox", { name: "Long-form note title" }).fill("Never accepted");
+  // The expand button of a column without an editor.
+  await column(page, 2).getByRole("button", { name: "More options" }).click();
+  await moreMenu(page).getByRole("menuitem", { name: "Expand this tab" }).click();
+  await expect(page.locator(".side-column")).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Long-form note" })).toHaveCount(0);
+  await expect.poll(() => savedDetails(page, "Holiday plans")).toBe("Pack the bags");
+  expect(await savedDetails(page, "Never accepted")).toBeUndefined();
+});
+
+test("Settings finishes every open editor first", async ({ page }) => {
+  await turnOn(page);
+  await openEditor(page, 0, "Holiday plans");
+  await typeDetails(page, 0, "Book the hotel");
+  await moreButton(page).click();
+  await moreMenu(page).getByRole("menuitem", { name: "Settings" }).click();
+  await expect(page).toHaveURL(/\/settings/);
+  await expect.poll(() => savedDetails(page, "Holiday plans")).toBe("Book the hotel");
+});
+
+test("if a Finish fails, the page stays side by side with every editor open, and the action isn't done later", async ({ page }) => {
+  await addWorkPlan(page);
+  await turnOn(page, true);
+  await openEditor(page, 0, "Holiday plans");
+  await typeDetails(page, 0, "Mine");
+  await openEditor(page, 1, "Work plan");
+  await typeDetails(page, 1, "Work notes");
+  await changeHolidayPlansElsewhere(page);
+  await column(page, 2).getByRole("button", { name: "More options" }).click();
+  await moreMenu(page).getByRole("menuitem", { name: "Settings" }).click();
+  await expect(conflictQuestion(page)).toBeVisible();
+  // Nothing closed, not even the editor that could be finished, and we're still on the notes page.
+  await expect(page).not.toHaveURL(/\/settings/);
+  await expect(columnEditor(page, 0)).toBeVisible();
+  await expect(columnEditor(page, 1)).toBeVisible();
+  await conflictQuestion(page).getByRole("button", { name: "Keep mine" }).click();
+  await expect.poll(() => savedDetails(page, "Holiday plans")).toBe("Mine");
+  // Resolved, but the interrupted action doesn't carry on by itself, and no editor was closed.
+  await expect(page).not.toHaveURL(/\/settings/);
+  await expect(page.locator(".side-column")).toHaveCount(3);
+  await expect(columnEditor(page, 0)).toBeVisible();
+  await expect(columnEditor(page, 1)).toBeVisible();
+  // Done again, it works.
+  await column(page, 2).getByRole("button", { name: "More options" }).click();
+  await moreMenu(page).getByRole("menuitem", { name: "Settings" }).click();
+  await expect(page).toHaveURL(/\/settings/);
+  await expect.poll(() => savedDetails(page, "Work plan")).toBe("Work notes");
+});
+
+test("a window narrowed to fewer columns finishes the editors of the columns that go", async ({ page }) => {
+  await turnOn(page, true);
+  await keepOrientation(page);
+  await openEditor(page, 2, "Holiday plans");
+  await typeDetails(page, 2, "Third column");
+  await page.setViewportSize({ width: 800, height: 800 });
+  await expect(page.locator(".side-column")).toHaveCount(2);
+  await expect.poll(() => savedDetails(page, "Holiday plans")).toBe("Third column");
+  await expect(page.getByRole("dialog", { name: "Long-form note" })).toHaveCount(0);
+});
+
+test("a window narrowed to one tab finishes every editor", async ({ page }) => {
+  await turnOn(page);
+  await keepOrientation(page);
+  await openEditor(page, 0, "Holiday plans");
+  await typeDetails(page, 0, "Both columns");
+  await page.setViewportSize({ width: 500, height: 800 });
+  await expect(page.locator(".side-column")).toHaveCount(0);
+  await expect.poll(() => savedDetails(page, "Holiday plans")).toBe("Both columns");
+  await expect(page.getByRole("dialog", { name: "Long-form note" })).toHaveCount(0);
+});
+
+test("a column whose editor can't be finished when the window narrows is held hidden, with a notice and Finish it", async ({ page }) => {
+  await turnOn(page, true);
+  await keepOrientation(page);
+  await openEditor(page, 2, "Holiday plans");
+  await typeDetails(page, 2, "Mine");
+  await changeHolidayPlansElsewhere(page);
+  await page.setViewportSize({ width: 800, height: 800 });
+  await expect(page.locator(".side-column")).toHaveCount(2);
+  await expect(page.getByRole("status").filter({ hasText: "Column 3 is hidden" })).toContainText("the window is too narrow");
+  // The question about the two versions shows, though the editor itself is hidden.
+  await expect(conflictQuestion(page)).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Long-form note" })).toHaveCount(0);
+  // Widening shows the column again, as it was.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.locator(".side-column")).toHaveCount(3);
+  await expect(page.getByRole("status").filter({ hasText: "Column 3 is hidden" })).toHaveCount(0);
+  await expect(columnEditor(page, 2).getByRole("textbox", { name: "Details" })).toHaveValue("Mine");
+  // The question is still waiting; keeping mine finishes the editor.
+  await conflictQuestion(page).getByRole("button", { name: "Keep mine" }).click();
+  await expect(columnEditor(page, 2)).toHaveCount(0);
+  await expect.poll(() => savedDetails(page, "Holiday plans")).toBe("Mine");
+});
+
+test("turning the screen holds a column that no longer fits, unfinished; turning back shows it as it was", async ({ page }) => {
+  await turnOn(page, true);
+  await page.evaluate(() => {
+    const orientation = screen.orientation;
+    (window as unknown as { __type: string }).__type = "landscape-primary";
+    Object.defineProperty(orientation, "type", { get: () => (window as unknown as { __type: string }).__type, configurable: true });
+    // The page notes the orientation it's in whenever the window is resized.
+    window.dispatchEvent(new Event("resize"));
+  });
+  await openEditor(page, 2, "Holiday plans");
+  await typeDetails(page, 2, "Mid-sentence");
+  await page.evaluate(() => ((window as unknown as { __type: string }).__type = "portrait-primary"));
+  await page.setViewportSize({ width: 800, height: 1280 });
+  await expect(page.locator(".side-column")).toHaveCount(2);
+  const notice = page.getByRole("status").filter({ hasText: "Column 3 is hidden" });
+  await expect(notice).toHaveText(/Column 3 is hidden while the tablet is upright. Turn it back to see it./);
+  await expect(page.getByRole("dialog", { name: "Long-form note" })).toHaveCount(0);
+  // The other columns work normally.
+  await chooseColumnTab(page, 0, "Home");
+  await expectColumn(page, 0, "Home", HOME);
+  // Turned back: the column shows again, exactly as it was.
+  await page.evaluate(() => ((window as unknown as { __type: string }).__type = "landscape-primary"));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.locator(".side-column")).toHaveCount(3);
+  await expect(notice).toHaveCount(0);
+  await expect(columnEditor(page, 2).getByRole("textbox", { name: "Details" })).toHaveValue("Mid-sentence");
+  // Held again, "Finish it" finishes it.
+  await page.evaluate(() => ((window as unknown as { __type: string }).__type = "portrait-primary"));
+  await page.setViewportSize({ width: 800, height: 1280 });
+  await expect(notice).toBeVisible();
+  await notice.getByRole("button", { name: "Finish it" }).click();
+  await expect(notice).toHaveCount(0);
+  await expect.poll(() => savedDetails(page, "Holiday plans")).toBe("Mid-sentence");
+});
+
+test("the screen is locked to its orientation while any editor is open, and unlocked when the last closes", async ({ page }) => {
+  await addWorkPlan(page);
+  await turnOn(page);
+  await page.evaluate(() => {
+    const w = window as unknown as { __locks: string[]; __unlocks: number };
+    w.__locks = [];
+    w.__unlocks = 0;
+    (screen.orientation as unknown as { lock: (type: string) => Promise<void> }).lock = async (type: string) => void w.__locks.push(type);
+    screen.orientation.unlock = () => void w.__unlocks++;
+  });
+  const calls = () => page.evaluate(() => (window as unknown as { __locks: string[]; __unlocks: number }).__locks.length + "/" + (window as unknown as { __unlocks: number }).__unlocks);
+  expect(await calls()).toBe("0/0");
+  await openEditor(page, 0, "Holiday plans");
+  await openEditor(page, 1, "Work plan");
+  expect(await calls()).toBe("1/0");
+  expect(await page.evaluate(() => (window as unknown as { __locks: string[] }).__locks[0])).toBe("landscape-primary");
+  await columnEditor(page, 0).getByRole("button", { name: "Finish" }).click();
+  await expect(columnEditor(page, 0)).toHaveCount(0);
+  expect(await calls()).toBe("1/0");
+  await columnEditor(page, 1).getByRole("button", { name: "Finish" }).click();
+  await expect(columnEditor(page, 1)).toHaveCount(0);
+  await expect.poll(calls).toBe("1/1");
 });

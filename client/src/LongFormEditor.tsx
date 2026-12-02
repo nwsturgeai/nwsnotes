@@ -76,6 +76,10 @@ interface Props {
   bottom: number;
   /** Side by side: the editor fills its column (covering its header) instead of the whole screen above the add area. */
   inColumn?: boolean;
+  /** Side by side: its column is hidden (the window or screen turned), but the editor is kept as it is, unseen. */
+  held?: boolean;
+  /** Side by side: the column it covers, from 0 (it's placed over the columns). */
+  column?: number;
   /**
    * Side by side: the button in the bottom row that makes this note the parent of new regular notes
    * (`selected`), or not. `hint` is why it can't be pressed just now (a new note before its title is accepted).
@@ -104,7 +108,7 @@ interface Props {
    * Set to the editor's Finish, for finishing it from outside (starting another long-form note). It
    * resolves to whether the editor closed: it stays open after a refused save, for the user to choose.
    */
-  finishRef?: RefObject<(() => Promise<boolean>) | undefined>;
+  finishRef?: RefObject<((close?: boolean) => Promise<boolean>) | undefined>;
 }
 
 const PAGE_LIMIT_HINT = `${MAX_DETAILS_PAGES} pages is the most a note can have`;
@@ -175,6 +179,8 @@ export function LongFormEditor({
   stylusMode,
   bottom,
   inColumn,
+  held,
+  column,
   parentButton,
   onInteract,
   onSaved,
@@ -224,7 +230,13 @@ export function LongFormEditor({
   const targetsRef = useRef<HTMLDivElement>(null);
   /** Set when the title is accepted (or on opening a converted note), so the typed details take the focus once enabled. */
   const focusDetails = useRef(startInDetails === true && kind === "text");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusyState] = useState(false);
+  /** Whether it's busy, as soon as that's set (the state only changes at the next render). */
+  const busyNow = useRef(false);
+  function setBusy(value: boolean) {
+    busyNow.current = value;
+    setBusyState(value);
+  }
   const [error, setError] = useState<string>();
   /** Only a note created in this editor can be cancelled (deleted); editing an existing one can't. */
   const [isNew] = useState(note === undefined);
@@ -585,13 +597,16 @@ export function LongFormEditor({
     if (!busy) void finish();
   }
 
-  /** Saves everything and closes the editor; resolves to false if it stays open (a refused save). */
-  async function finish(): Promise<boolean> {
+  /**
+   * Saves everything and closes the editor; resolves to false if it stays open (a refused save). With
+   * `close` false it only saves, and stays open (to check that it can be finished before closing several).
+   */
+  async function finish(close = true): Promise<boolean> {
     setBusy(true);
     await flush();
     // The note changed elsewhere: the editor stays open until the user chooses which version to keep.
     if (conflictRef.current) {
-      finishAfterConflict.current = true;
+      finishAfterConflict.current = close;
       setBusy(false);
       return false;
     }
@@ -602,15 +617,19 @@ export function LongFormEditor({
         await sendUpdate(noteId, check.title);
       } catch (err) {
         failed(err, "The title wasn't saved");
-        if (conflictRef.current) finishAfterConflict.current = true;
+        if (conflictRef.current) finishAfterConflict.current = close;
         setBusy(false);
         return false;
       }
     }
+    if (!close) {
+      setBusy(false);
+      return true;
+    }
     onFinish();
     return true;
   }
-  if (finishRef) finishRef.current = busy ? undefined : finish;
+  if (finishRef) finishRef.current = (close) => (busyNow.current ? Promise.resolve(false) : finish(close));
 
   /** After a refused save: this editor's version replaces the one saved elsewhere. */
   function keepMine() {
@@ -839,8 +858,10 @@ export function LongFormEditor({
 
   return (
     <div
-      className={inColumn ? "long-form-editor in-column" : "long-form-editor"}
-      style={inColumn ? undefined : { bottom }}
+      className={["long-form-editor", inColumn && "in-column", held && "held"].filter(Boolean).join(" ")}
+      aria-hidden={held || undefined}
+      data-column={column}
+      style={inColumn ? (column === undefined ? undefined : { gridColumn: column + 1 }) : { bottom }}
       role="dialog"
       aria-label="Long-form note"
       // Capture, so it's handled before the title box's own Enter (accept title).
