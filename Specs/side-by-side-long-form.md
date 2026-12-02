@@ -166,6 +166,8 @@ These come from the list of problems; they're decided one by one and moved up in
    - **After the failure is resolved** (e.g. "Keep mine" chosen): does the action that was interrupted
      (turning the mode off, Expand, Settings, dropping a column) carry on by itself, or must it be done
      again?
+   - **"Create long-form note" / "Convert to long-form note"** when the Active column's editor can't be
+     finished: as today, it stays open and nothing new starts (*assumed; to confirm*).
 2. **Active column vs. parent:** with the parent selected in one column and another column made Active
    by a click, new regular notes go inside the selected parent, with the tags set when it was selected.
    Should anything else that follows the Active column (adding at the top, the scroll jump to a new note)
