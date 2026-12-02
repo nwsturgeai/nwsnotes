@@ -99,9 +99,10 @@ note open at the same time (two, or three with a third column).
   "75%"-style label) as needed, as today when the canvas is smaller than the page.
 
 ### Turning the tablet
-- **Orientation lock:** while any long-form editor is open side by side, the screen is locked to the
-  orientation it was in when the first one opened (`screen.orientation.lock`), and unlocked when the last
-  one closes (or side by side is turned off). Turning the tablet then changes nothing.
+- **Orientation lock:** while any long-form editor is open, side by side or in one-tab mode, the screen is
+  locked to whichever orientation it's in when the first one opens (landscape or upright), with
+  `screen.orientation.lock`, and unlocked when the last one closes. Turning the tablet then changes
+  nothing. (In one-tab mode this is a change to [long-form.md](long-form.md).)
   - This works only where the browser allows it: in Chrome on Android, in the installed app (the PWA) or
     fullscreen, not in an ordinary browser tab. To be checked on the tablet.
 - **Fallback, where the lock isn't available: hold the column.** If the screen is turned (its
@@ -110,9 +111,13 @@ note open at the same time (two, or three with a third column).
   - its column is hidden but kept as it is (the editor stays open, unsaved changes are still autosaved);
   - a notice above the columns says so, e.g. "Column 3 is hidden while the tablet is upright. Turn it
     back to see it.", with a "Finish it" button (which finishes it as its Finish button does);
-  - turning the tablet back shows the column again, exactly as it was.
+  - turning the tablet back shows the column again, exactly as it was;
+  - meanwhile the other columns work normally;
+  - if it was the selected parent, it's unselected (none is selected) when it's hidden;
+  - Settings, turning the mode off and "Expand this tab" finish it with the others (as above).
 - A window made narrower **without** turning the screen (e.g. on a computer) finishes the editors of the
-  columns that go, as above.
+  columns that go. If one of those can't be finished (e.g. the note was changed elsewhere), its column is
+  held hidden in the same way, with the same notice and "Finish it", until it's resolved.
 
 ### Leaving the mode or the page
 - Settings, "Expand this tab", and turning side by side off (including the narrow-window fallback to one
@@ -178,16 +183,7 @@ side, the other columns are live.
 
 These come from the list of problems; they're decided one by one and moved up into "Decided".
 
-1. **Turning the tablet, the details:**
-   - Is the lock only side by side (where turning the tablet can drop a column), or in one-tab mode too?
-   - Is the lock to the orientation it's in when the first editor opens (landscape or upright), or always
-     landscape?
-   - While a column is held hidden: do the other columns work normally? What happens to it on Settings,
-     turning the mode off or Expand (proposed: it's finished with the rest, as decided)? If it's the
-     selected parent, does it stay selected?
-   - **A non-rotation narrowing when Finish fails** (a computer's window made narrower, with a note
-     changed elsewhere): hold the column hidden in the same way until it's resolved?
-2. **Active column vs. parent:** with the parent selected in one column and another column made Active
+1. **Active column vs. parent:** with the parent selected in one column and another column made Active
    by a click, new regular notes go inside the selected parent, with the tags set when it was selected.
    Should anything else that follows the Active column (adding at the top, the scroll jump to a new note)
    follow the parent's column instead?
