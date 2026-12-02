@@ -89,9 +89,22 @@ note open at the same time (two, or three with a third column).
   two, or two going down to one tab), that column's editor is **finished** (as its Finish button does)
   as part of reducing the number of columns. Each column that goes is finished this way.
 
+### Fitting a narrow column
+- **The tags band** (the `fa-tags` toggle) starts hidden when the editor is narrower than 500px. At 500px
+  or wider it starts as today: shown when the window is taller than it is wide, hidden otherwise
+  (*assumed; to confirm*).
+- **The bottom row** keeps today's rules for hiding buttons as it gets narrower, with the parent-button
+  changes above.
+- **Handwritten details** have no minimum width: in a narrow column they're shown scaled down (with the
+  "75%"-style label) as needed, as today when the canvas is smaller than the page.
+
 ### Leaving the mode or the page
 - Settings, "Expand this tab", and turning side by side off (including the narrow-window fallback to one
   tab) first finish every open long-form editor (as their Finish buttons do).
+- **A new note whose title was never accepted** is discarded (its details can't have been written yet).
+- **If any Finish fails** when turning side by side off (or "Expand this tab"), the page stays side by side.
+  Offline never makes Finish fail (changes wait in the outbox). Today Finish fails only when the note was
+  changed elsewhere (the "Keep mine / Discard mine" choice) or an edited title couldn't be saved.
 
 ### Address and history
 - Side by side, an open long-form note isn't put in the address (no `note=` part) and doesn't add History
@@ -143,14 +156,17 @@ side, the other columns are live.
 
 These come from the list of problems; they're decided one by one and moved up into "Decided".
 
-1. **When Finish can't complete** (a refused save, offline), for a layout change or for leaving the mode,
-   with one or several editors: does the column stay (squeezing the layout), or is the edit kept some
-   other way? (Leaving the mode and narrowing the window both finish editors.)
-2. **A narrow column:** how the title row, tag dropdowns and bottom toolbar fit in a ~300px column (wrap,
-   collapse into a menu, fewer buttons); whether the tags band starts shown by the column's shape rather
-   than the window's; and whether handwritten details shown scaled down (the "75%" label) is acceptable
-   as the usual case.
-3. **Active column vs. parent:** with the parent selected in one column and another column made Active
+1. **When Finish fails, what's left:**
+   - **The window narrowing** (three columns to two, or two to one tab) when a column that has to go can't
+     be finished: the window really is too narrow, so the columns can't simply stay. Keep it (squeezed
+     below 300px) until the editor is resolved, then drop it? Or something else?
+   - **Settings:** if a Finish fails, stay on the notes page (as for leaving the mode)?
+   - **Several editors, some failing:** do the ones that finish close (and the failed ones stay open), or
+     do all stay open?
+   - **After the failure is resolved** (e.g. "Keep mine" chosen): does the action that was interrupted
+     (turning the mode off, Expand, Settings, dropping a column) carry on by itself, or must it be done
+     again?
+2. **Active column vs. parent:** with the parent selected in one column and another column made Active
    by a click, new regular notes go inside the selected parent, with the tags set when it was selected.
    Should anything else that follows the Active column (adding at the top, the scroll jump to a new note)
    follow the parent's column instead?
