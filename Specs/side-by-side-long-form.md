@@ -19,6 +19,10 @@ note open at the same time (two, or three with a third column).
   columns, it's the one clicked, not the note's first or Active column.
 - **A new long-form note** ("Create long-form note") opens in the Active column.
 - The editor fills its whole column, covering the column's header, down to the add-note area.
+- **What the covered header held** is hidden and can't be used until that column's long-form note is
+  closed: the tab dropdown and expand button; in the first column, Undo; in the last column, the header
+  icons (offline, stylus mode, accounts waiting) and the "…" menu (Expand this tab, Show a third tab,
+  Reorder notes, Settings).
 
 ### The add-note area
 - Stays full-width across the bottom of the page, under every column, as it is now.
@@ -60,6 +64,8 @@ note open at the same time (two, or three with a third column).
   height (150px) and its chevron is disabled, as in one-tab mode, without changing the remembered height.
 - **Unless it's already smaller** than the small standard height (dragged lower): then it keeps the height
   it has.
+- **One-tab mode too:** the same "unless it's already smaller" rule applies to a handwritten long-form note
+  in one-tab mode (a change to [long-form.md](long-form.md), which today always sets 150px).
 
 ### The add area's tags
 - **When an editor becomes selected,** the add area's dropdowns are reset to its column's tab's tags (its
@@ -118,15 +124,10 @@ These come from the list of problems; they're decided one by one and moved up in
    collapse into a menu, fewer buttons); whether the tags band starts shown by the column's shape rather
    than the window's; and whether handwritten details shown scaled down (the "75%" label) is acceptable
    as the usual case.
-7. **The header controls under an editor:** with the header covered, that column's tab dropdown and
-   expand button can't be reached. The first column's header also holds Undo, and the last one's the
-   header icons (offline, stylus mode, accounts waiting) and the "…" menu (Settings, Reorder notes, Show a
-   third tab, Expand). Where do those go while their column has an editor open?
-8. **Active column vs. parent:** with the parent selected in one column and another column made Active
+7. **Active column vs. parent:** with the parent selected in one column and another column made Active
    by a click, new regular notes go inside the selected parent, with the tags set when it was selected.
    Should anything else that follows the Active column (adding at the top, the scroll jump to a new note)
    follow the parent's column instead?
-9. **One-tab mode's handwritten height:** should the "unless it's already smaller" rule apply there too?
 
 ## Tests
 - Additions to `side-by-side.spec.ts` (and `longform.spec.ts` where one-tab behaviour is touched).
