@@ -70,6 +70,12 @@ note open at the same time (two, or three with a third column).
   clicking the header of another column showing the same tab also makes it Active and unselects the parent.
 - **Clicking or typing in an editor whose column isn't Active** makes that column Active and selects that
   editor as the parent (the old one being unselected). Clicking a column's notes or header selects none.
+- **An unselected editor in the Active column** (its parent button turned off) is selected again only by
+  its parent button, not by clicking or typing in it.
+- **The Active column changing other than by a click** (Back or Forward to another tab, or the selected tab
+  deleted so "All" is selected) unselects the parent too, when the Active column changes.
+- **The selected parent's "Long Form" pill** is red in the list, as in one-tab mode for the note new notes
+  go inside, in every column showing it.
 
 ### The add area's height with handwritten notes open
 - While **any** open long-form note has handwritten details, the add area is held at the small standard
@@ -151,6 +157,8 @@ note open at the same time (two, or three with a third column).
   entries. Opening, finishing and moving between long-form notes leave the address and History alone.
 - **Opening the page** side by side, a `note=` part in the address (a link, or a reload) is ignored: no
   editor opens, and it's dropped from the address (in place).
+- **Reloading** (or Android closing the app in the background): open editors don't come back, as the address
+  doesn't name them. Their changes are saved first (each editor saves when the app is hidden).
 - One-tab mode is unchanged.
 
 ### The rest of the page while editors are open
@@ -159,6 +167,12 @@ note open at the same time (two, or three with a third column).
 - **Reorder notes** (and so dragging notes between columns) is greyed out while any long-form editor is
   open. If it's on when an editor opens, it's turned off.
 - **Undo** is blocked while any long-form editor is open, as it is now.
+
+### Palm and finger touches in stylus mode
+- In stylus mode, while any long-form editor is open side by side, finger (and palm) touches outside the
+  Active column are ignored: they don't make another column Active, open a note, or press anything there.
+  A stylus or mouse works everywhere as usual. Ignored taps on buttons flash red, as elsewhere in stylus
+  mode. To be checked on the tablet.
 
 ### Other behaviour
 - **The note leaving its column:** if a note's tags or lifetime change so its column's tab no longer
@@ -194,23 +208,9 @@ side, the other columns are live.
 
 ## Open questions
 
-These come from the list of problems; they're decided one by one and moved up into "Decided".
-
-Found when reviewing the whole draft:
-
-1. **An unselected editor in the Active column:** clicking or typing in it (its parent button having been
-   turned off) doesn't change the Active column. Does it select it again, or only its parent button does?
-2. **The Active column changing other than by a click** (Back or Forward to another tab, or the selected
-   tab deleted so "All" is selected): is the parent unselected then too?
-3. **Palm and finger touches in stylus mode:** writing in one column, a palm resting on a neighbouring
-   column could tap its notes or editor, making it Active and so unselecting (or changing) the parent, or
-   opening a note. Should finger touches outside the column being written in be ignored for that (like the
-   finger taps the add area already ignores in stylus mode)?
-4. **The "Long Form" pill of the selected parent:** in one-tab mode the pill turns red on the long-form note
-   new notes go inside. Side by side, should the selected parent's copies in the other columns show it red?
-5. **Reloading, or Android closing the app in the background:** with no `note=` in the address, open
-   editors don't come back after a reload. Their changes are saved (the editor saves when the app is
-   hidden), but the editors are closed. Is that acceptable?
+None. Still to be checked when it's built:
+- the orientation lock, and ignored palm touches, on the tablet;
+- the exact widths at which the bottom row's buttons are hidden.
 
 ## Tests
 - Additions to `side-by-side.spec.ts` (and `longform.spec.ts` where one-tab behaviour is touched).
