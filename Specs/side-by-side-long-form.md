@@ -105,6 +105,12 @@ note open at the same time (two, or three with a third column).
 - **If any Finish fails** when turning side by side off (or "Expand this tab"), the page stays side by side.
   Offline never makes Finish fail (changes wait in the outbox). Today Finish fails only when the note was
   changed elsewhere (the "Keep mine / Discard mine" choice) or an edited title couldn't be saved.
+- **Settings:** if any Finish fails, the page stays on the notes page.
+- **Several editors, some failing:** all of them stay open (none is closed), and the action doesn't happen.
+- **Once the failure is resolved** (e.g. "Keep mine"), the interrupted action (turning the mode off,
+  Expand, Settings) doesn't carry on by itself: it has to be done again.
+- **"Create long-form note" / "Convert to long-form note"** when the Active column's editor can't be
+  finished: as today, it stays open and nothing new starts.
 
 ### Address and history
 - Side by side, an open long-form note isn't put in the address (no `note=` part) and doesn't add History
@@ -156,18 +162,10 @@ side, the other columns are live.
 
 These come from the list of problems; they're decided one by one and moved up into "Decided".
 
-1. **When Finish fails, what's left:**
-   - **The window narrowing** (three columns to two, or two to one tab) when a column that has to go can't
-     be finished: the window really is too narrow, so the columns can't simply stay. Keep it (squeezed
-     below 300px) until the editor is resolved, then drop it? Or something else?
-   - **Settings:** if a Finish fails, stay on the notes page (as for leaving the mode)?
-   - **Several editors, some failing:** do the ones that finish close (and the failed ones stay open), or
-     do all stay open?
-   - **After the failure is resolved** (e.g. "Keep mine" chosen): does the action that was interrupted
-     (turning the mode off, Expand, Settings, dropping a column) carry on by itself, or must it be done
-     again?
-   - **"Create long-form note" / "Convert to long-form note"** when the Active column's editor can't be
-     finished: as today, it stays open and nothing new starts (*assumed; to confirm*).
+1. **The window narrowing** (three columns to two, or two to one tab) when a column that has to go can't
+   be finished, or has an editor open at all. The worry is turning the tablet upright by accident. Being
+   worked through: see the options in the conversation (detect a rotation and hold the column; squeeze;
+   lock the orientation).
 2. **Active column vs. parent:** with the parent selected in one column and another column made Active
    by a click, new regular notes go inside the selected parent, with the tags set when it was selected.
    Should anything else that follows the Active column (adding at the top, the scroll jump to a new note)
