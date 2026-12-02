@@ -965,6 +965,7 @@ export function LongFormEditor({
                   else pads.current.delete(page.key);
                 }}
                 fill
+                shown={index === pageIndex}
                 label="Details of the long-form note"
                 disabled={!detailsEditable || index !== pageIndex}
                 colour={penColour}

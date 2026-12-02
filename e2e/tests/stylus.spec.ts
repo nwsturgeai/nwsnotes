@@ -645,3 +645,107 @@ test("exporting several pages gives one long image, with blank pages left out", 
   await expect.poll(heights).toHaveLength(3);
   expect((await heights())[2]).toBe(one! * 2 + 32);
 });
+
+/** The width and height, in pixels, of the first page of this note's saved handwritten details. */
+async function savedDetailsSize(page: Page, title: string): Promise<{ width: number; height: number }> {
+  const saved = (await (await page.request.get("/api/notes")).json()) as { notes: { titleText?: string; detailsImage?: string }[] };
+  const image = saved.notes.find((n) => n.titleText === title)!.detailsImage!;
+  expect(image).toMatch(/^data:image\/png;base64,/);
+  return page.evaluate(async (src) => {
+    const element = new Image();
+    element.src = src;
+    await element.decode();
+    return { width: element.naturalWidth, height: element.naturalHeight };
+  }, image);
+}
+
+/** Whether there's ink on the canvas around this point (as fractions of its width and height). */
+function inkAt(canvas: Locator, fx: number, fy: number): Promise<boolean> {
+  return canvas.evaluate(
+    (element: HTMLCanvasElement, [x, y]) => {
+      const left = Math.max(0, Math.round(element.width * x) - 3);
+      const top = Math.max(0, Math.round(element.height * y) - 3);
+      const data = element.getContext("2d")!.getImageData(left, top, 7, 7).data;
+      for (let i = 3; i < data.length; i += 4) if (data[i]! > 0) return true;
+      return false;
+    },
+    [fx, fy] as [number, number],
+  );
+}
+
+test("handwriting isn't cut off when the details get narrower: it's shown smaller, and saved at full size", async ({ page }) => {
+  // The tablet turned sideways.
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const editor = await newHandwrittenLongForm(page, "Turned upright");
+  const details = editor.getByRole("img", { name: "Details of the long-form note" });
+  const scaleLabel = editor.locator(".stylus-pad-scale");
+  // Writing right across, to near the right-hand edge.
+  await draw(page, details, 0.05, 0.95);
+  const wideCanvas = await details.evaluate((element: HTMLCanvasElement) => element.width);
+  await expect(scaleLabel).toBeHidden();
+
+  // Turned upright, before it's saved: all of it is still there, shown smaller.
+  await page.setViewportSize({ width: 500, height: 900 });
+  await expect(scaleLabel).toBeVisible();
+  await expect(scaleLabel).toHaveText(/^\d+%$/);
+  const narrowCanvas = await details.evaluate((element: HTMLCanvasElement) => element.width);
+  expect(narrowCanvas).toBeLessThan(wideCanvas * 0.6);
+  // The line's right-hand end is still on the canvas, near its right-hand edge.
+  const rightmostInk = await details.evaluate((element: HTMLCanvasElement) => {
+    const data = element.getContext("2d")!.getImageData(0, 0, element.width, element.height).data;
+    let right = -1;
+    for (let i = 3; i < data.length; i += 4) if (data[i]! > 0) right = Math.max(right, ((i - 3) / 4) % element.width);
+    return right / element.width;
+  });
+  expect(rightmostInk).toBeGreaterThan(0.85);
+
+  // What's saved is the whole line, at the size it was written: wider than the narrow canvas.
+  await editor.getByRole("button", { name: "Finish" }).click();
+  await expect(editor).toBeHidden();
+  const first = await savedDetailsSize(page, "Turned upright");
+  expect(first.width).toBeGreaterThan(wideCanvas * 0.85);
+  expect(first.width).toBeGreaterThan(narrowCanvas);
+
+  // Opened again on the narrow screen and written on: it isn't shrunk to fit when saved.
+  await noteRow(page, "Turned upright").getByRole("button", { name: "Edit note" }).click();
+  await expect(editor).toBeVisible();
+  await expect(scaleLabel).toBeVisible();
+  await expect.poll(() => inkPixels(details)).toBeGreaterThan(0);
+  const narrowScale = parseInt((await scaleLabel.textContent())!, 10);
+  await draw(page, details, 0.1, 0.3);
+  // The new stroke is where the pointer was, though the page is shown smaller.
+  expect(await inkAt(details, 0.3, 0.5)).toBe(true);
+  expect(await inkAt(details, 0.2, 0.5)).toBe(true);
+  await editor.getByRole("button", { name: "Finish" }).click();
+  await expect(editor).toBeHidden();
+  const second = await savedDetailsSize(page, "Turned upright");
+  expect(second.width).toBeGreaterThanOrEqual(first.width);
+
+  // Back on the wide screen, it's shown larger. (Not necessarily full size: the second stroke went
+  // halfway down the tall narrow canvas, which is lower on the page than the short wide canvas reaches.)
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await noteRow(page, "Turned upright").getByRole("button", { name: "Edit note" }).click();
+  await expect(editor).toBeVisible();
+  await expect.poll(() => inkPixels(details)).toBeGreaterThan(0);
+  await expect
+    .poll(async () => ((await scaleLabel.isVisible()) ? parseInt((await scaleLabel.textContent())!, 10) : 100))
+    .toBeGreaterThan(narrowScale);
+});
+
+test("handwriting that fits is shown full size, after a narrower window and back", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const editor = await newHandwrittenLongForm(page, "Fits");
+  const details = editor.getByRole("img", { name: "Details of the long-form note" });
+  const scaleLabel = editor.locator(".stylus-pad-scale");
+  await draw(page, details, 0.05, 0.4);
+  const before = await inkPixels(details);
+  // Narrower, but still wide enough for the writing: nothing changes.
+  await page.setViewportSize({ width: 800, height: 768 });
+  await expect(scaleLabel).toBeHidden();
+  // Too narrow: shown smaller; and back, full size and exactly as it was.
+  await page.setViewportSize({ width: 400, height: 768 });
+  await expect(scaleLabel).toBeVisible();
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(scaleLabel).toBeHidden();
+  expect(await inkPixels(details)).toBe(before);
+});
