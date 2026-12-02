@@ -2115,6 +2115,45 @@ body:has(.note-list li.dragging) {
   }
 }
 
+/*
+ * Side by side, the parent button takes a button's room (44px) from the row, so everything that goes when the
+ * row is too narrow goes about that much sooner, and below 300px the page counter goes too (it's in the page menu).
+ */
+@container (max-width: 648px) {
+  .lf-finish:has(.lf-parent-button) .lf-pages .lf-page-step {
+    display: none;
+  }
+}
+
+@container (max-width: 528px) {
+  .lf-finish:has(.lf-parent-button):has(.lf-pen-menu) :is(.lf-export, .lf-due) {
+    display: none;
+  }
+}
+
+@container (max-width: 344px) {
+  .lf-finish:has(.lf-parent-button) .lf-pen-menu {
+    display: none;
+  }
+}
+
+@container (max-width: 300px) {
+  .lf-finish:has(.lf-parent-button) .lf-page-count {
+    display: none;
+  }
+  .lf-finish:has(.lf-parent-button) .lf-page-menu-line {
+    display: block;
+  }
+}
+
+.lf-page-menu-line {
+  display: none;
+  padding: 0.4rem 0.7rem;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 /* The page menu opens above its button. */
 .lf-page-menu-list {
   min-width: 13rem;
