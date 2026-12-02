@@ -23,6 +23,21 @@ note open at the same time (two, or three with a third column).
 ### The add-note area
 - Stays full-width across the bottom of the page, under every column, as it is now.
 
+### The parent button (which long-form note new regular notes go inside)
+- Side by side only: each long-form editor's bottom row has an extra 40px toggle button showing whether
+  this note will be the parent of new regular notes added in the add-note area.
+  - **Selected:** an icon like Font Awesome's `fa-bullseye-arrow`, white on a dark green background.
+    `fa-bullseye-arrow` is a Pro icon and isn't in the free set the app uses, so it's drawn as the app's
+    own SVG (as the app already does for other icons), based on the free `fa-bullseye`.
+  - **Not selected:** `fa-bullseye` (free, solid).
+  - Not shown in one-tab mode, where the one open long-form note is always the parent, as now.
+- **Making room in the bottom row:**
+  - **Row 300px wide or less:** the page counter ("2/5") isn't shown in the row; it's shown as a line in
+    the page-options menu instead.
+  - **Wider rows:** the widths at which the row's existing buttons are hidden (Previous / Next, then Export
+    and the due date, then the pen-thickness button) move so there's always room for the new button, i.e.
+    each one is hidden about one button (44px) sooner than now. Exact widths to be measured when it's built.
+
 ### When the columns change
 - If the window gets too narrow for a column showing a long-form editor (three columns going down to
   two, or two going down to one tab), that column's editor is **finished** (as its Finish button does)
@@ -37,21 +52,29 @@ note open at the same time (two, or three with a third column).
 
 These come from the list of problems; they're decided one by one and moved up into "Decided".
 
-1. **Which editor the add-note area belongs to:** regular notes added while a long-form note is open
-   become its children, and the area starts on its tags. With several open, the area needs one target.
-   Proposed: the Active column's editor (none if the Active column has no editor), so the Active column
-   matters more than before.
+1. **The parent button's rules** (the button is decided, see above):
+   - Only one selected at a time (selecting one unselects the others)? Can none be selected?
+   - When an editor opens, is it selected (taking over from another), or only if none is?
+   - When the selected editor finishes: does another open editor become selected, or none?
+   - Can a note be selected before its title is accepted? (Today the add area is greyed out, "Set the
+     long-form note's title first", until it is.)
+   - With none selected: do new regular notes have no parent, or does the add area's own Parent pill
+     (hidden today while a long-form note is open) come back?
+   - **Default tags:** today, opening the editor sets the add area's dropdowns to the *selected tab's*
+     tags and unlocks them (no required categories). Is the tab the selected parent's column's, or the
+     Active column's? Proposed: selecting the button also makes its column Active, so the two can't
+     disagree. When the selection changes (or none is selected), are the dropdowns reset to the new tab's
+     tags, and locked again when none is selected?
 2. **The Active column:** does opening a note, or clicking or typing in an open editor, make its column
-   Active? (If the add-note area follows the Active column, this decides where child notes go.)
+   Active? (Tied to the default-tags part of 1.)
 3. **The same note in two columns:** clicking a long-form note that's already open in another column:
    open a second copy (two editors on one note, kept in step), go to the existing one, or not allowed?
 4. **Related notes open together:** e.g. a note open in one column while its parent is open in another;
    cancelling a new note (which deletes it) that another column's editor has as parent; a note's parent
    changed while the parent is open elsewhere.
 5. **"Create long-form note"** opens in the Active column (decided). Today it finishes the open note and
-   opens the new one inside it. With several: only the Active column's editor is finished and the new one
-   goes inside it; the others are left alone? And if the Active column has no editor, a new top-level note
-   with no finishing?
+   opens the new one inside it. With several: does it go inside the selected parent (see 1), finishing
+   that one? Or the Active column's editor? Is the new note selected as parent?
 6. **The rest of each column while editors are open:** the "lock everything else" option no longer works,
    since another column must still be able to open its own note. What's still allowed in a column with no
    editor: editing a regular note in place, dragging notes between columns, Reorder notes? And in the
