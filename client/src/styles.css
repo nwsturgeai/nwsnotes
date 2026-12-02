@@ -1732,12 +1732,56 @@ body:has(.note-list li.dragging) {
   background: var(--surface);
 }
 
-/* Side by side: the editor fills its column, covering the column's header, down to the add-note area. */
+/*
+ * Side by side: the editors sit over the columns (above the add-note area), each in its column's place in
+ * a grid like the columns', covering the column's header. They are all here, whether or not their column is
+ * showing, so an editor keeps its state when its column is hidden and comes back.
+ */
+.side-editors {
+  position: fixed;
+  top: 0;
+  right: var(--app-side);
+  left: var(--app-side);
+  z-index: 20;
+  display: grid;
+  pointer-events: none;
+}
+
 .long-form-editor.in-column {
-  position: absolute;
-  inset: 0;
-  z-index: 5;
+  position: relative;
+  inset: auto;
+  grid-row: 1;
+  min-height: 0;
   border-bottom: none;
+  pointer-events: auto;
+}
+
+/* An editor whose column is hidden: unseen and out of reach, but a pop-up it opens (a choice to make) shows. */
+.long-form-editor.held {
+  visibility: hidden;
+  pointer-events: none;
+  grid-column: 1;
+}
+
+.long-form-editor.held dialog {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+/* Telling that a column is hidden while its editor is kept, above the columns. */
+.held-notice {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  font-size: 0.9rem;
+}
+
+.held-notice span {
+  flex: 1;
 }
 
 /* The button that makes this note the parent of new notes: white on dark green while it is. */
