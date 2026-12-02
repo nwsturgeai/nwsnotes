@@ -59,7 +59,12 @@ note open at the same time (two, or three with a third column).
   new note's title accepted), its column becomes the Active one. Unselecting doesn't change the Active
   column.
 - **Clicking or typing in a column also makes it Active:** in its long-form editor or on its notes, as
-  well as on its header (as now). This doesn't change which editor is selected as the parent.
+  well as on its header (as now).
+- **Another column becoming Active unselects the parent:** when a click makes a different column Active,
+  the selected parent (in the column that was Active) is unselected, so none is selected. So the selected
+  parent, when there is one, is always in the Active column, and adding at the top and the jump to a new
+  note (which follow the Active column) always go with it. With none selected, the add area is back to
+  normal (see "The add area's tags").
 
 ### The add area's height with handwritten notes open
 - While **any** open long-form note has handwritten details, the add area is held at the small standard
@@ -90,9 +95,12 @@ note open at the same time (two, or three with a third column).
   as part of reducing the number of columns. Each column that goes is finished this way.
 
 ### Fitting a narrow column
-- **The tags band** (the `fa-tags` toggle) starts hidden when the editor is narrower than 500px. At 500px
-  or wider it starts as today: shown when the window is taller than it is wide, hidden otherwise
-  (*assumed; to confirm*).
+- **The tags band** (the `fa-tags` toggle) starts shown only when both:
+  - the editor's column is at least 500px wide (in one-tab mode, the whole window), and
+  - the window is taller than it is wide.
+
+  Otherwise it starts hidden. In one-tab mode the 500px condition is new (a change to
+  [long-form.md](long-form.md), which today only looks at the window's shape).
 - **The bottom row** keeps today's rules for hiding buttons as it gets narrower, with the parent-button
   changes above.
 - **Handwritten details** have no minimum width: in a narrow column they're shown scaled down (with the
@@ -183,10 +191,9 @@ side, the other columns are live.
 
 These come from the list of problems; they're decided one by one and moved up into "Decided".
 
-1. **Active column vs. parent:** with the parent selected in one column and another column made Active
-   by a click, new regular notes go inside the selected parent, with the tags set when it was selected.
-   Should anything else that follows the Active column (adding at the top, the scroll jump to a new note)
-   follow the parent's column instead?
+1. **Clicking in an editor whose column isn't Active:** that column becomes Active and the old parent is
+   unselected. Does that editor itself become the selected parent, or is none selected until its parent
+   button is clicked?
 
 ## Tests
 - Additions to `side-by-side.spec.ts` (and `longform.spec.ts` where one-tab behaviour is touched).
