@@ -47,14 +47,26 @@ note open at the same time (two, or three with a third column).
 - **When the selected editor finishes,** none is selected: no other open editor takes over.
 - **With none selected,** new regular notes have no default parent, and the add area's Parent pill comes
   back and can be clicked, as when no long-form note is open.
+- **Before a new note's title is accepted,** the add area isn't greyed out (as it is in one-tab mode): it
+  keeps working, with the current selection (or none) as the parent.
 - **The Active column follows the selection:** whenever an editor becomes selected (clicked, opened, or a
   new note's title accepted), its column becomes the Active one. Unselecting doesn't change the Active
   column.
+
+### The add area's tags
+- **When an editor becomes selected,** the add area's dropdowns are reset to its column's tab's tags (its
+  column being now the Active one) and unlocked, as when a long-form note opens in one-tab mode. This
+  happens again each time the selection moves to another column's editor.
+- **With none selected,** even with editors still open, the add area is back to normal: the Active tab's
+  tags, locked and required as usual.
 
 ### "Create long-form note"
 - Creates the new note in the Active column. If that column already has an editor open, that editor is
   finished first (as its Finish button does); other columns' editors are left alone.
 - The new note becomes the selected parent if and when its title is accepted (see above).
+- **Its own parent:** the note whose editor was just finished in the Active column, as in one-tab mode.
+  If the Active column had no editor open, the add area's Parent pill choice, as when no long-form note
+  is open (*assumed; to confirm*).
 
 ### When the columns change
 - If the window gets too narrow for a column showing a long-form editor (three columns going down to
@@ -70,53 +82,39 @@ note open at the same time (two, or three with a third column).
 
 These come from the list of problems; they're decided one by one and moved up into "Decided".
 
-1. **Default tags when the selection changes:** today, opening the editor sets the add area's
-   dropdowns to the selected tab's tags and unlocks them (no required categories), and closing it puts
-   back what was there before. With the Active column following the selection, the tab is decided; still
-   to decide:
-   - When the selection moves to another editor (in another column), are the dropdowns reset to the new
-     Active tab's tags?
-   - When none is selected (but editors are still open), do the dropdowns go back to normal (the Active
-     tab's tags, locked and required as usual)?
-2. **A new long-form note's own parent:** today "Create long-form note" while one is open makes the new
-   note a child of the one it finishes. Side by side: the finished editor in the Active column (if there
-   was one), the selected parent, the add area's Parent pill choice, or none?
-3. **The add area while a new note's title isn't accepted:** today it's greyed out ("Set the long-form
-   note's title first"). Side by side, since the new note isn't the parent until then, does the add area
-   just keep working with the current selection?
-4. **The Active column, otherwise:** besides selecting a parent, does clicking or typing in an editor (or
+1. **The Active column, otherwise:** besides selecting a parent, does clicking or typing in an editor (or
    on a column's notes) make its column Active? Today only clicking a header does.
-5. **The same note in two columns:** clicking a long-form note that's already open in another column:
+2. **The same note in two columns:** clicking a long-form note that's already open in another column:
    open a second copy (two editors on one note, kept in step), go to the existing one, or not allowed?
-6. **Related notes open together:** e.g. a note open in one column while its parent is open in another;
+3. **Related notes open together:** e.g. a note open in one column while its parent is open in another;
    cancelling a new note (which deletes it) that another column's editor has as parent; a note's parent
    changed while the parent is open elsewhere.
-7. **The rest of each column while editors are open:** the "lock everything else" option no longer works,
+4. **The rest of each column while editors are open:** the "lock everything else" option no longer works,
    since another column must still be able to open its own note. What's still allowed in a column with no
    editor: editing a regular note in place, dragging notes between columns, Reorder notes? And in the
    column headers: are they greyed out only for columns with an editor, or for all?
-8. **The editor's own column header:** covered by the editor, or still shown? If shown, what happens on
+5. **The editor's own column header:** covered by the editor, or still shown? If shown, what happens on
    changing its tab, swapping tabs (does the editor move with the tab, or stay in the column?), or
    "Expand this tab"?
-9. **Leaving the page or the mode with editors open:** Settings, "Expand this tab", turning side by side
+6. **Leaving the page or the mode with editors open:** Settings, "Expand this tab", turning side by side
    off (including the narrow-window fallback to one tab): finish every editor? Carry one over (the Active
    column's?) into one-tab mode, where it would go back in the address?
-10. **When Finish can't complete** (a refused save, offline), for a layout change or for leaving the mode,
-    with one or several editors: does the column stay (squeezing the layout), or is the edit kept some
-    other way?
-11. **Handwritten and typed side by side:** a handwritten long-form note shrinks the add-note area and
-    stops it being expanded. With several editors of mixed kinds: when any is handwritten, or only when
-    the selected parent is?
-12. **Undo:** blocked while any long-form note is open (as now, with one), or only for some actions?
-13. **A narrow column:** how the title row, tag dropdowns and bottom toolbar fit in a ~300px column (wrap,
+7. **When Finish can't complete** (a refused save, offline), for a layout change or for leaving the mode,
+   with one or several editors: does the column stay (squeezing the layout), or is the edit kept some
+   other way?
+8. **Handwritten and typed side by side:** a handwritten long-form note shrinks the add-note area and
+   stops it being expanded. With several editors of mixed kinds: when any is handwritten, or only when
+   the selected parent is?
+9. **Undo:** blocked while any long-form note is open (as now, with one), or only for some actions?
+10. **A narrow column:** how the title row, tag dropdowns and bottom toolbar fit in a ~300px column (wrap,
     collapse into a menu, fewer buttons); whether the tags band starts shown by the column's shape rather
     than the window's; and whether handwritten details shown scaled down (the "75%" label) is acceptable
     as the usual case.
-14. **Opening the page with a `note=` address** side by side (a link, or a reload from one-tab mode): open
+11. **Opening the page with a `note=` address** side by side (a link, or a reload from one-tab mode): open
     it (in which column?), or ignore it and drop it from the address?
-15. **The note leaving its column:** if the note's tags or lifetime change so its column's tab no longer
+12. **The note leaving its column:** if the note's tags or lifetime change so its column's tab no longer
     matches it, the editor stays open where it is (assumed; to confirm).
-16. **Keyboard:** Escape and other shortcuts act on the editor that has the focus (assumed; to confirm).
+13. **Keyboard:** Escape and other shortcuts act on the editor that has the focus (assumed; to confirm).
 
 ## Tests
 - Additions to `side-by-side.spec.ts` (and `longform.spec.ts` where one-tab behaviour is touched).
