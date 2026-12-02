@@ -803,3 +803,29 @@ test("handwriting that fits is shown full size, after a narrower window and back
   await expect(scaleLabel).toBeHidden();
   expect(await inkPixels(details)).toBe(before);
 });
+
+test("a handwritten long-form note holds the add area at the short height, unless it's already lower", async ({ page }) => {
+  const created = await page.request.post("/api/notes", { data: { titleText: "Sketchbook", tagIds: [], detailsImage: "" } });
+  expect(created.ok()).toBe(true);
+  const height = () => addArea(page).evaluate((element) => Math.round(element.getBoundingClientRect().height));
+  await openNotes(page);
+  const editor = page.getByRole("dialog", { name: "Long-form note" });
+  // From the tall area, it's held at the short height (150px) while the note is open, and comes back after.
+  await page.getByRole("button", { name: "Show all tags" }).click();
+  expect(await height()).toBe(250);
+  await noteRow(page, "Sketchbook").getByRole("button", { name: "Edit note" }).click();
+  await expect(editor).toBeVisible();
+  expect(await height()).toBe(150);
+  await expect(page.getByRole("button", { name: "Show all tags" })).toBeDisabled();
+  await editor.getByRole("button", { name: "Finish" }).click();
+  await expect(editor).toHaveCount(0);
+  expect(await height()).toBe(250);
+  // Dragged lower than that, it keeps the height it has.
+  await page.evaluate(() => localStorage.setItem("nwsnotes.addAreaHeight", "120"));
+  await page.reload();
+  await expect(noteRow(page, "Sketchbook")).toBeVisible();
+  expect(await height()).toBe(120);
+  await noteRow(page, "Sketchbook").getByRole("button", { name: "Edit note" }).click();
+  await expect(editor).toBeVisible();
+  expect(await height()).toBe(120);
+});

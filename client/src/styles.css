@@ -1732,6 +1732,30 @@ body:has(.note-list li.dragging) {
   background: var(--surface);
 }
 
+/* Side by side: the editor fills its column, covering the column's header, down to the add-note area. */
+.long-form-editor.in-column {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border-bottom: none;
+}
+
+/* The button that makes this note the parent of new notes: white on dark green while it is. */
+.lf-parent-button.selected {
+  border-color: #1b5e34;
+  background: #1b5e34;
+  color: #fff;
+}
+
+.lf-parent-button.selected:hover:not(:disabled) {
+  background: #14472a;
+}
+
+/* The arrow's halo, in the button's colour. */
+.lf-parent-button .lf-arrow-halo {
+  stroke: #1b5e34;
+}
+
 .lf-title-row {
   display: flex;
   gap: 4px;
@@ -3934,6 +3958,8 @@ button.tag-dropdown-caret:hover {
 }
 
 .side-column {
+  /* The long-form editor, when one is open, fills the column over its header. */
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;

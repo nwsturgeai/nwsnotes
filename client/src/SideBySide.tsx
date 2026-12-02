@@ -64,6 +64,10 @@ interface ColumnProps {
   cornerRef?: (element: HTMLElement | null) => void;
   /** The last column: a "…" menu in place of the expand button. */
   menu?: ColumnMenu;
+  /** The column's long-form editor, when it has one: it fills the column, covering the header and the notes. */
+  editor?: ReactNode;
+  /** A press on the column's notes makes it Active (not while a note is being edited). */
+  onPressList?: () => void;
 }
 
 /** One side-by-side column: its header, then its notes, which scroll on their own. */
@@ -88,6 +92,8 @@ export function SideColumn({
   dropHint,
   cornerRef,
   menu,
+  editor,
+  onPressList,
 }: ColumnProps) {
   const ownList = useRef<HTMLDivElement>(null);
   /** What the list last showed, and how many notes. */
@@ -110,6 +116,8 @@ export function SideColumn({
     <section className={["side-column", active && "active", dropClass].filter(Boolean).join(" ")} aria-label={label} title={dropHint}>
       <div
         className={blocked ? "side-column-header blocked" : "side-column-header"}
+        // Under the editor: what the header held can't be used until the editor closes.
+        inert={editor ? true : undefined}
         data-saves-edit
         aria-disabled={blocked || undefined}
         title={blocked ? BLOCKED_HINT : undefined}
@@ -144,6 +152,8 @@ export function SideColumn({
       <div
         className="note-list side-column-list"
         data-side-column={index}
+        inert={editor ? true : undefined}
+        onPointerDownCapture={onPressList}
         ref={(element) => {
           ownList.current = element;
           listRef?.(element);
@@ -151,6 +161,7 @@ export function SideColumn({
       >
         {empty ? <p className="empty">{emptyText}</p> : <ul>{children}</ul>}
       </div>
+      {editor}
     </section>
   );
 }
