@@ -476,3 +476,14 @@ test("the screen is locked to its orientation while a long-form note is open, an
   await expect(editor(page)).toHaveCount(0);
   await expect.poll(calls).toBe("1/1");
 });
+
+test("the tags band starts shown only when the window is taller than wide and at least 500px wide", async ({ page }) => {
+  await page.setViewportSize({ width: 480, height: 900 });
+  await openNotes(page);
+  await noteRow(page, /^Holiday plans/).getByRole("button", { name: "Edit note" }).click();
+  await expect(editor(page).getByRole("button", { name: "Show tags" })).toHaveAttribute("aria-pressed", "false");
+  await editor(page).getByRole("button", { name: "Finish" }).click();
+  await page.setViewportSize({ width: 600, height: 900 });
+  await noteRow(page, /^Holiday plans/).getByRole("button", { name: "Edit note" }).click();
+  await expect(editor(page).getByRole("button", { name: "Show tags" })).toHaveAttribute("aria-pressed", "true");
+});

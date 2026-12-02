@@ -366,10 +366,16 @@ export function App() {
       if (selectedTabId === undefined || !rememberedColumns.includes(selectedColumnTab)) {
         const tab = rememberedColumns[rememberedActive] ?? null;
         if (tab !== selectedColumnTab) {
-          navigate({ name: "notes", tab: tab ?? undefined, note: page.note }, { replace: true });
+          navigate({ name: "notes", tab: tab ?? undefined }, { replace: true });
           return;
         }
       }
+    }
+    // Side by side the address doesn't name an open long-form note: one in a link, or left by a reload, is
+    // ignored and dropped (in place).
+    if (page.note !== undefined) {
+      navigate({ name: "notes", tab: page.tab }, { replace: true });
+      return;
     }
     const remembered = [...shownColumns, ...laterTabs(shownColumns)];
     if (remembered.join() !== sideSetting.tabs.join() || activeColumn !== sideSetting.active) rememberColumns(true, shownColumns, activeColumn);

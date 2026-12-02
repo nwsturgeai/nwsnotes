@@ -421,7 +421,7 @@ export function NotesPage({
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
   /** The note whose archive / reinstate / bin button is being handled. */
   const [busyNoteId, setBusyNoteId] = useState<number>();
-  /** Side by side (see Specs/side-by-side-long-form.md): a column per tab, each of which can have its own editor open. */
+  /** Side by side (see Specs/long-form.md, "Long-form notes side by side"): a column per tab, each of which can have its own editor open. */
   const sideBySideOn = sideBySide !== undefined;
   /** The open long-form editors: at most one in one-tab mode, side by side one per column. */
   const [editors, setEditors] = useState<OpenEditor[]>([]);
@@ -641,7 +641,7 @@ export function NotesPage({
     else if (!editor?.side) onOpenNoteChange(note.id, { replace: true });
   }
 
-  // ---- Side by side: which editor is the parent of new notes (Specs/side-by-side-long-form.md) ----
+  // ---- Side by side: which editor is the parent of new notes (Specs/long-form.md, "Long-form notes side by side") ----
 
   /** Makes the editor the parent of new regular notes (unselecting any other), and its column the Active one. */
   function selectEditor(key: number, column: number) {
@@ -713,7 +713,7 @@ export function NotesPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [parentKey, selectedTab?.id, sideBySideOn]);
 
-  // ---- Side by side: editors whose column goes, and the screen turning (Specs/side-by-side-long-form.md) ----
+  // ---- Side by side: editors whose column goes, and the screen turning (Specs/long-form.md, "Long-form notes side by side") ----
 
   /** How many columns show (none in one-tab mode). */
   const shownColumns = sideBySide?.columns.length ?? 0;
@@ -793,9 +793,35 @@ export function NotesPage({
 
   // A one-tab editor still open when the columns come back (the window widened, and it couldn't be finished) is finished.
   useEffect(() => {
-    if (sideBySideOn && editorsRef.current.some((editor) => !editor.side)) void finishOneTab(undefined, false);
+    if (sideBySideOn && editorsRef.current.some((editor) => !editor.side)) void finishOneTab(undefined, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sideBySideOn]);
+
+  // In stylus mode, while any editor is open side by side, finger and palm touches outside the Active column
+  // are ignored (they don't make another column Active, open a note or press anything there); a stylus or mouse
+  // works everywhere. Ignored taps on buttons flash red, as elsewhere in stylus mode.
+  const palmGuard = stylusMode && sideBySideOn && editors.some((editor) => editor.side);
+  const activeColumnNow = useRef(sideBySide?.active);
+  activeColumnNow.current = sideBySide?.active;
+  useEffect(() => {
+    if (!palmGuard) return;
+    const ignore = (event: Event) => {
+      const target = event.target instanceof Element ? event.target : undefined;
+      // A question being asked (a dialog) is answered with a finger as usual.
+      if ((event as PointerEvent).pointerType !== "touch" || !target || target.closest("dialog")) return;
+      const column = target.closest("[data-column]");
+      if (!column || Number((column as HTMLElement).dataset.column) === activeColumnNow.current) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.type === "click") flashIgnoredTap(target);
+    };
+    document.addEventListener("pointerdown", ignore, true);
+    document.addEventListener("click", ignore, true);
+    return () => {
+      document.removeEventListener("pointerdown", ignore, true);
+      document.removeEventListener("click", ignore, true);
+    };
+  }, [palmGuard]);
 
   /**
    * Back, Forward, a reload or a link changed which long-form note the address says is open: the editor
@@ -1211,7 +1237,8 @@ export function NotesPage({
     if (isLongForm(note)) {
       // Red while it's the parent new notes go inside; tapping it makes it that parent (again to make it none).
       // Not in multi-select, which needs the row's taps, nor side by side, which adds no notes.
-      const selected = newParent === note.id;
+      // Side by side it's the selected editor's note, red in every column showing it (set with its parent button).
+      const selected = sideBySide ? parentEditor?.id === note.id : newParent === note.id;
       const canChoose = !sideBySide && !bulk && lifetimeOf(note) !== LIFETIME_BIN;
       pills.push({
         kind: "long-form",
@@ -2330,9 +2357,9 @@ export function NotesPage({
       selected && "selected",
       bulk && (bulk.changes.size > 0 || note.shared ? "selection-locked" : "selectable"),
     ].filter(Boolean);
-    const busy = blocked || busyNoteId !== undefined || bulkActive;
-    /** A note can only be open in one column at a time: its copies in the others can't open it. */
+    /** A note can only be open in one column at a time: its copies in the others have every button greyed out. */
     const openElsewhere = editors.some((editor) => editor.id === note.id);
+    const busy = blocked || busyNoteId !== undefined || bulkActive || openElsewhere;
     // A note shared with you: its buttons follow what its owner lets you do.
     const canEdit = !note.shared || allows(note.shared.permission, "edit");
     const canBin = !note.shared || allows(note.shared.permission, "delete");
@@ -2340,7 +2367,9 @@ export function NotesPage({
       ? "Not while selecting notes"
       : blocked
         ? "Finish or cancel the current edit first"
-        : undefined;
+        : openElsewhere
+          ? OPEN_ELSEWHERE_HINT
+          : undefined;
     return (
       <li
         key={note.id}
@@ -2403,7 +2432,7 @@ export function NotesPage({
             showSharing
             // In multi-select the New pill is plain, so tapping it selects the note like the rest of the row.
             // Offline it's plain too: resetting the New tags needs the server.
-            onNewClick={bulk || offline || !canEdit ? undefined : () => setConfirmResetNew(true)}
+            onNewClick={bulk || offline || !canEdit || openElsewhere ? undefined : () => setConfirmResetNew(true)}
             newClickDisabled={resettingNew}
           />
           </div>
@@ -2431,7 +2460,7 @@ export function NotesPage({
             <>
           <IconButton
             icon={faPen}
-            label={note.id === editingNote?.id ? "Editing this note" : openElsewhere ? OPEN_ELSEWHERE_HINT : (hint ?? "Edit note")}
+            label={note.id === editingNote?.id ? "Editing this note" : (hint ?? "Edit note")}
             disabled={busy || saving || note.id === editingNote?.id || openElsewhere}
             onClick={() => (isLongForm(note) ? openLongForm(note, { column: list.column }) : startEdit(note))}
           />
@@ -2519,6 +2548,7 @@ export function NotesPage({
               }
               // Another note being edited is saved first, as with the note's other buttons.
               data-saves-edit={editing ? undefined : true}
+              title={openElsewhere ? OPEN_ELSEWHERE_HINT : undefined}
               disabled={editing ? saving : busy}
               onClick={() => (editing ? setChoosingDueDate("list") : setListDueNote(note))}
             >
@@ -2548,6 +2578,7 @@ export function NotesPage({
         stylusMode={stylusMode}
         bottom={areaHeight}
         inColumn={inColumn}
+        width={inColumn ? columnLists.current[editor.column]?.clientWidth : undefined}
         held={isHeld(editor)}
         column={isHeld(editor) ? undefined : editor.column}
         parentButton={
@@ -2651,7 +2682,7 @@ export function NotesPage({
                   index === sideBySide.columns.length - 1
                     ? {
                         ordering,
-                        orderBlocked: offline ? OFFLINE_HINT : editBlocked ? rowHint : undefined,
+                        orderBlocked: offline ? OFFLINE_HINT : editBlocked ? rowHint : editors.length > 0 ? "Finish the long-form notes first" : undefined,
                         onToggleOrder: () => setOrdering(!ordering),
                         onShowThird: sideBySide.onShowThird,
                         settingsBlocked: sideBySide.settingsBlocked,

@@ -113,7 +113,7 @@ export function SideColumn({
 
   const label = `Column ${index + 1}: ${entry.name}`;
   return (
-    <section className={["side-column", active && "active", dropClass].filter(Boolean).join(" ")} aria-label={label} title={dropHint}>
+    <section className={["side-column", active && "active", dropClass].filter(Boolean).join(" ")} aria-label={label} title={dropHint} data-column={index}>
       <div
         className={blocked ? "side-column-header blocked" : "side-column-header"}
         // Under the editor: what the header held can't be used until the editor closes.

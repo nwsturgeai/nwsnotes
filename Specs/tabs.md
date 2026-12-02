@@ -260,5 +260,5 @@ In side-by-side mode there's no filter row and no search, and multi-select isn't
 - **The same note in several columns:** each shows it. Everything done to it (editing, Lifetime buttons, due date) changes every copy. While it's being edited, every copy has the edit highlight.
 - **A narrow window:** if the window becomes too narrow for two columns, the page shows one tab as usual, the Active column's (the mode isn't turned off, so the "…" menu's "Side by side" is greyed out until the window is wide enough again, and the columns then come back). Everything works as in one-tab mode meanwhile, multi-select included. If the window widens while multi-select is on, the columns wait until it ends.
 - **Tab counts and sharing icons** show in the column dropdowns and their lists as in the tab strip.
-- **The long-form editor** covers the columns, as it covers the note list.
+- **The long-form editor:** a long-form note opens in one column and fills only that column (covering its header), and every column can have its own open at once: see [long-form.md](long-form.md#long-form-notes-side-by-side).
 - **Tests:** a new `side-by-side.spec.ts`.

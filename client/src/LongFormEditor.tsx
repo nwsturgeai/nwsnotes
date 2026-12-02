@@ -76,6 +76,11 @@ interface Props {
   bottom: number;
   /** Side by side: the editor fills its column (covering its header) instead of the whole screen above the add area. */
   inColumn?: boolean;
+  /**
+   * The width the editor has (its column's), for whether the tags band starts shown. Without it, the whole
+   * window's.
+   */
+  width?: number;
   /** Side by side: its column is hidden (the window or screen turned), but the editor is kept as it is, unseen. */
   held?: boolean;
   /** Side by side: the column it covers, from 0 (it's placed over the columns). */
@@ -110,6 +115,9 @@ interface Props {
    */
   finishRef?: RefObject<((close?: boolean) => Promise<boolean>) | undefined>;
 }
+
+/** The tags band starts shown only when the editor is at least this wide (px), and the window is taller than it's wide. */
+const TAGS_BAND_MIN_WIDTH = 500;
 
 const PAGE_LIMIT_HINT = `${MAX_DETAILS_PAGES} pages is the most a note can have`;
 
@@ -179,6 +187,7 @@ export function LongFormEditor({
   stylusMode,
   bottom,
   inColumn,
+  width,
   held,
   column,
   parentButton,
@@ -199,9 +208,10 @@ export function LongFormEditor({
   const [selection, setSelection] = useState<TagSelection>(() => selectionFor(note, categories, tabTags));
   /**
    * Whether the tags band (the dropdowns and the Parent pill) shows, toggled by the tags button beside the
-   * title's button. It starts shown in portrait (a window taller than it's wide) and hidden in landscape.
+   * title's button. It starts shown when the window is taller than it's wide and the editor (its column,
+   * side by side) is at least 500px wide; otherwise hidden.
    */
-  const [tagsShown, setTagsShown] = useState(() => window.innerHeight > window.innerWidth);
+  const [tagsShown, setTagsShown] = useState(() => window.innerHeight > window.innerWidth && (width ?? window.innerWidth) >= TAGS_BAND_MIN_WIDTH);
   /**
    * Typed details in stylus mode: the padlock left of Finish, closed to start with. While it's closed the
    * details can't be typed in (tapping them doesn't bring up the on-screen keyboard); opening it allows typing.
@@ -574,13 +584,27 @@ export function LongFormEditor({
     if (detailsEditable) schedule();
   }
 
-  /** A parent chosen in the Parent pop-up (undefined for none): saved like a tag change. */
+  /**
+   * A parent chosen in the Parent pop-up (undefined for none): saved like a tag change (with the 30-second
+   * autosave), or straight away side by side, where other open editors' Parent pills need to know it at once
+   * (so one can't be put inside a note that's inside it).
+   */
   function changeParent(next: number | undefined) {
     setChoosingParent(false);
     setParentId(next);
     latest.current.parentId = next;
-    if (detailsEditable) schedule();
+    if (!detailsEditable) return;
+    schedule();
+    if (inColumn) void flush();
   }
+
+  // A parent that's gone (a new note deleted by Cancel in another editor, or deleted on another device) is
+  // cleared with no notice, as the server clears its saved note's parent.
+  useEffect(() => {
+    if (parentId === undefined || notes.some((other) => other.id === parentId)) return;
+    setParentId(undefined);
+    latest.current.parentId = undefined;
+  }, [notes, parentId]);
 
   /** In stylus mode, Finish ignores finger and palm taps (a stylus or mouse works). */
   function onFinishClick(event: ReactMouseEvent) {
@@ -1177,6 +1201,10 @@ export function LongFormEditor({
               </button>
               {pageMenu && (
                 <div className="tag-dropdown-list lf-page-menu-list" role="menu" aria-label="Page options" style={pageMenu}>
+                  {/* Where the page counter goes when the row is too narrow for it. */}
+                  <div className="lf-page-menu-line" role="presentation">
+                    Page {pageIndex + 1} of {pages.length}
+                  </div>
                   <button type="button" role="menuitem" className="tag-option" disabled={pageIndex === 0} onClick={menuAction(() => goToPage(pageIndex - 1))}>
                     Previous page
                   </button>

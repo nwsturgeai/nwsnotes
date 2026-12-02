@@ -472,7 +472,7 @@ test("a note dragged between two columns showing the same tab only changes its p
   expect(tabMoves).toEqual([]);
 });
 
-// ---- Long-form notes in columns (Specs/side-by-side-long-form.md) ----
+// ---- Long-form notes in columns (Specs/long-form.md, "Long-form notes side by side") ----
 
 /** A long-form note "Work plan" on the Work tab, beside the seed's "Holiday plans" (Home). The page is reloaded to show it. */
 async function addWorkPlan(page: Page) {
@@ -538,7 +538,7 @@ test("every column can have its own editor open, but a note is open in one colum
   await expect(columnEditor(page, 2)).toBeVisible();
   // Their copies in "All" can't open them again.
   for (const title of ["Holiday plans", "Work plan"]) {
-    const edit = column(page, 0).locator("li[data-note-id]").filter({ hasText: title }).getByRole("button", { name: "Already open in another column" });
+    const edit = column(page, 0).locator("li[data-note-id]").filter({ hasText: title }).getByRole("button", { name: "Already open in another column" }).first();
     await expect(edit).toBeDisabled();
   }
   // Finishing one lets its copies open it again.
@@ -875,4 +875,196 @@ test("the screen is locked to its orientation while any editor is open, and unlo
   await columnEditor(page, 1).getByRole("button", { name: "Finish" }).click();
   await expect(columnEditor(page, 1)).toHaveCount(0);
   await expect.poll(calls).toBe("1/1");
+});
+
+// ---- Related notes, the rest of the page, and the row ----
+
+const parentDialog = (page: Page) => page.getByRole("dialog", { name: "Parent note" });
+
+/** Shows an editor's tags band (its dropdowns and Parent pill), if it's hidden. */
+async function showTags(page: Page, index: number) {
+  const toggle = columnEditor(page, index).getByRole("button", { name: "Show tags" });
+  if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
+}
+
+/** A note as the server has it. */
+async function serverNote(page: Page, title: string) {
+  const data = (await (await page.request.get("/api/notes")).json()) as { notes: { id: number; titleText?: string; parentId?: number }[] };
+  return data.notes.find((note) => note.titleText === title);
+}
+
+test("a parent chosen in one editor is saved at once, so another editor's Parent pill won't make a loop", async ({ page }) => {
+  await addWorkPlan(page);
+  await turnOn(page, true);
+  await openEditor(page, 1, "Work plan");
+  await openEditor(page, 2, "Holiday plans");
+  await showTags(page, 1);
+  await showTags(page, 2);
+  await columnEditor(page, 1).getByRole("button", { name: /^Parent: / }).click();
+  await parentDialog(page).getByRole("checkbox", { name: "Holiday plans", exact: true }).check();
+  await parentDialog(page).getByRole("button", { name: "Set Parent" }).click();
+  // Saved straight away, not with the 30-second autosave.
+  await expect.poll(async () => (await serverNote(page, "Work plan"))?.parentId).toBe(7);
+  // Holiday plans' pill can't now put it inside Work plan.
+  await columnEditor(page, 2).getByRole("button", { name: /^Parent: / }).click();
+  await expect(parentDialog(page).getByRole("checkbox", { name: "Work plan", exact: true })).toBeDisabled();
+  await parentDialog(page).getByRole("button", { name: "Cancel" }).click();
+});
+
+test("a new note deleted by Cancel clears another editor's Parent pill that named it, and the selected parent", async ({ page }) => {
+  await addWorkPlan(page);
+  await turnOn(page, true);
+  await openEditor(page, 1, "Work plan");
+  await showTags(page, 1);
+  await page.getByRole("button", { name: "Show all tags" }).click();
+  await column(page, 2).locator(".side-column-header").click();
+  await page.locator(".new-note").getByRole("button", { name: "Create long-form note" }).click();
+  await columnEditor(page, 2).getByRole("textbox", { name: "Long-form note title" }).fill("Temporary");
+  await columnEditor(page, 2).getByRole("textbox", { name: "Long-form note title" }).press("Enter");
+  await expect(parentButton(page, 2)).toHaveAttribute("aria-pressed", "true");
+  // Work plan goes inside it.
+  await columnEditor(page, 1).getByRole("button", { name: /^Parent: / }).click();
+  await parentDialog(page).getByRole("checkbox", { name: "Temporary", exact: true }).check();
+  await parentDialog(page).getByRole("button", { name: "Set Parent" }).click();
+  await expect(columnEditor(page, 1).getByRole("button", { name: /^Parent: / })).toHaveText("Temporary");
+  // Cancelling Temporary (it has no details, so no question) deletes it.
+  await columnEditor(page, 2).getByRole("button", { name: "Cancel" }).click();
+  await expect(columnEditor(page, 2)).toHaveCount(0);
+  await expect(columnEditor(page, 1).getByRole("button", { name: /^Parent: / })).toHaveText("(none)");
+  await expect(page.locator(".new-note").getByRole("group", { name: "Parent" })).toBeVisible();
+});
+
+test("a note open in one column has every button greyed out on its copies in the others", async ({ page }) => {
+  await turnOn(page, true);
+  await openEditor(page, 2, "Holiday plans");
+  const copy = column(page, 0).locator("li[data-note-id]").filter({ hasText: /^Holiday plans/ });
+  for (const name of ["Already open in another column"]) {
+    for (const button of await copy.getByRole("button", { name }).all()) await expect(button).toBeDisabled();
+  }
+  await expect(copy.getByRole("button", { name: "Already open in another column" })).toHaveCount(3);
+  await expect(copy.locator(".note-date-button")).toBeDisabled();
+});
+
+test("the selected parent's Long Form pill is red in every column showing it", async ({ page }) => {
+  await turnOn(page, true);
+  const pill = (index: number) => column(page, index).locator("li[data-note-id]").filter({ hasText: /^Holiday plans/ }).locator("li.special.long-form");
+  await expect(pill(0)).not.toHaveClass(/selected/);
+  await openEditor(page, 2, "Holiday plans");
+  await expect(pill(0)).toHaveClass(/selected/);
+  await expect(pill(2)).toHaveClass(/selected/);
+  await parentButton(page, 2).click();
+  await expect(pill(0)).not.toHaveClass(/selected/);
+});
+
+test("Convert to long-form note opens the note in the Active column, as the selected parent", async ({ page }) => {
+  await turnOn(page);
+  await chooseColumnTab(page, 0, "Home");
+  await column(page, 0).locator(".side-column-header").click();
+  await column(page, 0).locator("li[data-note-id]").filter({ hasText: "Buy milk" }).getByRole("button", { name: "Edit note" }).click();
+  await page.getByRole("button", { name: "Show all tags" }).click();
+  await page.getByRole("button", { name: "Convert to long-form note" }).click();
+  await expect(columnEditor(page, 0).getByRole("textbox", { name: "Long-form note title" })).toHaveValue("Buy milk");
+  await expect(parentButton(page, 0)).toHaveAttribute("aria-pressed", "true");
+  await expect(columnEditor(page, 1)).toHaveCount(0);
+});
+
+test("Reorder notes is greyed out while any editor is open, and turned off when one opens", async ({ page }) => {
+  await turnOn(page, true);
+  await moreButton(page).click();
+  await moreMenu(page).getByRole("menuitemcheckbox", { name: "Reorder notes" }).click();
+  await expect(column(page, 0).getByTitle("Drag to reorder").first()).toBeVisible();
+  // A new long-form note turns it off as it opens (in the Active column: the first, so the "…" menu stays free).
+  await column(page, 0).locator(".side-column-header").click();
+  await page.getByRole("button", { name: "Show all tags" }).click();
+  await page.locator(".new-note").getByRole("button", { name: "Create long-form note" }).click();
+  await expect(columnEditor(page, 0)).toBeVisible();
+  await expect(column(page, 1).getByTitle("Drag to reorder")).toHaveCount(0);
+  await moreButton(page).click();
+  await expect(moreMenu(page).getByRole("menuitemcheckbox", { name: "Reorder notes" })).toBeDisabled();
+});
+
+test("opening, finishing and moving between editors leave the address and History alone, and a note= in the address is ignored", async ({ page }) => {
+  await turnOn(page);
+  const before = { url: page.url(), length: await page.evaluate(() => history.length) };
+  await openEditor(page, 0, "Holiday plans");
+  await columnEditor(page, 0).getByRole("button", { name: "Finish" }).click();
+  await expect(columnEditor(page, 0)).toHaveCount(0);
+  expect(page.url()).toBe(before.url);
+  expect(await page.evaluate(() => history.length)).toBe(before.length);
+  // A link naming a note opens no editor, and the part is dropped from the address.
+  await page.goto("/?tab=1&note=7");
+  await expect(page.locator(".side-column")).toHaveCount(2);
+  await expect(page).not.toHaveURL(/note=/);
+  await expect(page.getByRole("dialog", { name: "Long-form note" })).toHaveCount(0);
+  // A reload doesn't bring back an open editor.
+  await openEditor(page, 0, "Holiday plans");
+  await page.reload();
+  await expect(page.locator(".side-column")).toHaveCount(2);
+  await expect(page.getByRole("dialog", { name: "Long-form note" })).toHaveCount(0);
+});
+
+test("in stylus mode, finger touches outside the Active column are ignored while an editor is open", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "needs a touch screen");
+  await addWorkPlan(page);
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.locator("label.switch").filter({ hasText: "Stylus mode" }).click();
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await turnOn(page, true);
+  await openEditor(page, 0, "Holiday plans");
+  await openEditor(page, 1, "Work plan");
+  await isActive(page, 1);
+  // A finger on a button in another column is ignored (it flashes red); a mouse click works.
+  const edit = column(page, 2).locator("li[data-note-id]").filter({ hasText: "Buy milk" }).getByRole("button", { name: "Edit note" });
+  const box = (await edit.boundingBox())!;
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(edit).toHaveClass(/ignored-tap/);
+  await expect(page.getByRole("button", { name: "Update" })).toHaveCount(0);
+  await isActive(page, 1);
+  // Nor does a finger in another column's editor make it Active.
+  const details = columnEditor(page, 0).getByRole("textbox", { name: "Details" });
+  const detailsBox = (await details.boundingBox())!;
+  await page.touchscreen.tap(detailsBox.x + 50, detailsBox.y + 50);
+  await isActive(page, 1);
+  await edit.click();
+  await expect(page.getByRole("button", { name: "Update" })).toBeVisible();
+});
+
+test("the bottom row has room for the parent button: the page counter moves into the page menu in a narrow column", async ({ page }) => {
+  const sketch = await page.request.post("/api/notes", { data: { titleText: "Sketchbook", tagIds: [2], detailsImage: "" } });
+  expect(sketch.ok()).toBe(true);
+  await page.setViewportSize({ width: 900, height: 800 });
+  await openNotes(page);
+  await turnOn(page, true);
+  await openEditor(page, 0, "Sketchbook");
+  const editor = columnEditor(page, 0);
+  // About 292px wide: no counter in the row, no pen button, and the steppers and Export are hidden.
+  await expect(editor.locator(".lf-page-count")).toBeHidden();
+  await expect(editor.getByRole("button", { name: "Next page" })).toBeHidden();
+  await expect(editor.getByRole("button", { name: "Export as image" })).toBeHidden();
+  await expect(parentButton(page, 0)).toBeVisible();
+  await expect(editor.getByRole("button", { name: "Finish" })).toBeVisible();
+  await editor.getByRole("button", { name: "Page options" }).click();
+  await expect(page.getByRole("menu", { name: "Page options" })).toContainText("Page 1 of 1");
+  await page.keyboard.press("Escape");
+  // Wider (426px columns), the counter and the pen button stay.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(editor.locator(".lf-page-count")).toBeVisible();
+  await expect(editor.getByRole("button", { name: "Pen thickness" })).toBeVisible();
+  await expect(editor.getByRole("button", { name: "Next page" })).toBeHidden();
+});
+
+test("the tags band starts shown only in a column at least 500px wide, in a window taller than it is wide", async ({ page }) => {
+  await addWorkPlan(page);
+  // Taller than wide, with three 426px columns: hidden.
+  await page.setViewportSize({ width: 1280, height: 1400 });
+  await turnOn(page, true);
+  await openEditor(page, 0, "Holiday plans");
+  await expect(columnEditor(page, 0).getByRole("button", { name: "Show tags" })).toHaveAttribute("aria-pressed", "false");
+  await columnEditor(page, 0).getByRole("button", { name: "Finish" }).click();
+  // The same window with two 640px columns: shown.
+  await page.setViewportSize({ width: 1100, height: 1400 });
+  await page.reload();
+  await expect(page.locator(".side-column")).toHaveCount(2);
+  await openEditor(page, 1, "Work plan");
+  await expect(columnEditor(page, 1).getByRole("button", { name: "Show tags" })).toHaveAttribute("aria-pressed", "true");
 });
