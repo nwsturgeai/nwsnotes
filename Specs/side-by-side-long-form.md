@@ -66,7 +66,7 @@ note open at the same time (two, or three with a third column).
 - The new note becomes the selected parent if and when its title is accepted (see above).
 - **Its own parent:** the note whose editor was just finished in the Active column, as in one-tab mode.
   If the Active column had no editor open, the add area's Parent pill choice, as when no long-form note
-  is open (*assumed; to confirm*).
+  is open.
 
 ### When the columns change
 - If the window gets too narrow for a column showing a long-form editor (three columns going down to
