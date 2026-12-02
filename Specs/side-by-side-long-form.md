@@ -18,7 +18,7 @@ note open at the same time (two, or three with a third column).
 - **An existing note** opens in the column whose copy was clicked. When the same note is shown in several
   columns, it's the one clicked, not the note's first or Active column.
 - **A new long-form note** ("Create long-form note") opens in the Active column.
-- The editor fills its column (header excluded or included: *open*, see below), down to the add-note area.
+- The editor fills its whole column, covering the column's header, down to the add-note area.
 
 ### The add-note area
 - Stays full-width across the bottom of the page, under every column, as it is now.
@@ -52,6 +52,14 @@ note open at the same time (two, or three with a third column).
 - **The Active column follows the selection:** whenever an editor becomes selected (clicked, opened, or a
   new note's title accepted), its column becomes the Active one. Unselecting doesn't change the Active
   column.
+- **Clicking or typing in a column also makes it Active:** in its long-form editor or on its notes, as
+  well as on its header (as now). This doesn't change which editor is selected as the parent.
+
+### The add area's height with handwritten notes open
+- While **any** open long-form note has handwritten details, the add area is held at the small standard
+  height (150px) and its chevron is disabled, as in one-tab mode, without changing the remembered height.
+- **Unless it's already smaller** than the small standard height (dragged lower): then it keeps the height
+  it has.
 
 ### The add area's tags
 - **When an editor becomes selected,** the add area's dropdowns are reset to its column's tab's tags (its
@@ -73,48 +81,52 @@ note open at the same time (two, or three with a third column).
   two, or two going down to one tab), that column's editor is **finished** (as its Finish button does)
   as part of reducing the number of columns. Each column that goes is finished this way.
 
+### Leaving the mode or the page
+- Settings, "Expand this tab", and turning side by side off (including the narrow-window fallback to one
+  tab) first finish every open long-form editor (as their Finish buttons do).
+
 ### Address and history
 - Side by side, an open long-form note isn't put in the address (no `note=` part) and doesn't add History
   entries. Opening, finishing and moving between long-form notes leave the address and History alone.
+- **Opening the page** side by side, a `note=` part in the address (a link, or a reload) is ignored: no
+  editor opens, and it's dropped from the address (in place).
 - One-tab mode is unchanged.
+
+### Other behaviour
+- **The note leaving its column:** if a note's tags or lifetime change so its column's tab no longer
+  matches it, its editor stays open in that column.
+- **Keyboard:** Escape and other shortcuts act on the editor that has the focus.
 
 ## Open questions
 
 These come from the list of problems; they're decided one by one and moved up into "Decided".
 
-1. **The Active column, otherwise:** besides selecting a parent, does clicking or typing in an editor (or
-   on a column's notes) make its column Active? Today only clicking a header does.
-2. **The same note in two columns:** clicking a long-form note that's already open in another column:
+1. **The same note in two columns:** clicking a long-form note that's already open in another column:
    open a second copy (two editors on one note, kept in step), go to the existing one, or not allowed?
-3. **Related notes open together:** e.g. a note open in one column while its parent is open in another;
+2. **Related notes open together:** e.g. a note open in one column while its parent is open in another;
    cancelling a new note (which deletes it) that another column's editor has as parent; a note's parent
    changed while the parent is open elsewhere.
-4. **The rest of each column while editors are open:** the "lock everything else" option no longer works,
+3. **The rest of each column while editors are open:** the "lock everything else" option no longer works,
    since another column must still be able to open its own note. What's still allowed in a column with no
    editor: editing a regular note in place, dragging notes between columns, Reorder notes? And in the
    column headers: are they greyed out only for columns with an editor, or for all?
-5. **The editor's own column header:** covered by the editor, or still shown? If shown, what happens on
-   changing its tab, swapping tabs (does the editor move with the tab, or stay in the column?), or
-   "Expand this tab"?
-6. **Leaving the page or the mode with editors open:** Settings, "Expand this tab", turning side by side
-   off (including the narrow-window fallback to one tab): finish every editor? Carry one over (the Active
-   column's?) into one-tab mode, where it would go back in the address?
-7. **When Finish can't complete** (a refused save, offline), for a layout change or for leaving the mode,
+4. **When Finish can't complete** (a refused save, offline), for a layout change or for leaving the mode,
    with one or several editors: does the column stay (squeezing the layout), or is the edit kept some
-   other way?
-8. **Handwritten and typed side by side:** a handwritten long-form note shrinks the add-note area and
-   stops it being expanded. With several editors of mixed kinds: when any is handwritten, or only when
-   the selected parent is?
-9. **Undo:** blocked while any long-form note is open (as now, with one), or only for some actions?
-10. **A narrow column:** how the title row, tag dropdowns and bottom toolbar fit in a ~300px column (wrap,
-    collapse into a menu, fewer buttons); whether the tags band starts shown by the column's shape rather
-    than the window's; and whether handwritten details shown scaled down (the "75%" label) is acceptable
-    as the usual case.
-11. **Opening the page with a `note=` address** side by side (a link, or a reload from one-tab mode): open
-    it (in which column?), or ignore it and drop it from the address?
-12. **The note leaving its column:** if the note's tags or lifetime change so its column's tab no longer
-    matches it, the editor stays open where it is (assumed; to confirm).
-13. **Keyboard:** Escape and other shortcuts act on the editor that has the focus (assumed; to confirm).
+   other way? (Leaving the mode and narrowing the window both finish editors.)
+5. **Undo:** blocked while any long-form note is open (as now, with one), or only for some actions?
+6. **A narrow column:** how the title row, tag dropdowns and bottom toolbar fit in a ~300px column (wrap,
+   collapse into a menu, fewer buttons); whether the tags band starts shown by the column's shape rather
+   than the window's; and whether handwritten details shown scaled down (the "75%" label) is acceptable
+   as the usual case.
+7. **The header controls under an editor:** with the header covered, that column's tab dropdown and
+   expand button can't be reached. The first column's header also holds Undo, and the last one's the
+   header icons (offline, stylus mode, accounts waiting) and the "…" menu (Settings, Reorder notes, Show a
+   third tab, Expand). Where do those go while their column has an editor open?
+8. **Active column vs. parent:** with the parent selected in one column and another column made Active
+   by a click, new regular notes go inside the selected parent, with the tags set when it was selected.
+   Should anything else that follows the Active column (adding at the top, the scroll jump to a new note)
+   follow the parent's column instead?
+9. **One-tab mode's handwritten height:** should the "unless it's already smaller" rule apply there too?
 
 ## Tests
 - Additions to `side-by-side.spec.ts` (and `longform.spec.ts` where one-tab behaviour is touched).
