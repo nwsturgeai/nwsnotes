@@ -126,39 +126,6 @@ export function useTabCounts(): [boolean, (on: boolean) => void] {
   return useDeviceSetting("nwsnotes.tabCounts", (stored) => stored === "on", onOff);
 }
 
-/** The one setting for every tab that Show in hierarchy used to be: tabs not yet switched follow it. */
-const OLD_SHOW_HIERARCHY_KEY = "nwsnotes.showHierarchy";
-
-/** A tab's key in the per-tab Show in hierarchy setting ("all" for the built-in tab). */
-function hierarchyKey(tabId: number | undefined): string {
-  return String(tabId ?? "all");
-}
-
-/**
- * Show in hierarchy, for each tab ("All" included): whether its list shows child notes under their
- * parents, indented. Remembered on this device. A tab never switched follows the old one-for-every-tab
- * setting (off by default). Returns whether a tab (by id, undefined for "All") has it on, and a setter.
- */
-export function useShowHierarchy(): [(tabId: number | undefined) => boolean, (tabId: number | undefined, on: boolean) => void] {
-  const [byTab, setByTab] = useDeviceSetting<Record<string, boolean>>(
-    "nwsnotes.showHierarchyByTab",
-    (stored) => {
-      try {
-        const parsed: unknown = JSON.parse(stored ?? "{}");
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-        return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"));
-      } catch {
-        return {};
-      }
-    },
-    (byTab) => JSON.stringify(byTab),
-  );
-  const [fallback] = useDeviceSetting(OLD_SHOW_HIERARCHY_KEY, (stored) => stored === "on", onOff);
-  const isOn = useCallback((tabId: number | undefined) => byTab[hierarchyKey(tabId)] ?? fallback, [byTab, fallback]);
-  const set = useCallback((tabId: number | undefined, on: boolean) => setByTab({ ...byTab, [hierarchyKey(tabId)]: on }), [byTab, setByTab]);
-  return [isOn, set];
-}
-
 /** The pen thicknesses to choose from, in CSS pixels. */
 export const PEN_WIDTHS = [1.5, 2.5, 4.5] as const;
 export const DEFAULT_PEN_WIDTH = 2.5;

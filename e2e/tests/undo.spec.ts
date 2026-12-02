@@ -131,7 +131,7 @@ test("Settings changes don't bring up or replace Undo, and it isn't on Settings"
   await expect(undoButton(page)).toHaveCount(0);
   for (let i = 0; i < 2; i++) {
     await page.locator("section").filter({ has: page.getByRole("heading", { name: "Tabs", exact: true }) }).getByRole("link", { name: /^All\b/ }).click();
-    await page.locator("label.switch").click();
+    await page.locator("label.switch").filter({ hasText: "Left" }).click();
     await page.getByRole("button", { name: "Save" }).click();
     await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
   }

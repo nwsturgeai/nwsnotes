@@ -2,9 +2,10 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, filterRow, noteRow, noteTitles, openNotes, selectTab, test } from "./fixtures";
 
 /*
- * Show in hierarchy (a filter-row button, each tab's own, on this device only): each note's child notes are listed straight
- * under it, indented one more level. The seed's "Holiday plans" (7, Home) is long-form, with "Book flights"
- * (8, Home) inside it; "Garden ideas" (Home) comes after them.
+ * Show in hierarchy (each tab's own setting, "All" included, on the tab's Settings page and saved with the tab, so
+ * every device shows it): each note's child notes are listed straight under it, indented one more level. The
+ * seed's "Holiday plans" (7, Home) is long-form, with "Book flights" (8, Home) inside it; "Garden ideas" (Home)
+ * comes after them.
  */
 
 const HOLIDAY_PLANS = 7;
@@ -27,12 +28,35 @@ async function titleLeft(page: Page, title: string): Promise<number> {
     .evaluate((body) => body.getBoundingClientRect().left + parseFloat(getComputedStyle(body).paddingLeft) - body.closest("li")!.getBoundingClientRect().left);
 }
 
-const hierarchyButton = (page: Page) => filterRow(page).getByRole("button", { name: "Show in hierarchy" });
+/** Sets a tab's Show in hierarchy through the API ("All" for the built-in tab), as its settings page saves it. */
+async function setHierarchy(request: APIRequestContext, tabName: string, on: boolean) {
+  const data = (await (await request.get("/api/notes")).json()) as { tabs: { id: number; name: string }[]; allTabPlacement: string };
+  let response;
+  if (tabName === "All") {
+    response = await request.put("/api/tabs/all", { data: { placement: data.allTabPlacement, hierarchy: on } });
+  } else {
+    const { id, ...tab } = data.tabs.find((t) => t.name === tabName)!;
+    response = await request.put(`/api/tabs/${id}`, { data: { ...tab, hierarchy: on } });
+  }
+  expect(response.ok(), await response.text()).toBe(true);
+}
 
-/** Turns on Show in hierarchy for the selected tab. */
-async function turnOnHierarchy(page: Page) {
-  await hierarchyButton(page).click();
-  await expect(hierarchyButton(page)).toHaveAttribute("aria-pressed", "true");
+/** Turns on Show in hierarchy for a tab, then reloads and shows that tab. */
+async function turnOnHierarchy(page: Page, tabName: string) {
+  await setHierarchy(page.request, tabName, true);
+  await page.reload();
+  await selectTab(page, tabName);
+}
+
+const tabsSection = (page: Page) => page.locator("section").filter({ has: page.getByRole("heading", { name: "Tabs", exact: true }) });
+/** The switch on a tab's settings page (its check box is hidden behind the drawn track, so the label is tapped). */
+const hierarchySwitch = (page: Page) => page.locator("label.switch").filter({ hasText: "Show in hierarchy" });
+const hierarchyBox = (page: Page) => page.getByRole("switch", { name: "Show in hierarchy" });
+
+/** Opens a tab's settings page ("All" too) from the notes page. */
+async function openTabSettings(page: Page, tabName: string) {
+  await page.getByRole("link", { name: "Settings" }).click();
+  await tabsSection(page).getByRole("link", { name: new RegExp(`^${tabName}\\b`) }).click();
 }
 
 test("show in hierarchy lists child notes under their parents, indented one level per generation", async ({ page }) => {
@@ -42,13 +66,16 @@ test("show in hierarchy lists child notes under their parents, indented one leve
   await openNotes(page);
   await selectTab(page, "Home");
 
+  // There's no button for it in the filter row: it's on the tab's settings page.
+  await expect(filterRow(page).getByRole("button", { name: /hierarchy/i })).toHaveCount(0);
+
   // Off (the default): the usual order, nothing indented.
   const flat = await noteTitles(page);
   expect(flat.slice(flat.indexOf("Holiday plans"))).toEqual(["Holiday plans", "Book flights", "Garden ideas", "Hotels", "Pick a hotel", "Pack bags"]);
   const left = await titleLeft(page, "Holiday plans");
   expect(await titleLeft(page, "Pick a hotel")).toBe(left);
 
-  await turnOnHierarchy(page);
+  await turnOnHierarchy(page, "Home");
   const tree = await noteTitles(page);
   expect(tree.slice(tree.indexOf("Holiday plans"))).toEqual(["Holiday plans", "Book flights", "Hotels", "Pick a hotel", "Pack bags", "Garden ideas"]);
   const step = (await titleLeft(page, "Book flights")) - left;
@@ -57,29 +84,20 @@ test("show in hierarchy lists child notes under their parents, indented one leve
   expect(await titleLeft(page, "Pick a hotel")).toBe(left + 2 * step);
   expect(await titleLeft(page, "Garden ideas")).toBe(left);
 
-  // Only for this tab: "All" and Work stay flat, and turning it on in "All" leaves Home's as it is.
+  // Only for this tab: "All" stays flat, and turning it on and off for "All" leaves Home's as it is.
   await selectTab(page, "All");
-  await expect(hierarchyButton(page)).toHaveAttribute("aria-pressed", "false");
   expect(await titleLeft(page, "Pick a hotel")).toBe(left);
-  await selectTab(page, "Work");
-  await expect(hierarchyButton(page)).toHaveAttribute("aria-pressed", "false");
-  await selectTab(page, "All");
-  await turnOnHierarchy(page);
+  await turnOnHierarchy(page, "All");
   expect(await titleLeft(page, "Pick a hotel")).toBe(left + 2 * step);
-  await hierarchyButton(page).click();
-  expect(await titleLeft(page, "Pick a hotel")).toBe(left);
-  await selectTab(page, "Home");
-  await expect(hierarchyButton(page)).toHaveAttribute("aria-pressed", "true");
-
-  // Remembered on this device.
+  await setHierarchy(page.request, "All", false);
   await page.reload();
-  await expect(page.getByRole("tab", { name: "Home", exact: true })).toBeVisible();
+  await selectTab(page, "All");
+  expect(await titleLeft(page, "Pick a hotel")).toBe(left);
   await selectTab(page, "Home");
   expect(await titleLeft(page, "Pick a hotel")).toBe(left + 2 * step);
 
   // Edit-order mode lists them flat, so any note can be dragged anywhere; finishing puts the hierarchy back.
   await filterRow(page).getByRole("button", { name: "Edit order" }).click();
-  await expect(filterRow(page).getByRole("button", { name: "Show in hierarchy (not while editing the order)" })).toBeDisabled();
   const ordering = await noteTitles(page);
   expect(ordering.slice(ordering.indexOf("Holiday plans"))).toEqual(flat.slice(flat.indexOf("Holiday plans")));
   expect(await titleLeft(page, "Book flights")).toBe(await titleLeft(page, "Holiday plans"));
@@ -87,38 +105,62 @@ test("show in hierarchy lists child notes under their parents, indented one leve
   expect(await titleLeft(page, "Pick a hotel")).toBe(left + 2 * step);
 });
 
+test("show in hierarchy is set on the tab's settings page and saved with the tab, not on the device", async ({ page }) => {
+  await addNote(page.request, "Pack bags", { parentId: HOLIDAY_PLANS });
+  await openNotes(page);
+  const tree = ["Holiday plans", "Book flights", "Pack bags", "Garden ideas"];
+  const homeTitles = async () => {
+    await selectTab(page, "Home");
+    await expect(noteRow(page, "Pack bags")).toBeVisible();
+    const titles = await noteTitles(page);
+    return titles.slice(titles.indexOf("Holiday plans"));
+  };
+
+  // A tab's page: off to start with; switched on and saved.
+  await openTabSettings(page, "Home");
+  await expect(hierarchyBox(page)).not.toBeChecked();
+  await hierarchySwitch(page).click();
+  await expect(hierarchyBox(page)).toBeChecked();
+  await page.getByRole("button", { name: "Save" }).click();
+
+  // The "All" tab's page has it too.
+  await tabsSection(page).getByRole("link", { name: /^All\b/ }).click();
+  await expect(hierarchyBox(page)).not.toBeChecked();
+  await hierarchySwitch(page).click();
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("link", { name: "← Notes" }).click();
+  expect(await homeTitles()).toEqual(tree);
+
+  // Nothing is kept on this device: with its storage cleared (as on another device), both tabs still show it.
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  expect(await homeTitles()).toEqual(tree);
+  await selectTab(page, "All");
+  await expect(page.locator(".note-list").getByRole("button", { name: "Hide the notes inside Holiday plans" })).toBeVisible();
+
+  // Reopening the tab's page shows it on; switching it off and saving lists the tab flat again.
+  await openTabSettings(page, "Home");
+  await expect(hierarchyBox(page)).toBeChecked();
+  await hierarchySwitch(page).click();
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("link", { name: "← Notes" }).click();
+  expect(await homeTitles()).toEqual(["Holiday plans", "Book flights", "Garden ideas", "Pack bags"]);
+});
+
 test("show in hierarchy puts a note under its nearest ancestor the tab lists", async ({ page }) => {
   // "Hotels" is only in Work, so Home lists "Pick a hotel" straight under "Holiday plans".
   const hotels = await addNote(page.request, "Hotels", { long: true, parentId: HOLIDAY_PLANS, tagIds: [WORK] });
   await addNote(page.request, "Pick a hotel", { parentId: hotels.id });
   await openNotes(page);
-  await selectTab(page, "Home");
-  await turnOnHierarchy(page);
+  await turnOnHierarchy(page, "Home");
 
   const tree = await noteTitles(page);
   expect(tree.slice(tree.indexOf("Holiday plans"))).toEqual(["Holiday plans", "Book flights", "Pick a hotel", "Garden ideas"]);
   expect(await titleLeft(page, "Pick a hotel")).toBe(await titleLeft(page, "Book flights"));
 
   // In Work, "Hotels" has no parent listed, so it's at the top level, and its child isn't there.
-  await selectTab(page, "Work");
-  await turnOnHierarchy(page);
+  await turnOnHierarchy(page, "Work");
   expect(await titleLeft(page, "Hotels")).toBe(await titleLeft(page, "Plan the team meeting"));
-});
-
-test("tabs never switched follow the old one-for-every-tab Show in hierarchy setting", async ({ page }) => {
-  await addNote(page.request, "Pack bags", { parentId: HOLIDAY_PLANS });
-  await openNotes(page);
-  await page.evaluate(() => localStorage.setItem("nwsnotes.showHierarchy", "on"));
-  await page.reload();
-  await selectTab(page, "Home");
-  await expect(hierarchyButton(page)).toHaveAttribute("aria-pressed", "true");
-  const tree = await noteTitles(page);
-  expect(tree.slice(tree.indexOf("Holiday plans"))).toEqual(["Holiday plans", "Book flights", "Pack bags", "Garden ideas"]);
-  // Switching one tab off leaves the others on.
-  await hierarchyButton(page).click();
-  await expect(hierarchyButton(page)).toHaveAttribute("aria-pressed", "false");
-  await selectTab(page, "All");
-  await expect(hierarchyButton(page)).toHaveAttribute("aria-pressed", "true");
 });
 
 const noteList = (page: Page) => page.locator(".note-list");
@@ -135,7 +177,7 @@ test("show in hierarchy: a note's caret hides the notes inside it, shown with a 
   await expect(noteList(page).getByRole("button", { name: /the notes inside/ })).toHaveCount(0);
 
   // On: a caret (pointing down) on each note with notes under it; the others keep the space, so titles line up.
-  await turnOnHierarchy(page);
+  await turnOnHierarchy(page, "Home");
   await expect(noteList(page).getByRole("button", { name: /^Hide the notes inside/ })).toHaveCount(2);
   const caret = noteList(page).getByRole("button", { name: "Hide the notes inside Holiday plans" });
   await expect(caret).toHaveAttribute("aria-expanded", "true");
@@ -202,7 +244,7 @@ test("show in hierarchy: expanding or collapsing a note keeps it where it was in
   for (let i = 1; i <= 25; i++) await addNote(page.request, `Filler ${i}`);
   await openNotes(page);
   await selectTab(page, "Home");
-  await turnOnHierarchy(page);
+  await turnOnHierarchy(page, "Home");
   await noteList(page).getByRole("button", { name: "Hide the notes inside Big project" }).click();
   await expect(noteRow(page, "Step 1")).toHaveCount(0);
 

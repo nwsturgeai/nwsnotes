@@ -18,6 +18,8 @@ export interface Snapshot {
   tabs: Tab[];
   /** Where the built-in "All" tab shows. */
   allTabPlacement: TabPlacement;
+  /** Whether the built-in "All" tab shows child notes under their parents. */
+  allTabHierarchy: boolean;
   /** The shared order of the notes (every tab's, "All" included). */
   noteOrder: number[];
 }
@@ -28,6 +30,7 @@ export type Kind = "note" | "category" | "tab" | "setting";
 /** The settings kept in `meta` that the history covers, with their item ids. */
 const ALL_TAB_PLACEMENT_ID = 1;
 export const NOTE_ORDER_ID = 2;
+const ALL_TAB_HIERARCHY_ID = 3;
 
 /** Tabs once kept their own note order (`noteOrder`); it's no longer part of a tab. */
 export function withoutNoteOrder(tab: Tab): Tab {
@@ -302,6 +305,7 @@ export async function loadSnapshot(db: Db, userId: number): Promise<{ snapshot: 
   const setUp = await db.query("SELECT 1 FROM nwsnotes.meta WHERE user_id = $1 AND name IN ($2, $3)", [userId, SET_UP, OLD_SET_UP]);
   if (setUp.length === 0) return undefined;
   const [placement] = await metaValue("allTabPlacement");
+  const [hierarchy] = await metaValue("allTabHierarchy");
   const [order] = await metaValue("noteOrder");
   const notes = await db.query<{ data: Note }>("SELECT data FROM nwsnotes.notes WHERE user_id = $1 ORDER BY id", [userId]);
   const categories = await db.query<{ data: Category }>("SELECT data FROM nwsnotes.categories WHERE user_id = $1 ORDER BY position, id", [userId]);
@@ -311,6 +315,7 @@ export async function loadSnapshot(db: Db, userId: number): Promise<{ snapshot: 
     categories: categories.map((row) => row.data),
     tabs: tabs.map((row) => withoutNoteOrder(row.data)),
     allTabPlacement: placement?.value === "left" ? "left" : "top",
+    allTabHierarchy: hierarchy?.value === true,
     noteOrder: readOrder(order?.value),
   };
   if (order) return { snapshot };
@@ -379,6 +384,8 @@ export async function writeChange(
   const befores = Object.values(tables).flatMap((table) => table.befores);
   const placementChanged = before.allTabPlacement !== after.allTabPlacement;
   if (placementChanged) befores.push({ kind: "setting", id: ALL_TAB_PLACEMENT_ID, before: { value: before.allTabPlacement } });
+  const hierarchyChanged = before.allTabHierarchy !== after.allTabHierarchy;
+  if (hierarchyChanged) befores.push({ kind: "setting", id: ALL_TAB_HIERARCHY_ID, before: { value: before.allTabHierarchy } });
   // Written whenever it differs, or isn't stored yet (`stored` from loadSnapshot has an empty one).
   const orderChanged = JSON.stringify(before.noteOrder) !== JSON.stringify(after.noteOrder);
   if (orderChanged) befores.push({ kind: "setting", id: NOTE_ORDER_ID, before: { value: before.noteOrder } });
@@ -415,6 +422,13 @@ export async function writeChange(
         `INSERT INTO nwsnotes.meta (user_id, name, value) VALUES ($2, 'allTabPlacement', $1::jsonb)
          ON CONFLICT (user_id, name) DO UPDATE SET value = excluded.value`,
         [JSON.stringify(after.allTabPlacement), userId],
+      );
+    }
+    if (hierarchyChanged) {
+      await query(
+        `INSERT INTO nwsnotes.meta (user_id, name, value) VALUES ($2, 'allTabHierarchy', $1::jsonb)
+         ON CONFLICT (user_id, name) DO UPDATE SET value = excluded.value`,
+        [JSON.stringify(after.allTabHierarchy), userId],
       );
     }
 
@@ -502,11 +516,13 @@ export async function revertedSnapshot(db: Db, userId: number, toId: number, cur
     tab: new Map(current.tabs.map((item, position) => [item.id, { position, data: item as Category | Tab }])),
   };
   let allTabPlacement = current.allTabPlacement;
+  let allTabHierarchy = current.allTabHierarchy;
   let noteOrder = current.noteOrder;
   for (const item of items) {
     const id = Number(item.item_id);
     if (item.kind === "setting") {
       if (id === ALL_TAB_PLACEMENT_ID) allTabPlacement = (item.before as { value: unknown } | null)?.value === "left" ? "left" : "top";
+      else if (id === ALL_TAB_HIERARCHY_ID) allTabHierarchy = (item.before as { value: unknown } | null)?.value === true;
       else if (id === NOTE_ORDER_ID) noteOrder = readOrder((item.before as { value: unknown } | null)?.value);
     } else if (item.kind === "note") {
       if (item.before === null) notes.delete(id);
@@ -528,6 +544,7 @@ export async function revertedSnapshot(db: Db, userId: number, toId: number, cur
       // Tabs from before the order was shared come back without their own order.
       tabs: (ordered(positioned.tab) as Tab[]).map(withoutNoteOrder),
       allTabPlacement,
+      allTabHierarchy,
       // Notes that have gone (going back to before they were added) are left out.
       noteOrder: noteOrder.filter((id) => notes.has(id)),
     },

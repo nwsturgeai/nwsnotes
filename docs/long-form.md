@@ -7,7 +7,7 @@ Most notes are a single line. A **long-form note** also has a page of details, f
 With the area at the bottom expanded, tap the **page** button (under the + button). The long-form editor opens over your notes:
 
 1. Type a title and tap the **tick** next to it (or press Enter).
-2. Choose its Tags in the band below the title. The **tags** button at the right of that band picks the current tab's Tags for you.
+2. Choose its Tags in the band below the title. A new long-form note starts with the current tab's Tags already chosen. The small **tags** button just right of the title's button shows or hides that band: it starts shown when the screen is taller than it's wide, and hidden when it's wider.
 3. Write the details in the big box below.
 4. To give it a [due date](due-dates.md), tap the **alarm clock** at the bottom, next to Finish.
 5. Tap **Finish** (the tick at the bottom right) when you're done, or press Ctrl+Enter.
@@ -34,7 +34,7 @@ There are four ways to put a note inside a long-form note:
 - **While a long-form note is open**, any notes you add in the area at the bottom belong to it. It's a handy way to jot down the actions from a meeting while writing up the minutes.
 - **To start a long-form note inside the one that's open**, tap the long-form note button in the area at the bottom. The open note is saved and closed, as if you'd tapped Finish, and the new one opens, inside it.
 - **The Parent line:** with the area at the bottom expanded, the last line under the Tags is **Parent**. Tap its pill to choose a parent for the note you're adding or editing, or to take it out of one. Notes you add keep the same parent until you change it.
-- **In the long-form editor,** the band of Tags has the same **Parent** pill, for the long-form note itself.
+- **In the long-form editor,** the band of Tags has the same **Parent** pill, for the long-form note itself (tap the **tags** button beside the title if the band is hidden).
 
 The pop-up lists every long-form note that isn't in the Bin, each with the long-form notes inside it indented below. The buttons at the top sort them in **Note order** (as in your list) or **Alphabetical**; notes inside another stay under it either way. Tap the small triangle left of a note to hide the notes inside it, and again to show them. Long-form notes that are Waiting or Archived say so in a small grey pill after their title. To find one quickly, open **Filter by tag** and pick Tags, with pills or dropdowns as in the area at the bottom. Only long-form notes with those Tags can be ticked; the notes they're inside are shown greyed, so you can see where they are. Tick one, or none, and tap **Set Parent**. A note can't go inside itself or inside a note that's inside it, and a note can only go inside a long-form note belonging to the same person.
 

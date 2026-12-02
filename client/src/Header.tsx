@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { createPortal } from "react-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faChevronLeft, faChevronRight, faCloud, faEllipsis, faGear, faSignature, faSlash, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
 import { ALL_TAB_NAME, type Category, type SharePermission, type Tab } from "@nwsnotes/shared";
@@ -42,8 +43,11 @@ interface Props {
   sideBySideOffered: boolean;
   /** The "…" menu's "Side by side": turns the mode on. */
   onSideBySide: () => void;
-  /** Where the notes page puts its edit-order button while side by side (just left of the icons). */
-  toolsRef?: (element: HTMLElement | null) => void;
+  /**
+   * Side by side there's no header strip: the Undo button goes in the first column's header (`corner`) and
+   * the icons (offline, accounts waiting, stylus mode) in the last one's (`icons`); Settings is in its "…" menu.
+   */
+  sideSlots?: { corner: HTMLElement | null; icons: HTMLElement | null };
   onNavigate: (page: Page) => void;
   /** Set when a background reload of the notes failed. */
   refreshError?: string;
@@ -83,7 +87,7 @@ export function Header({
   sideBySideHint,
   sideBySideOffered,
   onSideBySide,
-  toolsRef,
+  sideSlots,
   notesPage,
   onNavigate,
   refreshError,
@@ -114,14 +118,51 @@ export function Header({
         ? { page: { name: "settings" }, label: "← Settings" }
         : undefined;
 
+  /** The icons that only show a state or need attention (the cog is added after them in the header strip). */
+  const statusIcons = (
+    <>
+      {offline && (
+        // Only shows the state; it isn't a button.
+        // A cloud with a slash over it: fa-cloud-slash itself isn't in the free icons.
+        <span className="offline-indicator" role="img" aria-label={offlineTitle} title={offlineTitle}>
+          <FontAwesomeIcon icon={faCloud} />
+          <FontAwesomeIcon icon={faSlash} className="offline-slash" />
+        </span>
+      )}
+      {accountsWaiting > 0 && (
+        // Goes to the users page, where the requests are confirmed or declined. Blocked like the cog.
+        <a
+          href={pathFor({ name: "users" })}
+          className={cogBlocked ? "accounts-waiting blocked" : "accounts-waiting"}
+          data-saves-edit
+          aria-label={waitingTitle}
+          aria-disabled={cogBlocked || undefined}
+          title={offline ? OFFLINE_HINT : editing ? BLOCKED_HINT : waitingTitle}
+          onClick={(event) => (cogBlocked ? event.preventDefault() : go(event, { name: "users" }))}
+        >
+          <FontAwesomeIcon icon={faTriangleExclamation} />
+        </a>
+      )}
+      {stylusMode && (
+        // Only shows the mode; it isn't a button.
+        <span className="stylus-indicator" role="img" aria-label="Stylus mode is on" title="Stylus mode is on">
+          <FontAwesomeIcon icon={faSignature} />
+        </span>
+      )}
+    </>
+  );
+  /** Side by side on the notes page: no header strip; its Undo button and icons go in the columns' headers. */
+  const stripless = page.name === "notes" && sideBySide;
+
   return (
     <>
+      {stripless && sideSlots?.corner && createPortal(!offline && undo.button, sideSlots.corner)}
+      {stripless && sideSlots?.icons && createPortal(statusIcons, sideSlots.icons)}
+      {!stripless && (
       <header
         className={
           page.name === "notes"
-            ? sideBySide
-              ? "app-header notes-header side-by-side"
-              : leftStrip && !leftTabsHidden
+            ? leftStrip && !leftTabsHidden
                 ? "app-header notes-header with-left-tabs"
                 : "app-header notes-header"
             : "app-header"
@@ -130,7 +171,7 @@ export function Header({
         {/* The top-left corner, above the left strip when there is one: the Undo button, only on the
             notes page and not offline (see Specs/undo.md). Kept when empty, so the tabs don't move. */}
         {page.name === "notes" && <div className="header-corner">{!offline && undo.button}</div>}
-        {page.name === "notes" && !sideBySide && (
+        {page.name === "notes" && (
           <TabStrip
             tabs={tabs}
             categories={categories}
@@ -144,42 +185,13 @@ export function Header({
             onSideBySide={onSideBySide}
           />
         )}
-        {/* Side by side, the space the tabs would take, with the notes page's edit-order button at its right. */}
-        {page.name === "notes" && sideBySide && <div className="header-tools" ref={toolsRef} />}
         {back && (
           <a href={pathFor(back.page)} className="header-link" onClick={(event) => go(event, back.page)}>
             {back.label}
           </a>
         )}
         <div className="header-icons">
-          {offline && (
-            // Only shows the state; it isn't a button.
-            // A cloud with a slash over it: fa-cloud-slash itself isn't in the free icons.
-            <span className="offline-indicator" role="img" aria-label={offlineTitle} title={offlineTitle}>
-              <FontAwesomeIcon icon={faCloud} />
-              <FontAwesomeIcon icon={faSlash} className="offline-slash" />
-            </span>
-          )}
-          {accountsWaiting > 0 && (
-            // Goes to the users page, where the requests are confirmed or declined. Blocked like the cog.
-            <a
-              href={pathFor({ name: "users" })}
-              className={cogBlocked ? "accounts-waiting blocked" : "accounts-waiting"}
-              data-saves-edit
-              aria-label={waitingTitle}
-              aria-disabled={cogBlocked || undefined}
-              title={offline ? OFFLINE_HINT : editing ? BLOCKED_HINT : waitingTitle}
-              onClick={(event) => (cogBlocked ? event.preventDefault() : go(event, { name: "users" }))}
-            >
-              <FontAwesomeIcon icon={faTriangleExclamation} />
-            </a>
-          )}
-          {stylusMode && (
-            // Only shows the mode; it isn't a button.
-            <span className="stylus-indicator" role="img" aria-label="Stylus mode is on" title="Stylus mode is on">
-              <FontAwesomeIcon icon={faSignature} />
-            </span>
-          )}
+          {statusIcons}
           {page.name === "notes" && (
             <a
               href="/settings"
@@ -195,6 +207,7 @@ export function Header({
           )}
         </div>
       </header>
+      )}
       {refreshError && (
         <div className="refresh-error" role="alert">
           <span>Couldn't load the latest notes: {refreshError}</span>

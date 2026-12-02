@@ -40,11 +40,19 @@ async function expectColumn(page: Page, index: number, tab: string, titles: stri
   await expect.poll(() => columnTitles(page, index)).toEqual(titles);
 }
 
-/** Turns side-by-side mode on from the tabs "…" menu. */
-async function turnOn(page: Page) {
+/** Turns side-by-side mode on from the tabs "…" menu (two columns); with `third`, then shows a third column too. */
+async function turnOn(page: Page, third = false) {
   await page.getByRole("tablist", { name: "Tabs", exact: true }).locator(".tab-more-button").click();
   await page.getByRole("menuitem", { name: "Side by side" }).click();
-  await expect(column(page, 0)).toBeVisible();
+  await expect(page.locator(".side-column")).toHaveCount(2);
+  if (third) await showThirdTab(page);
+}
+
+/** Chooses "Show a third tab" in the last column's "…" menu. */
+async function showThirdTab(page: Page) {
+  await moreButton(page).click();
+  await moreMenu(page).getByRole("menuitem", { name: "Show a third tab" }).click();
+  await expect(page.locator(".side-column")).toHaveCount(3);
 }
 
 /** Chooses a tab in a column's dropdown. */
@@ -54,6 +62,10 @@ async function chooseColumnTab(page: Page, index: number, tab: string) {
 }
 
 const isActive = (page: Page, index: number) => expect(column(page, index)).toHaveClass(/\bactive\b/);
+
+/** The last column's "…" menu button. */
+const moreButton = (page: Page) => page.locator(".side-column").last().getByRole("button", { name: "More options" });
+const moreMenu = (page: Page) => page.getByRole("menu", { name: "More options" });
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -92,21 +104,51 @@ test("deleting tabs while side by side, down to one besides All, goes back to on
   await expect(page.getByRole("tab", { name: "Work", exact: true })).toHaveAttribute("aria-selected", "true");
 });
 
-test("Side by side shows a column per tab, with no tab strip and no filter row", async ({ page }) => {
+test("Side by side shows a column per tab, with no header strip, tab strip or filter row", async ({ page }) => {
   await turnOn(page);
+  await expect(page.getByRole("banner")).toHaveCount(0);
   await expect(page.getByRole("tablist", { name: "Tabs", exact: true })).toHaveCount(0);
   await expect(filterRow(page)).toHaveCount(0);
-  // 1280px holds four 300px columns: every tab, "All" first.
+  // The column headers are at the very top of the page.
+  expect((await column(page, 0).locator(".side-column-header").boundingBox())!.y).toBe(0);
+  // It always starts with two columns, the first tabs in order ("All" first), though 1280px would hold four.
+  await expect(page.locator(".side-column")).toHaveCount(2);
   await expectColumn(page, 0, "All", ALL);
   await expectColumn(page, 1, "Work", WORK);
-  await expectColumn(page, 2, "Home", HOME);
-  await expectColumn(page, 3, "On hold", ON_HOLD);
   // The tab that was selected ("All") is the Active column; the others' pills are as on their tabs.
   await isActive(page, 0);
   await expect(pills(column(page, 1).locator("li[data-note-id]").filter({ hasText: "Read the quarterly report" }))).toHaveText(["Reading"]);
-  // On a narrower window, fewer columns.
-  await page.setViewportSize({ width: 900, height: 800 });
+});
+
+test("the last column's … menu can show a third tab where it fits, and side by side starts with two again", async ({ page }) => {
+  await turnOn(page);
+  await moreButton(page).click();
+  await expect(moreMenu(page).getByRole("menuitem")).toHaveText(["Expand this tab", "Show a third tab", "Settings"]);
+  await moreMenu(page).getByRole("menuitem", { name: "Show a third tab" }).click();
+  // The next tab not shown; the "…" menu moves to the new last column, and column 2 gets an expand button.
+  await expectColumn(page, 2, "Home", HOME);
+  await expect(column(page, 1).getByRole("button", { name: "Show only this tab" })).toBeVisible();
+  await expect(column(page, 1).getByRole("button", { name: "More options" })).toHaveCount(0);
+  // Three is the most: there's no "Show a third tab" (nor a fourth), though four would fit.
+  await moreButton(page).click();
+  await expect(moreMenu(page).getByRole("menuitem")).toHaveText(["Expand this tab", "Settings"]);
+  await page.keyboard.press("Escape");
+
+  // Too narrow for three: two again, and the option is back only once three fit.
+  await page.setViewportSize({ width: 800, height: 800 });
+  await expect(page.locator(".side-column")).toHaveCount(2);
+  await moreButton(page).click();
+  await expect(moreMenu(page).getByRole("menuitem", { name: "Show a third tab" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1280, height: 800 });
   await expect(page.locator(".side-column")).toHaveCount(3);
+
+  // Reloading (or turning the mode on again) starts with two.
+  await page.reload();
+  await expect(page.locator(".side-column")).toHaveCount(2);
+  await column(page, 0).getByRole("button", { name: "Show only this tab" }).click();
+  await turnOn(page);
+  await expect(page.locator(".side-column")).toHaveCount(2);
 });
 
 test("the selected tab stays selected, in the Active column, and the filter row's choices come back afterwards", async ({ page }) => {
@@ -115,18 +157,18 @@ test("the selected tab stays selected, in the Active column, and the filter row'
   await filterRow(page).getByRole("group", { name: "Topic", exact: true }).getByRole("checkbox", { name: /^Ideas\b/ }).check();
   await page.keyboard.press("Escape");
   await turnOn(page);
-  // The first time, the columns show every tab in order: "Home"'s column is Active, and isn't filtered.
-  await expectColumn(page, 0, "All", ALL);
-  await expectColumn(page, 2, "Home", HOME);
-  await isActive(page, 2);
+  // The first time, the columns show the first tabs in order, with "Home" put in the Active (first) column, unfiltered.
+  await expectColumn(page, 0, "Home", HOME);
+  await expectColumn(page, 1, "Work", WORK);
+  await isActive(page, 0);
 
-  await column(page, 2).getByRole("button", { name: "Show only this tab" }).click();
+  await column(page, 0).getByRole("button", { name: "Show only this tab" }).click();
   await expect(page.getByRole("tab", { name: "Home", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(filterRow(page)).toHaveClass(/\bfiltered\b/);
 });
 
 test("clicking a column's header makes it Active, and new notes go to its tab", async ({ page }) => {
-  await turnOn(page);
+  await turnOn(page, true);
   await column(page, 2).locator(".side-column-header").click();
   await isActive(page, 2);
   await expect(column(page, 0)).not.toHaveClass(/\bactive\b/);
@@ -142,11 +184,13 @@ test("clicking a column's header makes it Active, and new notes go to its tab", 
 
 test("a column's dropdown changes its tab, and a tab shown in another column swaps with it", async ({ page }) => {
   await turnOn(page);
-  await chooseColumnTab(page, 3, "Work");
-  // "Work" was in column 2, so the two swap; the column it was chosen in becomes Active.
-  await expectColumn(page, 3, "Work", WORK);
+  await chooseColumnTab(page, 1, "On hold");
   await expectColumn(page, 1, "On hold", ON_HOLD);
-  await isActive(page, 3);
+  await chooseColumnTab(page, 0, "On hold");
+  // "On hold" was in column 2, so the two swap; the column it was chosen in becomes Active.
+  await expectColumn(page, 0, "On hold", ON_HOLD);
+  await expectColumn(page, 1, "All", ALL);
+  await isActive(page, 0);
 });
 
 test("the columns and the Active column are remembered on this device", async ({ page }) => {
@@ -157,13 +201,12 @@ test("the columns and the Active column are remembered on this device", async ({
   // Opening the page selects the remembered Active column's tab.
   await expectColumn(page, 0, "Home", HOME);
   await expectColumn(page, 1, "Work", WORK);
-  await expectColumn(page, 2, "All", ALL);
   await isActive(page, 1);
   await expect(page).toHaveURL(/\/\?tab=\d+$/);
 });
 
 test("Show only this tab goes back to one tab, with that column's tab selected", async ({ page }) => {
-  await turnOn(page);
+  await turnOn(page, true);
   await column(page, 1).getByRole("button", { name: "Show only this tab" }).click();
   await expect(page.locator(".side-column")).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Work", exact: true })).toHaveAttribute("aria-selected", "true");
@@ -171,6 +214,44 @@ test("Show only this tab goes back to one tab, with that column's tab selected",
   await page.reload();
   await expect(page.getByRole("tab", { name: "Work", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.locator(".side-column")).toHaveCount(0);
+});
+
+test("the last column has a … menu instead of an expand button: expand, reorder notes and Settings", async ({ page }) => {
+  await turnOn(page);
+  // The other column keeps its expand button.
+  await expect(column(page, 0).getByRole("button", { name: "Show only this tab" })).toBeVisible();
+  await expect(column(page, 1).getByRole("button", { name: "Show only this tab" })).toHaveCount(0);
+
+  await moreButton(page).click();
+  await expect(moreMenu(page).getByRole("menuitem")).toHaveText(["Expand this tab", "Show a third tab", "Settings"]);
+  const reorder = moreMenu(page).getByRole("menuitemcheckbox", { name: "Reorder notes" });
+  await expect(reorder).toHaveAttribute("aria-checked", "false");
+  // Escape closes it.
+  await page.keyboard.press("Escape");
+  await expect(moreMenu(page)).toHaveCount(0);
+
+  // Reorder notes turns on every column's grips, and is ticked; choosing it again turns them off.
+  await moreButton(page).click();
+  await reorder.click();
+  await expect(moreMenu(page)).toHaveCount(0);
+  for (const index of [0, 1]) await expect(column(page, index).getByTitle("Drag to reorder").first()).toBeVisible();
+  await moreButton(page).click();
+  await expect(reorder).toHaveAttribute("aria-checked", "true");
+  await reorder.click();
+  await expect(page.getByTitle("Drag to reorder")).toHaveCount(0);
+
+  // Settings goes to the settings page; back from it, the columns are still there.
+  await moreButton(page).click();
+  await moreMenu(page).getByRole("menuitem", { name: "Settings" }).click();
+  await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await expectColumn(page, 1, "Work", WORK);
+
+  // Expand this tab goes back to one tab, with the last column's tab selected.
+  await moreButton(page).click();
+  await moreMenu(page).getByRole("menuitem", { name: "Expand this tab" }).click();
+  await expect(page.locator(".side-column")).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Work", exact: true })).toHaveAttribute("aria-selected", "true");
 });
 
 test("on a window too narrow for two columns, one tab shows, and the columns come back when it widens", async ({ page }) => {
@@ -203,6 +284,8 @@ test("the column headers can't be used while a note being edited has no title", 
   await column(page, 0).locator("li[data-note-id]").filter({ hasText: "Buy milk" }).getByRole("button", { name: "Edit note" }).first().click();
   await page.getByRole("textbox", { name: "Note title" }).fill("");
   await expect(columnTab(page, 1)).toBeDisabled();
+  await expect(moreButton(page)).toBeDisabled();
+  await expect(moreButton(page)).toHaveAttribute("title", "Finish or cancel the edit first");
   await column(page, 1).locator(".side-column-header").dispatchEvent("click");
   await isActive(page, 0);
 });
@@ -228,16 +311,18 @@ async function dragBelow(page: Page, note: Locator, below: Locator) {
   await page.mouse.up();
 }
 
-const undoButton = (page: Page) => page.getByRole("banner").locator(".undo-button");
+/** Side by side, the Undo button is at the left of the first column's header (there's no header strip). */
+const undoButton = (page: Page) => column(page, 0).locator(".side-column-header .undo-button");
 
 async function turnOnOrdering(page: Page) {
-  await turnOn(page);
-  // Side by side, the edit-order button is in the header strip, and turns on every column's grips.
-  await page.getByRole("banner").getByRole("button", { name: "Edit order" }).click();
-  for (const index of [0, 1, 2, 3]) await expect(column(page, index).getByTitle("Drag to reorder").first()).toBeVisible();
+  await turnOn(page, true);
+  // Side by side, edit order is "Reorder notes" in the last column's "…" menu, and turns on every column's grips.
+  await moreButton(page).click();
+  await moreMenu(page).getByRole("menuitemcheckbox", { name: "Reorder notes" }).click();
+  for (const index of [0, 1, 2]) await expect(column(page, index).getByTitle("Drag to reorder").first()).toBeVisible();
 }
 
-test("Edit order in the header strip turns on every column's grips; a note dragged within its column moves there", async ({ page }) => {
+test("Reorder notes turns on every column's grips; a note dragged within its column moves there", async ({ page }) => {
   await turnOnOrdering(page);
   await dragBelow(page, columnNote(page, 2, "Garden ideas"), columnNote(page, 2, "Buy milk"));
   await expectColumn(page, 2, "Home", ["Buy milk", "Garden ideas", "", "Holiday plans", "Book flights"]);
@@ -264,6 +349,8 @@ test("a note dragged into another column gets its tags and its place in one save
   await expectColumn(page, 0, "All", ["Plan the team meeting", "Buy milk", "Old invoice", "Read the quarterly report", "", "Holiday plans", "Book flights", "Garden ideas"]);
   // Saved: the same after a reload.
   await page.reload();
+  // Side by side starts with two columns again, so the third is shown once more.
+  await showThirdTab(page);
   await expectColumn(page, 2, "Home", ["Buy milk", "Old invoice", "", "Holiday plans", "Book flights", "Garden ideas"]);
 
   // One Undo takes back both the tags and the place.
@@ -292,18 +379,18 @@ test("a column that can't take the note is outlined in grey, and letting go ther
   expect((await page.request.post("/api/tabs", { data: { name: "Fresh", categories: [{ categoryId: -1, tagIds: [-1] }] } })).ok()).toBe(true);
   await page.reload();
   await turnOnOrdering(page);
-  await chooseColumnTab(page, 3, "Fresh");
-  await expectColumn(page, 3, "Fresh", ["Buy milk"]);
+  await chooseColumnTab(page, 2, "Fresh");
+  await expectColumn(page, 2, "Fresh", ["Buy milk"]);
 
-  const below = (await columnNote(page, 3, "Buy milk").boundingBox())!;
+  const below = (await columnNote(page, 2, "Buy milk").boundingBox())!;
   await pickUpAndMove(page, columnNote(page, 1, "Old invoice"), below.x + below.width / 2, below.y + below.height + 20);
-  await expect(column(page, 3)).toHaveClass(/\bdrop-refused\b/);
-  await expect(column(page, 3)).toHaveAttribute("title", 'Notes can\'t be made New, so they can\'t be moved to "Fresh".');
-  await expect(column(page, 3).locator(".drag-gap")).toHaveCount(0);
+  await expect(column(page, 2)).toHaveClass(/\bdrop-refused\b/);
+  await expect(column(page, 2)).toHaveAttribute("title", 'Notes can\'t be made New, so they can\'t be moved to "Fresh".');
+  await expect(column(page, 2).locator(".drag-gap")).toHaveCount(0);
   await page.mouse.up();
   await expect(page.getByRole("status").filter({ hasText: "can't be made New" })).toBeVisible();
   await expectColumn(page, 1, "Work", WORK);
-  await expectColumn(page, 3, "Fresh", ["Buy milk"]);
+  await expectColumn(page, 2, "Fresh", ["Buy milk"]);
 });
 
 test("Escape, or letting go on a column header, cancels the drag", async ({ page }) => {

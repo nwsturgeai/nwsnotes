@@ -1737,6 +1737,12 @@ body:has(.note-list li.dragging) {
   gap: 4px;
 }
 
+/* The small tags toggle, after the accept / edit-title button: shows or hides the tags band. */
+.lf-title-row .lf-tags-toggle {
+  flex: none;
+  align-self: center;
+}
+
 /* The same height as the 40px accept / edit-title button beside it. */
 .lf-title-row input {
   flex: 1;
@@ -1757,8 +1763,8 @@ body:has(.note-list li.dragging) {
 }
 
 /*
- * The long-form note's tags: a full-width tinted band (the header's colour), with the "match the tab"
- * button at its far right. Its dropdowns have a darker, thicker border, and an accent one once a tag is chosen.
+ * The long-form note's tags: a full-width tinted band (the header's colour), shown or hidden by the small
+ * tags toggle beside the title's button. Its dropdowns have a darker, thicker border, and an accent one once a tag is chosen.
  */
 .lf-tags {
   display: flex;
@@ -1770,12 +1776,6 @@ body:has(.note-list li.dragging) {
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
   background: var(--bg);
-}
-
-/* The match-the-tab button stays at the far right; the Parent pill sits just after the dropdowns. */
-.lf-tags > .note-button {
-  flex: none;
-  margin-left: auto;
 }
 
 .lf-tags .tag-pickers {
@@ -2033,8 +2033,15 @@ body:has(.note-list li.dragging) {
   }
 }
 
-/* Narrower still (a phone), the pen-thickness button goes too (Settings has the thicknesses), so Cancel and Finish stay on the screen. */
+/* Narrower still, Export and the due date go from a handwritten note's row, before the pen-thickness button does. */
 @container (max-width: 484px) {
+  .lf-finish:has(.lf-pen-menu) :is(.lf-export, .lf-due) {
+    display: none;
+  }
+}
+
+/* Narrowest of all, the pen-thickness button goes too (Settings has the thicknesses), so Cancel and Finish stay on the screen. */
+@container (max-width: 300px) {
   .lf-finish .lf-pen-menu {
     display: none;
   }
@@ -3908,15 +3915,6 @@ button.tag-dropdown-caret:hover {
 
 /* ---- Side-by-side tabs (see Specs/tabs.md) ------------------------------ */
 
-/* The header strip side by side: no tabs, so the notes page's edit-order button sits just left of the icons. */
-.header-tools {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: flex-end;
-  padding-right: 0.5rem;
-}
-
 /* "Side by side", after a line, at the end of the tabs "…" menu. */
 .tab-more-divider {
   margin: 0.3rem 0;
@@ -3975,6 +3973,31 @@ button.tag-dropdown-caret:hover {
   display: flex;
   flex: 1;
   min-width: 0;
+}
+
+/* Side by side there's no header strip: the first column's header starts with the Undo button's place... */
+.side-column-corner {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.5rem;
+  height: 100%;
+  margin-left: -0.4rem;
+  cursor: default;
+}
+
+/* ...and the last one's ends with the header's icons (offline, accounts waiting, stylus mode) and its "…" menu. */
+.side-column-icons {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  cursor: default;
+}
+
+.side-column-menu {
+  display: flex;
+  flex: none;
 }
 
 .side-column-tab {
