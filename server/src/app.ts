@@ -633,9 +633,9 @@ export function createApp(
 
   // Where the built-in "All" tab shows. Before "/:id", which would match it.
   tabsRouter.put("/all", async (req, res) => {
-    const placement = await notebookOf(res).setAllTabPlacement(req.body);
+    const settings = await notebookOf(res).setAllTab(req.body);
     notifyChanged(req, res);
-    res.json({ placement });
+    res.json(settings);
   });
 
   // The tabs' order (the settings page's up and down buttons). Before "/:id", which would match it.

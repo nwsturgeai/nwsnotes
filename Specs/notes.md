@@ -131,7 +131,7 @@ In edit-order mode, a note can be dragged onto another tab's header and let go t
 
 ### Side-by-side tabs: ordering and dragging between columns
 In side-by-side mode (see [tabs.md](tabs.md)), notes can be dragged from one column into another, which changes both their place in the order and their tags, in one go.
-- **Edit-order button:** in the header strip, just left of the icons on the right (there's no filter row). It turns edit-order mode on and off for every column at once, with the same icons, hints and blocking as now. The Lifetime buttons ("Waiting → Archive", "Archived → Bin") aren't available side by side.
+- **Edit order:** "Reorder notes" in the rightmost column's "…" menu (there's no filter row or header strip; see [tabs.md](tabs.md)). It turns edit-order mode on and off for every column at once, ticked while on, with the same hints and blocking as the edit-order button. The Lifetime buttons ("Waiting → Archive", "Archived → Bin") aren't available side by side.
 - **In edit-order mode** every note in every column has its grip, and its "Move to top" and "Move to bottom" buttons, which work within its own column.
 - **Within a column:** dragging works as in one-tab mode, by that column's tab.
 - **Into another column:** while the pointer is over another column, the gap in the column it came from closes and a gap opens in that column, under the pointer; the column is highlighted (accent outline, dashed). The column under the pointer scrolls by itself near its top and bottom edges.

@@ -125,7 +125,7 @@ test("a note can be dropped on a tab in the left strip too", async ({ page }) =>
   await page.getByRole("link", { name: "Settings" }).click();
   const tabsSection = page.locator("section").filter({ has: page.getByRole("heading", { name: "Tabs", exact: true }) });
   await tabsSection.getByRole("link", { name: /^Home\b/ }).click();
-  await page.locator("label.switch").click();
+  await page.locator("label.switch").filter({ hasText: "Left" }).click();
   await page.getByRole("button", { name: "Save" }).click();
   await page.getByRole("link", { name: "← Notes" }).click();
   await expectTitles(page, WORK);

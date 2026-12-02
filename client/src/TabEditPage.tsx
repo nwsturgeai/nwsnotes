@@ -21,7 +21,9 @@ interface Props {
   tabs: Tab[];
   /** Where the built-in "All" tab shows. */
   allTabPlacement: TabPlacement;
-  onAllTabPlacementSaved: (placement: TabPlacement) => void;
+  /** Whether the built-in "All" tab shows child notes under their parents. */
+  allTabHierarchy: boolean;
+  onAllTabSaved: (settings: { placement: TabPlacement; hierarchy: boolean }) => void;
   categories: Category[];
   onSaved: (tab: Tab) => void;
   onDeleted: (id: number) => void;
@@ -67,6 +69,7 @@ function TabForm({
   /** The Properties rules: a ticked rule's id, or a crossed one's negative. */
   const [properties, setProperties] = useState<number[]>(() => validProperties(existing?.properties));
   const [placement, setPlacement] = useState<TabPlacement>(existing?.placement ?? "top");
+  const [hierarchy, setHierarchy] = useState(existing?.hierarchy === true);
   // A sort by a category that's gone (e.g. "Shared with me", once nothing is shared) starts cleared.
   const [sortCategoryId, setSortCategoryId] = useState<number | undefined>(() =>
     categories.some((category) => category.id === existing?.sortCategoryId) ? existing?.sortCategoryId : undefined,
@@ -109,6 +112,7 @@ function TabForm({
       ...(spokenName.trim() !== "" && { spokenName }),
       ...(sortCategoryId !== undefined && { sortCategoryId }),
       ...(properties.length > 0 && { properties }),
+      ...(hierarchy && { hierarchy }),
     };
     const check = validateTab(request, tabs, categories, existing);
     if (!check.ok) {
@@ -161,6 +165,7 @@ function TabForm({
         </p>
 
         <PlacementSwitch placement={placement} onChange={setPlacement} disabled={busy} />
+        <HierarchySwitch on={hierarchy} onChange={setHierarchy} disabled={busy} />
 
         <fieldset>
           <legend>Show notes with</legend>
@@ -258,9 +263,34 @@ function PlacementSwitch({
   );
 }
 
-/** The built-in "All" tab: its name and filters can't change, so its only setting is where it shows. */
-function AllTabForm({ allTabPlacement, onAllTabPlacementSaved, onClose, onSessionExpired }: Props) {
+/** Show in hierarchy: a switch listing child notes under their parents, indented. */
+function HierarchySwitch({ on, onChange, disabled }: { on: boolean; onChange: (on: boolean) => void; disabled: boolean }) {
+  return (
+    <div className="placement-setting">
+      <label className="switch">
+        <input
+          type="checkbox"
+          role="switch"
+          aria-label="Show in hierarchy"
+          aria-describedby="tab-hierarchy-hint"
+          checked={on}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.checked)}
+        />
+        <span className="switch-track" aria-hidden="true" />
+        <span className="switch-label">Show in hierarchy</span>
+      </label>
+      <p className="hint" id="tab-hierarchy-hint">
+        Lists each child note under its parent, indented. While you're editing the order the list is flat.
+      </p>
+    </div>
+  );
+}
+
+/** The built-in "All" tab: its name and filters can't change, so its only settings are where it shows and Show in hierarchy. */
+function AllTabForm({ allTabPlacement, allTabHierarchy, onAllTabSaved, onClose, onSessionExpired }: Props) {
   const [placement, setPlacement] = useState(allTabPlacement);
+  const [hierarchy, setHierarchy] = useState(allTabHierarchy);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -270,8 +300,8 @@ function AllTabForm({ allTabPlacement, onAllTabPlacementSaved, onClose, onSessio
     setBusy(true);
     setError(undefined);
     try {
-      await api.setAllTabPlacement({ placement });
-      onAllTabPlacementSaved(placement);
+      await api.setAllTab({ placement, hierarchy });
+      onAllTabSaved({ placement, hierarchy });
       onClose();
     } catch (err) {
       if (err instanceof ApiError && err.isUnauthorized) {
@@ -289,6 +319,7 @@ function AllTabForm({ allTabPlacement, onAllTabPlacementSaved, onClose, onSessio
       <p>The built-in tab that shows every note. Its name and filters can't be changed, and it can't be deleted.</p>
       <form className="category-form" onSubmit={(event) => void save(event)}>
         <PlacementSwitch placement={placement} onChange={setPlacement} disabled={busy} />
+        <HierarchySwitch on={hierarchy} onChange={setHierarchy} disabled={busy} />
         {error && (
           <p className="save-error" role="alert">
             {error}

@@ -11,7 +11,6 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
-import { createPortal } from "react-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faAlarmClock, faBellSlash, faCircle, faEye, faFileLines } from "@fortawesome/free-regular-svg-icons";
 import {
@@ -38,7 +37,6 @@ import {
   faPen,
   faReplyAll,
   faRotateLeft,
-  faSitemap,
   faTrashCan,
   faX,
   type IconDefinition,
@@ -120,7 +118,6 @@ import {
   useFilterRowCollapsed,
   useFullTagList,
   useLeftTabsHidden,
-  useShowHierarchy,
   type ColumnsChoice,
 } from "./stylusMode";
 
@@ -155,6 +152,8 @@ interface Props {
   selectedTab: Tab | undefined;
   /** Every tab (not "All"), so a note dragged onto one in edit-order mode can be moved into it. */
   tabs: Tab[];
+  /** Whether the built-in "All" tab has Show in hierarchy on (other tabs keep theirs in `hierarchy`). */
+  allTabHierarchy: boolean;
   /** The tabs set to "Left" ("All" first if it is), shown in a strip left of the filter row and list. */
   leftTabs: TabEntry[];
   onSelectTab: (id: number | undefined) => void;
@@ -206,8 +205,6 @@ interface Props {
   historySkip: RefObject<((page: Page) => boolean) | undefined>;
   /** Side-by-side tabs, when they're showing. */
   sideBySide?: SideBySideView;
-  /** The header's slot for the edit-order button while side by side. */
-  headerTools: HTMLElement | null;
 }
 
 const OFFLINE_HINT = "Not available offline";
@@ -265,6 +262,15 @@ export interface SideBySideView {
   onActivate: (index: number) => void;
   onChoose: (index: number, tabId: number | undefined) => void;
   onExpand: (index: number) => void;
+  /** With two columns and room for a third: the "…" menu's "Show a third tab". */
+  onShowThird?: () => void;
+  /** Why Settings (in the last column's "…" menu) can't be opened just now, if it can't. */
+  settingsBlocked?: string;
+  onSettings: () => void;
+  /** The first column's place for the Undo button (there's no header strip side by side). */
+  cornerRef: (element: HTMLElement | null) => void;
+  /** The last column's place for the header icons, just left of its "…" menu. */
+  iconsRef: (element: HTMLElement | null) => void;
 }
 
 /** A note's tags as dropdown selections: category id -> tag ids. */
@@ -285,6 +291,7 @@ export function NotesPage({
   categories,
   selectedTab,
   tabs,
+  allTabHierarchy,
   leftTabs,
   onSelectTab,
   tabsBlocked,
@@ -312,7 +319,6 @@ export function NotesPage({
   onOpenNoteChange,
   historySkip,
   sideBySide,
-  headerTools,
 }: Props) {
   const listRef = useRef<HTMLDivElement>(null);
   /** The note list's width, for how many columns fit (worked out again whenever it changes). */
@@ -774,12 +780,11 @@ export function NotesPage({
   }
 
   /**
-   * Show in hierarchy, each tab's own ("All" too): child notes are listed under their parents, indented.
-   * Not in edit-order mode, where the list is flat so any note can be dragged anywhere.
+   * Show in hierarchy, each tab's own setting ("All" too, set on its settings page): child notes are listed
+   * under their parents, indented. Not in edit-order mode, where the list is flat so any note can be dragged anywhere.
    */
-  const [showHierarchy, setShowHierarchy] = useShowHierarchy();
-  const tabHierarchy = showHierarchy(selectedTab?.id);
-  const hierarchyOn = tabHierarchy && !ordering;
+  const showHierarchy = useCallback((tab: Tab | undefined) => (tab ? tab.hierarchy === true : allTabHierarchy), [allTabHierarchy]);
+  const hierarchyOn = showHierarchy(selectedTab) && !ordering;
   /**
    * With Show in hierarchy (and the filter row, so not side by side): the notes whose caret hides the notes
    * under them (kept with the row's choices, under a made-up id), if they're still Long-form options.
@@ -842,6 +847,7 @@ export function NotesPage({
       column.tab?.categories ?? [],
       column.tab?.properties ?? [],
       column.tab?.sortCategoryId ?? null,
+      column.tab?.hierarchy ?? null,
     ]),
   );
   const columnTrees = useMemo(
@@ -858,7 +864,7 @@ export function NotesPage({
                 sortCategoryOf(column.tab),
               ),
               notes,
-              showHierarchy(column.tab?.id) && !ordering,
+              showHierarchy(column.tab) && !ordering,
             ),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1254,7 +1260,7 @@ export function NotesPage({
   const constraints = useMemo(() => constraintsFor(allFilters), [allFilters]);
   /** While a long-form note is open, its child notes can have any tags, so nothing is locked. */
   const newNoteConstraints = useMemo(() => (longForm ? new Map<number, number[]>() : constraints), [longForm, constraints]);
-  /** The tags the filters fix to one value (category id -> tag id), for the long-form editor's "match the tab". */
+  /** The tags the filters fix to one value (category id -> tag id), which a new long-form note starts with. */
   const tabTags = useMemo(
     () =>
       new Map(
@@ -1956,7 +1962,6 @@ export function NotesPage({
           onChange={onTagSelectionChange}
           disabled={saving}
           constraints={newNoteConstraints}
-          tabName={selectedTab?.name}
           showSharing
           lastRow={parentRow}
         />
@@ -2018,7 +2023,7 @@ export function NotesPage({
     return () => observer.disconnect();
   });
 
-  /** The edit-order button: in the filter row, or side by side in the header strip (for every column at once). */
+  /** The edit-order button, in the filter row (side by side, it's "Reorder notes" in the last column's "…" menu instead). */
   const orderButton = (
     <IconButton
       icon={ordering ? faFinishOrdering : faArrowDownWideShort}
@@ -2269,7 +2274,6 @@ export function NotesPage({
       {sideBySide ? (
         // Side by side: a column per tab, each with its tab dropdown, and no filter row (or left strip).
         <div className="side-columns" style={{ gridTemplateColumns: `repeat(${sideBySide.columns.length}, minmax(0, 1fr))` }}>
-          {headerTools && createPortal(orderButton, headerTools)}
           {sideBySide.columns.map((column, index) => {
             const listed = (columnDrag && columnsAtDrag.current?.[index]) || (columnNotes?.[index] ?? []);
             const filters = column.tab?.categories ?? [];
@@ -2315,6 +2319,20 @@ export function NotesPage({
                 }}
                 dropClass={dropHere ? (columnDrag.refused ? "drop-refused" : "drop-target") : undefined}
                 dropHint={dropHere ? columnDrag.refused : undefined}
+                cornerRef={index === 0 ? sideBySide.cornerRef : undefined}
+                menu={
+                  index === sideBySide.columns.length - 1
+                    ? {
+                        ordering,
+                        orderBlocked: offline ? OFFLINE_HINT : editBlocked ? rowHint : undefined,
+                        onToggleOrder: () => setOrdering(!ordering),
+                        onShowThird: sideBySide.onShowThird,
+                        settingsBlocked: sideBySide.settingsBlocked,
+                        onSettings: sideBySide.onSettings,
+                        iconsRef: sideBySide.iconsRef,
+                      }
+                    : undefined
+                }
                 emptyText={column.tab ? "No notes in this tab yet." : "No notes yet. Add your first one below."}
               >
                 {rows.map((row) =>
@@ -2506,14 +2524,6 @@ export function NotesPage({
                   onClick={() => setRowCollapsed(!rowCollapsed)}
                 />
               )}
-              {/* This tab's own Show in hierarchy (remembered on this device); edit-order mode lists the notes flat. */}
-              <IconButton
-                icon={faSitemap}
-                label={ordering ? "Show in hierarchy (not while editing the order)" : "Show in hierarchy"}
-                disabled={ordering}
-                pressed={tabHierarchy}
-                onClick={() => setShowHierarchy(selectedTab?.id, !tabHierarchy)}
-              />
               {orderButton}
             </div>
           </div>
@@ -2634,7 +2644,6 @@ export function NotesPage({
           initialParentId={longForm.note ? longForm.note.parentId : (longForm.parentId ?? newParent)}
           startInDetails={longForm.converted}
           tabTags={tabTags}
-          tabName={selectedTab?.name}
           categories={userCategories}
           stylusMode={stylusMode}
           bottom={areaHeight}

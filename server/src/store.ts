@@ -30,6 +30,7 @@ import {
   type NotesData,
   type NoteDetails,
   type NoteTitle,
+  type AllTabRequest,
   type Tab,
   type TabPlacement,
   withoutMarkers,
@@ -86,6 +87,8 @@ interface SaveFile {
   lastNoteId?: number;
   /** Where the built-in "All" tab shows. Missing in older files (and then "top"). */
   allTabPlacement?: TabPlacement;
+  /** Whether the "All" tab shows child notes under their parents. Missing in older files (and then off). */
+  allTabHierarchy?: boolean;
   /** The shared order of the notes. Missing in older files, where each tab had its own (then made from those). */
   noteOrder?: number[];
 }
@@ -236,6 +239,7 @@ function parseSaveFile(name: string, text: string): ParsedSaveFile {
       categories: [],
       tabs: [],
       allTabPlacement: "top",
+      allTabHierarchy: false,
       noteOrder: [],
     };
   }
@@ -255,6 +259,7 @@ function parseSaveFile(name: string, text: string): ParsedSaveFile {
       : mergeNoteOrders(oldTabOrders(tabs))
     ).filter((id) => ids.has(id)),
     allTabPlacement: content.allTabPlacement === "left" ? "left" : "top",
+    allTabHierarchy: content.allTabHierarchy === true,
   };
 }
 
@@ -271,13 +276,14 @@ function snapshotOf(content: ParsedSaveFile): Snapshot {
     categories: content.categories,
     tabs: content.tabs,
     allTabPlacement: content.allTabPlacement,
+    allTabHierarchy: content.allTabHierarchy === true,
     noteOrder: content.noteOrder,
   };
 }
 
 
 /** An empty notebook. */
-const EMPTY: Snapshot = { notes: [], categories: [], tabs: [], allTabPlacement: "top", noteOrder: [] };
+const EMPTY: Snapshot = { notes: [], categories: [], tabs: [], allTabPlacement: "top", allTabHierarchy: false, noteOrder: [] };
 
 /** Every tag id in the categories. */
 function tagIdsOf(categories: Category[]): number[] {
@@ -303,6 +309,8 @@ export class NoteStore {
   private tabs: Tab[] = [];
   /** Where the built-in "All" tab shows. */
   private allTabPlacement: TabPlacement = "top";
+  /** Whether the built-in "All" tab shows child notes under their parents. */
+  private allTabHierarchy = false;
   /** The shared order of the notes, for every tab. */
   private noteOrder: number[] = [];
   private lastSaveMs = 0;
@@ -351,6 +359,7 @@ export class NoteStore {
       categories: this.categories,
       tabs: this.tabs,
       allTabPlacement: this.allTabPlacement,
+      allTabHierarchy: this.allTabHierarchy,
       noteOrder: this.noteOrder,
     };
   }
@@ -360,6 +369,7 @@ export class NoteStore {
     this.categories = snapshot.categories;
     this.tabs = snapshot.tabs;
     this.allTabPlacement = snapshot.allTabPlacement;
+    this.allTabHierarchy = snapshot.allTabHierarchy;
     this.noteOrder = snapshot.noteOrder;
   }
 
@@ -370,6 +380,7 @@ export class NoteStore {
       categories: this.allCategories(),
       tabs: this.tabs,
       allTabPlacement: this.allTabPlacement,
+      allTabHierarchy: this.allTabHierarchy,
       noteOrder: this.noteOrder,
     };
   }
@@ -389,6 +400,7 @@ export class NoteStore {
       categories: this.categories,
       tabs: this.tabs,
       allTabPlacement: this.allTabPlacement,
+      allTabHierarchy: this.allTabHierarchy,
       noteOrder: this.noteOrder,
     };
     return { name: fileNameFor(now), content: JSON.stringify(content, null, 2) };
@@ -1288,15 +1300,22 @@ export class NoteStore {
     });
   }
 
-  /** Where the built-in "All" tab shows (PUT /api/tabs/all), then saves. */
-  setAllTabPlacement(raw: unknown): Promise<TabPlacement> {
+  /** The built-in "All" tab's settings (PUT /api/tabs/all): where it shows and Show in hierarchy, then saves. */
+  setAllTab(raw: unknown): Promise<AllTabRequest> {
     return this.enqueue(async () => {
-      const placement = (raw as { placement?: unknown } | undefined)?.placement;
+      const body = (raw ?? {}) as { placement?: unknown; hierarchy?: unknown };
+      const placement = body.placement;
       if (placement !== "top" && placement !== "left") throw new RequestError(400, '"placement" must be "top" or "left".');
-      await this.save(this.nextSaveTime(), { allTabPlacement: placement }, {
-        record: { summary: `Moved the All tab to the ${placement}` },
+      if (body.hierarchy !== undefined && typeof body.hierarchy !== "boolean") throw new RequestError(400, '"hierarchy" must be true or false.');
+      const hierarchy = body.hierarchy ?? false;
+      const changes = [
+        ...(placement !== this.allTabPlacement ? [`Moved the All tab to the ${placement}`] : []),
+        ...(hierarchy !== this.allTabHierarchy ? [`Turned Show in hierarchy ${hierarchy ? "on" : "off"} for the All tab`] : []),
+      ];
+      await this.save(this.nextSaveTime(), { allTabPlacement: placement, allTabHierarchy: hierarchy }, {
+        record: { summary: changes.join("; ") || "Saved the All tab" },
       });
-      return placement;
+      return { placement, hierarchy };
     });
   }
 

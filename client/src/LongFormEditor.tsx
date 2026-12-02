@@ -19,6 +19,8 @@ import {
   faHighlighter,
   faPen,
   faShareFromSquare,
+  faLock,
+  faLockOpen,
   faTags,
   faX,
 } from "@fortawesome/free-solid-svg-icons";
@@ -83,11 +85,9 @@ interface Props {
   startInDetails?: boolean;
   /**
    * The tags the selected tab (and its additional filters) fix to one value: category id -> tag id.
-   * The "match the tab" button sets these. Empty under "All", or a tab with no one-tag filters.
+   * A new note starts with these. Empty under "All", or a tab with no one-tag filters.
    */
   tabTags: ReadonlyMap<number, number>;
-  /** The selected tab's name, for the button's hint. */
-  tabName?: string;
   onSessionExpired: () => void;
   /**
    * Set to the editor's Finish, for finishing it from outside (starting another long-form note). It
@@ -116,9 +116,19 @@ interface DetailsPage {
 
 let nextPageKey = 1;
 
-/** The note's tags as dropdown selections. */
-function selectionFor(note: Note | undefined, categories: Category[]): TagSelection {
-  if (!note) return {};
+/**
+ * The note's tags as dropdown selections. A new note starts with the tags the selected tab fixes
+ * (`tabTags`), as if they'd been chosen by hand.
+ */
+function selectionFor(note: Note | undefined, categories: Category[], tabTags: ReadonlyMap<number, number>): TagSelection {
+  if (!note) {
+    return Object.fromEntries(
+      categories.flatMap((category) => {
+        const tagId = tabTags.get(category.id);
+        return tagId !== undefined && category.tags.some((tag) => tag.id === tagId) ? [[category.id, [tagId]]] : [];
+      }),
+    );
+  }
   return Object.fromEntries(
     categories.map((category) => [category.id, category.tags.filter((tag) => note.tagIds.includes(tag.id)).map((tag) => tag.id)]),
   );
@@ -158,7 +168,6 @@ export function LongFormEditor({
   offline,
   startInDetails,
   tabTags,
-  tabName,
   onSessionExpired,
   finishRef,
 }: Props) {
@@ -167,7 +176,17 @@ export function LongFormEditor({
   /** The title as last saved; updates of the details are sent with it. */
   const savedTitle = useRef(note?.titleText ?? "");
   const [titleLocked, setTitleLocked] = useState(note !== undefined);
-  const [selection, setSelection] = useState<TagSelection>(() => selectionFor(note, categories));
+  const [selection, setSelection] = useState<TagSelection>(() => selectionFor(note, categories, tabTags));
+  /**
+   * Whether the tags band (the dropdowns and the Parent pill) shows, toggled by the tags button beside the
+   * title's button. It starts shown in portrait (a window taller than it's wide) and hidden in landscape.
+   */
+  const [tagsShown, setTagsShown] = useState(() => window.innerHeight > window.innerWidth);
+  /**
+   * Typed details in stylus mode: the padlock left of Finish, closed to start with. While it's closed the
+   * details can't be typed in (tapping them doesn't bring up the on-screen keyboard); opening it allows typing.
+   */
+  const [detailsLocked, setDetailsLocked] = useState(true);
   /** The note's parent, saved with the tags (a new note is created with it). */
   const [parentId, setParentId] = useState(initialParentId);
   const [choosingParent, setChoosingParent] = useState(false);
@@ -537,28 +556,6 @@ export function LongFormEditor({
     if (detailsEditable) schedule();
   }
 
-  /**
-   * "Match the tab": each tag the selected tab fixes to one value is chosen. In a single-select
-   * category it replaces whatever was chosen; in a multi-select one it's added to the others.
-   */
-  function matchTab() {
-    const next: TagSelection = { ...selection };
-    for (const category of categories) {
-      const tagId = tabTags.get(category.id);
-      if (tagId === undefined) continue;
-      const chosen = next[category.id] ?? [];
-      next[category.id] = category.multiSelect ? (chosen.includes(tagId) ? chosen : [...chosen, tagId]) : [tagId];
-    }
-    changeTags(next);
-  }
-
-  const matchHint =
-    tabTags.size === 0
-      ? tabName
-        ? `The "${tabName}" tab has no one-tag filters to match`
-        : `Choose a tab to match its tags`
-      : `Set the tags to match the ${tabName ? `"${tabName}" tab` : "tab"}`;
-
   /** In stylus mode, Finish ignores finger and palm taps (a stylus or mouse works). */
   function onFinishClick(event: ReactMouseEvent) {
     if (ignoredTap(stylusMode, event)) return;
@@ -880,9 +877,21 @@ export function LongFormEditor({
             <FontAwesomeIcon icon={faCheck} />
           </button>
         )}
+        {/* Shows or hides the tags band below (it starts shown in portrait, hidden in landscape). */}
+        <button
+          type="button"
+          className={tagsShown ? "note-button lf-tags-toggle pressed" : "note-button lf-tags-toggle"}
+          aria-label="Show tags"
+          aria-pressed={tagsShown}
+          title={tagsShown ? "Hide tags" : "Show tags"}
+          onClick={() => setTagsShown(!tagsShown)}
+        >
+          <FontAwesomeIcon icon={faTags} />
+        </button>
       </div>
 
       {/* A tinted, labelled band, so the note's tags stand out between the title and the details. */}
+      {tagsShown && (
       <div className="lf-tags" role="group" aria-label="Tags">
         {/* A note shared with you keeps its tags: only its owner changes them. */}
         <TagPickers
@@ -899,18 +908,8 @@ export function LongFormEditor({
             <ParentPill notes={notes} parentId={parentId} disabled={busy} onClick={() => setChoosingParent(true)} />
           </div>
         )}
-        {/* At the far right: choose the tags the selected tab fixes. */}
-        <button
-          type="button"
-          className="note-button"
-          aria-label={matchHint}
-          title={matchHint}
-          disabled={busy || tabTags.size === 0 || note?.shared !== undefined}
-          onClick={matchTab}
-        >
-          <FontAwesomeIcon icon={faTags} />
-        </button>
       </div>
+      )}
 
       <div className={detailsEditable ? "lf-details" : "lf-details locked"}>
         {kind === "text" ? (
@@ -931,6 +930,8 @@ export function LongFormEditor({
               value={detailsText}
               maxLength={DETAILS_TEXT_MAX_LENGTH}
               disabled={!detailsEditable}
+              // Locked by the padlock (stylus mode): it can't be typed in, so tapping it doesn't bring up the keyboard.
+              readOnly={stylusMode && detailsLocked}
               onChange={(event) => onDetailsInput(event.currentTarget, event.nativeEvent as InputEvent)}
               onCompositionEnd={onDetailsCompositionEnd}
               onCopy={(event) => onDetailsCopy(event, false)}
@@ -998,7 +999,7 @@ export function LongFormEditor({
       )}
 
       <div className="lf-finish">
-        {/* At the far left, then the pen thicknesses and the pages; Export, the due date, Cancel and Finish are at the far right. */}
+        {/* At the far left, then the pen thicknesses and the pages; Export, the due date, Cancel, the padlock and Finish are at the far right. */}
         {kind === "image" && (
           <>
           <button
@@ -1216,6 +1217,19 @@ export function LongFormEditor({
             onClick={onCancelClick}
           >
             <FontAwesomeIcon icon={faX} />
+          </button>
+        )}
+        {/* Typed details in stylus mode: locked (closed padlock) until it's tapped, so a stray tap doesn't bring up the keyboard. */}
+        {kind === "text" && stylusMode && (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Unlock the details for typing"
+            aria-pressed={!detailsLocked}
+            title={detailsLocked ? "Locked: tap to type in the details" : "Unlocked: tap to lock the details"}
+            onClick={() => setDetailsLocked(!detailsLocked)}
+          >
+            <FontAwesomeIcon icon={detailsLocked ? faLock : faLockOpen} />
           </button>
         )}
         <button

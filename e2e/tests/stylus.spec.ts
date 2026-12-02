@@ -593,7 +593,7 @@ test("handwritten long-form details have at most 10 pages", async ({ page }) => 
   expect((await response.json()).error).toBe("The handwritten details have 11 pages; the most is 10.");
 });
 
-test("on a narrow screen, the Previous and Next page buttons are hidden, then the pen thickness button", async ({ page }) => {
+test("on a narrow screen, the Previous and Next page buttons are hidden, then Export and the due date, then the pen thickness button", async ({ page }) => {
   const editor = await newHandwrittenLongForm(page, "Narrow");
   await expect(editor.getByRole("button", { name: "Next page" })).toBeVisible();
   const pens = editor.getByRole("button", { name: "Pen thickness" });
@@ -603,17 +603,71 @@ test("on a narrow screen, the Previous and Next page buttons are hidden, then th
   await expect(editor.getByRole("button", { name: "Previous page" })).toBeHidden();
   await expect(editor.getByRole("button", { name: "Page options" })).toBeVisible();
   await expect(pens).toBeVisible();
+  const exportButton = editor.getByRole("button", { name: "Export as image" });
+  const due = editor.getByRole("button", { name: "Set the long-form note's due date" });
+  await expect(exportButton).toBeVisible();
+  await expect(due).toBeVisible();
   const finishWide = (await editor.getByRole("button", { name: "Finish" }).boundingBox())!;
   expect(finishWide.x + finishWide.width).toBeLessThanOrEqual(520);
-  // Narrower still (a phone): the pens go too.
+  // Narrower still (a phone): Export and the due date go, before the pens do.
   await page.setViewportSize({ width: 420, height: 800 });
+  await expect(exportButton).toBeHidden();
+  await expect(due).toBeHidden();
+  await expect(pens).toBeVisible();
+  const finishPhone = (await editor.getByRole("button", { name: "Finish" }).boundingBox())!;
+  expect(finishPhone.x + finishPhone.width).toBeLessThanOrEqual(420);
+  // Narrowest: the pens go too.
+  await page.setViewportSize({ width: 300, height: 800 });
   await expect(pens).toBeHidden();
   await expect(editor.getByRole("button", { name: "Eraser" })).toBeVisible();
   await expect(editor.getByRole("button", { name: "Page options" })).toBeVisible();
   await expect(pageCount(page)).toHaveText("1/1");
   // Everything still fits: Finish is on the screen.
   const finish = (await editor.getByRole("button", { name: "Finish" }).boundingBox())!;
-  expect(finish.x + finish.width).toBeLessThanOrEqual(420);
+  expect(finish.x + finish.width).toBeLessThanOrEqual(300);
+});
+
+test("in stylus mode, a typed long-form note's details are locked by a padlock left of Finish until it's opened", async ({ page }) => {
+  const response = await page.request.post("/api/notes", { data: { titleText: "Shopping list", tagIds: [2], detailsText: "Bread" } });
+  expect(response.status(), await response.text()).toBe(201);
+  const editor = page.getByRole("dialog", { name: "Long-form note" });
+  const padlock = editor.getByRole("button", { name: "Unlock the details for typing" });
+  const details = editor.getByRole("textbox", { name: "Details" });
+
+  // Outside stylus mode there's no padlock, and the details can be typed in straight away.
+  await page.reload();
+  await noteRow(page, "Shopping list").getByRole("button", { name: "Edit note" }).click();
+  await expect(details).toHaveValue("Bread");
+  await expect(padlock).toHaveCount(0);
+  await expect(details).not.toHaveAttribute("readonly", "");
+  await editor.getByRole("button", { name: "Finish" }).click();
+  await expect(editor).toHaveCount(0);
+
+  // In stylus mode: closed to start with, just left of Finish, and the details can't be typed in.
+  await turnOnStylusMode(page);
+  await noteRow(page, "Shopping list").getByRole("button", { name: "Edit note" }).click();
+  await expect(padlock).toHaveAttribute("aria-pressed", "false");
+  await expect(padlock.locator("svg")).toHaveClass(/fa-lock\b/);
+  const padlockBox = (await padlock.boundingBox())!;
+  const finishBox = (await editor.getByRole("button", { name: "Finish" }).boundingBox())!;
+  expect(padlockBox.x + padlockBox.width).toBeLessThanOrEqual(finishBox.x);
+  expect(finishBox.x - (padlockBox.x + padlockBox.width)).toBeLessThan(10);
+  await expect(details).toHaveAttribute("readonly", "");
+  await details.click();
+  await page.keyboard.type(" and milk");
+  await expect(details).toHaveValue("Bread");
+
+  // Opening it lets the details be typed in; closing it locks them again.
+  await padlock.click();
+  await expect(padlock).toHaveAttribute("aria-pressed", "true");
+  await expect(padlock.locator("svg")).toHaveClass(/fa-lock-open/);
+  await expect(details).not.toHaveAttribute("readonly", "");
+  await details.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" and milk");
+  await expect(details).toHaveValue("Bread and milk");
+  await padlock.click();
+  await expect(details).toHaveAttribute("readonly", "");
 });
 
 test("exporting several pages gives one long image, with blank pages left out", async ({ page }) => {

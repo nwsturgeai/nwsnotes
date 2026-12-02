@@ -17,7 +17,7 @@ async function openSettings(page: Page) {
 async function moveTab(page: Page, name: string) {
   await tabsSection(page).getByRole("link", { name: new RegExp(`^${name}\\b`) }).click();
   // The switch's check box is hidden behind its drawn track, so its label is tapped.
-  await page.locator("label.switch").click();
+  await page.locator("label.switch").filter({ hasText: "Left" }).click();
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
 }
@@ -138,10 +138,10 @@ test("the All tab can be set to Left too, and is first there", async ({ page }) 
   await moveTab(page, "Home");
   await tabsSection(page).getByRole("link", { name: /^All\b/ }).click();
   await expect(page.getByRole("heading", { name: "All tab" })).toBeVisible();
-  // Only where it shows can change.
+  // Only where it shows (and Show in hierarchy) can change.
   await expect(page.getByLabel("Name")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0);
-  await page.locator("label.switch").click();
+  await page.locator("label.switch").filter({ hasText: "Left" }).click();
   await page.getByRole("button", { name: "Save" }).click();
 
   await page.getByRole("link", { name: "← Notes" }).click();
@@ -177,7 +177,7 @@ test("a long name is cut short on one line", async ({ page }) => {
 test("going back in the History undoes a change of where a tab shows", async ({ page }) => {
   await openSettings(page);
   await tabsSection(page).getByRole("link", { name: /^All\b/ }).click();
-  await page.locator("label.switch").click();
+  await page.locator("label.switch").filter({ hasText: "Left" }).click();
   await page.getByRole("button", { name: "Save" }).click();
   await page.getByRole("link", { name: "History", exact: true }).click();
   await expect(page.locator(".history-list .history-summary").first()).toHaveText("Moved the All tab to the left");

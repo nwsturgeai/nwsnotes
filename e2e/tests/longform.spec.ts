@@ -1,12 +1,12 @@
 import type { Page } from "@playwright/test";
-import { addArea, expect, noteRow, openNotes, pills, selectTab, test } from "./fixtures";
+import { addArea, expect, noteRow, openNotes, pills, selectTab, showLongFormTags, test } from "./fixtures";
 
 const editor = (page: Page) => page.getByRole("dialog", { name: "Long-form note" });
 
 /** The note with this title, as the server has it. */
 async function savedNote(page: Page, title: string) {
   const response = await page.request.get("/api/notes");
-  const data = (await response.json()) as { notes: { id: number; titleText?: string; detailsText?: string; parentId?: number }[] };
+  const data = (await response.json()) as { notes: { id: number; titleText?: string; detailsText?: string; parentId?: number; tagIds: number[] }[] };
   return data.notes.find((note) => note.titleText === title);
 }
 
@@ -48,6 +48,7 @@ test.describe("with the page loaded", () => {
 
   test("a new long-form note is saved with its title, tags and details", async ({ page }) => {
     await startLongForm(page, "Trip to Rome");
+    await showLongFormTags(page);
     await editor(page).getByRole("button", { name: /^Area: / }).click();
     await editor(page).getByRole("group", { name: "Area" }).getByRole("button", { name: "Home", exact: true }).click();
     await editor(page).getByRole("textbox", { name: "Details" }).fill("Pack\nBook the hotel");
@@ -85,6 +86,7 @@ test.describe("with the page loaded", () => {
     await startTitle("Flights");
     const rome = await waitForSavedNote(page, "Trip to Rome");
     expect(rome?.detailsText).toBe("Pack");
+    await showLongFormTags(page);
     await expect(editor(page).getByRole("button", { name: /^Parent: Trip to Rome/ })).toBeVisible();
     await editor(page).getByRole("button", { name: "Finish" }).click();
     await expect(editor(page)).toHaveCount(0);
@@ -226,19 +228,55 @@ test.describe("with the page loaded", () => {
     await expect(addArea(page).getByRole("button", { name: "Convert to long-form note" })).toBeDisabled();
   });
 
-  test("the match-the-tab button sets the tags the tab fixes", async ({ page }) => {
+  test("a new long-form note starts with the tags its tab fixes", async ({ page }) => {
+    // Under "All", nothing is chosen.
     await startLongForm(page, "Unmatched");
-    await expect(editor(page).getByRole("button", { name: "Choose a tab to match its tags" })).toBeDisabled();
+    await showLongFormTags(page);
+    await expect(editor(page).getByRole("button", { name: "Area: no tag" })).toBeVisible();
     await editor(page).getByRole("button", { name: "Cancel" }).click();
 
     await page.getByRole("button", { name: "Show tag dropdowns" }).click();
     await selectTab(page, "Work");
     await startLongForm(page, "Matched");
-    await expect(editor(page).getByRole("button", { name: "Area: no tag" })).toBeVisible();
-    await editor(page).getByRole("button", { name: 'Set the tags to match the "Work" tab' }).click();
+    await showLongFormTags(page);
     await expect(editor(page).getByRole("button", { name: "Area: Work" })).toBeVisible();
     await editor(page).getByRole("button", { name: "Finish" }).click();
     await expect(noteRow(page, "Matched")).toBeVisible();
+    // (The list leaves the "Work" pill off, as every note in the tab has it.)
+    expect((await waitForSavedNote(page, "Matched"))?.tagIds).toContain(1);
+    // There's no "match the tab" button any more.
+    await noteRow(page, "Matched").getByRole("button", { name: "Edit note" }).click();
+    await expect(editor(page).getByRole("button", { name: /match/i })).toHaveCount(0);
+  });
+
+  test("the tags button beside the title shows and hides the tags, starting shown in portrait and hidden in landscape", async ({ page }) => {
+    const toggle = editor(page).getByRole("button", { name: "Show tags" });
+    const tagsBand = editor(page).getByRole("group", { name: "Tags", exact: true });
+
+    // Landscape (wider than tall): hidden to start with.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await startLongForm(page, "Landscape");
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await expect(tagsBand).toHaveCount(0);
+    // It's just right of the title's button.
+    const editTitle = (await editor(page).getByRole("button", { name: "Edit title" }).boundingBox())!;
+    const toggleBox = (await toggle.boundingBox())!;
+    expect(toggleBox.x).toBeGreaterThan(editTitle.x + editTitle.width - 1);
+    expect(toggleBox.width).toBeLessThan(editTitle.width);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await expect(tagsBand).toBeVisible();
+    await toggle.click();
+    await expect(tagsBand).toHaveCount(0);
+    await editor(page).getByRole("button", { name: "Finish" }).click();
+
+    // Portrait (taller than wide): shown to start with.
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await addArea(page).getByRole("button", { name: "Create long-form note" }).click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await expect(tagsBand).toBeVisible();
+    await toggle.click();
+    await expect(tagsBand).toHaveCount(0);
   });
 
   test("typing [] and then text spaces the tickbox out, once the text starts", async ({ page }) => {

@@ -4,7 +4,7 @@ import { ApiError, api } from "./api";
 import { useUpdateReady } from "./appUpdate";
 import { CategoryEditPage } from "./CategoryEditPage";
 import { ErrorPage } from "./ErrorPage";
-import { Header } from "./Header";
+import { BLOCKED_HINT, Header, OFFLINE_HINT } from "./Header";
 import { useLiveUpdates } from "./live";
 import { LoginPage } from "./LoginPage";
 import { NotesPage } from "./NotesPage";
@@ -33,7 +33,7 @@ import { ServerLogPage } from "./ServerLogPage";
 import { SettingsPage, type SettingsSection } from "./SettingsPage";
 import { tabSharedOut } from "./sharingIcons";
 import { useColumns, useStylusMode, useTabCounts } from "./stylusMode";
-import { chooseColumnTab, columnTabs, sideBySideColumnCount, useAppWidth, useSideBySideSetting, type ColumnTab } from "./sideBySide";
+import { chooseColumnTab, columnTabs, sideBySideColumnCount, useAppWidth, useSideBySideSetting, type ColumnTab } from "./sideBySideSetting";
 import type { TabEntry } from "./Header";
 import { TabEditPage } from "./TabEditPage";
 import type { TagSelection } from "./TagPickers";
@@ -320,10 +320,17 @@ export function App() {
   const [sideSetting, setSideSetting] = useSideBySideSetting();
   const appWidth = useAppWidth();
   const allColumnTabs: ColumnTab[] = [null, ...tabs.map((tab) => tab.id)];
-  const sideCount = sideBySideColumnCount(appWidth, allColumnTabs.length);
+  /** How many columns fit (at least two for the mode to be available). */
+  const fitCount = sideBySideColumnCount(appWidth, allColumnTabs.length);
+  /**
+   * Side by side always starts with two columns; the last column's "…" menu adds a third where it fits.
+   * Not remembered: turning the mode on (or reloading) starts with two again.
+   */
+  const [thirdColumn, setThirdColumn] = useState(false);
+  const sideCount = Math.min(fitCount, thirdColumn ? 3 : 2);
   /** Side by side is only offered with at least two tabs besides "All". */
   const sideBySideOffered = tabs.length >= 2;
-  const sideBySideAvailable = sideBySideOffered && sideCount >= 2;
+  const sideBySideAvailable = sideBySideOffered && fitCount >= 2;
   /** Why "Side by side" can't be chosen just now, if it's offered but can't. */
   const sideBySideHint = sideBySideAvailable ? undefined : "Needs a wider window";
   /** Side by side just now: turned on, with room for two columns, and not while multi-select is on (it waits until that ends). */
@@ -373,8 +380,9 @@ export function App() {
       sharedOut: state.screen === "notes" ? tabSharedOut(tab, state.data.categories) : undefined,
     })),
   ];
-  /** The header's slot for the notes page's edit-order button (side by side, with no filter row to hold it). */
-  const [headerTools, setHeaderTools] = useState<HTMLElement | null>(null);
+  /** Side by side there's no header strip: the first column's header holds the Undo button, the last one's the icons. */
+  const [sideCorner, setSideCorner] = useState<HTMLElement | null>(null);
+  const [sideIcons, setSideIcons] = useState<HTMLElement | null>(null);
   // If the selected tab is deleted (here or on another page), or the address names one that isn't there, go back to "All".
   useEffect(() => {
     if (selectedTabId === undefined || state.screen !== "notes" || selectedTab) return;
@@ -434,9 +442,10 @@ export function App() {
             sideBySideHint={sideBySideHint}
             onSideBySide={() => {
               sideOpened.current = true;
+              setThirdColumn(false);
               rememberColumns(true, shownColumns, activeColumn);
             }}
-            toolsRef={setHeaderTools}
+            sideSlots={{ corner: sideCorner, icons: sideIcons }}
             notesPage={lastNotes.current}
             onNavigate={navigate}
             refreshError={refreshError}
@@ -557,7 +566,10 @@ export function App() {
               id={page.id}
               tabs={tabs}
               allTabPlacement={state.data.allTabPlacement ?? "top"}
-              onAllTabPlacementSaved={(placement) => applySaved((data) => ({ ...data, allTabPlacement: placement }))}
+              allTabHierarchy={state.data.allTabHierarchy ?? false}
+              onAllTabSaved={({ placement, hierarchy }) =>
+                applySaved((data) => ({ ...data, allTabPlacement: placement, allTabHierarchy: hierarchy }))
+              }
               categories={state.data.categories}
               onSaved={saveTab}
               onDeleted={deleteTab}
@@ -573,6 +585,7 @@ export function App() {
               categories={state.data.categories}
               selectedTab={selectedTab}
               tabs={tabs}
+              allTabHierarchy={state.data.allTabHierarchy ?? false}
               leftTabs={[
                 ...(allOnLeft ? [{ id: undefined, name: ALL_TAB_NAME, count: tabCounts?.get("all") }] : []),
                 ...tabs.filter((tab) => tab.placement === "left").map((tab) => ({
@@ -596,13 +609,18 @@ export function App() {
                         selectTab(id, true);
                       },
                       onExpand: (index) => {
+                        setThirdColumn(false);
                         rememberColumns(false, shownColumns, index);
                         selectTab(shownColumns[index] ?? undefined, true);
                       },
+                      settingsBlocked: offlineState.offline ? OFFLINE_HINT : tabsBlocked ? BLOCKED_HINT : undefined,
+                      onSettings: () => navigate({ name: "settings" }),
+                      onShowThird: sideCount === 2 && fitCount >= 3 ? () => setThirdColumn(true) : undefined,
+                      cornerRef: setSideCorner,
+                      iconsRef: setSideIcons,
                     }
                   : undefined
               }
-              headerTools={headerTools}
               openNote={page.name === "notes" ? page.note : undefined}
               onOpenNoteChange={(note, options) => navigate({ name: "notes", tab: selectedTab?.id, note }, options)}
               historySkip={historySkip}

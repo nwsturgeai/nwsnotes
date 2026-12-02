@@ -1,12 +1,30 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faCheck, faChevronDown, faUpRightAndDownLeftFromCenter } from "@fortawesome/free-solid-svg-icons";
+import { faCheck, faChevronDown, faEllipsis, faUpRightAndDownLeftFromCenter } from "@fortawesome/free-solid-svg-icons";
 import { BLOCKED_HINT, TabLabel, tabText, type TabEntry } from "./Header";
 
 /*
  * Side-by-side tabs (see Specs/tabs.md): one column per tab, each with a header (the tab dropdown and
- * the expand button) over its own scrolling list of notes.
+ * the expand button) over its own scrolling list of notes. There's no header strip above them: the first
+ * column's header holds the Undo button, and the last one's the header icons and a "…" menu in place of
+ * its expand button.
  */
+
+/** The last column's "…" menu: expand, a third column (where it fits), edit order (for every column) and Settings. */
+export interface ColumnMenu {
+  /** Whether edit-order mode is on (ticked in the menu). */
+  ordering: boolean;
+  /** Why edit order can't be turned on just now, if it can't (offline, or a note being edited). */
+  orderBlocked?: string;
+  onToggleOrder: () => void;
+  /** With two columns and room for a third: "Show a third tab" adds one. */
+  onShowThird?: () => void;
+  /** Why Settings can't be opened just now, if it can't (offline, or a note being edited). */
+  settingsBlocked?: string;
+  onSettings: () => void;
+  /** The place for the header's icons (offline, stylus mode, accounts waiting), just left of the "…" button. */
+  iconsRef: (element: HTMLElement | null) => void;
+}
 
 interface ColumnProps {
   index: number;
@@ -42,6 +60,10 @@ interface ColumnProps {
   dropClass?: string;
   /** Why the column can't take the dragged note, as a hint. */
   dropHint?: string;
+  /** The first column: the place for the Undo button, at the left of its header. */
+  cornerRef?: (element: HTMLElement | null) => void;
+  /** The last column: a "…" menu in place of the expand button. */
+  menu?: ColumnMenu;
 }
 
 /** One side-by-side column: its header, then its notes, which scroll on their own. */
@@ -64,6 +86,8 @@ export function SideColumn({
   children,
   dropClass,
   dropHint,
+  cornerRef,
+  menu,
 }: ColumnProps) {
   const ownList = useRef<HTMLDivElement>(null);
   /** What the list last showed, and how many notes. */
@@ -89,20 +113,29 @@ export function SideColumn({
           if (!blocked) onActivate();
         }}
       >
+        {/* Kept when empty (offline, or nothing to undo), so the tab dropdown doesn't move. */}
+        {cornerRef && <div className="side-column-corner" ref={cornerRef} onClick={(event) => event.stopPropagation()} />}
         <ColumnTabPicker entry={entry} tabEntries={tabEntries} blocked={blocked} active={active} onChoose={onChoose} />
-        <button
-          type="button"
-          className="note-button"
-          aria-label="Show only this tab"
-          title={blocked ? BLOCKED_HINT : "Show only this tab"}
-          disabled={blocked}
-          onClick={(event) => {
-            event.stopPropagation();
-            onExpand();
-          }}
-        >
-          <FontAwesomeIcon icon={faUpRightAndDownLeftFromCenter} />
-        </button>
+        {menu ? (
+          <>
+            <div className="side-column-icons" ref={menu.iconsRef} />
+            <ColumnMenuButton menu={menu} blocked={blocked} onExpand={onExpand} />
+          </>
+        ) : (
+          <button
+            type="button"
+            className="note-button"
+            aria-label="Show only this tab"
+            title={blocked ? BLOCKED_HINT : "Show only this tab"}
+            disabled={blocked}
+            onClick={(event) => {
+              event.stopPropagation();
+              onExpand();
+            }}
+          >
+            <FontAwesomeIcon icon={faUpRightAndDownLeftFromCenter} />
+          </button>
+        )}
       </div>
       <div
         className="note-list side-column-list"
@@ -118,26 +151,9 @@ export function SideColumn({
   );
 }
 
-/** A column's tab dropdown: the tab's name (bold in the Active column), opening a list of every tab. */
-function ColumnTabPicker({
-  entry,
-  tabEntries,
-  blocked,
-  active,
-  onChoose,
-}: {
-  entry: TabEntry;
-  tabEntries: TabEntry[];
-  blocked: boolean;
-  active: boolean;
-  onChoose: (id: number | undefined) => void;
-}) {
-  /** Where the open list sits, on the window (below the button, lined up with its left edge). */
-  const [position, setPosition] = useState<{ top: number; left: number }>();
-  const rootRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-
-  // Close when clicking elsewhere, pressing Escape or resizing.
+/** Where an open popup list sits on the window, closing it on a click outside `rootRef`, Escape or a resize. */
+function usePopup<T>(rootRef: RefObject<HTMLElement | null>): [T | undefined, (position: T | undefined) => void] {
+  const [position, setPosition] = useState<T>();
   useEffect(() => {
     if (!position) return;
     const close = () => setPosition(undefined);
@@ -155,7 +171,106 @@ function ColumnTabPicker({
       document.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("resize", close);
     };
-  }, [position]);
+  }, [position, rootRef]);
+  return [position, setPosition];
+}
+
+/**
+ * The last column's "…" menu: "Expand this tab" (as the other columns' expand buttons), "Show a third tab"
+ * (with two columns, where a third fits), "Reorder notes"
+ * (edit-order mode for every column, ticked while on) and "Settings". The button is greyed out while a
+ * note is being edited, like the rest of the header, but stays usable to finish ordering.
+ */
+function ColumnMenuButton({ menu, blocked, onExpand }: { menu: ColumnMenu; blocked: boolean; onExpand: () => void }) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [position, setPosition] = usePopup<{ top: number; right: number }>(rootRef);
+  const disabled = blocked && !menu.ordering;
+  /** Closes the menu, then does `action`: not also a click on the header, which would make the column Active. */
+  const choose = (action: () => void) => (event: ReactMouseEvent) => {
+    event.stopPropagation();
+    setPosition(undefined);
+    action();
+  };
+  return (
+    <div className="side-column-menu" ref={rootRef}>
+      <button
+        ref={buttonRef}
+        type="button"
+        className="note-button"
+        aria-haspopup="true"
+        aria-expanded={position !== undefined}
+        aria-label="More options"
+        title={disabled ? BLOCKED_HINT : "More options"}
+        disabled={disabled}
+        onClick={() => {
+          const rect = buttonRef.current?.getBoundingClientRect();
+          setPosition(position || !rect ? undefined : { top: rect.bottom + 4, right: window.innerWidth - rect.right });
+        }}
+      >
+        <FontAwesomeIcon icon={faEllipsis} />
+      </button>
+      {position && (
+        <div className="tag-dropdown-list side-column-more-list" role="menu" aria-label="More options" style={{ top: position.top, right: position.right }}>
+          <button type="button" role="menuitem" className="tag-option" disabled={blocked} title={blocked ? BLOCKED_HINT : undefined} onClick={choose(onExpand)}>
+            <span className="tag-option-tick" />
+            Expand this tab
+          </button>
+          {menu.onShowThird && (
+            <button type="button" role="menuitem" className="tag-option" data-saves-edit onClick={choose(menu.onShowThird)}>
+              <span className="tag-option-tick" />
+              Show a third tab
+            </button>
+          )}
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={menu.ordering}
+            className="tag-option"
+            data-saves-edit
+            disabled={!menu.ordering && menu.orderBlocked !== undefined}
+            title={menu.ordering ? undefined : menu.orderBlocked}
+            onClick={choose(menu.onToggleOrder)}
+          >
+            <span className="tag-option-tick">{menu.ordering && <FontAwesomeIcon icon={faCheck} />}</span>
+            Reorder notes
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="tag-option"
+            data-saves-edit
+            disabled={menu.settingsBlocked !== undefined}
+            title={menu.settingsBlocked}
+            onClick={choose(menu.onSettings)}
+          >
+            <span className="tag-option-tick" />
+            Settings
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A column's tab dropdown: the tab's name (bold in the Active column), opening a list of every tab. */
+function ColumnTabPicker({
+  entry,
+  tabEntries,
+  blocked,
+  active,
+  onChoose,
+}: {
+  entry: TabEntry;
+  tabEntries: TabEntry[];
+  blocked: boolean;
+  active: boolean;
+  onChoose: (id: number | undefined) => void;
+}) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  /** Where the open list sits, on the window (below the button, lined up with its left edge). */
+  const [position, setPosition] = usePopup<{ top: number; left: number }>(rootRef);
 
   return (
     <div className="side-column-picker" ref={rootRef}>

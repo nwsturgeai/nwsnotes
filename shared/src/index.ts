@@ -301,6 +301,8 @@ export interface Tab {
    * stores them: a ticked rule's id, or a crossed one's negative. Missing: none.
    */
   properties?: number[];
+  /** Show in hierarchy: child notes are listed under their parents, indented. Only true is stored; missing: off. */
+  hierarchy?: boolean;
 }
 
 /** Body of PUT /api/notes/order: the shared order of the notes, for every tab. */
@@ -359,14 +361,18 @@ export interface TabRequest {
   sortCategoryId?: number;
   /** Ticked (id) and crossed (negative id) Properties rules; missing or empty means none. */
   properties?: number[];
+  /** Show in hierarchy (child notes listed under their parents); missing or false means off. */
+  hierarchy?: boolean;
 }
 
 /** Where a tab shows on the notes page: along the top, or down the left-hand side. */
 export type TabPlacement = "top" | "left";
 
-/** Body of PUT /api/tabs/all: where the built-in "All" tab shows. */
+/** Body of PUT /api/tabs/all: the built-in "All" tab's settings. */
 export interface AllTabRequest {
   placement: TabPlacement;
+  /** Show in hierarchy (child notes listed under their parents); missing means off. */
+  hierarchy?: boolean;
 }
 
 /** Response of GET /api/notes. */
@@ -376,6 +382,8 @@ export interface NotesData {
   tabs: Tab[];
   /** Where the built-in "All" tab shows. */
   allTabPlacement: TabPlacement;
+  /** Whether the built-in "All" tab shows child notes under their parents (Show in hierarchy). */
+  allTabHierarchy: boolean;
   /** The shared order of the notes, used by every tab ("All" included); notes not in it follow, oldest first. */
   noteOrder: number[];
 }
@@ -1248,6 +1256,9 @@ export function validateTab(
     }
     sortCategoryId = sortCategory.id;
   }
+  if (input.hierarchy !== undefined && input.hierarchy !== null && typeof input.hierarchy !== "boolean") {
+    return { ok: false, error: '"hierarchy" must be true or false.' };
+  }
   // Top is the usual place, so only "left" is stored.
   return {
     ok: true,
@@ -1258,6 +1269,7 @@ export function validateTab(
       ...(spokenName !== "" && { spokenName }),
       ...(sortCategoryId !== undefined && { sortCategoryId }),
       ...(properties.length > 0 && { properties }),
+      ...(input.hierarchy === true && { hierarchy: true }),
     },
   };
 }

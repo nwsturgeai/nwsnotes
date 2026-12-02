@@ -12,6 +12,8 @@
 
 I created this to help me manage my day-to-day work, I also use it for any notes I want in my life in general.  I'm finding it very useful, I offer it to you too for if you might find it valuable.  If you're not interested, I won't be offended :-).
 
+To get going now, go to the [sign-up page](/signup). Once I have verified your account then you can start adding notes, the [getting started guide](getting-started.md) describes basic features.  If you're not sure if this app is for you?  In that case, read on. 
+
 ## Why a new app?
 
 I make lots of notes - scribbling a few words to remind myself of something I want to do later but not right now.
