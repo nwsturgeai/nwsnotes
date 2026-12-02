@@ -340,8 +340,11 @@ export function App() {
   const selectedColumnTab: ColumnTab = selectedTab?.id ?? null;
   const rememberedColumns = columnTabs(sideSetting.tabs, allColumnTabs, sideCount);
   const rememberedActive = Math.max(0, Math.min(sideSetting.active, rememberedColumns.length - 1));
+  /** The remembered tabs beyond `columns`, for columns shown later (each once, and none `columns` show). */
+  const laterTabs = (columns: ColumnTab[]) => [...new Set(sideSetting.tabs.slice(columns.length))].filter((tab) => !columns.includes(tab));
   let shownColumns = rememberedColumns;
-  let activeColumn = rememberedColumns.indexOf(selectedColumnTab);
+  // The remembered Active column, while it shows the selected tab (the same tab can be in several columns).
+  let activeColumn = rememberedColumns[rememberedActive] === selectedColumnTab ? rememberedActive : rememberedColumns.indexOf(selectedColumnTab);
   if (activeColumn < 0) {
     activeColumn = rememberedActive;
     // A tab selected by other means (Back, a deleted tab) goes into the Active column.
@@ -350,8 +353,9 @@ export function App() {
   /** Remembers `columns` (and the Active one): the columns beyond those shown keep their remembered tabs. */
   const rememberColumns = useCallback(
     (on: boolean, columns: ColumnTab[], active: number) => {
-      setSideSetting({ on, tabs: [...columns, ...sideSetting.tabs.filter((tab) => !columns.includes(tab))], active });
+      setSideSetting({ on, tabs: [...columns, ...laterTabs(columns)], active });
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [setSideSetting, sideSetting.tabs],
   );
   useEffect(() => {
@@ -367,7 +371,7 @@ export function App() {
         }
       }
     }
-    const remembered = [...shownColumns, ...sideSetting.tabs.filter((tab) => !shownColumns.includes(tab))];
+    const remembered = [...shownColumns, ...laterTabs(shownColumns)];
     if (remembered.join() !== sideSetting.tabs.join() || activeColumn !== sideSetting.active) rememberColumns(true, shownColumns, activeColumn);
   });
   /** The tabs as the column dropdowns list them ("All" first), with their counts and sharing icons. */
@@ -603,7 +607,11 @@ export function App() {
                       columns: shownColumns.map((id) => ({ tab: tabs.find((tab) => tab.id === id), entry: tabEntries.find((entry) => (entry.id ?? null) === id)! })),
                       active: activeColumn,
                       tabEntries,
-                      onActivate: (index) => selectTab(shownColumns[index] ?? undefined, true),
+                      onActivate: (index) => {
+                        // With the same tab in two columns, the tab alone doesn't say which is Active: the column is remembered.
+                        if (index !== activeColumn) rememberColumns(true, shownColumns, index);
+                        selectTab(shownColumns[index] ?? undefined, true);
+                      },
                       onChoose: (index, id) => {
                         rememberColumns(true, chooseColumnTab(shownColumns, index, id ?? null), index);
                         selectTab(id, true);

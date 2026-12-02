@@ -182,15 +182,61 @@ test("clicking a column's header makes it Active, and new notes go to its tab", 
   await expectColumn(page, 1, "Work", WORK);
 });
 
-test("a column's dropdown changes its tab, and a tab shown in another column swaps with it", async ({ page }) => {
+test("a column's dropdown changes its tab, and a tab shown in another column is shown in both", async ({ page }) => {
   await turnOn(page);
   await chooseColumnTab(page, 1, "On hold");
   await expectColumn(page, 1, "On hold", ON_HOLD);
   await chooseColumnTab(page, 0, "On hold");
-  // "On hold" was in column 2, so the two swap; the column it was chosen in becomes Active.
+  // "On hold" stays in column 2 too (no swap); the column it was chosen in becomes Active.
   await expectColumn(page, 0, "On hold", ON_HOLD);
-  await expectColumn(page, 1, "All", ALL);
+  await expectColumn(page, 1, "On hold", ON_HOLD);
   await isActive(page, 0);
+  await expect(column(page, 1)).not.toHaveClass(/\bactive\b/);
+});
+
+test("with the same tab in two columns, either can be made Active, and both are remembered", async ({ page }) => {
+  await turnOn(page);
+  await chooseColumnTab(page, 1, "All");
+  await expectColumn(page, 0, "All", ALL);
+  await expectColumn(page, 1, "All", ALL);
+  await isActive(page, 1);
+  const address = page.url();
+
+  // Clicking the other copy's header makes it Active: the selected tab (and the address) doesn't change.
+  await column(page, 0).locator(".side-column-header").click();
+  await isActive(page, 0);
+  await expect(column(page, 1)).not.toHaveClass(/\bactive\b/);
+  expect(page.url()).toBe(address);
+  await column(page, 1).locator(".side-column-header").click();
+  await isActive(page, 1);
+
+  await page.reload();
+  await expectColumn(page, 0, "All", ALL);
+  await expectColumn(page, 1, "All", ALL);
+  await isActive(page, 1);
+});
+
+test("a note added doesn't move the other columns, so a second copy of a tab can stay on older notes", async ({ page }) => {
+  // Short enough for the columns to scroll.
+  await page.setViewportSize({ width: 1280, height: 360 });
+  await turnOn(page);
+  await chooseColumnTab(page, 1, "All");
+  await isActive(page, 1);
+  const list = (index: number) => column(page, index).locator(".side-column-list");
+  const scrollTop = (index: number) => list(index).evaluate((element) => element.scrollTop);
+  const atBottom = (index: number) => list(index).evaluate((element) => element.scrollTop + element.clientHeight >= element.scrollHeight - 1);
+  await expect.poll(() => list(0).evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+  await list(0).evaluate((element) => {
+    element.scrollTop = 0;
+  });
+
+  await page.getByRole("textbox", { name: "New note" }).fill("Paint the fence");
+  await page.keyboard.press("Enter");
+  await expectColumn(page, 1, "All", [...ALL, "Paint the fence"]);
+  await expectColumn(page, 0, "All", [...ALL, "Paint the fence"]);
+  // The Active column jumps to its bottom, to the new note; the other stays at the top.
+  await expect.poll(() => atBottom(1)).toBe(true);
+  expect(await scrollTop(0)).toBe(0);
 });
 
 test("the columns and the Active column are remembered on this device", async ({ page }) => {
@@ -407,4 +453,21 @@ test("Escape, or letting go on a column header, cancels the drag", async ({ page
   await page.mouse.up();
   await expectColumn(page, 1, "Work", WORK);
   await expectColumn(page, 2, "Home", HOME);
+});
+
+test("a note dragged between two columns showing the same tab only changes its place", async ({ page }) => {
+  await turnOnOrdering(page);
+  await chooseColumnTab(page, 1, "Home");
+  await expectColumn(page, 1, "Home", HOME);
+  const tabMoves: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/tab-move")) tabMoves.push(request.url());
+  });
+  const order = page.waitForResponse((response) => response.url().endsWith("/api/notes/order") && response.ok());
+  await dragBelow(page, columnNote(page, 2, "Garden ideas"), columnNote(page, 1, "Buy milk"));
+  await order;
+  const moved = ["Buy milk", "Garden ideas", "", "Holiday plans", "Book flights"];
+  await expectColumn(page, 1, "Home", moved);
+  await expectColumn(page, 2, "Home", moved);
+  expect(tabMoves).toEqual([]);
 });
