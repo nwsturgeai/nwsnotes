@@ -8,9 +8,11 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type RefObject,
+  type SyntheticEvent,
 } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
+  faBullseye,
   faCheck,
   faChevronLeft,
   faChevronRight,
@@ -70,8 +72,17 @@ interface Props {
   /** User categories (no Lifetime dropdown). */
   categories: Category[];
   stylusMode: boolean;
-  /** Height of the add-note area below, which the editor leaves uncovered. */
+  /** Height of the add-note area below, which the editor leaves uncovered (one-tab mode). */
   bottom: number;
+  /** Side by side: the editor fills its column (covering its header) instead of the whole screen above the add area. */
+  inColumn?: boolean;
+  /**
+   * Side by side: the button in the bottom row that makes this note the parent of new regular notes
+   * (`selected`), or not. `hint` is why it can't be pressed just now (a new note before its title is accepted).
+   */
+  parentButton?: { selected: boolean; hint?: string; onToggle: () => void };
+  /** Side by side: a click or focus anywhere in the editor (its column becomes Active, and it the parent). */
+  onInteract?: (event: SyntheticEvent) => void;
   /** A version of the note was saved (`created` the first time). */
   onSaved: (note: Note, created: boolean) => void;
   /** The editor closes; `deleted` when Cancel deleted the new note. */
@@ -163,6 +174,9 @@ export function LongFormEditor({
   categories,
   stylusMode,
   bottom,
+  inColumn,
+  parentButton,
+  onInteract,
   onSaved,
   onFinish,
   offline,
@@ -825,12 +839,14 @@ export function LongFormEditor({
 
   return (
     <div
-      className="long-form-editor"
-      style={{ bottom }}
+      className={inColumn ? "long-form-editor in-column" : "long-form-editor"}
+      style={inColumn ? undefined : { bottom }}
       role="dialog"
       aria-label="Long-form note"
       // Capture, so it's handled before the title box's own Enter (accept title).
       onKeyDownCapture={onEditorKeyDown}
+      onPointerDownCapture={onInteract}
+      onFocusCapture={onInteract}
     >
       <div className="lf-title-row">
         <input
@@ -1206,6 +1222,22 @@ export function LongFormEditor({
           </button>
         )}
         <div className="lf-finish-end">
+        {/* Side by side: whether new regular notes go inside this note. */}
+        {parentButton && (
+          <button
+            type="button"
+            className={parentButton.selected ? "icon-button lf-parent-button selected" : "icon-button lf-parent-button"}
+            aria-label="New notes go inside this note"
+            aria-pressed={parentButton.selected}
+            title={parentButton.hint ?? (parentButton.selected ? "New notes go inside this note: tap to stop" : "Put new notes inside this note")}
+            disabled={busy || parentButton.hint !== undefined}
+            onClick={(event) => {
+              if (!ignoredTap(stylusMode, event)) parentButton.onToggle();
+            }}
+          >
+            {parentButton.selected ? <BullseyeArrowIcon /> : <FontAwesomeIcon icon={faBullseye} />}
+          </button>
+        )}
         {isNew && (
           <button
             type="button"
@@ -1366,6 +1398,23 @@ function useCloseOnOutside(open: boolean, ref: RefObject<HTMLElement | null>, cl
       window.removeEventListener("resize", onClose);
     };
   }, [open, ref]);
+}
+
+/**
+ * Font Awesome Pro's fa-bullseye-arrow (the free icons don't have it): the free bullseye with an arrow
+ * stuck in its middle, flying off to the top right. Sized like a Font Awesome icon. The arrow has a halo
+ * in the button's colour, so it shows against the rings.
+ */
+function BullseyeArrowIcon() {
+  return (
+    <svg className="svg-inline--fa" viewBox="0 0 512 512" aria-hidden focusable="false">
+      <path fill="currentColor" d={faBullseye.icon[4] as string} />
+      <g strokeLinecap="round" strokeLinejoin="round" fill="none">
+        <path className="lf-arrow-halo" d="M256 256L452 60M452 60H370M452 60V142" strokeWidth={92} />
+        <path stroke="currentColor" d="M256 256L452 60M452 60H370M452 60V142" strokeWidth={40} />
+      </g>
+    </svg>
+  );
 }
 
 /**
