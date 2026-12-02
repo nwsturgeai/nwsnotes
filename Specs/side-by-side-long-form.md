@@ -65,6 +65,9 @@ note open at the same time (two, or three with a third column).
   parent, when there is one, is always in the Active column, and adding at the top and the jump to a new
   note (which follow the Active column) always go with it. With none selected, the add area is back to
   normal (see "The add area's tags").
+- **Columns, not tabs:** the same tab can now be shown in several columns (see [tabs.md](tabs.md)), and
+  which column is Active is by position. Everything here about the Active column means that column, so
+  clicking the header of another column showing the same tab also makes it Active and unselects the parent.
 - **Clicking or typing in an editor whose column isn't Active** makes that column Active and selects that
   editor as the parent (the old one being unselected). Clicking a column's notes or header selects none.
 
@@ -199,17 +202,13 @@ Found when reviewing the whole draft:
    turned off) doesn't change the Active column. Does it select it again, or only its parent button does?
 2. **The Active column changing other than by a click** (Back or Forward to another tab, or the selected
    tab deleted so "All" is selected): is the parent unselected then too?
-3. **A tab dropdown swapping with a column that has an editor:** choosing, in column B's dropdown, the tab
-   shown in column A swaps their tabs. If A has an editor open, its tab would change underneath it (and A's
-   own header, with its dropdown, is covered). Allow the swap (the editor stays, A shows B's old tab), or
-   grey out tabs whose column has an editor open?
-4. **Palm and finger touches in stylus mode:** writing in one column, a palm resting on a neighbouring
+3. **Palm and finger touches in stylus mode:** writing in one column, a palm resting on a neighbouring
    column could tap its notes or editor, making it Active and so unselecting (or changing) the parent, or
    opening a note. Should finger touches outside the column being written in be ignored for that (like the
    finger taps the add area already ignores in stylus mode)?
-5. **The "Long Form" pill of the selected parent:** in one-tab mode the pill turns red on the long-form note
+4. **The "Long Form" pill of the selected parent:** in one-tab mode the pill turns red on the long-form note
    new notes go inside. Side by side, should the selected parent's copies in the other columns show it red?
-6. **Reloading, or Android closing the app in the background:** with no `note=` in the address, open
+5. **Reloading, or Android closing the app in the background:** with no `note=` in the address, open
    editors don't come back after a reload. Their changes are saved (the editor saves when the app is
    hidden), but the editors are closed. Is that acceptable?
 
