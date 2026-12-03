@@ -1,5 +1,4 @@
 import {
-  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -54,12 +53,9 @@ import {
   noteMatchesFilters,
   noteMatchesProperties,
   noteMatchesTab,
-  parentNoteIds,
   PROPERTIES_CATEGORY,
   PROPERTIES_CATEGORY_ID,
-  validProperties,
   orderNotes,
-  sortByCategory,
   sortGroupOf,
   tagsForTabMove,
   validateTitle,
@@ -85,12 +81,9 @@ import { flashIgnoredTap } from "./ignoredTap";
 import { useCollapsedCategories, useExtraFilters } from "./extraFilters";
 import {
   childNotes,
-  collapseTree,
   LONG_FORM_COLLAPSED_ID,
   LONG_FORM_FILTER_ID,
   longFormCategory,
-  hierarchyTree,
-  longFormTree,
   possibleParents,
   shortTitle,
   toggleLongFormTick,
@@ -115,17 +108,17 @@ import {
   constraintsFor,
   missingRequiredCategory,
   selectedTagIds,
-  selectionToFilters,
   TagPickers,
   MixedTagPicker,
   hasNoTagIn,
-  noneCategories,
   type BulkTagChanges,
   type TagSelection,
 } from "./TagPickers";
 import { TagPills } from "./TagPills";
 import { useListColumns } from "./useListColumns";
 import { AreaDivider, useAreaHeight } from "./AreaDivider";
+import { useOrientationLock, usePalmGuard, useScreenTurned } from "./screenGuards";
+import { useNoteListing } from "./useNoteListing";
 import { HandwrittenTitle, IconButton } from "./NoteParts";
 import {
   aloneTagIds,
@@ -136,7 +129,6 @@ import {
   selectionFor,
   sharedNoteProblem,
   tagsOwner,
-  treeDepths,
 } from "./notesPageHelpers";
 
 interface Props {
@@ -643,23 +635,7 @@ export function NotesPage({
 
   // The screen turning (as `screen.orientation` says, not just the window's size) is told apart from a window
   // made narrower: a turned screen holds a column that no longer fits, a narrower window finishes it.
-  const orientationType = useRef(screen.orientation?.type);
-  /** When the screen was last turned: a column going just after that is held, not finished. */
-  const turnedAt = useRef(-Infinity);
-  const justTurned = () => performance.now() - turnedAt.current < 2000;
-  useEffect(() => {
-    const check = () => {
-      const type = screen.orientation?.type;
-      if (type !== orientationType.current) turnedAt.current = performance.now();
-      orientationType.current = type;
-    };
-    window.addEventListener("resize", check);
-    screen.orientation?.addEventListener?.("change", check);
-    return () => {
-      window.removeEventListener("resize", check);
-      screen.orientation?.removeEventListener?.("change", check);
-    };
-  }, []);
+  const justTurned = useScreenTurned();
 
   // Columns that go: their editors are finished (as Finish does); one that can't be (a refused save), or on a
   // tablet that was turned, is held: hidden but kept as it is, with a notice, until it can be shown or finished.
@@ -695,21 +671,8 @@ export function NotesPage({
     if (closed.every(Boolean)) action();
   }
 
-  // While any editor is open (either mode) the screen is locked to the orientation it was in when the first
-  // one opened, so turning the tablet changes nothing. Only where the browser allows it (an installed app, or fullscreen).
-  const anyEditor = editors.length > 0;
-  useEffect(() => {
-    const orientation = screen.orientation as (ScreenOrientation & { lock?: (type: string) => Promise<void> }) | undefined;
-    if (!anyEditor || !orientation?.lock) return;
-    orientation.lock(orientation.type).catch(() => undefined);
-    return () => {
-      try {
-        orientation.unlock();
-      } catch {
-        // Not locked (or not allowed): nothing to undo.
-      }
-    };
-  }, [anyEditor]);
+  // While any editor is open (either mode) the screen is locked to the orientation it was in when the first one opened.
+  useOrientationLock(editors.length > 0);
 
   // A one-tab editor still open when the columns come back (the window widened, and it couldn't be finished) is finished.
   useEffect(() => {
@@ -717,31 +680,8 @@ export function NotesPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sideBySideOn]);
 
-  // In stylus mode, while any editor is open side by side, finger and palm touches outside the Active column
-  // are ignored (they don't make another column Active, open a note or press anything there); a stylus or mouse
-  // works everywhere. Ignored taps on buttons flash red, as elsewhere in stylus mode.
-  const palmGuard = stylusMode && sideBySideOn && editors.some((editor) => editor.side);
-  const activeColumnNow = useRef(sideBySide?.active);
-  activeColumnNow.current = sideBySide?.active;
-  useEffect(() => {
-    if (!palmGuard) return;
-    const ignore = (event: Event) => {
-      const target = event.target instanceof Element ? event.target : undefined;
-      // A question being asked (a dialog) is answered with a finger as usual.
-      if ((event as PointerEvent).pointerType !== "touch" || !target || target.closest("dialog")) return;
-      const column = target.closest("[data-column]");
-      if (!column || Number((column as HTMLElement).dataset.column) === activeColumnNow.current) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.type === "click") flashIgnoredTap(target);
-    };
-    document.addEventListener("pointerdown", ignore, true);
-    document.addEventListener("click", ignore, true);
-    return () => {
-      document.removeEventListener("pointerdown", ignore, true);
-      document.removeEventListener("click", ignore, true);
-    };
-  }, [palmGuard]);
+  // In stylus mode, while any editor is open side by side, finger and palm touches outside the Active column are ignored.
+  usePalmGuard(stylusMode && sideBySideOn && editors.some((editor) => editor.side), sideBySide?.active);
 
   /**
    * Back, Forward, a reload or a link changed which long-form note the address says is open: the editor
@@ -817,27 +757,6 @@ export function NotesPage({
     }
   }
 
-  // The tab's own filters, plus the additional filters chosen in the row above the list (for the
-  // categories the tab doesn't filter on).
-  const tabFilters = useMemo(() => selectedTab?.categories ?? [], [selectedTab]);
-  /**
-   * Tags the tab itself filters on alone in their category: their pills are left off the notes, since
-   * every note on the tab has them. When the filter allows several tags, the pill says which one a note
-   * has, so it shows. Other tags of the category (in a multi-select one) still show, as do the additional
-   * filters' tags.
-   */
-  const filteredAloneTagIds = useMemo(() => aloneTagIds(tabFilters), [tabFilters]);
-  const extraCategories = useMemo(
-    () => categories.filter((category) => !tabFilters.some((filter) => filter.categoryId === category.id)),
-    [categories, tabFilters],
-  );
-  const allFilters = useMemo(
-    () => [...tabFilters, ...selectionToFilters(extraCategories, extraSelection)],
-    [tabFilters, extraCategories, extraSelection],
-  );
-  /** The filter row's dropdowns with "(None)" ticked: listed notes have none of their tags. */
-  const noneFilters = useMemo(() => noneCategories(extraCategories, extraSelection), [extraCategories, extraSelection]);
-
   // Hidden notes aren't changed, just not listed. Bin notes are hidden unless a filter ticks Bin.
   // Every tab ("All" included) lists the notes in the shared order, then any unordered ones in creation order.
   /** Search: on while the box is shown; its text narrows the list further. Kept across tabs, not remembered. */
@@ -859,33 +778,43 @@ export function NotesPage({
     return () => window.clearInterval(timer);
   }, []);
 
-  /** The filter row's ticked "Properties" rules (kept with the row's tag choices, under a made-up category id). */
-  const properties = useMemo(() => validProperties(extraSelection[PROPERTIES_CATEGORY_ID]), [extraSelection]);
-  /** What the Properties rules are checked against: the time, and which notes have child notes. */
-  const propertyContext = useMemo(() => ({ now, parentIds: parentNoteIds(notes) }), [now, notes]);
-  /** The tab's own Properties rules (its definition's, not the filter row's): notes must match both. */
-  const tabProperties = useMemo(() => validProperties(selectedTab?.properties), [selectedTab]);
-  const inTabProperties = useCallback(
-    (note: Note) => noteMatchesProperties(note, tabProperties, propertyContext),
-    [tabProperties, propertyContext],
-  );
-
-  /**
-   * The "Long-form" dropdown's options: the long-form notes this tab shows when the filter row is clear,
-   * as a tree (each one's long-form child notes indented under it). With none, there's no dropdown.
-   */
-  const longFormOptions = useMemo(
-    () => longFormTree(notes.filter((note) => isLongForm(note) && noteMatchesFilters(note, tabFilters) && inTabProperties(note)), noteOrder),
-    [notes, tabFilters, inTabProperties, noteOrder],
-  );
-  /** The ticked long-form notes (kept with the row's tag choices, under a made-up category id), if they're still options. */
-  const longFormTicks = useMemo(() => {
-    const options = new Set(longFormOptions.map(({ note }) => note.id));
-    return (extraSelection[LONG_FORM_FILTER_ID] ?? []).filter((id) => options.has(id));
-  }, [extraSelection, longFormOptions]);
-  /** While some are ticked, only the notes in their trees are listed: them, and every note under them. */
-  const longFormShown = useMemo(() => (longFormTicks.length > 0 ? treeNoteIds(notes, longFormTicks) : undefined), [notes, longFormTicks]);
-  const inLongFormTree = useCallback((note: Note) => longFormShown === undefined || longFormShown.has(note.id), [longFormShown]);
+  const {
+    tabFilters,
+    filteredAloneTagIds,
+    extraCategories,
+    allFilters,
+    noneFilters,
+    properties,
+    propertyContext,
+    tabProperties,
+    longFormOptions,
+    longFormTicks,
+    longFormShown,
+    hierarchyOn,
+    collapsedIds,
+    sortCategoryOf,
+    sortCategory,
+    treeParents,
+    hidingChildren,
+    insideCollapsed,
+    visibleNotes,
+    visibleDepths,
+    columnNotes,
+    columnDepths,
+    rowFiltering,
+    filterCounts,
+  } = useNoteListing({
+    notes,
+    categories,
+    selectedTab,
+    extraSelection,
+    noteOrder,
+    ordering,
+    allTabHierarchy,
+    sideBySide,
+    searchWords,
+    now,
+  });
   /** Ticks or unticks a long-form note in the filter (ticking it ticks the notes under it too). */
   function tickLongForm(noteId: number, tick: boolean) {
     setExtraSelection({ ...extraSelection, [LONG_FORM_FILTER_ID]: toggleLongFormTick(notes, longFormTicks, noteId, tick) });
@@ -894,22 +823,6 @@ export function NotesPage({
   function tickOnlyLongForm(noteId: number) {
     setExtraSelection({ ...extraSelection, [LONG_FORM_FILTER_ID]: [noteId] });
   }
-
-  /**
-   * Show in hierarchy, each tab's own setting ("All" too, set on its settings page): child notes are listed
-   * under their parents, indented. Not in edit-order mode, where the list is flat so any note can be dragged anywhere.
-   */
-  const showHierarchy = useCallback((tab: Tab | undefined) => (tab ? tab.hierarchy === true : allTabHierarchy), [allTabHierarchy]);
-  const hierarchyOn = showHierarchy(selectedTab) && !ordering;
-  /**
-   * With Show in hierarchy (and the filter row, so not side by side): the notes whose caret hides the notes
-   * under them (kept with the row's choices, under a made-up id), if they're still Long-form options.
-   */
-  const collapsedIds = useMemo(() => {
-    if (!hierarchyOn) return new Set<number>();
-    const options = new Set(longFormOptions.map(({ note }) => note.id));
-    return new Set((extraSelection[LONG_FORM_COLLAPSED_ID] ?? []).filter((id) => options.has(id)));
-  }, [hierarchyOn, extraSelection, longFormOptions]);
   /** Hides the notes under this one in the list (a caret, or the Long-form filter's grey tick), or shows them again. */
   function toggleCollapsed(noteId: number) {
     // The note stays where it is in the window while the notes under it come and go (see the list's scrolling below).
@@ -920,140 +833,6 @@ export function NotesPage({
     if (!next.delete(noteId)) next.add(noteId);
     setExtraSelection({ ...extraSelection, [LONG_FORM_COLLAPSED_ID]: [...next] });
   }
-  /** The category a tab is sorted by, if it's sorted (and the category still exists). */
-  const sortCategoryOf = useCallback(
-    (tab: Tab | undefined) => (tab?.sortCategoryId === undefined ? undefined : categories.find((category) => category.id === tab.sortCategoryId)),
-    [categories],
-  );
-  const sortCategory = sortCategoryOf(selectedTab);
-  const { tree: visibleTree, parents: treeParents } = useMemo(() => {
-    const matching = notes.filter(
-      (note) =>
-        noteMatchesFilters(note, allFilters) &&
-        hasNoTagIn(note, noneFilters) &&
-        inTabProperties(note) &&
-        noteMatchesProperties(note, properties, propertyContext) &&
-        inLongFormTree(note) &&
-        matchesSearch(note, searchWords),
-    );
-    // A collapsed note's caret hides the notes under it, all the way down.
-    return collapseTree(hierarchyTree(sortByCategory(orderNotes(matching, noteOrder), sortCategory), notes, hierarchyOn), collapsedIds);
-  }, [notes, allFilters, noneFilters, inTabProperties, properties, inLongFormTree, propertyContext, searchWords, noteOrder, hierarchyOn, sortCategory, collapsedIds]);
-  /** Collapsed notes that have notes under them in the list: their caret points right, and the Long-form filter shows them with a grey tick. */
-  const hidingChildren = useMemo(() => new Set([...collapsedIds].filter((id) => treeParents.has(id))), [collapsedIds, treeParents]);
-  /** Whether a note is hidden by a collapsed note above it (its parent, or that note's parent, and so on). */
-  function insideCollapsed(note: Note): boolean {
-    const seen = new Set<number>([note.id]);
-    let parentId = note.parentId;
-    while (parentId !== undefined && !seen.has(parentId)) {
-      if (collapsedIds.has(parentId)) return true;
-      seen.add(parentId);
-      parentId = notes.find((other) => other.id === parentId)?.parentId;
-    }
-    return false;
-  }
-  const visibleNotes = useMemo(() => visibleTree.map(({ note }) => note), [visibleTree]);
-  const visibleDepths = useMemo(() => treeDepths(visibleTree), [visibleTree]);
-
-  /** Side by side: each column's notes, by its tab's own filters (the Active column's are the list's own). */
-  // The columns are a fresh object each render: what matters is which tabs they show, and those tabs' filters.
-  const columnFiltersKey = JSON.stringify(
-    sideBySide?.columns.map((column) => [
-      column.tab?.id ?? null,
-      column.tab?.categories ?? [],
-      column.tab?.properties ?? [],
-      column.tab?.sortCategoryId ?? null,
-      column.tab?.hierarchy ?? null,
-    ]),
-  );
-  const columnTrees = useMemo(
-    () =>
-      sideBySide?.columns.map((column, index) =>
-        index === sideBySide.active
-          ? visibleTree
-          : hierarchyTree(
-              sortByCategory(
-                orderNotes(
-                  notes.filter((note) => noteMatchesTab(note, column.tab, propertyContext)),
-                  noteOrder,
-                ),
-                sortCategoryOf(column.tab),
-              ),
-              notes,
-              showHierarchy(column.tab) && !ordering,
-            ),
-      ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [columnFiltersKey, sideBySide?.active, visibleTree, notes, noteOrder, showHierarchy, ordering, sortCategoryOf, propertyContext],
-  );
-  const columnNotes = useMemo(() => columnTrees?.map((tree) => tree.map(({ note }) => note)), [columnTrees]);
-  const columnDepths = useMemo(() => columnTrees?.map(treeDepths), [columnTrees]);
-
-  /** The filter row's ticked tags, as filters (the reset button only shows while there are some). */
-  const extraFilters = useMemo(() => selectionToFilters(extraCategories, extraSelection), [extraCategories, extraSelection]);
-
-  /** Whether the row narrows the list at all: a tag, "(None)", property or long-form note ticked (the reset button shows, and the row is yellow). */
-  const rowFiltering =
-    extraFilters.length > 0 || noneFilters.length > 0 || properties.length > 0 || longFormTicks.length > 0 || hidingChildren.size > 0;
-
-  /**
-   * The filter row's note counts: for each tag, the notes listed if it were the only tag ticked in its
-   * dropdown, with every other filter (the tab, the other dropdowns, Properties, the search) as it is.
-   * "(None)" counts the notes listed if it were ticked instead. Properties' counts work the same way,
-   * with its own ticks left out.
-   */
-  const filterCounts = useMemo(() => {
-    const searchedAnywhere = notes.filter((note) => matchesSearch(note, searchWords) && inTabProperties(note));
-    const searched = searchedAnywhere.filter(inLongFormTree);
-    const withProperties = searched.filter((note) => noteMatchesProperties(note, properties, propertyContext));
-    const byTag = new Map<number, number>();
-    const byNone = new Map<number, number>();
-    for (const category of extraCategories) {
-      const others = [...tabFilters, ...extraFilters.filter((filter) => filter.categoryId !== category.id)];
-      const otherNones = noneFilters.filter((none) => none.id !== category.id);
-      const rest = withProperties.filter((note) => hasNoTagIn(note, otherNones));
-      for (const tag of category.tags) {
-        // The tag's filter goes with the others, not after them: ticking Bin is what lets Bin notes through.
-        const filters = [...others, { categoryId: category.id, tagIds: [tag.id] }];
-        byTag.set(tag.id, rest.filter((note) => noteMatchesFilters(note, filters)).length);
-      }
-      if (!category.system) {
-        byNone.set(category.id, rest.filter((note) => noteMatchesFilters(note, others) && hasNoTagIn(note, [category])).length);
-      }
-    }
-    // Properties' rules aren't tags, so they have their own map (their ids would clash with tag ids).
-    const byProperty = new Map<number, number>();
-    const tagged = searched.filter((note) => noteMatchesFilters(note, allFilters) && hasNoTagIn(note, noneFilters));
-    // A crossed rule's count (under its negative id) is of the notes it doesn't match.
-    for (const rule of PROPERTIES_CATEGORY.tags) {
-      byProperty.set(rule.id, tagged.filter((note) => noteMatchesProperties(note, [rule.id], propertyContext)).length);
-      byProperty.set(-rule.id, tagged.filter((note) => noteMatchesProperties(note, [-rule.id], propertyContext)).length);
-    }
-    // The Long-form dropdown's: the notes listed if that long-form note were the only one ticked.
-    const byLongForm = new Map<number, number>();
-    const others = searchedAnywhere.filter(
-      (note) => noteMatchesFilters(note, allFilters) && hasNoTagIn(note, noneFilters) && noteMatchesProperties(note, properties, propertyContext),
-    );
-    for (const { note } of longFormOptions) {
-      const tree = treeNoteIds(notes, [note.id]);
-      byLongForm.set(note.id, others.filter((other) => tree.has(other.id)).length);
-    }
-    return { byTag, byNone, byProperty, byLongForm, total: visibleNotes.length };
-  }, [
-    notes,
-    searchWords,
-    inTabProperties,
-    inLongFormTree,
-    properties,
-    propertyContext,
-    extraCategories,
-    tabFilters,
-    extraFilters,
-    noneFilters,
-    allFilters,
-    longFormOptions,
-    visibleNotes.length,
-  ]);
 
   /** The extra pills after a note's tags: "Long Form", its parent's title, and a long-form note's child count. */
   function specialPills(note: Note, tabFilters: Tab["categories"], tabProperties: number[]): ExtraPill[] {
