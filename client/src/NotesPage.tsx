@@ -40,12 +40,10 @@ import {
   faRotateLeft,
   faTrashCan,
   faX,
-  type IconDefinition,
 } from "@fortawesome/free-solid-svg-icons";
 import { faFinishOrdering } from "./icons";
 import {
   allows,
-  isLifetimeTag,
   isLongForm,
   lifetimeOf,
   LIFETIME_ACTIVE,
@@ -63,7 +61,6 @@ import {
   orderNotes,
   sortByCategory,
   sortGroupOf,
-  tagLabel,
   tagsForTabMove,
   validateTitle,
   validateTitleImage,
@@ -98,7 +95,6 @@ import {
   shortTitle,
   toggleLongFormTick,
   treeNoteIds,
-  type TreeEntry,
 } from "./parents";
 import { ParentDialog, ParentPill } from "./ParentDialog";
 import type { ExtraPill } from "./TagPills";
@@ -110,26 +106,10 @@ import { useNoteDrag } from "./noteDrag";
 import { SideColumn } from "./SideBySide";
 import { columnRows, useColumnDrag } from "./columnDrag";
 import { extendUndo, offerUndo } from "./undo";
-import {
-  columnCount,
-  EXPANDED_AREA_HEIGHT,
-  SHORT_AREA_HEIGHT,
-  TALL_AREA_HEIGHT,
-  useCustomAreaHeight,
-  useFilterRowCollapsed,
-  useFullTagList,
-  useLeftTabsHidden,
-  type ColumnsChoice,
-} from "./stylusMode";
+import { useFilterRowCollapsed, useLeftTabsHidden, type ColumnsChoice } from "./stylusMode";
 
 const LONG_FORM_TITLE_FIRST = "Set the long-form note's title first";
-/** The add/edit area can't be dragged shorter than this (px). */
-const MIN_AREA_HEIGHT = 60;
-/** Room (px) always left above the add/edit area for the list when it's dragged taller. */
-const MIN_LIST_ROOM = 120;
-/** Dragged to within this many px of a standard height, the area snaps to it. */
-const AREA_SNAP = 8;
-import { INK_SCALE, StylusPad, type StylusPadHandle } from "./StylusPad";
+import { StylusPad, type StylusPadHandle } from "./StylusPad";
 import {
   BulkTagPicker,
   constraintsFor,
@@ -144,6 +124,20 @@ import {
   type TagSelection,
 } from "./TagPickers";
 import { TagPills } from "./TagPills";
+import { useListColumns } from "./useListColumns";
+import { AreaDivider, useAreaHeight } from "./AreaDivider";
+import { HandwrittenTitle, IconButton } from "./NoteParts";
+import {
+  aloneTagIds,
+  dueClass,
+  HIERARCHY_INDENT,
+  matchesSearch,
+  noteOwner,
+  selectionFor,
+  sharedNoteProblem,
+  tagsOwner,
+  treeDepths,
+} from "./notesPageHelpers";
 
 interface Props {
   notes: Note[];
@@ -210,19 +204,6 @@ interface Props {
 
 const OFFLINE_HINT = "Not available offline";
 
-/** The tags a tab filters on alone in their category (left off its notes' pills, as every note there has them). */
-function aloneTagIds(filters: Tab["categories"]): number[] {
-  return filters.filter((filter) => filter.tagIds.length === 1).map((filter) => filter.tagIds[0]!);
-}
-
-/** How far each level of Show in hierarchy indents a child note's title and pills (rem). */
-const HIERARCHY_INDENT = 1.5;
-
-/** Each note's indent in a hierarchy list, by id (only those indented at all). */
-function treeDepths(tree: TreeEntry[]): Map<number, number> {
-  return new Map(tree.filter(({ depth }) => depth > 0).map(({ note, depth }) => [note.id, depth]));
-}
-
 /** No filter-row choices (one object, so it stays the same between renders). */
 const NO_EXTRA_SELECTION: TagSelection = {};
 
@@ -274,16 +255,6 @@ export interface SideBySideView {
   cornerRef: (element: HTMLElement | null) => void;
   /** The last column's place for the header icons, just left of its "…" menu. */
   iconsRef: (element: HTMLElement | null) => void;
-}
-
-/** A note's tags as dropdown selections: category id -> tag ids. */
-function selectionFor(note: Note, categories: Category[]): TagSelection {
-  return Object.fromEntries(
-    categories.map((category) => [
-      category.id,
-      category.tags.filter((tag) => note.tagIds.includes(tag.id)).map((tag) => tag.id),
-    ]),
-  );
 }
 
 const OPEN_ELSEWHERE_HINT = "Already open in another column";
@@ -358,58 +329,7 @@ export function NotesPage({
   sideBySide,
 }: Props) {
   const listRef = useRef<HTMLDivElement>(null);
-  /** The note list's width, for how many columns fit (worked out again whenever it changes). */
-  const [listWidth, setListWidth] = useState(0);
-  useEffect(() => {
-    const list = listRef.current;
-    if (!list) return;
-    const observer = new ResizeObserver(() => {
-      setListWidth(list.clientWidth);
-      setListHeight(list.clientHeight);
-    });
-    observer.observe(list);
-    return () => observer.disconnect();
-    // Side by side, the one-tab list isn't there; it's a new one when it comes back.
-  }, [sideBySide === undefined]);
-  /** The note list's visible height: with several columns, each is filled to this before the next one starts. */
-  const [listHeight, setListHeight] = useState(0);
-  const columnTotal = columnCount(columns, listWidth);
-  const columnsRef = useRef<HTMLUListElement>(null);
-  /**
-   * With several columns, the first is filled down to the bottom of the list before notes go on into the next.
-   * Once every column is full, they're balanced instead and the list scrolls up and down as before.
-   */
-  const fitColumns = useCallback(() => {
-    const ul = columnsRef.current;
-    const list = listRef.current;
-    if (!ul || !list) return;
-    // Trying the list's height below briefly leaves nothing to scroll, so the browser would jump the list to the
-    // top (e.g. on the once-a-minute re-render for due dates): where it was scrolled to is put back afterwards.
-    const scroll = list.scrollTop;
-    if (columnTotal <= 1) {
-      ul.style.height = "";
-      ul.style.columnFill = "";
-    } else {
-      ul.style.columnFill = "auto";
-      ul.style.height = `${list.clientHeight}px`;
-      // More notes than the columns hold at that height spill out to the side: balance them instead.
-      if (ul.scrollWidth > ul.clientWidth + 1) {
-        ul.style.height = "";
-        ul.style.columnFill = "balance";
-      }
-    }
-    list.scrollTop = scroll;
-    // The browser only draws the line between columns where there are notes on both sides, so when the columns
-    // to the right are empty, the notes in the last column with any get a line down their own right-hand edge.
-    // (The note being dragged floats above the list, so it isn't in a column.)
-    const rows = [...ul.children].filter((li) => !li.classList.contains("dragging"));
-    const lefts = rows.map((li) => Math.round(li.getBoundingClientRect().left));
-    const lastLeft = Math.max(...lefts);
-    const emptyColumns = columnTotal > 1 && new Set(lefts).size < columnTotal;
-    for (const li of ul.children) li.toggleAttribute("data-last-column", false);
-    rows.forEach((li, i) => li.toggleAttribute("data-last-column", emptyColumns && lefts[i] === lastLeft));
-  }, [columnTotal]);
-  useLayoutEffect(fitColumns);
+  const { columnTotal, columnsRef, fitColumns } = useListColumns(listRef, columns, sideBySide === undefined);
   const inputRef = useRef<HTMLInputElement>(null);
   const padRef = useRef<StylusPadHandle>(null);
   const [title, setTitle] = useState("");
@@ -854,118 +774,22 @@ export function NotesPage({
   const extraSelection = sideBySide ? NO_EXTRA_SELECTION : savedExtraSelection;
   /** The left strip is hidden by the eye button above it (in the header). */
   const [leftTabsHidden] = useLeftTabsHidden();
-  const [fullTagListSetting, setFullTagList] = useFullTagList();
   /**
    * While a long-form note with handwritten details is open, the area is collapsed (more room for the
    * canvas) and can't be expanded; the remembered setting isn't changed, so it comes back afterwards.
    */
   const handwrittenLongForm = editors.some((editor) => (editor.note ? editor.note.detailsImage !== undefined : stylusMode));
-  /** A height the add/edit area has been dragged to (remembered on this device), if not a standard one. */
-  const [customAreaHeight, setCustomAreaHeight] = useCustomAreaHeight();
-  /** The height while the divider is being dragged (saved when it's let go). */
-  const [dragAreaHeight, setDragAreaHeight] = useState<number>();
-  /** The height chosen for the add/edit area: dragged to, or one of the two standard heights. */
-  const chosenAreaHeight = dragAreaHeight ?? customAreaHeight ?? (fullTagListSetting ? TALL_AREA_HEIGHT : SHORT_AREA_HEIGHT);
-  /** The add/edit area's height just now (the short height, unless it's already lower, while a handwritten long-form note is open). */
-  const areaHeight = handwrittenLongForm ? Math.min(SHORT_AREA_HEIGHT, chosenAreaHeight) : chosenAreaHeight;
-  /** Whether the add/edit area is expanded (full-tag-list mode, with its extra buttons) just now: 180px or taller. */
-  const fullTagList = !handwrittenLongForm && areaHeight >= EXPANDED_AREA_HEIGHT;
   /** The page, measured to keep the list some room when the add/edit area is dragged taller. */
   const notesPageRef = useRef<HTMLDivElement>(null);
-  /** The area's height can't be changed with a handwritten long-form note open, nor in multi-select. */
-  const areaResizeDisabled = handwrittenLongForm || bulkActive;
+  /** The add/edit area's height: dragged with the divider, or one of the standard heights. */
+  const area = useAreaHeight({
+    handwrittenLongForm,
+    // Not with a handwritten long-form note open, nor in multi-select.
+    resizeDisabled: handwrittenLongForm || bulkActive,
+    pageRef: notesPageRef,
+  });
+  const { areaHeight, fullTagList } = area;
 
-  function clampAreaHeight(height: number) {
-    const pageHeight = notesPageRef.current?.clientHeight ?? window.innerHeight;
-    const max = Math.max(TALL_AREA_HEIGHT, pageHeight - MIN_LIST_ROOM);
-    return Math.round(Math.min(max, Math.max(MIN_AREA_HEIGHT, height)));
-  }
-
-  function snapAreaHeight(height: number) {
-    for (const standard of [SHORT_AREA_HEIGHT, TALL_AREA_HEIGHT]) {
-      if (Math.abs(height - standard) <= AREA_SNAP) return standard;
-    }
-    return height;
-  }
-
-  /** Remembers the area's height: a standard one as the full-tag-list setting, any other as a custom height. */
-  function saveAreaHeight(height: number) {
-    if (height === SHORT_AREA_HEIGHT || height === TALL_AREA_HEIGHT) {
-      setFullTagList(height === TALL_AREA_HEIGHT);
-      setCustomAreaHeight(undefined);
-    } else {
-      setCustomAreaHeight(height);
-    }
-  }
-
-  /**
-   * Dragging the divider with a mouse or stylus (not a finger): up makes the area taller, down shorter.
-   * Saved when it's let go.
-   */
-  function startAreaResize(event: ReactPointerEvent<HTMLDivElement>) {
-    if (areaResizeDisabled || event.button !== 0 || event.pointerType === "touch") return;
-    event.preventDefault();
-    const handle = event.currentTarget;
-    const pointerId = event.pointerId;
-    const startY = event.clientY;
-    const startHeight = areaHeight;
-    let latest = startHeight;
-    try {
-      handle.setPointerCapture(pointerId);
-    } catch {
-      // Not capturable (e.g. the pointer already went): the drag still follows it over the handle.
-    }
-    function move(moveEvent: PointerEvent) {
-      if (moveEvent.pointerId !== pointerId) return;
-      latest = snapAreaHeight(clampAreaHeight(startHeight + startY - moveEvent.clientY));
-      setDragAreaHeight(latest);
-    }
-    function end(endEvent: PointerEvent) {
-      if (endEvent.pointerId !== pointerId) return;
-      handle.removeEventListener("pointermove", move);
-      handle.removeEventListener("pointerup", end);
-      handle.removeEventListener("pointercancel", end);
-      if (latest !== startHeight) saveAreaHeight(latest);
-      setDragAreaHeight(undefined);
-    }
-    handle.addEventListener("pointermove", move);
-    handle.addEventListener("pointerup", end);
-    handle.addEventListener("pointercancel", end);
-  }
-
-  /**
-   * The chevrons over the divider. At a standard height, one toggles to the other; dragged below the
-   * short height or above the tall one, one goes back to it; dragged between them, one goes to each.
-   */
-  const areaToggle = (direction: "up" | "down", label: string, target: number, pressed?: boolean) => (
-    <button
-      key={direction}
-      type="button"
-      className="area-toggle"
-      aria-pressed={pressed}
-      aria-label={label}
-      title={label}
-      // Not with a handwritten long-form note open (the area stays short for its canvas), nor in
-      // multi-select, which needs the pills. With a typed long-form note it can be changed.
-      disabled={areaResizeDisabled}
-      onClick={() => saveAreaHeight(target)}
-    >
-      <FontAwesomeIcon icon={direction === "up" ? faChevronUp : faChevronDown} />
-    </button>
-  );
-  const areaToggles =
-    areaHeight === SHORT_AREA_HEIGHT
-      ? [areaToggle("up", "Show all tags", TALL_AREA_HEIGHT, false)]
-      : areaHeight === TALL_AREA_HEIGHT
-        ? [areaToggle("down", "Show tag dropdowns", SHORT_AREA_HEIGHT, true)]
-        : areaHeight < SHORT_AREA_HEIGHT
-          ? [areaToggle("up", "Grow to the short height", SHORT_AREA_HEIGHT)]
-          : areaHeight > TALL_AREA_HEIGHT
-            ? [areaToggle("down", "Shrink to the tall height", TALL_AREA_HEIGHT)]
-            : [
-                areaToggle("up", "Grow to the tall height", TALL_AREA_HEIGHT),
-                areaToggle("down", "Shrink to the short height", SHORT_AREA_HEIGHT),
-              ];
   /** The add/edit area's categories shown as dropdowns rather than pills, for this tab (remembered on this device). */
   const [collapsedCategories, setCollapsedCategories] = useCollapsedCategories(selectedTab?.id);
 
@@ -3006,31 +2830,7 @@ export function NotesPage({
         </div>
       )}
 
-      {/*
-        The divider between the list and the add/edit area: dragged up or down to change the area's height,
-        with chevron buttons over it to go back to the standard heights.
-      */}
-      <div className={oneTabEditor ? "area-divider over-editor" : "area-divider"}>
-        <div
-          className="area-resize"
-          role="separator"
-          aria-orientation="horizontal"
-          aria-label="Resize the add/edit area"
-          aria-valuenow={areaHeight}
-          aria-valuemin={MIN_AREA_HEIGHT}
-          aria-disabled={areaResizeDisabled || undefined}
-          tabIndex={areaResizeDisabled ? -1 : 0}
-          onPointerDown={startAreaResize}
-          onKeyDown={(event) => {
-            if (areaResizeDisabled) return;
-            const step = event.key === "ArrowUp" ? 10 : event.key === "ArrowDown" ? -10 : 0;
-            if (step === 0) return;
-            event.preventDefault();
-            saveAreaHeight(snapAreaHeight(clampAreaHeight(areaHeight + step)));
-          }}
-        />
-        <div className="area-toggles">{areaToggles}</div>
-      </div>
+      <AreaDivider area={area} overEditor={oneTabEditor !== undefined} />
 
       <div className={["new-note", editingNote && "editing", fullTagList && "full"].filter(Boolean).join(" ")} style={{ height: areaHeight }}>
         <form
@@ -3231,120 +3031,4 @@ export function NotesPage({
       </div>
     </div>
   );
-}
-
-/** A small icon-only button (16px icon in a 24px tap area) for the note list and the filter row. */
-function IconButton({
-  icon,
-  label,
-  disabled,
-  onClick,
-  pressed,
-  wide,
-  primary,
-  savesEdit,
-}: {
-  icon: IconDefinition;
-  label: string;
-  disabled: boolean;
-  onClick: () => void;
-  /** For a toggle: filled in while it's on. */
-  pressed?: boolean;
-  /** For an icon wider than it is tall: the button grows to fit it. */
-  wide?: boolean;
-  /** Styled like the app's main buttons: white on the accent green. */
-  primary?: boolean;
-  /** Using it during an edit saves the note first (see `data-saves-edit`). */
-  savesEdit?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      className={["note-button", pressed && "pressed", wide && "wide", primary && "primary"].filter(Boolean).join(" ")}
-      aria-label={label}
-      aria-pressed={pressed}
-      title={label}
-      disabled={disabled}
-      onClick={onClick}
-      data-saves-edit={savesEdit || undefined}
-    >
-      <FontAwesomeIcon icon={icon} />
-    </button>
-  );
-}
-
-/** A handwritten note's image, shown at the size it was written. */
-function HandwrittenTitle({ image }: { image: string }) {
-  const size = pngSize(image);
-  return (
-    <img
-      className="note-image"
-      src={image}
-      alt="Handwritten note"
-      // Sizing it before it loads keeps the list from jumping (and scrolled to the bottom).
-      width={size ? size.width / INK_SCALE : undefined}
-      height={size ? size.height / INK_SCALE : undefined}
-    />
-  );
-}
-
-/** Reads a PNG data URL's pixel size from its header (bytes 16-23), or undefined if it can't. */
-function pngSize(dataUrl: string): { width: number; height: number } | undefined {
-  try {
-    const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1, dataUrl.indexOf(",") + 1 + 32);
-    const bytes = atob(base64);
-    const read = (at: number) =>
-      ((bytes.charCodeAt(at) << 24) | (bytes.charCodeAt(at + 1) << 16) | (bytes.charCodeAt(at + 2) << 8) | bytes.charCodeAt(at + 3)) >>> 0;
-    return { width: read(16), height: read(20) };
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Search: whether every word appears (ignoring case) in the note's typed title or typed long-form
- * details. With words to find, a handwritten title never matches. No words: every note matches.
- */
-function matchesSearch(note: Note, words: string[]): boolean {
-  if (words.length === 0) return true;
-  if (note.titleText === undefined) return false;
-  const text = `${note.titleText}\n${note.detailsText ?? ""}`.toLowerCase();
-  return words.every((word) => text.includes(word));
-}
-
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-
-/** How a due date stands out: red and bold once past; still to come, black (not grey), and bold within the next week. */
-function dueClass(iso: string, now: number): string {
-  const due = Date.parse(iso);
-  return due < now ? "overdue" : due - now < WEEK_MS ? "due-soon" : "due-later";
-}
-
-/** Whose notebook a note is in, for choosing its parent: its owner's if it's shared with you, otherwise yours (undefined). */
-function noteOwner(note: Note): { id: number; name: string } | undefined {
-  return note.shared ? { id: note.shared.ownerId, name: note.shared.ownerName } : undefined;
-}
-
-/** Whose notebook a new note with these tags goes in: the owner of a tag shared with you, if it has one, otherwise yours. */
-function tagsOwner(tagIds: number[], categories: Category[]): { id: number; name: string } | undefined {
-  const shared = categories.find((category) => category.shared)?.tags.find((tag) => tagIds.includes(tag.id));
-  return shared?.ownerId !== undefined ? { id: shared.ownerId, name: shared.ownerName ?? "its owner" } : undefined;
-}
-
-/**
- * Why a new note with these tags can't be added, if it has tags shared with you: it goes in their
- * owner's notebook, so it can only have tags shared by that one person, all ones you may edit, and no
- * due date (only the owner sets those). The server checks the same.
- */
-function sharedNoteProblem(tagIds: number[], categories: Category[], dueDate: Due | undefined): string | undefined {
-  const shared = categories.find((category) => category.shared)?.tags.filter((tag) => tagIds.includes(tag.id)) ?? [];
-  if (shared.length === 0) return undefined;
-  if (shared.length !== tagIds.filter((id) => !isLifetimeTag(id)).length) {
-    return "A note with a tag shared with you can't also have your own tags.";
-  }
-  if (new Set(shared.map((tag) => tag.ownerId)).size > 1) return "A note can only have tags shared with you by one person.";
-  const readOnly = shared.find((tag) => tag.permission === undefined || !allows(tag.permission, "edit"));
-  if (readOnly) return `"${tagLabel(readOnly)}" is shared with you to read only, so you can't add notes to it.`;
-  if (dueDate) return `Only ${shared[0]!.ownerName ?? "its owner"} can set due dates on their notes.`;
-  return undefined;
 }
