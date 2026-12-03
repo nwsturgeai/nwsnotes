@@ -543,15 +543,20 @@ test("handwritten long-form details can have several pages, added, turned and de
   await expect(pageCount(page)).toHaveText("2/2");
   expect(await inkPixels(details)).toBe(0);
 
-  // Deleting the first page shows the new first page; the last page can't be deleted.
+  // Deleting the first page shows the new first page.
   await previous.click();
   await pageMenu(page, "Delete this page");
   await confirm.getByRole("button", { name: "Yes" }).click();
   await expect(pageCount(page)).toHaveText("1/1");
   expect(await inkPixels(details)).toBe(0);
-  await editor.getByRole("button", { name: "Page options" }).click();
-  await expect(page.getByRole("menu", { name: "Page options" }).getByRole("menuitem", { name: "Delete this page" })).toBeDisabled();
-  await page.keyboard.press("Escape");
+
+  // Deleting the only page clears it, leaving one blank page.
+  await draw(page, details, 0.2, 0.6);
+  expect(await inkPixels(details)).toBeGreaterThan(0);
+  await pageMenu(page, "Delete this page");
+  await confirm.getByRole("button", { name: "Yes" }).click();
+  await expect(pageCount(page)).toHaveText("1/1");
+  expect(await inkPixels(details)).toBe(0);
 
   await editor.getByRole("button", { name: "Finish" }).click();
   await expect(editor).toBeHidden();
