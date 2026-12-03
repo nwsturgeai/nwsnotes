@@ -52,6 +52,8 @@ describe("spokenDueWords", () => {
 
   it("tidies am/pm, o'clock, ordinals and punctuation", () => {
     expect(spokenDueWords("3 p.m.")).toEqual(["3", "pm"]);
+    expect(spokenDueWords("3p.m.")).toEqual(["3", "pm"]);
+    expect(spokenDueWords("spam, camp")).toEqual(["spam", "camp"]);
     expect(spokenDueWords("3PM")).toEqual(["3", "pm"]);
     expect(spokenDueWords("Three O'Clock")).toEqual(["3", "oclock"]);
     expect(spokenDueWords("25th, December!")).toEqual(["25", "december"]);
@@ -61,10 +63,11 @@ describe("spokenDueWords", () => {
 });
 
 describe("readSpokenDue", () => {
-  // Known bug: "p.m." straight after the digits isn't read (no word boundary between "3" and "p"),
-  // though "3pm" and "3 p.m." are. Remove `.fails` once spokenDueWords handles it.
-  it.fails('reads "3p.m." like "3pm"', () => {
-    expect(due("3p.m.")).toBe("2026-12-02T15:00:00.000Z");
+  it("reads a.m. and p.m. with any spacing and full stops", () => {
+    for (const text of ["3pm", "3 pm", "3PM", "3 p.m.", "3p.m.", "3 p. m.", "3p.m"]) {
+      expect(due(text), text).toBe("2026-12-02T15:00:00.000Z");
+    }
+    expect(due("10a.m. tomorrow")).toBe("2026-12-03T10:00:00.000Z");
   });
 
   it("reads days with no time as 20:00", () => {

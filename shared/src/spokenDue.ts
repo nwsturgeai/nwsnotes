@@ -134,7 +134,8 @@ export function spokenDueWords(text: string): string[] {
     .toLowerCase()
     .replace(/[’‘`]/g, "'")
     .replace(/\bo\s*'?\s*clock\b/g, " oclock ")
-    .replace(/\b([ap])\s*\.?\s*m\b\.?/g, " $1m ")
+    // "a.m."/"p.m." on their own or straight after the digits ("3p.m."), but not inside a word.
+    .replace(/(?:\b|(?<=\d))([ap])\s*\.?\s*m\b\.?/g, " $1m ")
     .replace(/(\d)(am|pm|oclock)\b/g, "$1 $2")
     .replace(/(\d+)(st|nd|rd|th)\b/g, "$1")
     .replace(/(\p{L})-(?=\p{L})/gu, "$1 ")
