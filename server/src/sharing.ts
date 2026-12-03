@@ -264,12 +264,15 @@ export class Sharing {
     };
   }
 
-  /** The ids of other users' notes the user can see. */
-  async sharedNoteIds(userId: number): Promise<Set<number>> {
+  /** The ids of other users' notes the user can see (with `longFormOnly`, only the long-form ones not in the Bin). */
+  async sharedNoteIds(userId: number, longFormOnly = false): Promise<Set<number>> {
     const { notebooks } = await this.sharedWith(userId);
     const ids = new Set<number>();
     for (const shared of notebooks) {
-      for (const note of shared.store.getAll().notes) if (this.present(note, shared)) ids.add(note.id);
+      for (const note of shared.store.getAll().notes) {
+        const view = this.present(note, shared);
+        if (view && (!longFormOnly || (isLongForm(view) && lifetimeOf(view) !== LIFETIME_BIN))) ids.add(note.id);
+      }
     }
     return ids;
   }

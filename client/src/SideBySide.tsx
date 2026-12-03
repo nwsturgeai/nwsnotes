@@ -56,6 +56,8 @@ interface ColumnProps {
   emptyText: string;
   /** The list's items (the notes, and while dragging a gap). */
   children: ReactNode;
+  /** A pseudo-tab's column: its pinned note's editor, in the place of the list (under the header, not covering it). */
+  pinned?: ReactNode;
   /** Classes for the column while a note is dragged (a drop target, or one that can't take the note). */
   dropClass?: string;
   /** Why the column can't take the dragged note, as a hint. */
@@ -88,6 +90,7 @@ export function SideColumn({
   listRef,
   emptyText,
   children,
+  pinned,
   dropClass,
   dropHint,
   cornerRef,
@@ -149,6 +152,12 @@ export function SideColumn({
           </button>
         )}
       </div>
+      {pinned !== undefined ? (
+        // Pressing in it makes the column Active, as pressing the list does.
+        <div className="side-column-pinned" data-side-column={index} onPointerDownCapture={onPressList}>
+          {pinned}
+        </div>
+      ) : (
       <div
         className="note-list side-column-list"
         data-side-column={index}
@@ -161,6 +170,7 @@ export function SideColumn({
       >
         {empty ? <p className="empty">{emptyText}</p> : <ul>{children}</ul>}
       </div>
+      )}
     </section>
   );
 }

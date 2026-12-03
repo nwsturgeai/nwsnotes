@@ -1,0 +1,57 @@
+import { useState } from "react";
+import { isLongForm, lifetimeOf, LIFETIME_BIN, type Category, type Note } from "@nwsnotes/shared";
+import { LongFormEditor } from "./LongFormEditor";
+
+const NO_TAGS: ReadonlyMap<number, number> = new Map();
+
+interface Props {
+  /** The pinned note (a pseudo-tab's `noteId`). */
+  noteId: number;
+  notes: Note[];
+  noteOrder: number[];
+  categories: Category[];
+  stylusMode: boolean;
+  offline: boolean;
+  /** Side by side: the column's width, for whether the tags band starts shown. */
+  width?: number;
+  onNoteUpdated: (note: Note) => void;
+  onSessionExpired: () => void;
+}
+
+/**
+ * A pseudo-tab's content: its long-form note's editor, in the place of the list of notes (see Specs/tabs.md,
+ * "Pinned notes"). It has no Finish button: it stays until another tab is chosen or Settings opened, which
+ * unmounts it, and the editor saves what's unsaved as it goes.
+ */
+export function PinnedNote({ noteId, notes, noteOrder, categories, stylusMode, offline, width, onNoteUpdated, onSessionExpired }: Props) {
+  const note = notes.find((other) => other.id === noteId);
+  /** Bumped when the editor closes itself (the other version was kept after a conflict), to open it afresh on the saved note. */
+  const [reopened, setReopened] = useState(0);
+  if (!note || !isLongForm(note) || lifetimeOf(note) === LIFETIME_BIN) {
+    return (
+      <p className="pinned-note-missing" role="status">
+        This note is no longer available. Remove its tab in Settings.
+      </p>
+    );
+  }
+  return (
+    <LongFormEditor
+      // A fresh editor for each note, and after a conflict is settled.
+      key={`${note.id}-${reopened}`}
+      pinned
+      note={note}
+      notes={notes}
+      noteOrder={noteOrder}
+      initialParentId={note.parentId}
+      tabTags={NO_TAGS}
+      categories={categories}
+      stylusMode={stylusMode}
+      bottom={0}
+      width={width}
+      onSaved={(saved) => onNoteUpdated(saved)}
+      onFinish={() => setReopened((n) => n + 1)}
+      offline={offline}
+      onSessionExpired={onSessionExpired}
+    />
+  );
+}

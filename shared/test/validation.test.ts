@@ -13,6 +13,7 @@ import {
   TITLE_MAX_LENGTH,
   validateCategory,
   validateDueDate,
+  validateNoteTab,
   validateNoteDetails,
   validateNoteTitle,
   validateTab,
@@ -186,6 +187,51 @@ describe("noteMatchesFilters", () => {
     expect(noteMatchesFilters(binned, [])).toBe(false);
     expect(noteMatchesFilters(binned, [], true)).toBe(true);
     expect(noteMatchesFilters(binned, [{ categoryId: LIFETIME_CATEGORY_ID, tagIds: [LIFETIME_BIN] }])).toBe(true);
+  });
+});
+
+describe("validateNoteTab", () => {
+  const tabs: Tab[] = [
+    { id: 1, name: "Reds", categories: [{ categoryId: 1, tagIds: [10] }], spokenName: "scarlet" },
+    { id: 2, name: "Plans", categories: [], noteId: 7 },
+  ];
+  const pinnable = new Set([7, 8, 9]);
+  const check = (raw: unknown, existing?: Tab, list: Tab[] = tabs) => validateNoteTab(raw, list, pinnable, existing);
+
+  it("accepts a long-form note, keeping only its name, note and the Left placement", () => {
+    expect(check({ name: " Trip ", categories: [], noteId: 8, placement: "top", spokenName: "journey" })).toEqual({
+      ok: true,
+      tab: { name: "Trip", categories: [], noteId: 8 },
+    });
+    expect(check({ name: "Trip", categories: [], noteId: 8, placement: "left" })).toEqual({
+      ok: true,
+      tab: { name: "Trip", categories: [], noteId: 8, placement: "left" },
+    });
+  });
+
+  it("refuses a note that isn't a long-form note the user can see, and one that's already pinned", () => {
+    expect(check({ name: "Trip", noteId: 2 })).toMatchObject({ ok: false, error: expect.stringContaining("isn't a long-form note") });
+    expect(check({ name: "Trip", noteId: "8" })).toMatchObject({ ok: false });
+    expect(check({ name: "Trip" })).toMatchObject({ ok: false });
+    expect(check({ name: "Trip", noteId: 7 })).toMatchObject({ ok: false, error: expect.stringContaining('"Plans"') });
+  });
+
+  it("checks the name like any tab's", () => {
+    expect(check({ name: "", noteId: 8 })).toMatchObject({ ok: false });
+    expect(check({ name: "x".repeat(21), noteId: 8 })).toMatchObject({ ok: false });
+    expect(check({ name: "all", noteId: 8 })).toMatchObject({ ok: false });
+    expect(check({ name: "REDS", noteId: 8 })).toMatchObject({ ok: false });
+    expect(check({ name: "Scarlet", noteId: 8 })).toMatchObject({ ok: false });
+  });
+
+  it("when editing, keeps the same note, and may keep its own name", () => {
+    expect(check({ name: "Plans", noteId: 7, placement: "left" }, tabs[1])).toMatchObject({ ok: true });
+    expect(check({ name: "Plans", noteId: 8 }, tabs[1])).toMatchObject({ ok: false, error: expect.stringContaining("can't be changed") });
+  });
+
+  it("counts towards the limit on tabs", () => {
+    const full: Tab[] = Array.from({ length: 40 }, (_, index) => ({ id: index + 1, name: `T${index}`, categories: [], noteId: 100 + index }));
+    expect(check({ name: "One more", noteId: 8 }, undefined, full)).toMatchObject({ ok: false, error: expect.stringContaining("at most 40") });
   });
 });
 

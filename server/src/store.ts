@@ -20,6 +20,7 @@ import {
   sameTags,
   tagsForTabMove,
   validateCategory,
+  validateNoteTab,
   validateTab,
   validateTagIds,
   type BulkTagsRequest,
@@ -966,6 +967,9 @@ export class NoteStore {
       };
       const to = tabOf(body.toTabId, "toTabId");
       const from = body.fromTabId === undefined || body.fromTabId === null ? undefined : tabOf(body.fromTabId, "fromTabId");
+      if (to.noteId !== undefined || from?.noteId !== undefined) {
+        throw new RequestError(400, `"${(to.noteId !== undefined ? to : from)!.name}" pins a note and has no tags, so notes can't be moved into or out of it.`);
+      }
       const base = body.baseModifiedDateTime;
       if (base !== undefined && base !== null) {
         if (typeof base !== "string") throw new RequestError(400, `"baseModifiedDateTime" must be a date and time.`);
@@ -1319,24 +1323,54 @@ export class NoteStore {
     });
   }
 
-  /** Checks and adds a new tab, then saves. `shared`: the user's "Shared with me" category, if they have one. */
-  addTab(raw: unknown, shared: Category[] = []): Promise<Tab> {
+  /**
+   * The ids of the long-form notes (not in the Bin) a tab can pin: this notebook's, and `shared` (the ones
+   * other users have shared with this user, which `Sharing` finds).
+   */
+  private pinnableNoteIds(shared: ReadonlySet<number>): Set<number> {
+    const ids = new Set(shared);
+    for (const note of this.notes) if (isLongForm(note) && lifetimeOf(note) !== LIFETIME_BIN) ids.add(note.id);
+    return ids;
+  }
+
+  /** True if the request pins a note to the tab bar (a pseudo-tab) rather than filtering by tags. */
+  private static pinsNote(raw: unknown): boolean {
+    const noteId = (raw as { noteId?: unknown } | null | undefined)?.noteId;
+    return noteId !== undefined && noteId !== null;
+  }
+
+  /**
+   * Checks and adds a new tab, then saves. `shared`: the user's "Shared with me" category, if they have one.
+   * `sharedLongForm`: the ids of the long-form notes shared with them, which a pseudo-tab can pin.
+   */
+  addTab(raw: unknown, shared: Category[] = [], sharedLongForm: ReadonlySet<number> = new Set()): Promise<Tab> {
     return this.enqueue(async () => {
-      const check = validateTab(raw, this.tabs, [...this.categories, ...shared, LIFETIME_CATEGORY]);
+      const check = NoteStore.pinsNote(raw)
+        ? validateNoteTab(raw, this.tabs, this.pinnableNoteIds(sharedLongForm))
+        : validateTab(raw, this.tabs, [...this.categories, ...shared, LIFETIME_CATEGORY]);
       if (!check.ok) throw new RequestError(400, check.error);
 
       const tab: Tab = { id: this.tabs.reduce((max, t) => Math.max(max, t.id), 0) + 1, ...check.tab };
-      await this.save(this.nextSaveTime(), { tabs: [...this.tabs, tab] }, { record: { summary: `Added tab "${tab.name}"` } });
+      await this.save(this.nextSaveTime(), { tabs: [...this.tabs, tab] }, {
+        record: { summary: tab.noteId === undefined ? `Added tab "${tab.name}"` : `Pinned a note as tab "${tab.name}"` },
+      });
       return tab;
     });
   }
 
-  /** Checks and replaces a tab's name and filters, then saves. */
-  updateTab(id: number, raw: unknown, shared: Category[] = []): Promise<Tab> {
+  /** Checks and replaces a tab's name and filters (a pseudo-tab's name and place), then saves. */
+  updateTab(id: number, raw: unknown, shared: Category[] = [], sharedLongForm: ReadonlySet<number> = new Set()): Promise<Tab> {
     return this.enqueue(async () => {
       const existing = this.tabs.find((t) => t.id === id);
       if (!existing) throw new RequestError(404, `There is no tab with id ${id}.`);
-      const check = validateTab(raw, this.tabs, [...this.categories, ...shared, LIFETIME_CATEGORY], existing);
+      if (NoteStore.pinsNote(raw) !== (existing.noteId !== undefined)) {
+        throw new RequestError(400, existing.noteId !== undefined
+          ? "That tab pins a note, so it can't be given tag filters. Remove it and add a new tab."
+          : "That tab filters by tags, so it can't pin a note. Add a new tab for the note.");
+      }
+      const check = existing.noteId !== undefined
+        ? validateNoteTab(raw, this.tabs, this.pinnableNoteIds(sharedLongForm), existing)
+        : validateTab(raw, this.tabs, [...this.categories, ...shared, LIFETIME_CATEGORY], existing);
       if (!check.ok) throw new RequestError(400, check.error);
 
       const tab: Tab = { id, ...check.tab };

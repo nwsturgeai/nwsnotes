@@ -77,6 +77,12 @@ interface Props {
   /** Side by side: the editor fills its column (covering its header) instead of the whole screen above the add area. */
   inColumn?: boolean;
   /**
+   * A pseudo-tab's note (see `Tab.noteId`): the editor fills the space it's put in, where the list of notes
+   * would be, leaving the tabs (or the column's tab dropdown) uncovered. It has no Finish button, and
+   * Ctrl+Enter does nothing; it's saved when something else is chosen (see PinnedNote). Only for an existing note.
+   */
+  pinned?: boolean;
+  /**
    * The width the editor has (its column's), for whether the tags band starts shown. Without it, the whole
    * window's.
    */
@@ -187,6 +193,7 @@ export function LongFormEditor({
   stylusMode,
   bottom,
   inColumn,
+  pinned,
   width,
   held,
   column,
@@ -614,7 +621,7 @@ export function LongFormEditor({
 
   /** Outside stylus mode, Ctrl+Enter, Alt+Enter or Cmd+Enter (Mac) anywhere in the editor does the same as Finish. */
   function onEditorKeyDown(event: ReactKeyboardEvent) {
-    if (stylusMode || event.key !== "Enter" || !(event.ctrlKey || event.altKey || event.metaKey)) return;
+    if (pinned || stylusMode || event.key !== "Enter" || !(event.ctrlKey || event.altKey || event.metaKey)) return;
     // Not a new line in the details, and not "accept title".
     event.preventDefault();
     event.stopPropagation();
@@ -885,10 +892,10 @@ export function LongFormEditor({
 
   return (
     <div
-      className={["long-form-editor", inColumn && "in-column", held && "held"].filter(Boolean).join(" ")}
+      className={["long-form-editor", inColumn && "in-column", pinned && "pinned", held && "held"].filter(Boolean).join(" ")}
       aria-hidden={held || undefined}
       data-column={column}
-      style={inColumn ? (column === undefined ? undefined : { gridColumn: column + 1 }) : { bottom }}
+      style={pinned ? undefined : inColumn ? (column === undefined ? undefined : { gridColumn: column + 1 }) : { bottom }}
       role="dialog"
       aria-label="Long-form note"
       // Capture, so it's handled before the title box's own Enter (accept title).
@@ -1314,16 +1321,18 @@ export function LongFormEditor({
             <FontAwesomeIcon icon={detailsLocked ? faLock : faLockOpen} />
           </button>
         )}
-        <button
-          type="button"
-          className="icon-button primary"
-          aria-label="Finish"
-          disabled={busy}
-          title={stylusMode ? "Finish" : "Finish (Ctrl+Enter)"}
-          onClick={onFinishClick}
-        >
-          <FontAwesomeIcon icon={faCircleCheck} />
-        </button>
+        {!pinned && (
+          <button
+            type="button"
+            className="icon-button primary"
+            aria-label="Finish"
+            disabled={busy}
+            title={stylusMode ? "Finish" : "Finish (Ctrl+Enter)"}
+            onClick={onFinishClick}
+          >
+            <FontAwesomeIcon icon={faCircleCheck} />
+          </button>
+        )}
         </div>
       </div>
 

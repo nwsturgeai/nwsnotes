@@ -251,3 +251,7 @@ Several editors at once, one per column. In one-tab mode nothing here applies un
     - Escape while a dropdown's list is open closes just the list.
   - **Sort:** radio buttons at the top, "Note order" (the default: the notes' shared order) or "Alphabetical" (by title, ignoring case and formatting markers, numbers in number order). Either way child notes stay under their parent, sorted the same way among themselves. The choice is remembered on the device (`nwsnotes.parentSort`). Greyed out, with the reason on hover: the note being changed itself, notes under it, and notes in someone else's notebook (a parent must belong to the same person: the note's owner, or for a new note the owner of the shared tags it has).
 - **In the long-form editor:** the Parent pill sits in the tags band after the dropdowns (so it's hidden with the band), shown when there's another long-form note it could go inside. A change is saved like a tag change (with the 30-second autosave, or straight away with the title).
+
+## Pinned to a tab bar
+
+A long-form note can also be pinned to a tab bar (a pseudo-tab), where its editor has no Finish button and sits in the list's place instead of covering the tabs. See "Pinned notes (pseudo-tabs)" in [tabs.md](tabs.md).
