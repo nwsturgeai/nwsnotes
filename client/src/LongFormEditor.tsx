@@ -1113,6 +1113,13 @@ export function LongFormEditor({
               readOnly={stylusMode && detailsLocked}
               onChange={(event) => onDetailsInput(event.currentTarget, event.nativeEvent as InputEvent)}
               onCompositionEnd={onDetailsCompositionEnd}
+              onKeyDown={(event) => {
+                // Tab types a tab character (replacing any selection) instead of moving the focus; Shift+Tab still moves it.
+                if (event.key !== "Tab" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                const { selectionStart, selectionEnd } = event.currentTarget;
+                editDetails({ from: selectionStart, to: selectionEnd, insert: "\t" });
+              }}
               onCopy={(event) => onDetailsCopy(event, false)}
               onCut={(event) => onDetailsCopy(event, true)}
               onScroll={(event) => {
