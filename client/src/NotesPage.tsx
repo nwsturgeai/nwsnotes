@@ -70,6 +70,7 @@ import {
 import { ParentDialog, ParentPill } from "./ParentDialog";
 import type { ExtraPill } from "./TagPills";
 import { LongFormEditor } from "./LongFormEditor";
+import { PinnedNote } from "./PinnedNote";
 import type { Page } from "./route";
 import { LeftTabStrip, LeftTabsToggle, type TabEntry } from "./Header";
 import { useLongPress } from "./longPress";
@@ -307,12 +308,16 @@ export function NotesPage({
     setNotice,
   });
 
-  const unsaved = editingNote !== undefined || editors.length > 0 || bulkActive || title.trim() !== "" || padInked;
+  /** The long-form note pinned as the selected tab (a pseudo-tab), one-tab mode; its editor is open while the tab is selected. */
+  const pinnedNoteId = sideBySide ? undefined : selectedTab?.noteId;
+  /** A pinned note's editor is open: one-tab mode's, or in any side-by-side column. */
+  const pinnedOpen = sideBySide ? sideBySide.columns.some((column) => column.tab?.noteId !== undefined) : pinnedNoteId !== undefined;
+  const unsaved = editingNote !== undefined || editors.length > 0 || pinnedOpen || bulkActive || title.trim() !== "" || padInked;
   const onUnsavedChangeRef = useRef(onUnsavedChange);
   onUnsavedChangeRef.current = onUnsavedChange;
   useEffect(() => onUnsavedChangeRef.current(unsaved), [unsaved]);
   useEffect(() => () => onUnsavedChangeRef.current(false), []);
-  const undoBlocked = editingNote !== undefined || editors.length > 0 || bulkActive;
+  const undoBlocked = editingNote !== undefined || editors.length > 0 || pinnedOpen || bulkActive;
   const onUndoBlockedChangeRef = useRef(onUndoBlockedChange);
   onUndoBlockedChangeRef.current = onUndoBlockedChange;
   useEffect(() => onUndoBlockedChangeRef.current(undoBlocked), [undoBlocked]);
@@ -619,6 +624,10 @@ export function NotesPage({
     const note = notes.find((n) => n.id === noteId);
     const to = tabs.find((tab) => tab.id === tabId);
     if (!note || !to) return;
+    if (to.noteId !== undefined) {
+      setNotice({ text: `"${to.name}" is a pinned note, not a set of tags, so notes can't be moved into it.`, error: true });
+      return;
+    }
     if (note.shared) {
       setNotice({ text: `You can't change the tags of ${note.shared.ownerName}'s notes.`, error: true });
       return;
@@ -1669,6 +1678,21 @@ export function NotesPage({
                     : undefined
                 }
                 emptyText={column.tab ? "No notes in this tab yet." : "No notes yet. Add your first one below."}
+                pinned={
+                  column.tab?.noteId === undefined ? undefined : (
+                    <PinnedNote
+                      noteId={column.tab.noteId}
+                      notes={notes}
+                      noteOrder={noteOrder}
+                      categories={userCategories}
+                      stylusMode={stylusMode}
+                      offline={offline}
+                      width={columnLists.current[index]?.clientWidth}
+                      onNoteUpdated={onNoteUpdated}
+                      onSessionExpired={onSessionExpired}
+                    />
+                  )
+                }
               >
                 {rows.map((row) =>
                   "gap" in row ? <li key="drag-gap" className="drag-gap" style={{ height: row.gap }} aria-hidden /> : <NoteItem key={row.note.id} note={row.note} list={list} ctx={noteItemContext} />,
@@ -1685,6 +1709,20 @@ export function NotesPage({
         {/* While the strip is hidden, the button that shows it again stays, over the list's bottom-left corner. */}
         {leftTabs.length > 0 && leftTabsHidden && <LeftTabsToggle />}
         <div className="notes-main">
+          {pinnedNoteId !== undefined ? (
+            // A pseudo-tab: its note's editor, where the filter row and the list would be.
+            <PinnedNote
+              noteId={pinnedNoteId}
+              notes={notes}
+              noteOrder={noteOrder}
+              categories={userCategories}
+              stylusMode={stylusMode}
+              offline={offline}
+              onNoteUpdated={onNoteUpdated}
+              onSessionExpired={onSessionExpired}
+            />
+          ) : (
+            <>
           {/* Yellow while any of its dropdowns has something ticked, or a search is typed, so it's clear the tab's list is narrowed. */}
           <FilterRow filtering={rowFiltering || searchWords.length > 0} end={orderButton}>
             {bulk ? (
@@ -1752,6 +1790,8 @@ export function NotesPage({
               </ul>
             )}
           </div>
+            </>
+          )}
         </div>
       </div>
       )}

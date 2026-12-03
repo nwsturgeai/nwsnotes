@@ -303,6 +303,17 @@ export interface Tab {
   properties?: number[];
   /** Show in hierarchy: child notes are listed under their parents, indented. Only true is stored; missing: off. */
   hierarchy?: boolean;
+  /**
+   * A "pseudo-tab": this long-form note, pinned to the tab bar. Selecting the tab opens the note's editor
+   * (with no Finish button) where the list would be, instead of listing notes. Its `categories` are empty,
+   * and it has no spoken name, sort, properties or hierarchy.
+   */
+  noteId?: number;
+}
+
+/** True if the tab is a pseudo-tab: a long-form note pinned to the tab bar (see `Tab.noteId`). */
+export function isNoteTab(tab: Pick<Tab, "noteId">): boolean {
+  return tab.noteId !== undefined;
 }
 
 /** Body of PUT /api/notes/order: the shared order of the notes, for every tab. */
@@ -363,6 +374,11 @@ export interface TabRequest {
   properties?: number[];
   /** Show in hierarchy (child notes listed under their parents); missing or false means off. */
   hierarchy?: boolean;
+  /**
+   * Pins this long-form note to the tab bar (a pseudo-tab, see `Tab.noteId`). Then only `name` and
+   * `placement` are used besides this: send `categories: []`.
+   */
+  noteId?: number;
 }
 
 /** Where a tab shows on the notes page: along the top, or down the left-hand side. */
@@ -1271,6 +1287,63 @@ export function validateTab(
       ...(properties.length > 0 && { properties }),
       ...(input.hierarchy === true && { hierarchy: true }),
     },
+  };
+}
+
+/**
+ * Checks a pseudo-tab being added (`existing` undefined) or edited: a long-form note pinned to the tab bar.
+ * `longFormNoteIds`: the long-form notes the user can see (their own and those shared with them). A note can
+ * be pinned once, and a pseudo-tab counts towards the limit on tabs. Returns the cleaned request.
+ */
+export function validateNoteTab(
+  raw: unknown,
+  tabs: Tab[],
+  longFormNoteIds: ReadonlySet<number>,
+  existing?: Tab,
+): { ok: true; tab: TabRequest } | { ok: false; error: string } {
+  if (typeof raw !== "object" || raw === null) {
+    return { ok: false, error: "The tab is missing." };
+  }
+  if (!existing && tabs.length >= TABS_MAX) {
+    return { ok: false, error: `You can have at most ${TABS_MAX} tabs, as well as "${ALL_TAB_NAME}".` };
+  }
+  const input = raw as Partial<Record<keyof TabRequest, unknown>>;
+
+  const name = validateName(input.name, "The tab name", TAB_NAME_MAX_LENGTH);
+  if (!name.ok) return name;
+  if (sameName(name.value, ALL_TAB_NAME)) {
+    return { ok: false, error: `The name "${ALL_TAB_NAME}" is used by the built-in tab that shows every note.` };
+  }
+  const others = tabs.filter((other) => other.id !== existing?.id);
+  const clash = others.find((other) => sameName(other.name, name.value));
+  if (clash) {
+    return { ok: false, error: `There is already a tab called "${clash.name}".` };
+  }
+  const spokenClash = nameClashesWithSpokenName(name.value, others);
+  if (spokenClash) {
+    return { ok: false, error: `The tab "${spokenClash.name}" already uses that as its spoken name.` };
+  }
+
+  const noteId = input.noteId;
+  if (typeof noteId !== "number" || !Number.isInteger(noteId)) {
+    return { ok: false, error: '"noteId" must be a note id.' };
+  }
+  if (!longFormNoteIds.has(noteId)) {
+    return { ok: false, error: `Note ${noteId} isn't a long-form note you can see, so it can't be pinned to a tab.` };
+  }
+  const pinned = others.find((other) => other.noteId === noteId);
+  if (pinned) {
+    return { ok: false, error: `That note is already pinned, as the tab "${pinned.name}".` };
+  }
+  if (existing && existing.noteId !== noteId) {
+    return { ok: false, error: "A pinned tab's note can't be changed. Remove the tab and pin the other note." };
+  }
+  if (input.placement !== undefined && input.placement !== "top" && input.placement !== "left") {
+    return { ok: false, error: '"placement" must be "top" or "left".' };
+  }
+  return {
+    ok: true,
+    tab: { name: name.value, categories: [], noteId, ...(input.placement === "left" && { placement: "left" }) },
   };
 }
 

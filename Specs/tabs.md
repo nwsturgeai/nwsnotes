@@ -213,6 +213,19 @@ A tab can have its notes sorted by a category: they're grouped by their tag in t
 - **If the category goes:** deleting it clears the sort from every tab sorted by it. A tab sorted by "Shared with me" is in the usual order while nothing is shared with the user, and its editor then opens with "Nothing".
 - **Tests:** `tab-sort.spec.ts`.
 
+## Pinned notes (pseudo-tabs)
+
+A long-form note can be pinned to a tab bar (top or left) as a **pseudo-tab**. Choosing the tab opens that note's editor straight away, in the space the list of notes would have, instead of listing notes.
+
+- **Stored as a tab:** `Tab.noteId` is the pinned note's id; `categories` is empty, and a pseudo-tab has no spoken name, sort, properties or hierarchy. It has a name (at most 20 characters, unique among all tabs, as for other tabs) and a `placement` (`"top"` or `"left"`). It sits in the same ordered list as other tabs, so the arrows and drag in Settings, the tab bars, side-by-side's dropdown and the history all treat it like any tab. It counts towards the limit of 40 tabs.
+- **What can be pinned:** a long-form note not in the Bin, the user's own or one shared with them (`validateNoteTab` in `shared`; the server checks the same with the notes it can see). A note can be pinned once, and the note of an existing pseudo-tab can't be changed (remove the tab and pin the other note). `POST /api/tabs` with `{ "name": "...", "categories": [], "noteId": 7, "placement": "left" }` pins; `PUT /api/tabs/:id` renames or moves it (and must still send its `noteId`); a tag tab can't become a pseudo-tab or the other way round.
+- **Settings:** the Tabs list has a second button, **"Pin a long-form note"** (`/settings/tabs/new-note`), beside "Add tab". Its page has a searchable list of the long-form notes (newest first; ones already pinned are greyed out and marked "pinned"), a Tab name box (starting as the chosen note's title, cut to 20 characters, until it's typed in) and the Top / Left switch. A pseudo-tab's row in the Tabs list has a "note" label and, in place of tag pills, "Long-form note: <title>". Clicking it opens the same page to rename it, move it or **Remove** it (the note isn't deleted). There is no "pin to tab bar" shortcut in the editor.
+- **On the notes page:** the editor has **no Finish button** (Ctrl+Enter does nothing either), and it doesn't cover the tab bars (or the left strip, or the filter row's place): it fills the area where the filter row and list would be. The add area stays below it. The note stays open until a different tab is chosen or Settings is opened, which close the editor, saving what hasn't been saved yet (the editor also saves every 30 seconds, and when the app is hidden). Undo is greyed out, and the "new version" notice is held back, while it's open, as for any open editor. If the note changed on another device, the usual "keep mine / keep theirs" choice appears; keeping theirs reloads the editor on the saved note.
+- **Side by side:** a column whose tab is a pseudo-tab shows the same editor under the column's header, so the tab dropdown stays uncovered. Pressing in it makes the column Active.
+- **A note that's gone** (deleted, in the Bin, or no longer shared) leaves its tab in place, showing "This note is no longer available. Remove its tab in Settings."; the Settings row says "Note no longer available (remove this tab)".
+- **Not like other tabs:** no note count; notes can't be dragged onto it in edit-order mode (the server refuses `tab-move` too); text messages, Alexa and "email tab" never match it (it has no tags to give a note, so it isn't offered as a spoken tab either); there are no tag filters or rows to list.
+- **Tests:** `pinned-notes.spec.ts`; `validateNoteTab` in `shared/test/validation.test.ts`.
+
 ## Side-by-side tabs
 
 On a wide window, several tabs can be shown at once, side by side, each in its own column.

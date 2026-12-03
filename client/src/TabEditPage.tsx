@@ -1,13 +1,18 @@
 import { useState, type FormEvent } from "react";
 import {
   ALL_TAB_NAME,
+  isLongForm,
+  lifetimeOf,
+  LIFETIME_BIN,
   PROPERTIES_CATEGORY,
   PROPERTIES_CATEGORY_ID,
   SPOKEN_NAME_MAX_LENGTH,
   TAB_NAME_MAX_LENGTH,
   validProperties,
+  validateNoteTab,
   validateTab,
   type Category,
+  type Note,
   type Tab,
   type TabPlacement,
   type TabRequest,
@@ -16,9 +21,14 @@ import { ApiError, api } from "./api";
 import { TagPickers, type TagSelection } from "./TagPickers";
 
 interface Props {
-  /** "new" to add a tab; "all" for the built-in tab, whose only setting is where it shows. */
-  id: number | "new" | "all";
+  /**
+   * "new" to add a tab; "new-note" to pin a long-form note as a tab; "all" for the built-in tab, whose
+   * only setting is where it shows.
+   */
+  id: number | "new" | "new-note" | "all";
   tabs: Tab[];
+  /** Every note the user can see, for choosing the long-form note to pin. */
+  notes: Note[];
   /** Where the built-in "All" tab shows. */
   allTabPlacement: TabPlacement;
   /** Whether the built-in "All" tab shows child notes under their parents. */
@@ -35,8 +45,8 @@ interface Props {
 /** Adding and editing a tab share this page. */
 export function TabEditPage(props: Props) {
   if (props.id === "all") return <AllTabForm {...props} />;
-  const existing = props.id === "new" ? undefined : props.tabs.find((t) => t.id === props.id);
-  if (props.id !== "new" && !existing) {
+  const existing = props.id === "new" || props.id === "new-note" ? undefined : props.tabs.find((t) => t.id === props.id);
+  if (props.id !== "new" && props.id !== "new-note" && !existing) {
     return (
       <main className="settings-page">
         <h1>Tab not found</h1>
@@ -48,6 +58,7 @@ export function TabEditPage(props: Props) {
     );
   }
   // Keyed so that switching between tabs starts a fresh form.
+  if (props.id === "new-note" || existing?.noteId !== undefined) return <NoteTabForm key={String(props.id)} {...props} existing={existing} />;
   return <TabForm key={String(props.id)} {...props} existing={existing} />;
 }
 
@@ -225,6 +236,182 @@ function TabForm({
           {existing && (
             <button type="button" className="button danger" disabled={busy} onClick={remove}>
               Delete
+            </button>
+          )}
+        </div>
+      </form>
+    </main>
+  );
+}
+
+/** The longest a pinned note's name is cut to when it's used as the tab's name. */
+function tabNameFor(title: string): string {
+  const trimmed = title.trim();
+  return trimmed.length <= TAB_NAME_MAX_LENGTH ? trimmed : `${trimmed.slice(0, TAB_NAME_MAX_LENGTH - 1).trimEnd()}…`;
+}
+
+/**
+ * Pinning a long-form note to the tab bar (a pseudo-tab), or editing or removing one: the note (chosen from
+ * a searchable list, and not changeable afterwards), the tab's name and where it shows.
+ */
+function NoteTabForm({
+  tabs,
+  notes,
+  existing,
+  onSaved,
+  onDeleted,
+  onClose,
+  onSessionExpired,
+}: Props & { existing: Tab | undefined }) {
+  const pinnable = notes
+    .filter((note) => isLongForm(note) && lifetimeOf(note) !== LIFETIME_BIN)
+    .sort((a, b) => b.createdDateTime.localeCompare(a.createdDateTime));
+  const [noteId, setNoteId] = useState<number | undefined>(existing?.noteId);
+  const [name, setName] = useState(existing?.name ?? "");
+  /** Whether the name has been typed in: until then it follows the chosen note's title. */
+  const [nameEdited, setNameEdited] = useState(existing !== undefined);
+  const [placement, setPlacement] = useState<TabPlacement>(existing?.placement ?? "top");
+  const [search, setSearch] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+
+  const pinnedBy = (id: number) => tabs.find((tab) => tab.noteId === id && tab.id !== existing?.id);
+  const chosen = notes.find((note) => note.id === noteId);
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const listed = pinnable.filter((note) => words.every((word) => (note.titleText ?? "").toLowerCase().includes(word)));
+
+  function choose(note: Note) {
+    setNoteId(note.id);
+    if (!nameEdited) setName(tabNameFor(note.titleText ?? ""));
+  }
+
+  async function run(action: () => Promise<void>, failure: string) {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await action();
+      onClose();
+    } catch (err) {
+      if (err instanceof ApiError && err.isUnauthorized) {
+        onSessionExpired();
+        return;
+      }
+      setError(`${failure}: ${err instanceof Error ? err.message : String(err)}`);
+      setBusy(false);
+    }
+  }
+
+  function save(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    if (noteId === undefined) {
+      setError("Choose the long-form note to pin.");
+      return;
+    }
+    const request: TabRequest = { name, categories: [], noteId, ...(placement === "left" && { placement }) };
+    const check = validateNoteTab(request, tabs, new Set(pinnable.map((note) => note.id)), existing);
+    if (!check.ok) {
+      setError(check.error);
+      return;
+    }
+    void run(async () => {
+      onSaved(existing ? await api.updateTab(existing.id, check.tab) : await api.addTab(check.tab));
+    }, "The tab wasn't saved");
+  }
+
+  function remove() {
+    if (!existing || busy) return;
+    if (!window.confirm(`Remove the tab "${existing.name}"? The note isn't deleted.`)) return;
+    void run(async () => {
+      await api.deleteTab(existing.id);
+      onDeleted(existing.id);
+    }, "The tab wasn't removed");
+  }
+
+  return (
+    <main className="settings-page">
+      <h1>{existing ? "Edit pinned note" : "Pin a long-form note"}</h1>
+      <form className="category-form" onSubmit={save}>
+        {existing ? (
+          <>
+            <span className="placement-heading">Note</span>
+            <p>{chosen?.titleText ?? "This note is no longer available. Remove the tab."}</p>
+          </>
+        ) : (
+          <fieldset>
+            <legend>Note</legend>
+            <p className="hint">Clicking the tab opens this note's editor in place of the list of notes.</p>
+            <input
+              type="search"
+              aria-label="Search long-form notes"
+              placeholder="Search long-form notes"
+              value={search}
+              autoComplete="off"
+              autoFocus
+              disabled={busy}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            {pinnable.length === 0 ? (
+              <p className="hint">There are no long-form notes to pin yet.</p>
+            ) : listed.length === 0 ? (
+              <p className="hint">No long-form notes match.</p>
+            ) : (
+              <ul className="pin-note-list" role="radiogroup" aria-label="Long-form note">
+                {listed.map((note) => {
+                  const taken = pinnedBy(note.id);
+                  return (
+                    <li key={note.id}>
+                      <label className={taken ? "disabled" : undefined} title={taken ? `Already pinned, as "${taken.name}"` : undefined}>
+                        <input
+                          type="radio"
+                          name="pinned-note"
+                          checked={noteId === note.id}
+                          disabled={busy || taken !== undefined}
+                          onChange={() => choose(note)}
+                        />
+                        <span>{note.titleText}</span>
+                        {taken && <span className="category-kind">pinned</span>}
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </fieldset>
+        )}
+
+        <label htmlFor="tab-name">Tab name</label>
+        <input
+          id="tab-name"
+          type="text"
+          value={name}
+          maxLength={TAB_NAME_MAX_LENGTH}
+          autoComplete="off"
+          disabled={busy}
+          onChange={(event) => {
+            setName(event.target.value);
+            setNameEdited(true);
+          }}
+        />
+
+        <PlacementSwitch placement={placement} onChange={setPlacement} disabled={busy} />
+
+        {error && (
+          <p className="save-error" role="alert">
+            {error}
+          </p>
+        )}
+
+        <div className="form-buttons">
+          <button type="submit" disabled={busy}>
+            {busy ? "Saving…" : "Save"}
+          </button>
+          <button type="button" className="button" disabled={busy} onClick={onClose}>
+            Cancel
+          </button>
+          {existing && (
+            <button type="button" className="button danger" disabled={busy} onClick={remove}>
+              Remove
             </button>
           )}
         </div>

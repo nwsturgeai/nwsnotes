@@ -75,6 +75,12 @@ interface Props {
 }
 
 /** The settings sections the page can open at. */
+/** What a pinned-note tab's row says about its note, or that the note has gone (deleted, binned or no longer shared). */
+function pinnedNoteText(notes: Note[], noteId: number): string {
+  const note = notes.find((other) => other.id === noteId);
+  return note && lifetimeOf(note) !== LIFETIME_BIN ? `Long-form note: ${note.titleText ?? ""}` : "Note no longer available (remove this tab)";
+}
+
 export type SettingsSection = "categories" | "tabs";
 
 /** Up and down buttons, in the space at the right of a category's or tab's row. */
@@ -636,7 +642,7 @@ export function SettingsPage({
 
       <section ref={tabsRef}>
         <h2>Tabs</h2>
-        <p>A tab shows only the notes with the tags it lists. Click a tab to change or delete it.</p>
+        <p>A tab shows only the notes with the tags it lists. A pinned long-form note opens its editor instead. Click a tab to change or delete it.</p>
         <ul className="category-list" ref={tabListRef}>
           <li>
             {/* "All" is always the first tab, so it can't be moved. */}
@@ -668,7 +674,11 @@ export function SettingsPage({
                   <span className="category-name">{tab.name}</span>
                   {tab.spokenName && <span className="spoken-name">({tab.spokenName})</span>}
                   {tab.placement === "left" && <span className="category-kind">left</span>}
+                  {tab.noteId !== undefined && <span className="category-kind">note</span>}
                   <div className="category-tags">
+                    {tab.noteId !== undefined ? (
+                      <span className="pinned-note-title">{pinnedNoteText(notes, tab.noteId)}</span>
+                    ) : (
                     <TagPills
                       tagIds={tab.categories.flatMap((filter) => filter.tagIds)}
                       categories={categories}
@@ -680,6 +690,7 @@ export function SettingsPage({
                         title: PROPERTIES_CATEGORY.name,
                       }))}
                     />
+                    )}
                   </div>
                 </a>
                 <OrderButtons
@@ -701,13 +712,22 @@ export function SettingsPage({
         {tabs.length >= TABS_MAX ? (
           <p className="hint">You have the most tabs you can ({TABS_MAX}). Delete one to add another.</p>
         ) : (
-          <a
-            className="button"
-            href={pathFor({ name: "tab", id: "new" })}
-            onClick={(event) => go(event, { name: "tab", id: "new" })}
-          >
-            Add tab
-          </a>
+          <div className="form-buttons">
+            <a
+              className="button"
+              href={pathFor({ name: "tab", id: "new" })}
+              onClick={(event) => go(event, { name: "tab", id: "new" })}
+            >
+              Add tab
+            </a>
+            <a
+              className="button"
+              href={pathFor({ name: "tab", id: "new-note" })}
+              onClick={(event) => go(event, { name: "tab", id: "new-note" })}
+            >
+              Pin a long-form note
+            </a>
+          </div>
         )}
       </section>
 
@@ -715,9 +735,9 @@ export function SettingsPage({
 
       <Reminders />
 
-      <TextMessages notes={notes} tabs={tabs} onSessionExpired={onSessionExpired} />
+      <TextMessages notes={notes} tabs={tabs.filter((tab) => tab.noteId === undefined)} onSessionExpired={onSessionExpired} />
 
-      <Alexa notes={notes} tabs={tabs} onSessionExpired={onSessionExpired} />
+      <Alexa notes={notes} tabs={tabs.filter((tab) => tab.noteId === undefined)} onSessionExpired={onSessionExpired} />
 
       <GoogleCalendarSection notes={notes} onSessionExpired={onSessionExpired} />
 

@@ -311,7 +311,8 @@ export function App() {
     if (!showTabCounts || !notes) return undefined;
     const counts = new Map<number | "all", number>([["all", notes.filter((note) => noteMatchesFilters(note, [])).length]]);
     const context = propertyContextOf(notes);
-    for (const tab of tabs) counts.set(tab.id, notes.filter((note) => noteMatchesTab(note, tab, context)).length);
+    // A pinned note's tab lists no notes, so it has no count.
+    for (const tab of tabs) if (tab.noteId === undefined) counts.set(tab.id, notes.filter((note) => noteMatchesTab(note, tab, context)).length);
     return counts;
   }, [showTabCounts, notes, tabs]);
   const selectedTab = tabs.find((tab) => tab.id === selectedTabId);
@@ -575,6 +576,7 @@ export function App() {
             <TabEditPage
               id={page.id}
               tabs={tabs}
+              notes={state.data.notes}
               allTabPlacement={state.data.allTabPlacement ?? "top"}
               allTabHierarchy={state.data.allTabHierarchy ?? false}
               onAllTabSaved={({ placement, hierarchy }) =>

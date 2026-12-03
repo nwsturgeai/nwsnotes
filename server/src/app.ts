@@ -626,7 +626,11 @@ export function createApp(
   tabsRouter.use(requireSession(users, config.sessionSecret), withNotebook);
 
   tabsRouter.post("/", async (req, res) => {
-    const tab = await notebookOf(res).addTab(req.body, await sharing.sharedCategories(userOf(res).id));
+    const tab = await notebookOf(res).addTab(
+      req.body,
+      await sharing.sharedCategories(userOf(res).id),
+      await sharing.sharedNoteIds(userOf(res).id, true),
+    );
     notifyChanged(req, res);
     res.status(201).json(tab);
   });
@@ -651,7 +655,12 @@ export function createApp(
       res.status(404).json({ error: `There is no tab with id ${req.params.id}.` });
       return;
     }
-    const tab = await notebookOf(res).updateTab(id, req.body, await sharing.sharedCategories(userOf(res).id));
+    const tab = await notebookOf(res).updateTab(
+      id,
+      req.body,
+      await sharing.sharedCategories(userOf(res).id),
+      await sharing.sharedNoteIds(userOf(res).id, true),
+    );
     notifyChanged(req, res);
     res.json(tab);
   });

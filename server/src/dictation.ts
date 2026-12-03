@@ -133,7 +133,8 @@ export class DictatedCommands {
     }
     let tabs: Tab[];
     try {
-      tabs = (await this.notebooks.for(user.id)).getAll().tabs;
+      // A pinned note has no tags to give a note, so it isn't one to say.
+      tabs = (await this.notebooks.for(user.id)).getAll().tabs.filter((tab) => tab.noteId === undefined);
     } catch (error) {
       log(`not saved: an error (below) reading user ${user.id}'s tabs.`);
       console.error(`Couldn't read user ${user.id}'s tabs:`, error);
@@ -256,7 +257,7 @@ export class DictatedCommands {
     try {
       // With the notes shared with them, as the app shows the tab.
       data = await this.sharing.dataFor(user.id);
-      tab = emailTabTarget<Tab>(named, data.tabs);
+      tab = emailTabTarget<Tab>(named, data.tabs.filter((candidate) => candidate.noteId === undefined));
     } catch (error) {
       const { reason } = failed(error) as Extract<EmailOutcome, { kind: "not-emailed" }>;
       return { kind: "not-emailed", reason, named };
