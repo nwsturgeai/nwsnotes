@@ -49,6 +49,7 @@ import { isWaiting, offlineApi } from "./offline";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DueDateDialog, dueOf, dueRequest, dueTitle, sameDue, type Due } from "./DueDateDialog";
 import { ParentDialog, ParentPill } from "./ParentDialog";
+import { NewNoteTitleDialog, PageTargetDialog, pageTargets } from "./ExtractPageDialogs";
 import { possibleParents } from "./parents";
 import { FormattedText, TickboxTargets } from "./FormattedText";
 import { flashIgnoredTap } from "./ignoredTap";
@@ -100,6 +101,8 @@ interface Props {
   onInteract?: (event: SyntheticEvent) => void;
   /** A version of the note was saved (`created` the first time). */
   onSaved: (note: Note, created: boolean) => void;
+  /** Another note was changed by moving a page out of this one: a new note (`created`), or the note the page was added to. */
+  onOtherNoteSaved: (note: Note, created: boolean) => void;
   /** The editor closes; `deleted` when Cancel deleted the new note. */
   onFinish: (deleted?: boolean) => void;
   /**
@@ -200,6 +203,7 @@ export function LongFormEditor({
   parentButton,
   onInteract,
   onSaved,
+  onOtherNoteSaved,
   onFinish,
   offline,
   startInDetails,
@@ -295,6 +299,8 @@ export function LongFormEditor({
   /** "Next page" on the last page asks whether to add one. */
   const [confirmingAddPage, setConfirmingAddPage] = useState(false);
   const [confirmingDeletePage, setConfirmingDeletePage] = useState(false);
+  /** Moving the current page out of the note: asking for the new note's title, or which note to add it to. */
+  const [extracting, setExtracting] = useState<"new" | "existing">();
 
   /** The pages as they are now, for saves that run from a timer. */
   const pagesRef = useRef(pages);
@@ -759,6 +765,108 @@ export function LongFormEditor({
     schedule();
   }
 
+  /** Adds a blank page before the current one, and turns to it. Saved like any other change. */
+  function addPageBefore() {
+    setPageMenu(undefined);
+    if (pagesRef.current.length >= MAX_DETAILS_PAGES) return;
+    const next = [...pagesRef.current];
+    next.splice(pageIndex, 0, { key: nextPageKey++ });
+    pagesRef.current = next;
+    setPages(next);
+    // The new page is at this position now.
+    setPageIndex(pageIndex);
+    schedule();
+  }
+
+  /** Swaps the current page with the next (`1`) or previous (`-1`) one; the view follows the page. */
+  function movePage(step: 1 | -1) {
+    setPageMenu(undefined);
+    const other = pageIndex + step;
+    if (other < 0 || other >= pagesRef.current.length) return;
+    const next = [...pagesRef.current];
+    [next[pageIndex], next[other]] = [next[other]!, next[pageIndex]!];
+    pagesRef.current = next;
+    setPages(next);
+    setPageIndex(other);
+    schedule();
+  }
+
+  /** The current page's image, or "" when it's blank. */
+  function currentPageImage(): string {
+    const pad = pads.current.get(pagesRef.current[pageIndex]!.key);
+    return pad?.hasInk() ? pad.toImage() : "";
+  }
+
+  /** Takes the current page out of this note (after it has been put elsewhere), and saves straight away. */
+  function removeExtractedPage() {
+    const next = pagesRef.current.filter((_, index) => index !== pageIndex);
+    pagesRef.current = next;
+    setPages(next);
+    setPageIndex(Math.min(pageIndex, next.length - 1));
+    dirty.current = true;
+    void flush();
+  }
+
+  /**
+   * Moves the current page into a new note with the given title and this note's tags. The page only leaves
+   * this note once the new note is saved.
+   */
+  async function extractToNewNote(titleText: string) {
+    setExtracting(undefined);
+    if (busyNow.current || pagesRef.current.length < 2) return;
+    setBusy(true);
+    try {
+      const created = await offlineApi.addNote({
+        titleText,
+        tagIds: selectedTagIds(categories, latest.current.selection),
+        detailsImage: currentPageImage(),
+      });
+      onOtherNoteSaved(created, true);
+      removeExtractedPage();
+      setError(undefined);
+    } catch (err) {
+      failed(err, "The page wasn't moved");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /**
+   * Moves the current page to the end of another handwritten note. The page only leaves this note once the
+   * other note is saved; if that note has changed since this editor got it, nothing is moved.
+   */
+  async function extractToNote(target: Note) {
+    setExtracting(undefined);
+    if (busyNow.current || pagesRef.current.length < 2) return;
+    const targetPages = detailsPagesOf(target);
+    if (targetPages.length >= MAX_DETAILS_PAGES) {
+      setError(`The page wasn't moved: that note already has ${MAX_DETAILS_PAGES} pages`);
+      return;
+    }
+    setBusy(true);
+    try {
+      const [first = "", ...more] = [...targetPages, currentPageImage()];
+      const saved = await offlineApi.updateNote(
+        target.id,
+        {
+          titleText: target.titleText ?? "",
+          tagIds: target.tagIds,
+          detailsImage: first,
+          detailsMorePages: more,
+          ...dueRequest(dueOf(target)),
+        },
+        isWaiting(target.id) ? undefined : target.lastModifiedDateTime,
+      );
+      onOtherNoteSaved(saved, false);
+      removeExtractedPage();
+      setError(undefined);
+    } catch (err) {
+      failed(err, "The page wasn't moved");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   /**
    * Deletes the current page, and shows the one before it (or the new first page).
    * Deleting the only page replaces it with a blank one, as a note always has at least one page.
@@ -1005,6 +1113,13 @@ export function LongFormEditor({
               readOnly={stylusMode && detailsLocked}
               onChange={(event) => onDetailsInput(event.currentTarget, event.nativeEvent as InputEvent)}
               onCompositionEnd={onDetailsCompositionEnd}
+              onKeyDown={(event) => {
+                // Tab types a tab character (replacing any selection) instead of moving the focus; Shift+Tab still moves it.
+                if (event.key !== "Tab" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                const { selectionStart, selectionEnd } = event.currentTarget;
+                editDetails({ from: selectionStart, to: selectionEnd, insert: "\t" });
+              }}
               onCopy={(event) => onDetailsCopy(event, false)}
               onCut={(event) => onDetailsCopy(event, true)}
               onScroll={(event) => {
@@ -1242,6 +1357,52 @@ export function LongFormEditor({
                     type="button"
                     role="menuitem"
                     className="tag-option"
+                    disabled={atPageLimit}
+                    title={atPageLimit ? PAGE_LIMIT_HINT : undefined}
+                    onClick={menuAction(addPageBefore)}
+                  >
+                    Add page before this one
+                  </button>
+                  {pages.length > 1 && pageIndex < pages.length - 1 && (
+                    <button type="button" role="menuitem" className="tag-option" onClick={menuAction(() => movePage(1))}>
+                      Switch with next page
+                    </button>
+                  )}
+                  {pages.length > 1 && pageIndex > 0 && (
+                    <button type="button" role="menuitem" className="tag-option" onClick={menuAction(() => movePage(-1))}>
+                      Switch with previous page
+                    </button>
+                  )}
+                  {pages.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="tag-option"
+                        onClick={menuAction(() => {
+                          setPageMenu(undefined);
+                          setExtracting("new");
+                        })}
+                      >
+                        Extract this page to a new note
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="tag-option"
+                        onClick={menuAction(() => {
+                          setPageMenu(undefined);
+                          setExtracting("existing");
+                        })}
+                      >
+                        Extract this page to another note
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="tag-option"
                     onClick={menuAction(() => {
                       setPageMenu(undefined);
                       setConfirmingDeletePage(true);
@@ -1380,6 +1541,14 @@ export function LongFormEditor({
           danger={false}
           onConfirm={addPage}
           onCancel={() => setConfirmingAddPage(false)}
+        />
+      )}
+      {extracting === "new" && <NewNoteTitleDialog onCreate={(titleText) => void extractToNewNote(titleText)} onCancel={() => setExtracting(undefined)} />}
+      {extracting === "existing" && (
+        <PageTargetDialog
+          targets={pageTargets(notes, noteOrder, noteId)}
+          onChoose={(target) => void extractToNote(target)}
+          onCancel={() => setExtracting(undefined)}
         />
       )}
       {confirmingDeletePage && (

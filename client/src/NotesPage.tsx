@@ -1578,6 +1578,7 @@ export function NotesPage({
         }
         onInteract={inColumn ? (event) => interactEditor(editor.key, event) : undefined}
         onSaved={(note, created) => editorSaved(editor.key, note, created)}
+        onOtherNoteSaved={(other, created) => (created ? onNoteAdded(other) : onNoteUpdated(other))}
         onFinish={(deleted) => {
           longFormFinished(editor.key, deleted);
           if (deleted) onNotesChanged();
@@ -1689,6 +1690,7 @@ export function NotesPage({
                       offline={offline}
                       width={columnLists.current[index]?.clientWidth}
                       onNoteUpdated={onNoteUpdated}
+                      onNoteAdded={onNoteAdded}
                       onSessionExpired={onSessionExpired}
                     />
                   )
@@ -1719,6 +1721,7 @@ export function NotesPage({
               stylusMode={stylusMode}
               offline={offline}
               onNoteUpdated={onNoteUpdated}
+              onNoteAdded={onNoteAdded}
               onSessionExpired={onSessionExpired}
             />
           ) : (

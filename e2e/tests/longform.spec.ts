@@ -46,6 +46,23 @@ test.describe("with the page loaded", () => {
     await expect(details).toHaveAttribute("placeholder", `Details${formatting}`);
   });
 
+  test("Tab types a tab character in the details instead of moving the focus", async ({ page }) => {
+    await page.getByRole("button", { name: "Show all tags" }).click();
+    await addArea(page).getByRole("button", { name: "Create long-form note" }).click();
+    const details = editor(page).getByRole("textbox", { name: "Details" });
+    await editor(page).getByRole("textbox", { name: "Long-form note title" }).fill("Tabs");
+    await editor(page).getByRole("textbox", { name: "Long-form note title" }).press("Enter");
+    await expect(details).toBeFocused();
+    await page.keyboard.type("a");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("b");
+    await expect(details).toBeFocused();
+    await expect(details).toHaveValue("a\tb");
+    // Shift+Tab still moves the focus.
+    await page.keyboard.press("Shift+Tab");
+    await expect(details).not.toBeFocused();
+  });
+
   test("a new long-form note is saved with its title, tags and details", async ({ page }) => {
     await startLongForm(page, "Trip to Rome");
     await showLongFormTags(page);
