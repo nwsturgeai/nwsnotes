@@ -1,0 +1,249 @@
+import { describe, expect, it } from "vitest";
+import {
+  CATEGORIES_MAX,
+  DETAILS_TEXT_MAX_LENGTH,
+  isValidLoginName,
+  LIFETIME_ACTIVE,
+  LIFETIME_BIN,
+  LIFETIME_CATEGORY,
+  LIFETIME_CATEGORY_ID,
+  MAX_DETAILS_PAGES,
+  noteMatchesFilters,
+  TITLE_IMAGE_MAX_LENGTH,
+  TITLE_MAX_LENGTH,
+  validateCategory,
+  validateDueDate,
+  validateNoteDetails,
+  validateNoteTitle,
+  validateTab,
+  validateTagIds,
+  validateTitle,
+  validateTitleImage,
+  type Category,
+  type Tab,
+} from "../src/index";
+import { PROPERTY_DUE_SET, PROPERTY_LONG_FORM, PROPERTY_OVERDUE } from "../src/properties";
+import { note, PNG } from "./helpers";
+
+const colour: Category = { id: 1, name: "Colour", multiSelect: false, tags: [{ id: 10, name: "Red" }, { id: 11, name: "Blue" }] };
+const place: Category = { id: 2, name: "Place", multiSelect: true, tags: [{ id: 20, name: "Home" }, { id: 21, name: "Work" }] };
+const categories = [LIFETIME_CATEGORY, colour, place];
+
+describe("login names", () => {
+  it("must be email addresses", () => {
+    expect(isValidLoginName("pat@example.com")).toBe(true);
+    expect(isValidLoginName("pat@mail.example.co.uk")).toBe(true);
+    for (const name of ["pat", "pat@example", "pat @example.com", "@example.com", "pat@.com", "pat@example..com", `${"p".repeat(250)}@example.com`]) {
+      expect(isValidLoginName(name), name).toBe(false);
+    }
+  });
+});
+
+describe("note titles", () => {
+  it("trims typed titles and checks their length", () => {
+    expect(validateTitle("  Buy milk ")).toEqual({ ok: true, title: "Buy milk" });
+    expect(validateTitle("   ")).toEqual({ ok: false, error: "The note title can't be empty." });
+    expect(validateTitle(42)).toEqual({ ok: false, error: "The note title must be text." });
+    expect(validateTitle("x".repeat(TITLE_MAX_LENGTH))).toMatchObject({ ok: true });
+    expect(validateTitle("x".repeat(TITLE_MAX_LENGTH + 1))).toMatchObject({ ok: false });
+  });
+
+  it("checks handwritten titles are PNG images within the limit", () => {
+    expect(validateTitleImage(PNG)).toEqual({ ok: true, value: PNG });
+    expect(validateTitleImage("data:image/jpeg;base64,/9j/4AAQ")).toEqual({ ok: false, error: "The handwritten note must be a PNG image." });
+    expect(validateTitleImage("data:image/png;base64,notapng")).toMatchObject({ ok: false });
+    expect(validateTitleImage(`${PNG}!!`)).toMatchObject({ ok: false });
+    expect(validateTitleImage(PNG + "A".repeat(TITLE_IMAGE_MAX_LENGTH))).toEqual({
+      ok: false,
+      error: "The handwritten note is too large (201 KB); the maximum is 200 KB.",
+    });
+  });
+
+  it("needs exactly one of typed text or a handwritten image", () => {
+    expect(validateNoteTitle({ titleText: " Hi " })).toEqual({ ok: true, title: { titleText: "Hi" } });
+    expect(validateNoteTitle({ titleImage: PNG })).toEqual({ ok: true, title: { titleImage: PNG } });
+    expect(validateNoteTitle({ titleText: "Hi", titleImage: PNG })).toMatchObject({ ok: false });
+    expect(validateNoteTitle({})).toEqual({ ok: false, error: "A note needs typed text or a handwritten image." });
+    expect(validateNoteTitle(null)).toMatchObject({ ok: false });
+  });
+});
+
+describe("validateNoteDetails", () => {
+  it("allows no details, typed details or handwritten pages", () => {
+    expect(validateNoteDetails({})).toEqual({ ok: true });
+    expect(validateNoteDetails({ detailsText: "" })).toEqual({ ok: true, details: { detailsText: "" } });
+    expect(validateNoteDetails({ detailsImage: "" })).toEqual({ ok: true, details: { detailsImage: "" } });
+    expect(validateNoteDetails({ detailsImage: PNG, detailsMorePages: ["", PNG] })).toEqual({
+      ok: true,
+      details: { detailsImage: PNG, detailsMorePages: ["", PNG] },
+    });
+  });
+
+  it("drops an empty list of more pages", () => {
+    expect(validateNoteDetails({ detailsImage: PNG, detailsMorePages: [] })).toEqual({ ok: true, details: { detailsImage: PNG } });
+  });
+
+  it("refuses mixed, too long or too many details", () => {
+    expect(validateNoteDetails({ detailsText: "", detailsImage: "" })).toMatchObject({ ok: false });
+    expect(validateNoteDetails({ detailsText: "", detailsMorePages: [] })).toEqual({
+      ok: false,
+      error: "Only handwritten details can have more than one page.",
+    });
+    expect(validateNoteDetails({ detailsText: "x".repeat(DETAILS_TEXT_MAX_LENGTH + 1) })).toMatchObject({ ok: false });
+    expect(validateNoteDetails({ detailsImage: PNG, detailsMorePages: Array(MAX_DETAILS_PAGES - 1).fill("") })).toMatchObject({ ok: true });
+    expect(validateNoteDetails({ detailsImage: PNG, detailsMorePages: Array(MAX_DETAILS_PAGES).fill("") })).toEqual({
+      ok: false,
+      error: "The handwritten details have 11 pages; the most is 10.",
+    });
+    expect(validateNoteDetails({ detailsImage: PNG, detailsMorePages: ["", "nope"] })).toEqual({
+      ok: false,
+      error: "Page 3 of the handwritten details must be a PNG image.",
+    });
+  });
+});
+
+describe("validateDueDate", () => {
+  it("normalises the date to UTC and keeps the flags only with a date", () => {
+    expect(validateDueDate({ dueDateTime: "2026-12-25T15:00:00+01:00", noReminder: true, returnWhenDue: false })).toEqual({
+      ok: true,
+      dueDateTime: "2026-12-25T14:00:00.000Z",
+      noReminder: true,
+    });
+    expect(validateDueDate({ noReminder: true })).toEqual({ ok: true });
+    expect(validateDueDate({ dueDateTime: null })).toEqual({ ok: true });
+  });
+
+  it("refuses bad dates and flags", () => {
+    expect(validateDueDate({ dueDateTime: "soon" })).toMatchObject({ ok: false });
+    expect(validateDueDate({ dueDateTime: 5 })).toMatchObject({ ok: false });
+    expect(validateDueDate({ noReminder: "yes" })).toEqual({ ok: false, error: '"noReminder" must be true or false.' });
+  });
+});
+
+describe("validateCategory", () => {
+  it("trims names and drops empty new tag rows", () => {
+    expect(validateCategory({ name: " Size ", multiSelect: false, tags: [{ name: " Big " }, { name: "  " }, { name: "Small", hue: 120 }] }, categories)).toEqual({
+      ok: true,
+      category: { name: "Size", multiSelect: false, tags: [{ name: "Big" }, { name: "Small", hue: 120 }] },
+    });
+  });
+
+  it("renames existing tags, and refuses ones from elsewhere", () => {
+    expect(validateCategory({ name: "Colour", multiSelect: false, tags: [{ id: 10, name: "Crimson" }] }, categories, colour)).toMatchObject({
+      ok: true,
+      category: { tags: [{ id: 10, name: "Crimson" }] },
+    });
+    expect(validateCategory({ name: "Colour", multiSelect: false, tags: [{ id: 20, name: "Home" }] }, categories, colour)).toEqual({
+      ok: false,
+      error: "Tag 20 isn't in this category.",
+    });
+    expect(validateCategory({ name: "Colour", multiSelect: false, tags: [{ id: 10, name: " " }] }, categories, colour)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("use its bin button"),
+    });
+  });
+
+  it("refuses clashing names", () => {
+    const check = (raw: object) => validateCategory(raw, categories);
+    expect(check({ name: "lifetime", multiSelect: false, tags: [{ name: "a" }] })).toMatchObject({ ok: false, error: expect.stringContaining("built-in") });
+    expect(check({ name: "COLOUR", multiSelect: false, tags: [{ name: "a" }] })).toEqual({ ok: false, error: 'There is already a category called "Colour".' });
+    expect(check({ name: "Size", multiSelect: false, tags: [{ name: "Big" }, { name: "big" }] })).toMatchObject({ ok: false, error: expect.stringContaining("more than one tag") });
+    expect(check({ name: "Size", multiSelect: false, tags: [{ name: "size" }] })).toMatchObject({ ok: false, error: expect.stringContaining("same name as the category") });
+  });
+
+  it("refuses bad shapes and limits", () => {
+    const check = (raw: unknown) => validateCategory(raw, categories);
+    expect(check(null)).toEqual({ ok: false, error: "The category is missing." });
+    expect(check({ name: "Size", multiSelect: "no", tags: [{ name: "a" }] })).toMatchObject({ ok: false });
+    expect(check({ name: "Size", multiSelect: false, tags: [] })).toEqual({ ok: false, error: "A category needs at least one tag." });
+    expect(check({ name: "Size", multiSelect: false, tags: [{ name: "a", hue: 360 }] })).toMatchObject({ ok: false, error: expect.stringContaining("hue") });
+    const many = Array.from({ length: CATEGORIES_MAX }, (_, i): Category => ({ id: 100 + i, name: `C${i}`, multiSelect: false, tags: [] }));
+    expect(validateCategory({ name: "Size", multiSelect: false, tags: [{ name: "a" }] }, [LIFETIME_CATEGORY, ...many])).toMatchObject({ ok: false });
+  });
+});
+
+describe("validateTagIds", () => {
+  it("allows existing tags, at most one from a single-select category", () => {
+    expect(validateTagIds(undefined, categories)).toEqual({ ok: true, value: [] });
+    expect(validateTagIds([10, 20, 21], categories)).toEqual({ ok: true, value: [10, 20, 21] });
+    expect(validateTagIds([10, 11], categories)).toEqual({ ok: false, error: 'Only one tag can be chosen from "Colour".' });
+    expect(validateTagIds([99], categories)).toEqual({ ok: false, error: "Tag 99 doesn't exist." });
+    expect(validateTagIds([20, 20], categories)).toEqual({ ok: false, error: "Tag 20 appears twice." });
+    expect(validateTagIds(["10"], categories)).toMatchObject({ ok: false });
+  });
+});
+
+describe("noteMatchesFilters", () => {
+  it("needs a tag from every filter", () => {
+    const n = note({ id: 1, tagIds: [10, 20, LIFETIME_ACTIVE] });
+    expect(noteMatchesFilters(n, [])).toBe(true);
+    expect(noteMatchesFilters(n, [{ categoryId: 1, tagIds: [10, 11] }, { categoryId: 2, tagIds: [20] }])).toBe(true);
+    expect(noteMatchesFilters(n, [{ categoryId: 1, tagIds: [10] }, { categoryId: 2, tagIds: [21] }])).toBe(false);
+  });
+
+  it("hides Bin notes unless Bin is ticked or asked for", () => {
+    const binned = note({ id: 1, tagIds: [10, LIFETIME_BIN] });
+    expect(noteMatchesFilters(binned, [])).toBe(false);
+    expect(noteMatchesFilters(binned, [], true)).toBe(true);
+    expect(noteMatchesFilters(binned, [{ categoryId: LIFETIME_CATEGORY_ID, tagIds: [LIFETIME_BIN] }])).toBe(true);
+  });
+});
+
+describe("validateTab", () => {
+  const tabs: Tab[] = [{ id: 1, name: "Reds", categories: [{ categoryId: 1, tagIds: [10] }], spokenName: "scarlet" }];
+  const check = (raw: unknown, existing?: Tab) => validateTab(raw, tabs, categories, existing);
+
+  it("cleans the request: filters in category order, tags in tag order, defaults left out", () => {
+    expect(
+      check({
+        name: " Mixed ",
+        categories: [{ categoryId: 2, tagIds: [21, 20] }, { categoryId: 1, tagIds: [10] }],
+        placement: "top",
+        spokenName: "  ",
+        properties: [PROPERTY_OVERDUE, -PROPERTY_LONG_FORM],
+        hierarchy: false,
+      }),
+    ).toEqual({
+      ok: true,
+      tab: {
+        name: "Mixed",
+        categories: [{ categoryId: 1, tagIds: [10] }, { categoryId: 2, tagIds: [20, 21] }],
+        properties: [-PROPERTY_LONG_FORM, PROPERTY_OVERDUE],
+      },
+    });
+  });
+
+  it("keeps the optional settings that are set", () => {
+    expect(check({ name: "Places", categories: [{ categoryId: 2, tagIds: [20, 21] }], placement: "left", spokenName: "where", sortCategoryId: 2, hierarchy: true })).toEqual({
+      ok: true,
+      tab: { name: "Places", categories: [{ categoryId: 2, tagIds: [20, 21] }], placement: "left", spokenName: "where", sortCategoryId: 2, hierarchy: true },
+    });
+  });
+
+  it("allows a tab with only properties", () => {
+    expect(check({ name: "Due", categories: [], properties: [PROPERTY_DUE_SET] })).toMatchObject({ ok: true });
+  });
+
+  it("refuses clashing names", () => {
+    expect(check({ name: "all", categories: [{ categoryId: 1, tagIds: [10] }] })).toMatchObject({ ok: false, error: expect.stringContaining("built-in tab") });
+    expect(check({ name: "reds", categories: [{ categoryId: 1, tagIds: [10] }] })).toEqual({ ok: false, error: 'There is already a tab called "Reds".' });
+    expect(check({ name: "Scarlet", categories: [{ categoryId: 1, tagIds: [10] }] })).toMatchObject({ ok: false, error: expect.stringContaining("spoken name") });
+    expect(check({ name: "x".repeat(21), categories: [{ categoryId: 1, tagIds: [10] }] })).toMatchObject({ ok: false });
+  });
+
+  it("lets a tab keep its own name when edited", () => {
+    expect(check({ name: "Reds", categories: [{ categoryId: 1, tagIds: [10] }], spokenName: "scarlet" }, tabs[0])).toMatchObject({ ok: true });
+  });
+
+  it("refuses bad filters, properties and sorting", () => {
+    expect(check({ name: "T", categories: [] })).toMatchObject({ ok: false, error: expect.stringContaining("at least one tag or property") });
+    expect(check({ name: "T", categories: [{ categoryId: 9, tagIds: [1] }] })).toEqual({ ok: false, error: "Category 9 doesn't exist." });
+    expect(check({ name: "T", categories: [{ categoryId: 1, tagIds: [] }] })).toMatchObject({ ok: false });
+    expect(check({ name: "T", categories: [{ categoryId: 1, tagIds: [20] }] })).toEqual({ ok: false, error: 'Tag 20 isn\'t in the category "Colour".' });
+    expect(check({ name: "T", categories: [{ categoryId: 1, tagIds: [10] }, { categoryId: 1, tagIds: [11] }] })).toMatchObject({ ok: false });
+    expect(check({ name: "T", categories: [], properties: [99] })).toEqual({ ok: false, error: "Property 99 doesn't exist." });
+    expect(check({ name: "T", categories: [], properties: [PROPERTY_LONG_FORM, -PROPERTY_LONG_FORM] })).toMatchObject({ ok: false, error: expect.stringContaining("appears twice") });
+    expect(check({ name: "T", categories: [{ categoryId: 1, tagIds: [10] }], sortCategoryId: 1 })).toMatchObject({ ok: false, error: expect.stringContaining("wouldn't change anything") });
+    expect(check({ name: "T", categories: [{ categoryId: 1, tagIds: [10] }], placement: "bottom" })).toMatchObject({ ok: false });
+  });
+});

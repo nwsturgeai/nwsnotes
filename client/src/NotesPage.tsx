@@ -1,5 +1,4 @@
 import {
-  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -10,60 +9,34 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
-  type SyntheticEvent,
 } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faAlarmClock, faBellSlash, faCircle, faEye, faFileLines } from "@fortawesome/free-regular-svg-icons";
+import { faAlarmClock, faFileLines } from "@fortawesome/free-regular-svg-icons";
 import {
-  faAnglesDown,
-  faAnglesUp,
   faArrowDownWideShort,
-  faBoxArchive,
   faChartDiagram,
   faCheck,
-  faChevronDown,
-  faChevronUp,
-  faClock,
   faCircleCheck,
   faCirclePlus,
   faCircleUp,
   faDeleteLeft,
-  faCaretDown,
-  faCaretRight,
-  faGripVertical,
-  faHourglass,
   faListCheck,
-  faMagnifyingGlass,
   faMaximize,
-  faPen,
-  faReplyAll,
-  faRotateLeft,
-  faTrashCan,
   faX,
-  type IconDefinition,
 } from "@fortawesome/free-solid-svg-icons";
 import { faFinishOrdering } from "./icons";
 import {
   allows,
-  isLifetimeTag,
   isLongForm,
   lifetimeOf,
-  LIFETIME_ACTIVE,
   LIFETIME_ARCHIVED,
   LIFETIME_BIN,
-  LIFETIME_NEW,
   LIFETIME_WAITING,
   noteMatchesFilters,
   noteMatchesProperties,
   noteMatchesTab,
-  parentNoteIds,
-  PROPERTIES_CATEGORY,
-  PROPERTIES_CATEGORY_ID,
-  validProperties,
   orderNotes,
-  sortByCategory,
   sortGroupOf,
-  tagLabel,
   tagsForTabMove,
   validateTitle,
   validateTitleImage,
@@ -79,26 +52,20 @@ import {
 } from "@nwsnotes/shared";
 import { ApiError, api } from "./api";
 import { isWaiting, offlineApi } from "./offline";
-import { noteBackground, noteHue } from "./colours";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { DueDateDialog, dueOf, dueRequest, dueTitle, formatNoteDate, sameDue, type Due } from "./DueDateDialog";
+import { DueDateDialog, dueOf, dueRequest, dueTitle, sameDue, type Due } from "./DueDateDialog";
 import { autoAcceptingTabMoves, describeTabMoveChange, TabMoveDialog } from "./TabMoveDialog";
-import { FormattedText } from "./FormattedText";
+import {  } from "./FormattedText";
 import { flashIgnoredTap } from "./ignoredTap";
 import { useCollapsedCategories, useExtraFilters } from "./extraFilters";
 import {
   childNotes,
-  collapseTree,
   LONG_FORM_COLLAPSED_ID,
   LONG_FORM_FILTER_ID,
-  longFormCategory,
-  hierarchyTree,
-  longFormTree,
   possibleParents,
   shortTitle,
   toggleLongFormTick,
   treeNoteIds,
-  type TreeEntry,
 } from "./parents";
 import { ParentDialog, ParentPill } from "./ParentDialog";
 import type { ExtraPill } from "./TagPills";
@@ -110,40 +77,36 @@ import { useNoteDrag } from "./noteDrag";
 import { SideColumn } from "./SideBySide";
 import { columnRows, useColumnDrag } from "./columnDrag";
 import { extendUndo, offerUndo } from "./undo";
-import {
-  columnCount,
-  EXPANDED_AREA_HEIGHT,
-  SHORT_AREA_HEIGHT,
-  TALL_AREA_HEIGHT,
-  useCustomAreaHeight,
-  useFilterRowCollapsed,
-  useFullTagList,
-  useLeftTabsHidden,
-  type ColumnsChoice,
-} from "./stylusMode";
+import { useLeftTabsHidden, type ColumnsChoice } from "./stylusMode";
 
 const LONG_FORM_TITLE_FIRST = "Set the long-form note's title first";
-/** The add/edit area can't be dragged shorter than this (px). */
-const MIN_AREA_HEIGHT = 60;
-/** Room (px) always left above the add/edit area for the list when it's dragged taller. */
-const MIN_LIST_ROOM = 120;
-/** Dragged to within this many px of a standard height, the area snaps to it. */
-const AREA_SNAP = 8;
-import { INK_SCALE, StylusPad, type StylusPadHandle } from "./StylusPad";
+import { StylusPad, type StylusPadHandle } from "./StylusPad";
 import {
   BulkTagPicker,
   constraintsFor,
   missingRequiredCategory,
   selectedTagIds,
-  selectionToFilters,
-  TagPickers,
   MixedTagPicker,
   hasNoTagIn,
-  noneCategories,
   type BulkTagChanges,
   type TagSelection,
 } from "./TagPickers";
-import { TagPills } from "./TagPills";
+import {  } from "./TagPills";
+import { useListColumns } from "./useListColumns";
+import { AreaDivider, useAreaHeight } from "./AreaDivider";
+import { useNoteListing } from "./useNoteListing";
+import { NoteItem, type NoteItemContext, type NoteListView } from "./NoteItem";
+import { BulkSelectButtons, FilterControls, FilterRow, ListLifetimeButtons } from "./FilterRow";
+import { useLongFormEditors, type EditorTagRules, type OpenEditor } from "./useLongFormEditors";
+import { IconButton } from "./NoteParts";
+import {
+  aloneTagIds,
+  matchesSearch,
+  noteOwner,
+  selectionFor,
+  sharedNoteProblem,
+  tagsOwner,
+} from "./notesPageHelpers";
 
 interface Props {
   notes: Note[];
@@ -210,49 +173,8 @@ interface Props {
 
 const OFFLINE_HINT = "Not available offline";
 
-/** The tags a tab filters on alone in their category (left off its notes' pills, as every note there has them). */
-function aloneTagIds(filters: Tab["categories"]): number[] {
-  return filters.filter((filter) => filter.tagIds.length === 1).map((filter) => filter.tagIds[0]!);
-}
-
-/** How far each level of Show in hierarchy indents a child note's title and pills (rem). */
-const HIERARCHY_INDENT = 1.5;
-
-/** Each note's indent in a hierarchy list, by id (only those indented at all). */
-function treeDepths(tree: TreeEntry[]): Map<number, number> {
-  return new Map(tree.filter(({ depth }) => depth > 0).map(({ note, depth }) => [note.id, depth]));
-}
-
 /** No filter-row choices (one object, so it stays the same between renders). */
 const NO_EXTRA_SELECTION: TagSelection = {};
-
-/** A list of notes as `noteItem` draws them: the one-tab list, or a side-by-side column. */
-interface NoteListView {
-  /** The notes it lists, in order (for "Move to top" and "Move to bottom"). */
-  listed: Note[];
-  /** What its tab is sorted by, if it's sorted ("Move to top" and "Move to bottom" stay within the note's group). */
-  sortCategory: Category | undefined;
-  /** Its tab's own filters and Properties rules (for the child-note counts). */
-  tabFilters: Tab["categories"];
-  tabProperties: number[];
-  /** Tags left off its notes' pills: those its tab filters on alone in their category. */
-  hideTagIds: number[];
-  /** The note being dragged in this list, following the pointer. */
-  drag?: { noteId: number; top: number; left: number; width: number; height: number };
-  /** Whether any note is being dragged (the move buttons are greyed out meanwhile). */
-  dragActive: boolean;
-  /** Side by side: the column, which a long-form note's edit button opens its editor in. */
-  column?: number;
-  /** With Show in hierarchy: how far each listed note is indented (how many of its ancestors are listed above it). */
-  depths?: Map<number, number>;
-  /**
-   * With Show in hierarchy (one-tab list only): the notes with notes under them in the list, each with a
-   * caret that hides those notes (`collapsed`) or shows them again.
-   */
-  collapse?: { parents: ReadonlySet<number>; collapsed: ReadonlySet<number>; toggle: (noteId: number) => void };
-  /** Handlers for a note's grip. */
-  grip: (noteId: number) => Record<string, (event: ReactPointerEvent<HTMLElement>) => void>;
-}
 
 /** What the notes page shows side by side (see Specs/tabs.md): the columns and what their headers do. */
 export interface SideBySideView {
@@ -275,50 +197,6 @@ export interface SideBySideView {
   /** The last column's place for the header icons, just left of its "…" menu. */
   iconsRef: (element: HTMLElement | null) => void;
 }
-
-/** A note's tags as dropdown selections: category id -> tag ids. */
-function selectionFor(note: Note, categories: Category[]): TagSelection {
-  return Object.fromEntries(
-    categories.map((category) => [
-      category.id,
-      category.tags.filter((tag) => note.tagIds.includes(tag.id)).map((tag) => tag.id),
-    ]),
-  );
-}
-
-const OPEN_ELSEWHERE_HINT = "Already open in another column";
-
-/** A long-form editor that's open: one-tab mode has at most one; side by side, there can be one in each column. */
-interface OpenEditor {
-  /** A fresh editor for each note opened. */
-  key: number;
-  /** The note being edited, or undefined when creating one. */
-  note: Note | undefined;
-  /** The note's id: its own, or once a new note's title has been accepted (undefined before then). */
-  id: number | undefined;
-  /** Side by side: the column it fills. Otherwise it's the one-tab editor, covering everything above the add area. */
-  side: boolean;
-  /** Side by side: the column it fills. */
-  column: number;
-  /** The note has just become long-form (its details get the focus). */
-  converted?: boolean;
-  /** A new note started from another long-form note: it goes inside that one (undefined: it wasn't saved, so the usual parent). */
-  parentId?: number;
-}
-
-/** What opens when an editor has been finished for something else. */
-interface NextEditor {
-  /** A new note, inside this one. */
-  parentId?: number;
-  /** Or this note (Back or Forward, or Convert). */
-  note?: Note;
-  converted?: boolean;
-}
-
-/** Why an editor's column is hidden: the tablet was turned, or the window made narrower. */
-type HeldReason = "turned" | "narrow";
-
-let nextEditorKey = 1;
 
 const NOTICE_MS = 4000;
 /** Holding Add this long adds the note at the top of the tab. */
@@ -358,58 +236,7 @@ export function NotesPage({
   sideBySide,
 }: Props) {
   const listRef = useRef<HTMLDivElement>(null);
-  /** The note list's width, for how many columns fit (worked out again whenever it changes). */
-  const [listWidth, setListWidth] = useState(0);
-  useEffect(() => {
-    const list = listRef.current;
-    if (!list) return;
-    const observer = new ResizeObserver(() => {
-      setListWidth(list.clientWidth);
-      setListHeight(list.clientHeight);
-    });
-    observer.observe(list);
-    return () => observer.disconnect();
-    // Side by side, the one-tab list isn't there; it's a new one when it comes back.
-  }, [sideBySide === undefined]);
-  /** The note list's visible height: with several columns, each is filled to this before the next one starts. */
-  const [listHeight, setListHeight] = useState(0);
-  const columnTotal = columnCount(columns, listWidth);
-  const columnsRef = useRef<HTMLUListElement>(null);
-  /**
-   * With several columns, the first is filled down to the bottom of the list before notes go on into the next.
-   * Once every column is full, they're balanced instead and the list scrolls up and down as before.
-   */
-  const fitColumns = useCallback(() => {
-    const ul = columnsRef.current;
-    const list = listRef.current;
-    if (!ul || !list) return;
-    // Trying the list's height below briefly leaves nothing to scroll, so the browser would jump the list to the
-    // top (e.g. on the once-a-minute re-render for due dates): where it was scrolled to is put back afterwards.
-    const scroll = list.scrollTop;
-    if (columnTotal <= 1) {
-      ul.style.height = "";
-      ul.style.columnFill = "";
-    } else {
-      ul.style.columnFill = "auto";
-      ul.style.height = `${list.clientHeight}px`;
-      // More notes than the columns hold at that height spill out to the side: balance them instead.
-      if (ul.scrollWidth > ul.clientWidth + 1) {
-        ul.style.height = "";
-        ul.style.columnFill = "balance";
-      }
-    }
-    list.scrollTop = scroll;
-    // The browser only draws the line between columns where there are notes on both sides, so when the columns
-    // to the right are empty, the notes in the last column with any get a line down their own right-hand edge.
-    // (The note being dragged floats above the list, so it isn't in a column.)
-    const rows = [...ul.children].filter((li) => !li.classList.contains("dragging"));
-    const lefts = rows.map((li) => Math.round(li.getBoundingClientRect().left));
-    const lastLeft = Math.max(...lefts);
-    const emptyColumns = columnTotal > 1 && new Set(lefts).size < columnTotal;
-    for (const li of ul.children) li.toggleAttribute("data-last-column", false);
-    rows.forEach((li, i) => li.toggleAttribute("data-last-column", emptyColumns && lefts[i] === lastLeft));
-  }, [columnTotal]);
-  useLayoutEffect(fitColumns);
+  const { columnTotal, columnsRef, fitColumns } = useListColumns(listRef, columns, sideBySide === undefined);
   const inputRef = useRef<HTMLInputElement>(null);
   const padRef = useRef<StylusPadHandle>(null);
   const [title, setTitle] = useState("");
@@ -423,21 +250,6 @@ export function NotesPage({
   const [busyNoteId, setBusyNoteId] = useState<number>();
   /** Side by side (see Specs/long-form.md, "Long-form notes side by side"): a column per tab, each of which can have its own editor open. */
   const sideBySideOn = sideBySide !== undefined;
-  /** The open long-form editors: at most one in one-tab mode, side by side one per column. */
-  const [editors, setEditors] = useState<OpenEditor[]>([]);
-  const editorsRef = useRef(editors);
-  editorsRef.current = editors;
-  /** The key of the editor whose note new regular notes go inside: side by side, the one whose parent button is selected. */
-  const [selectedEditor, setSelectedEditor] = useState<number>();
-  /** The one editor of one-tab mode. */
-  const oneTabEditor = editors.find((editor) => !editor.side);
-  /** The editor whose note new regular notes go inside: the one open in one-tab mode, or the selected one side by side. */
-  const parentEditor = sideBySideOn ? editors.find((editor) => editor.key === selectedEditor) : oneTabEditor;
-  /** The note new regular notes go inside, once its title has been accepted. */
-  const longFormId = parentEditor?.id;
-  /** One-tab mode, before a new long-form note's title is first accepted: regular notes can't be added. */
-  const addBlocked = oneTabEditor !== undefined && oneTabEditor.id === undefined;
-
   /** Edit-order mode: notes get grips for dragging. Not remembered; never on "All". */
   const [ordering, setOrdering] = useState(false);
 
@@ -456,6 +268,45 @@ export function NotesPage({
   // Leaving the page ends it, so the tabs aren't left blocked.
   useEffect(() => () => onBulkChangeRef.current(false), []);
 
+  /** What the long-form editors need from further down the page, read when they act (not while drawing). */
+  const editorTagRules = useRef<EditorTagRules>({ constraints: new Map(), userCategories: [] });
+  const {
+    editors,
+    oneTabEditor,
+    parentEditor,
+    longFormId,
+    addBlocked,
+    selectedEditor,
+    held,
+    isHeld,
+    shownColumns,
+    openLongForm,
+    createLongForm,
+    finishFor,
+    finisherFor,
+    finishAllThen,
+    longFormFinished,
+    editorSaved,
+    toggleParent,
+    interactEditor,
+    pressColumn,
+  } = useLongFormEditors({
+    notes,
+    selectedTab,
+    sideBySide,
+    stylusMode,
+    tagSelection,
+    onTagSelectionChange,
+    openNote,
+    onOpenNoteChange,
+    historySkip,
+    onNoteAdded,
+    onNoteUpdated,
+    tagRules: editorTagRules,
+    setOrdering,
+    setNotice,
+  });
+
   const unsaved = editingNote !== undefined || editors.length > 0 || bulkActive || title.trim() !== "" || padInked;
   const onUnsavedChangeRef = useRef(onUnsavedChange);
   onUnsavedChangeRef.current = onUnsavedChange;
@@ -467,385 +318,6 @@ export function NotesPage({
   useEffect(() => onUndoBlockedChangeRef.current(undoBlocked), [undoBlocked]);
   useEffect(() => () => onUndoBlockedChangeRef.current(false), []);
 
-  /** The new-note dropdowns as they were when the long-form editor opened (and on which tab), to put back when it closes. */
-  const selectionBeforeLongForm = useRef<{ tabId: number | undefined; selection: TagSelection }>(undefined);
-
-  /**
-   * Opens the long-form editor for `note` (or a new one): one-tab mode, as a new history entry; side by
-   * side, in `column` (the Active one by default), where it fills the column. `converted` when the note
-   * has just become long-form (its details get the focus).
-   */
-  function openLongForm(note: Note | undefined, options: { converted?: boolean; column?: number } = {}) {
-    if (sideBySide) {
-      openInColumn(options.column ?? sideBySide.active, note, { converted: options.converted });
-      return;
-    }
-    showLongForm(note, { converted: options.converted });
-    onOpenNoteChange(note?.id ?? "new", { newEntry: true });
-  }
-
-  /** Side by side: opens `note` (or a new one) in `column`, first finishing (as Finish does) any editor already open there. */
-  function openInColumn(column: number, note: Note | undefined, options: { converted?: boolean; parentId?: number } = {}) {
-    const open = editorsRef.current.find((editor) => editor.column === column);
-    if (open) void finishFor(open.key, { note, ...options }, false);
-    else showSideEditor(column, note, options);
-  }
-
-  /** Side by side: shows the editor in `column`. An existing note becomes the selected parent; a new one waits for its title. */
-  function showSideEditor(column: number, note: Note | undefined, options: { converted?: boolean; parentId?: number }) {
-    setOrdering(false);
-    const editor: OpenEditor = { key: nextEditorKey++, note, id: note?.id, side: true, column, ...options };
-    setEditors((was) => [...was.filter((other) => other.column !== column), editor]);
-    if (note) selectEditor(editor.key, column);
-  }
-
-  /**
-   * Shows the one-tab long-form editor for `note` (or a new one, inside `parentId`), from the add area as
-   * it is or, when one was already open, as it was before that.
-   */
-  function showLongForm(note: Note | undefined, options: { converted?: boolean; parentId?: number } = {}) {
-    setOrdering(false);
-    setEditors((was) => [...was.filter((editor) => editor.side), { key: nextEditorKey++, note, id: note?.id, side: false, column: 0, ...options }]);
-    if (!selectionBeforeLongForm.current) selectionBeforeLongForm.current = { tabId: selectedTab?.id, selection: tagSelection };
-    const before = selectionBeforeLongForm.current;
-    startChildTags(before.tabId === selectedTab?.id ? before.selection : {});
-  }
-
-  /**
-   * Child notes can have any tags: the dropdowns start on the tab's tags (from `selection`, with the
-   * tab's `fixed` tags), then are no longer locked.
-   */
-  function startChildTags(selection: TagSelection, fixed = constraints) {
-    const chosen = selectedTagIds(userCategories, selection, fixed);
-    onTagSelectionChange(
-      Object.fromEntries(userCategories.map((category) => [category.id, category.tags.filter((tag) => chosen.includes(tag.id)).map((tag) => tag.id)])),
-    );
-  }
-
-  /** Each open editor's Finish (set by the editor), by key. */
-  const finishers = useRef(new Map<number, { current: ((close?: boolean) => Promise<boolean>) | undefined }>());
-  function finisherFor(key: number) {
-    let finisher = finishers.current.get(key);
-    if (!finisher) finishers.current.set(key, (finisher = { current: undefined }));
-    return finisher;
-  }
-  /**
-   * Set while an open long-form note is being finished for something else, by the editor's key: then a new
-   * one opens inside `parentId` (the finished note, if it was saved), or `note` opens (Back or Forward to
-   * it, or Convert).
-   */
-  const nextEditor = useRef(new Map<number, NextEditor>());
-  /** Set while the one-tab long-form note is being finished because Back or Forward left it: the address has already changed. */
-  const leftByHistory = useRef(false);
-  /** Long-form notes deleted by Cancel: Back and Forward pass over them. */
-  const cancelledNotes = useRef(new Set<number>());
-  /** What the one-tab editor shows, as the address puts it. */
-  const editorNote: number | "new" | undefined = oneTabEditor ? (oneTabEditor.id ?? "new") : undefined;
-  const editorNoteRef = useRef(editorNote);
-  editorNoteRef.current = editorNote;
-  historySkip.current = (page) =>
-    page.name === "notes" &&
-    ((typeof page.note === "number" && cancelledNotes.current.has(page.note)) || (page.note === "new" && editorNoteRef.current !== "new"));
-
-  /**
-   * Finishes the open long-form note `key` (as Finish does) for something else, set up in `nextEditor` and
-   * `leftByHistory`. If it can't be finished (a refused save) it stays open, nothing else happens, and the
-   * address goes back to it.
-   */
-  async function finishFor(key: number, next: NextEditor | undefined, byHistory: boolean): Promise<boolean> {
-    const finish = finishers.current.get(key)?.current;
-    const was = editorNoteRef.current;
-    if (!finish) {
-      if (byHistory && was !== undefined) onOpenNoteChange(was, { newEntry: true });
-      return false;
-    }
-    if (next) nextEditor.current.set(key, next);
-    else nextEditor.current.delete(key);
-    leftByHistory.current = byHistory;
-    if (await finish()) return true;
-    nextEditor.current.delete(key);
-    leftByHistory.current = false;
-    if (byHistory && was !== undefined) onOpenNoteChange(was, { newEntry: true });
-    return false;
-  }
-
-  /** Finishes the one-tab editor, if it's open (see `finishFor`). */
-  function finishOneTab(next: NextEditor | undefined, byHistory: boolean): Promise<boolean> {
-    const key = editorsRef.current.find((editor) => !editor.side)?.key;
-    return key === undefined ? Promise.resolve(false) : finishFor(key, next, byHistory);
-  }
-
-  /**
-   * "Create long-form note": one-tab mode, with one open it's finished (as Finish does), then a new one opens,
-   * inside it. Side by side, the new note opens in the Active column, finishing that column's editor first
-   * (the others are left alone). If it can't be finished (a refused save), it stays open and nothing new starts.
-   */
-  function createLongForm() {
-    if (!sideBySide) {
-      if (oneTabEditor) void finishOneTab({ parentId: longFormId }, false);
-      else openLongForm(undefined);
-      return;
-    }
-    const open = editorsRef.current.find((editor) => editor.column === sideBySide.active);
-    if (open) void finishFor(open.key, { parentId: open.id }, false);
-    else showSideEditor(sideBySide.active, undefined, {});
-  }
-
-  /** The long-form editor `key` closed: back to the add area, or straight on to the next long-form note. */
-  function longFormFinished(key: number, deleted: boolean | undefined) {
-    const editor = editorsRef.current.find((other) => other.key === key);
-    if (!editor) return;
-    if (deleted && editor.id !== undefined) cancelledNotes.current.add(editor.id);
-    const next = nextEditor.current.get(key);
-    nextEditor.current.delete(key);
-    finishers.current.delete(key);
-    const byHistory = leftByHistory.current;
-    leftByHistory.current = false;
-    if (editor.side) {
-      // No other editor takes over as the parent: none is selected.
-      setEditors((was) => was.filter((other) => other.key !== key));
-      setSelectedEditor((was) => (was === key ? undefined : was));
-      if (next && sideBySideOn) showSideEditor(editor.column, next.note, { converted: next.converted, parentId: next.parentId });
-      return;
-    }
-    if (next?.note) {
-      showLongForm(next.note);
-    } else if (next) {
-      showLongForm(undefined, { parentId: next.parentId });
-      onOpenNoteChange("new", { newEntry: true });
-    } else {
-      closeLongForm();
-      if (!byHistory) onOpenNoteChange(undefined);
-    }
-  }
-
-  function closeLongForm() {
-    setEditors((was) => was.filter((editor) => editor.side));
-    const before = selectionBeforeLongForm.current;
-    selectionBeforeLongForm.current = undefined;
-    onTagSelectionChange(before && before.tabId === selectedTab?.id ? before.selection : {});
-  }
-
-  /** An editor saved a version of its note (`created` the first time, when its title is accepted). */
-  function editorSaved(key: number, note: Note, created: boolean) {
-    if (created) {
-      onNoteAdded(note);
-    } else {
-      onNoteUpdated(note);
-    }
-    setEditors((was) => (was.some((editor) => editor.key === key && editor.id !== note.id) ? was.map((editor) => (editor.key === key ? { ...editor, id: note.id } : editor)) : was));
-    if (!created) return;
-    const editor = editorsRef.current.find((other) => other.key === key);
-    // A new note's address gets its id once its title is accepted (one-tab mode); side by side it becomes the selected parent.
-    if (editor?.side) selectEditor(key, editor.column);
-    else if (!editor?.side) onOpenNoteChange(note.id, { replace: true });
-  }
-
-  // ---- Side by side: which editor is the parent of new notes (Specs/long-form.md, "Long-form notes side by side") ----
-
-  /** Makes the editor the parent of new regular notes (unselecting any other), and its column the Active one. */
-  function selectEditor(key: number, column: number) {
-    setSelectedEditor(key);
-    sideBySide?.onActivate(column);
-  }
-
-  /** The editor's parent button: selects it, or (when it's the selected one) unselects it, leaving the Active column as it is. */
-  function toggleParent(key: number) {
-    const editor = editorsRef.current.find((other) => other.key === key);
-    if (!editor || editor.id === undefined) return;
-    if (selectedEditor === key) setSelectedEditor(undefined);
-    else selectEditor(key, editor.column);
-  }
-
-  /**
-   * A click or typing in an editor whose column isn't Active makes the column Active and (once its title
-   * is accepted) the editor the parent. In the Active column it changes nothing: an editor whose parent
-   * button is off is only selected again by that button, which does its own work.
-   */
-  function interactEditor(key: number, event: SyntheticEvent) {
-    if (!sideBySide || (event.target as Element).closest?.(".lf-parent-button")) return;
-    const editor = editorsRef.current.find((other) => other.key === key);
-    if (!editor || editor.column === sideBySide.active) return;
-    if (editor.id !== undefined) selectEditor(key, editor.column);
-    else sideBySide.onActivate(editor.column);
-  }
-
-  /** A press on a column's notes makes it Active (and so unselects the parent). */
-  function pressColumn(column: number) {
-    if (sideBySide && column !== sideBySide.active) sideBySide.onActivate(column);
-  }
-
-  // Another column becoming Active (a click, Back or Forward, the selected tab deleted) unselects the parent,
-  // unless it's the parent's own column: so the selected parent is always in the Active column.
-  const activeColumn = sideBySide?.active;
-  const wasActiveColumn = useRef(activeColumn);
-  useEffect(() => {
-    const was = wasActiveColumn.current;
-    wasActiveColumn.current = activeColumn;
-    if (was === undefined || was === activeColumn) return;
-    setSelectedEditor((key) => (editorsRef.current.find((editor) => editor.key === key)?.column === activeColumn ? key : undefined));
-  }, [activeColumn]);
-
-  // When an editor becomes the parent, the add area's dropdowns are reset to its column's tab's tags and
-  // unlocked, as when a long-form note opens in one-tab mode (again each time it moves to another column's
-  // editor). With none selected, they're back to normal: the Active tab's tags, locked.
-  const parentKey = parentEditor?.key;
-  const hadParent = useRef(false);
-  useEffect(() => {
-    if (!sideBySideOn) {
-      if (hadParent.current) {
-        hadParent.current = false;
-        onTagSelectionChange({});
-      }
-      return;
-    }
-    if (parentKey === undefined) {
-      if (hadParent.current) {
-        hadParent.current = false;
-        onTagSelectionChange({});
-      }
-      return;
-    }
-    hadParent.current = true;
-    const column = editorsRef.current.find((editor) => editor.key === parentKey)?.column;
-    const tab = column === undefined ? undefined : sideBySide?.columns[column]?.tab;
-    startChildTags({}, constraintsFor(tab?.categories ?? []));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [parentKey, selectedTab?.id, sideBySideOn]);
-
-  // ---- Side by side: editors whose column goes, and the screen turning (Specs/long-form.md, "Long-form notes side by side") ----
-
-  /** How many columns show (none in one-tab mode). */
-  const shownColumns = sideBySide?.columns.length ?? 0;
-  /** Editors whose column isn't showing: the window got narrower, or the tablet was turned, and they couldn't be finished. */
-  const [held, setHeld] = useState<Record<number, HeldReason>>({});
-  const isHeld = (editor: OpenEditor) => editor.side && editor.column >= shownColumns;
-
-  // The screen turning (as `screen.orientation` says, not just the window's size) is told apart from a window
-  // made narrower: a turned screen holds a column that no longer fits, a narrower window finishes it.
-  const orientationType = useRef(screen.orientation?.type);
-  /** When the screen was last turned: a column going just after that is held, not finished. */
-  const turnedAt = useRef(-Infinity);
-  const justTurned = () => performance.now() - turnedAt.current < 2000;
-  useEffect(() => {
-    const check = () => {
-      const type = screen.orientation?.type;
-      if (type !== orientationType.current) turnedAt.current = performance.now();
-      orientationType.current = type;
-    };
-    window.addEventListener("resize", check);
-    screen.orientation?.addEventListener?.("change", check);
-    return () => {
-      window.removeEventListener("resize", check);
-      screen.orientation?.removeEventListener?.("change", check);
-    };
-  }, []);
-
-  // Columns that go: their editors are finished (as Finish does); one that can't be (a refused save), or on a
-  // tablet that was turned, is held: hidden but kept as it is, with a notice, until it can be shown or finished.
-  useEffect(() => {
-    const going = editorsRef.current.filter((editor) => editor.side && editor.column >= shownColumns);
-    setHeld((was) => {
-      const next: Record<number, HeldReason> = {};
-      for (const editor of going) next[editor.key] = was[editor.key] ?? (justTurned() ? "turned" : "narrow");
-      return Object.keys(next).length === Object.keys(was).length && Object.keys(next).every((key) => was[Number(key)] === next[Number(key)]) ? was : next;
-    });
-    if (going.length === 0) return;
-    // Hidden, so none of them is the selected parent.
-    setSelectedEditor((key) => (going.some((editor) => editor.key === key) ? undefined : key));
-    if (justTurned()) return;
-    for (const editor of going) if (!held[editor.key]) void finishFor(editor.key, undefined, false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shownColumns]);
-
-  /**
-   * Finishes every open editor (as their Finish buttons do), then does `action`: leaving side by side
-   * (Expand, Settings). If any can't be finished, all stay open and `action` isn't done, nor later.
-   */
-  async function finishAllThen(action: () => void) {
-    const open = editorsRef.current.filter((editor) => editor.side);
-    if (open.length === 0) {
-      action();
-      return;
-    }
-    // First every editor saves (staying open): if any can't, none is closed. Only then do they all close.
-    const saved = await Promise.all(open.map((editor) => finishers.current.get(editor.key)?.current?.(false) ?? false));
-    if (!saved.every(Boolean)) return;
-    const closed = await Promise.all(open.map((editor) => finishFor(editor.key, undefined, false)));
-    if (closed.every(Boolean)) action();
-  }
-
-  // While any editor is open (either mode) the screen is locked to the orientation it was in when the first
-  // one opened, so turning the tablet changes nothing. Only where the browser allows it (an installed app, or fullscreen).
-  const anyEditor = editors.length > 0;
-  useEffect(() => {
-    const orientation = screen.orientation as (ScreenOrientation & { lock?: (type: string) => Promise<void> }) | undefined;
-    if (!anyEditor || !orientation?.lock) return;
-    orientation.lock(orientation.type).catch(() => undefined);
-    return () => {
-      try {
-        orientation.unlock();
-      } catch {
-        // Not locked (or not allowed): nothing to undo.
-      }
-    };
-  }, [anyEditor]);
-
-  // A one-tab editor still open when the columns come back (the window widened, and it couldn't be finished) is finished.
-  useEffect(() => {
-    if (sideBySideOn && editorsRef.current.some((editor) => !editor.side)) void finishOneTab(undefined, true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sideBySideOn]);
-
-  // In stylus mode, while any editor is open side by side, finger and palm touches outside the Active column
-  // are ignored (they don't make another column Active, open a note or press anything there); a stylus or mouse
-  // works everywhere. Ignored taps on buttons flash red, as elsewhere in stylus mode.
-  const palmGuard = stylusMode && sideBySideOn && editors.some((editor) => editor.side);
-  const activeColumnNow = useRef(sideBySide?.active);
-  activeColumnNow.current = sideBySide?.active;
-  useEffect(() => {
-    if (!palmGuard) return;
-    const ignore = (event: Event) => {
-      const target = event.target instanceof Element ? event.target : undefined;
-      // A question being asked (a dialog) is answered with a finger as usual.
-      if ((event as PointerEvent).pointerType !== "touch" || !target || target.closest("dialog")) return;
-      const column = target.closest("[data-column]");
-      if (!column || Number((column as HTMLElement).dataset.column) === activeColumnNow.current) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.type === "click") flashIgnoredTap(target);
-    };
-    document.addEventListener("pointerdown", ignore, true);
-    document.addEventListener("click", ignore, true);
-    return () => {
-      document.removeEventListener("pointerdown", ignore, true);
-      document.removeEventListener("click", ignore, true);
-    };
-  }, [palmGuard]);
-
-  /**
-   * Back, Forward, a reload or a link changed which long-form note the address says is open: the editor
-   * follows, finishing the open one first (as Finish does). A note that's gone, or in the Bin, can't open:
-   * it's left out of the address, with a notice. Side by side the address doesn't name editors.
-   */
-  const followOpenNote = useRef<(target: number | "new" | undefined) => void>(undefined);
-  followOpenNote.current = (target) => {
-    if (sideBySideOn || target === editorNoteRef.current) return;
-    if (target === undefined) {
-      void finishOneTab(undefined, true);
-      return;
-    }
-    const note = target === "new" ? undefined : notes.find((n) => n.id === target);
-    if (!note || !isLongForm(note) || lifetimeOf(note) === LIFETIME_BIN) {
-      if (editorNoteRef.current !== undefined) void finishOneTab(undefined, true);
-      onOpenNoteChange(undefined, { replace: true });
-      if (target !== "new" && (!note || lifetimeOf(note) === LIFETIME_BIN)) setNotice({ text: "That note has been deleted." });
-      return;
-    }
-    if (editorNoteRef.current === undefined) showLongForm(note);
-    else void finishOneTab({ note }, true);
-  };
-  useEffect(() => followOpenNote.current?.(openNote), [openNote]);
 
   /** The kind of pointer that last touched the new-note controls, for browsers whose clicks don't say. */
   const lastPointerType = useRef("");
@@ -854,118 +326,22 @@ export function NotesPage({
   const extraSelection = sideBySide ? NO_EXTRA_SELECTION : savedExtraSelection;
   /** The left strip is hidden by the eye button above it (in the header). */
   const [leftTabsHidden] = useLeftTabsHidden();
-  const [fullTagListSetting, setFullTagList] = useFullTagList();
   /**
    * While a long-form note with handwritten details is open, the area is collapsed (more room for the
    * canvas) and can't be expanded; the remembered setting isn't changed, so it comes back afterwards.
    */
   const handwrittenLongForm = editors.some((editor) => (editor.note ? editor.note.detailsImage !== undefined : stylusMode));
-  /** A height the add/edit area has been dragged to (remembered on this device), if not a standard one. */
-  const [customAreaHeight, setCustomAreaHeight] = useCustomAreaHeight();
-  /** The height while the divider is being dragged (saved when it's let go). */
-  const [dragAreaHeight, setDragAreaHeight] = useState<number>();
-  /** The height chosen for the add/edit area: dragged to, or one of the two standard heights. */
-  const chosenAreaHeight = dragAreaHeight ?? customAreaHeight ?? (fullTagListSetting ? TALL_AREA_HEIGHT : SHORT_AREA_HEIGHT);
-  /** The add/edit area's height just now (the short height, unless it's already lower, while a handwritten long-form note is open). */
-  const areaHeight = handwrittenLongForm ? Math.min(SHORT_AREA_HEIGHT, chosenAreaHeight) : chosenAreaHeight;
-  /** Whether the add/edit area is expanded (full-tag-list mode, with its extra buttons) just now: 180px or taller. */
-  const fullTagList = !handwrittenLongForm && areaHeight >= EXPANDED_AREA_HEIGHT;
   /** The page, measured to keep the list some room when the add/edit area is dragged taller. */
   const notesPageRef = useRef<HTMLDivElement>(null);
-  /** The area's height can't be changed with a handwritten long-form note open, nor in multi-select. */
-  const areaResizeDisabled = handwrittenLongForm || bulkActive;
+  /** The add/edit area's height: dragged with the divider, or one of the standard heights. */
+  const area = useAreaHeight({
+    handwrittenLongForm,
+    // Not with a handwritten long-form note open, nor in multi-select.
+    resizeDisabled: handwrittenLongForm || bulkActive,
+    pageRef: notesPageRef,
+  });
+  const { areaHeight, fullTagList } = area;
 
-  function clampAreaHeight(height: number) {
-    const pageHeight = notesPageRef.current?.clientHeight ?? window.innerHeight;
-    const max = Math.max(TALL_AREA_HEIGHT, pageHeight - MIN_LIST_ROOM);
-    return Math.round(Math.min(max, Math.max(MIN_AREA_HEIGHT, height)));
-  }
-
-  function snapAreaHeight(height: number) {
-    for (const standard of [SHORT_AREA_HEIGHT, TALL_AREA_HEIGHT]) {
-      if (Math.abs(height - standard) <= AREA_SNAP) return standard;
-    }
-    return height;
-  }
-
-  /** Remembers the area's height: a standard one as the full-tag-list setting, any other as a custom height. */
-  function saveAreaHeight(height: number) {
-    if (height === SHORT_AREA_HEIGHT || height === TALL_AREA_HEIGHT) {
-      setFullTagList(height === TALL_AREA_HEIGHT);
-      setCustomAreaHeight(undefined);
-    } else {
-      setCustomAreaHeight(height);
-    }
-  }
-
-  /**
-   * Dragging the divider with a mouse or stylus (not a finger): up makes the area taller, down shorter.
-   * Saved when it's let go.
-   */
-  function startAreaResize(event: ReactPointerEvent<HTMLDivElement>) {
-    if (areaResizeDisabled || event.button !== 0 || event.pointerType === "touch") return;
-    event.preventDefault();
-    const handle = event.currentTarget;
-    const pointerId = event.pointerId;
-    const startY = event.clientY;
-    const startHeight = areaHeight;
-    let latest = startHeight;
-    try {
-      handle.setPointerCapture(pointerId);
-    } catch {
-      // Not capturable (e.g. the pointer already went): the drag still follows it over the handle.
-    }
-    function move(moveEvent: PointerEvent) {
-      if (moveEvent.pointerId !== pointerId) return;
-      latest = snapAreaHeight(clampAreaHeight(startHeight + startY - moveEvent.clientY));
-      setDragAreaHeight(latest);
-    }
-    function end(endEvent: PointerEvent) {
-      if (endEvent.pointerId !== pointerId) return;
-      handle.removeEventListener("pointermove", move);
-      handle.removeEventListener("pointerup", end);
-      handle.removeEventListener("pointercancel", end);
-      if (latest !== startHeight) saveAreaHeight(latest);
-      setDragAreaHeight(undefined);
-    }
-    handle.addEventListener("pointermove", move);
-    handle.addEventListener("pointerup", end);
-    handle.addEventListener("pointercancel", end);
-  }
-
-  /**
-   * The chevrons over the divider. At a standard height, one toggles to the other; dragged below the
-   * short height or above the tall one, one goes back to it; dragged between them, one goes to each.
-   */
-  const areaToggle = (direction: "up" | "down", label: string, target: number, pressed?: boolean) => (
-    <button
-      key={direction}
-      type="button"
-      className="area-toggle"
-      aria-pressed={pressed}
-      aria-label={label}
-      title={label}
-      // Not with a handwritten long-form note open (the area stays short for its canvas), nor in
-      // multi-select, which needs the pills. With a typed long-form note it can be changed.
-      disabled={areaResizeDisabled}
-      onClick={() => saveAreaHeight(target)}
-    >
-      <FontAwesomeIcon icon={direction === "up" ? faChevronUp : faChevronDown} />
-    </button>
-  );
-  const areaToggles =
-    areaHeight === SHORT_AREA_HEIGHT
-      ? [areaToggle("up", "Show all tags", TALL_AREA_HEIGHT, false)]
-      : areaHeight === TALL_AREA_HEIGHT
-        ? [areaToggle("down", "Show tag dropdowns", SHORT_AREA_HEIGHT, true)]
-        : areaHeight < SHORT_AREA_HEIGHT
-          ? [areaToggle("up", "Grow to the short height", SHORT_AREA_HEIGHT)]
-          : areaHeight > TALL_AREA_HEIGHT
-            ? [areaToggle("down", "Shrink to the tall height", TALL_AREA_HEIGHT)]
-            : [
-                areaToggle("up", "Grow to the tall height", TALL_AREA_HEIGHT),
-                areaToggle("down", "Shrink to the short height", SHORT_AREA_HEIGHT),
-              ];
   /** The add/edit area's categories shown as dropdowns rather than pills, for this tab (remembered on this device). */
   const [collapsedCategories, setCollapsedCategories] = useCollapsedCategories(selectedTab?.id);
 
@@ -993,27 +369,6 @@ export function NotesPage({
     }
   }
 
-  // The tab's own filters, plus the additional filters chosen in the row above the list (for the
-  // categories the tab doesn't filter on).
-  const tabFilters = useMemo(() => selectedTab?.categories ?? [], [selectedTab]);
-  /**
-   * Tags the tab itself filters on alone in their category: their pills are left off the notes, since
-   * every note on the tab has them. When the filter allows several tags, the pill says which one a note
-   * has, so it shows. Other tags of the category (in a multi-select one) still show, as do the additional
-   * filters' tags.
-   */
-  const filteredAloneTagIds = useMemo(() => aloneTagIds(tabFilters), [tabFilters]);
-  const extraCategories = useMemo(
-    () => categories.filter((category) => !tabFilters.some((filter) => filter.categoryId === category.id)),
-    [categories, tabFilters],
-  );
-  const allFilters = useMemo(
-    () => [...tabFilters, ...selectionToFilters(extraCategories, extraSelection)],
-    [tabFilters, extraCategories, extraSelection],
-  );
-  /** The filter row's dropdowns with "(None)" ticked: listed notes have none of their tags. */
-  const noneFilters = useMemo(() => noneCategories(extraCategories, extraSelection), [extraCategories, extraSelection]);
-
   // Hidden notes aren't changed, just not listed. Bin notes are hidden unless a filter ticks Bin.
   // Every tab ("All" included) lists the notes in the shared order, then any unordered ones in creation order.
   /** Search: on while the box is shown; its text narrows the list further. Kept across tabs, not remembered. */
@@ -1035,33 +390,43 @@ export function NotesPage({
     return () => window.clearInterval(timer);
   }, []);
 
-  /** The filter row's ticked "Properties" rules (kept with the row's tag choices, under a made-up category id). */
-  const properties = useMemo(() => validProperties(extraSelection[PROPERTIES_CATEGORY_ID]), [extraSelection]);
-  /** What the Properties rules are checked against: the time, and which notes have child notes. */
-  const propertyContext = useMemo(() => ({ now, parentIds: parentNoteIds(notes) }), [now, notes]);
-  /** The tab's own Properties rules (its definition's, not the filter row's): notes must match both. */
-  const tabProperties = useMemo(() => validProperties(selectedTab?.properties), [selectedTab]);
-  const inTabProperties = useCallback(
-    (note: Note) => noteMatchesProperties(note, tabProperties, propertyContext),
-    [tabProperties, propertyContext],
-  );
-
-  /**
-   * The "Long-form" dropdown's options: the long-form notes this tab shows when the filter row is clear,
-   * as a tree (each one's long-form child notes indented under it). With none, there's no dropdown.
-   */
-  const longFormOptions = useMemo(
-    () => longFormTree(notes.filter((note) => isLongForm(note) && noteMatchesFilters(note, tabFilters) && inTabProperties(note)), noteOrder),
-    [notes, tabFilters, inTabProperties, noteOrder],
-  );
-  /** The ticked long-form notes (kept with the row's tag choices, under a made-up category id), if they're still options. */
-  const longFormTicks = useMemo(() => {
-    const options = new Set(longFormOptions.map(({ note }) => note.id));
-    return (extraSelection[LONG_FORM_FILTER_ID] ?? []).filter((id) => options.has(id));
-  }, [extraSelection, longFormOptions]);
-  /** While some are ticked, only the notes in their trees are listed: them, and every note under them. */
-  const longFormShown = useMemo(() => (longFormTicks.length > 0 ? treeNoteIds(notes, longFormTicks) : undefined), [notes, longFormTicks]);
-  const inLongFormTree = useCallback((note: Note) => longFormShown === undefined || longFormShown.has(note.id), [longFormShown]);
+  const {
+    tabFilters,
+    filteredAloneTagIds,
+    extraCategories,
+    allFilters,
+    noneFilters,
+    properties,
+    propertyContext,
+    tabProperties,
+    longFormOptions,
+    longFormTicks,
+    longFormShown,
+    hierarchyOn,
+    collapsedIds,
+    sortCategoryOf,
+    sortCategory,
+    treeParents,
+    hidingChildren,
+    insideCollapsed,
+    visibleNotes,
+    visibleDepths,
+    columnNotes,
+    columnDepths,
+    rowFiltering,
+    filterCounts,
+  } = useNoteListing({
+    notes,
+    categories,
+    selectedTab,
+    extraSelection,
+    noteOrder,
+    ordering,
+    allTabHierarchy,
+    sideBySide,
+    searchWords,
+    now,
+  });
   /** Ticks or unticks a long-form note in the filter (ticking it ticks the notes under it too). */
   function tickLongForm(noteId: number, tick: boolean) {
     setExtraSelection({ ...extraSelection, [LONG_FORM_FILTER_ID]: toggleLongFormTick(notes, longFormTicks, noteId, tick) });
@@ -1070,22 +435,6 @@ export function NotesPage({
   function tickOnlyLongForm(noteId: number) {
     setExtraSelection({ ...extraSelection, [LONG_FORM_FILTER_ID]: [noteId] });
   }
-
-  /**
-   * Show in hierarchy, each tab's own setting ("All" too, set on its settings page): child notes are listed
-   * under their parents, indented. Not in edit-order mode, where the list is flat so any note can be dragged anywhere.
-   */
-  const showHierarchy = useCallback((tab: Tab | undefined) => (tab ? tab.hierarchy === true : allTabHierarchy), [allTabHierarchy]);
-  const hierarchyOn = showHierarchy(selectedTab) && !ordering;
-  /**
-   * With Show in hierarchy (and the filter row, so not side by side): the notes whose caret hides the notes
-   * under them (kept with the row's choices, under a made-up id), if they're still Long-form options.
-   */
-  const collapsedIds = useMemo(() => {
-    if (!hierarchyOn) return new Set<number>();
-    const options = new Set(longFormOptions.map(({ note }) => note.id));
-    return new Set((extraSelection[LONG_FORM_COLLAPSED_ID] ?? []).filter((id) => options.has(id)));
-  }, [hierarchyOn, extraSelection, longFormOptions]);
   /** Hides the notes under this one in the list (a caret, or the Long-form filter's grey tick), or shows them again. */
   function toggleCollapsed(noteId: number) {
     // The note stays where it is in the window while the notes under it come and go (see the list's scrolling below).
@@ -1096,140 +445,6 @@ export function NotesPage({
     if (!next.delete(noteId)) next.add(noteId);
     setExtraSelection({ ...extraSelection, [LONG_FORM_COLLAPSED_ID]: [...next] });
   }
-  /** The category a tab is sorted by, if it's sorted (and the category still exists). */
-  const sortCategoryOf = useCallback(
-    (tab: Tab | undefined) => (tab?.sortCategoryId === undefined ? undefined : categories.find((category) => category.id === tab.sortCategoryId)),
-    [categories],
-  );
-  const sortCategory = sortCategoryOf(selectedTab);
-  const { tree: visibleTree, parents: treeParents } = useMemo(() => {
-    const matching = notes.filter(
-      (note) =>
-        noteMatchesFilters(note, allFilters) &&
-        hasNoTagIn(note, noneFilters) &&
-        inTabProperties(note) &&
-        noteMatchesProperties(note, properties, propertyContext) &&
-        inLongFormTree(note) &&
-        matchesSearch(note, searchWords),
-    );
-    // A collapsed note's caret hides the notes under it, all the way down.
-    return collapseTree(hierarchyTree(sortByCategory(orderNotes(matching, noteOrder), sortCategory), notes, hierarchyOn), collapsedIds);
-  }, [notes, allFilters, noneFilters, inTabProperties, properties, inLongFormTree, propertyContext, searchWords, noteOrder, hierarchyOn, sortCategory, collapsedIds]);
-  /** Collapsed notes that have notes under them in the list: their caret points right, and the Long-form filter shows them with a grey tick. */
-  const hidingChildren = useMemo(() => new Set([...collapsedIds].filter((id) => treeParents.has(id))), [collapsedIds, treeParents]);
-  /** Whether a note is hidden by a collapsed note above it (its parent, or that note's parent, and so on). */
-  function insideCollapsed(note: Note): boolean {
-    const seen = new Set<number>([note.id]);
-    let parentId = note.parentId;
-    while (parentId !== undefined && !seen.has(parentId)) {
-      if (collapsedIds.has(parentId)) return true;
-      seen.add(parentId);
-      parentId = notes.find((other) => other.id === parentId)?.parentId;
-    }
-    return false;
-  }
-  const visibleNotes = useMemo(() => visibleTree.map(({ note }) => note), [visibleTree]);
-  const visibleDepths = useMemo(() => treeDepths(visibleTree), [visibleTree]);
-
-  /** Side by side: each column's notes, by its tab's own filters (the Active column's are the list's own). */
-  // The columns are a fresh object each render: what matters is which tabs they show, and those tabs' filters.
-  const columnFiltersKey = JSON.stringify(
-    sideBySide?.columns.map((column) => [
-      column.tab?.id ?? null,
-      column.tab?.categories ?? [],
-      column.tab?.properties ?? [],
-      column.tab?.sortCategoryId ?? null,
-      column.tab?.hierarchy ?? null,
-    ]),
-  );
-  const columnTrees = useMemo(
-    () =>
-      sideBySide?.columns.map((column, index) =>
-        index === sideBySide.active
-          ? visibleTree
-          : hierarchyTree(
-              sortByCategory(
-                orderNotes(
-                  notes.filter((note) => noteMatchesTab(note, column.tab, propertyContext)),
-                  noteOrder,
-                ),
-                sortCategoryOf(column.tab),
-              ),
-              notes,
-              showHierarchy(column.tab) && !ordering,
-            ),
-      ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [columnFiltersKey, sideBySide?.active, visibleTree, notes, noteOrder, showHierarchy, ordering, sortCategoryOf, propertyContext],
-  );
-  const columnNotes = useMemo(() => columnTrees?.map((tree) => tree.map(({ note }) => note)), [columnTrees]);
-  const columnDepths = useMemo(() => columnTrees?.map(treeDepths), [columnTrees]);
-
-  /** The filter row's ticked tags, as filters (the reset button only shows while there are some). */
-  const extraFilters = useMemo(() => selectionToFilters(extraCategories, extraSelection), [extraCategories, extraSelection]);
-
-  /** Whether the row narrows the list at all: a tag, "(None)", property or long-form note ticked (the reset button shows, and the row is yellow). */
-  const rowFiltering =
-    extraFilters.length > 0 || noneFilters.length > 0 || properties.length > 0 || longFormTicks.length > 0 || hidingChildren.size > 0;
-
-  /**
-   * The filter row's note counts: for each tag, the notes listed if it were the only tag ticked in its
-   * dropdown, with every other filter (the tab, the other dropdowns, Properties, the search) as it is.
-   * "(None)" counts the notes listed if it were ticked instead. Properties' counts work the same way,
-   * with its own ticks left out.
-   */
-  const filterCounts = useMemo(() => {
-    const searchedAnywhere = notes.filter((note) => matchesSearch(note, searchWords) && inTabProperties(note));
-    const searched = searchedAnywhere.filter(inLongFormTree);
-    const withProperties = searched.filter((note) => noteMatchesProperties(note, properties, propertyContext));
-    const byTag = new Map<number, number>();
-    const byNone = new Map<number, number>();
-    for (const category of extraCategories) {
-      const others = [...tabFilters, ...extraFilters.filter((filter) => filter.categoryId !== category.id)];
-      const otherNones = noneFilters.filter((none) => none.id !== category.id);
-      const rest = withProperties.filter((note) => hasNoTagIn(note, otherNones));
-      for (const tag of category.tags) {
-        // The tag's filter goes with the others, not after them: ticking Bin is what lets Bin notes through.
-        const filters = [...others, { categoryId: category.id, tagIds: [tag.id] }];
-        byTag.set(tag.id, rest.filter((note) => noteMatchesFilters(note, filters)).length);
-      }
-      if (!category.system) {
-        byNone.set(category.id, rest.filter((note) => noteMatchesFilters(note, others) && hasNoTagIn(note, [category])).length);
-      }
-    }
-    // Properties' rules aren't tags, so they have their own map (their ids would clash with tag ids).
-    const byProperty = new Map<number, number>();
-    const tagged = searched.filter((note) => noteMatchesFilters(note, allFilters) && hasNoTagIn(note, noneFilters));
-    // A crossed rule's count (under its negative id) is of the notes it doesn't match.
-    for (const rule of PROPERTIES_CATEGORY.tags) {
-      byProperty.set(rule.id, tagged.filter((note) => noteMatchesProperties(note, [rule.id], propertyContext)).length);
-      byProperty.set(-rule.id, tagged.filter((note) => noteMatchesProperties(note, [-rule.id], propertyContext)).length);
-    }
-    // The Long-form dropdown's: the notes listed if that long-form note were the only one ticked.
-    const byLongForm = new Map<number, number>();
-    const others = searchedAnywhere.filter(
-      (note) => noteMatchesFilters(note, allFilters) && hasNoTagIn(note, noneFilters) && noteMatchesProperties(note, properties, propertyContext),
-    );
-    for (const { note } of longFormOptions) {
-      const tree = treeNoteIds(notes, [note.id]);
-      byLongForm.set(note.id, others.filter((other) => tree.has(other.id)).length);
-    }
-    return { byTag, byNone, byProperty, byLongForm, total: visibleNotes.length };
-  }, [
-    notes,
-    searchWords,
-    inTabProperties,
-    inLongFormTree,
-    properties,
-    propertyContext,
-    extraCategories,
-    tabFilters,
-    extraFilters,
-    noneFilters,
-    allFilters,
-    longFormOptions,
-    visibleNotes.length,
-  ]);
 
   /** The extra pills after a note's tags: "Long Form", its parent's title, and a long-form note's child count. */
   function specialPills(note: Note, tabFilters: Tab["categories"], tabProperties: number[]): ExtraPill[] {
@@ -1551,6 +766,7 @@ export function NotesPage({
 
   /** What the filters require of new notes, so they always match and stay visible. */
   const constraints = useMemo(() => constraintsFor(allFilters), [allFilters]);
+  editorTagRules.current = { constraints, userCategories };
   /** While a long-form note is open, its child notes can have any tags, so nothing is locked. */
   const newNoteConstraints = useMemo(() => (parentEditor ? new Map<number, number[]>() : constraints), [parentEditor, constraints]);
   /** The tags the filters fix to one value (category id -> tag id), which a new long-form note starts with. */
@@ -2282,40 +1498,6 @@ export function NotesPage({
   const rowBlocked = blocked || bulkActive;
   const rowHint = bulkActive ? "Finish selecting notes first" : "Finish or cancel the edit first";
 
-  // Collapsing the filter row: when its dropdowns and buttons wrap onto more than one line, a chevron
-  // shrinks it to the first line, and back. The choice is one for every tab, remembered on this device.
-  const [rowCollapsedSetting, setRowCollapsed] = useFilterRowCollapsed();
-  const rowMainRef = useRef<HTMLDivElement>(null);
-  /** The height of the row's first line (px) when it wraps onto more, otherwise undefined. */
-  const [firstLineHeight, setFirstLineHeight] = useState<number>();
-  const rowCollapsed = rowCollapsedSetting && firstLineHeight !== undefined;
-  useLayoutEffect(() => {
-    const main = rowMainRef.current;
-    if (!main) return;
-    function measure() {
-      if (!main) return;
-      // The row's items: the dropdowns' own wrapper has no box ("display: contents"), so its children are items.
-      const items = [...main.children].flatMap((child) =>
-        getComputedStyle(child).display === "contents" ? [...child.children] : [child],
-      ) as HTMLElement[];
-      const first = items[0]?.getBoundingClientRect();
-      if (!first) return setFirstLineHeight(undefined);
-      // Items are centred on their line, so one on a later line starts below the bottom of the very first.
-      const rects = items.map((item) => item.getBoundingClientRect());
-      const below = rects.map((rect) => rect.top >= first.bottom);
-      const top = main.getBoundingClientRect().top;
-      const lineBottom = Math.max(...rects.filter((_, index) => !below[index]).map((rect) => rect.bottom));
-      const wraps = below.some(Boolean);
-      setFirstLineHeight(wraps ? Math.ceil(lineBottom - top) : undefined);
-      // While collapsed, what's hidden can't be reached with Tab either.
-      items.forEach((item, index) => (item.inert = rowCollapsedSetting && wraps && below[index]!));
-    }
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(main);
-    return () => observer.disconnect();
-  });
-
   /** The edit-order button, in the filter row (side by side, it's "Reorder notes" in the last column's "…" menu instead). */
   const orderButton = (
     <IconButton
@@ -2329,237 +1511,32 @@ export function NotesPage({
     />
   );
 
-  /**
-   * One note in a list: the one-tab list, or a side-by-side column (`list` says which: its notes, its
-   * tab's filters, and the drag).
-   */
-  function noteItem(note: Note, list: NoteListView) {
-    const dragging = note.id === list.drag?.noteId;
-    const depth = list.depths?.get(note.id) ?? 0;
-    const collapse = list.collapse;
-    /** Carets only while some listed note has notes under it. */
-    const carets = collapse !== undefined && collapse.parents.size > 0;
-    const collapsed = collapse?.collapsed.has(note.id) === true;
-    const selected = bulk?.noteIds.includes(note.id) ?? false;
-    const lifetime = lifetimeOf(note);
-    // A tag's colour tints the row, shaded by its Lifetime (never Bin notes). While a coloured note is
-    // being edited it shows the edit highlight instead, whatever its Lifetime.
-    const editing = note.id === editingNote?.id;
-    const coloured = lifetime !== LIFETIME_BIN && noteHue(note, categories) !== undefined;
-    const hue = coloured && !editing ? noteHue(note, categories) : undefined;
-    const classes = [
-      dragging && "dragging",
-      editing && "editing",
-      hue !== undefined && "tinted",
-      !coloured && lifetime === LIFETIME_WAITING && "waiting",
-      !coloured && lifetime === LIFETIME_ARCHIVED && "archived",
-      lifetime === LIFETIME_BIN && "binned",
-      selected && "selected",
-      bulk && (bulk.changes.size > 0 || note.shared ? "selection-locked" : "selectable"),
-    ].filter(Boolean);
-    /** A note can only be open in one column at a time: its copies in the others have every button greyed out. */
-    const openElsewhere = editors.some((editor) => editor.id === note.id);
-    const busy = blocked || busyNoteId !== undefined || bulkActive || openElsewhere;
-    // A note shared with you: its buttons follow what its owner lets you do.
-    const canEdit = !note.shared || allows(note.shared.permission, "edit");
-    const canBin = !note.shared || allows(note.shared.permission, "delete");
-    const hint = bulkActive
-      ? "Not while selecting notes"
-      : blocked
-        ? "Finish or cancel the current edit first"
-        : openElsewhere
-          ? OPEN_ELSEWHERE_HINT
-          : undefined;
-    return (
-      <li
-        key={note.id}
-        data-note-id={note.id}
-        className={classes.join(" ") || undefined}
-        style={{
-          ...(hue !== undefined && { background: noteBackground(note, hue) }),
-          ...(dragging && list.drag && { top: list.drag.top, left: list.drag.left, width: list.drag.width, height: list.drag.height }),
-        }}
-        // Multi-select: tapping anywhere on the row toggles it (the greyed buttons do nothing).
-        onClick={bulk ? () => toggleBulkNote(note.id) : undefined}
-        aria-selected={bulk ? selected : undefined}
-      >
-        {bulk && (
-          <span className="note-select" aria-hidden>
-            <FontAwesomeIcon icon={selected ? faCircleCheck : faCircle} />
-          </span>
-        )}
-        {ordering && (
-          <span
-            className="note-grip"
-            title="Drag to reorder"
-            {...list.grip(note.id)}
-          >
-            <FontAwesomeIcon icon={faGripVertical} />
-          </span>
-        )}
-        <div
-          className={carets ? "note-body note-tree" : "note-body"}
-          style={depth ? { paddingLeft: `${depth * HIERARCHY_INDENT}rem` } : undefined}
-        >
-          {/* Show in hierarchy: a note with notes under it has a caret that hides them (and shows them again).
-              The others keep its space, so titles at the same level line up. */}
-          {carets &&
-            (collapse.parents.has(note.id) ? (
-              <button
-                type="button"
-                className="note-caret"
-                aria-expanded={!collapsed}
-                aria-label={`${collapsed ? "Show" : "Hide"} the notes inside ${note.titleText !== undefined ? shortTitle(note, 40) : "this note"}`}
-                title={editingNote ? "Finish or cancel the edit first" : collapsed ? "Show the notes inside it" : "Hide the notes inside it"}
-                disabled={rowBlocked || editingNote !== undefined}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  collapse.toggle(note.id);
-                }}
-              >
-                <FontAwesomeIcon icon={collapsed ? faCaretRight : faCaretDown} />
-              </button>
-            ) : (
-              <span className="note-caret" aria-hidden />
-            ))}
-          <div className="note-tree-content">
-          {note.titleImage !== undefined ? <HandwrittenTitle image={note.titleImage} /> : <FormattedText text={note.titleText ?? ""} />}
-          <TagPills
-            tagIds={note.tagIds}
-            categories={categories}
-            extra={specialPills(note, list.tabFilters, list.tabProperties)}
-            hideTagIds={list.hideTagIds}
-            showSharing
-            // In multi-select the New pill is plain, so tapping it selects the note like the rest of the row.
-            // Offline it's plain too: resetting the New tags needs the server.
-            onNewClick={bulk || offline || !canEdit || openElsewhere ? undefined : () => setConfirmResetNew(true)}
-            newClickDisabled={resettingNew}
-          />
-          </div>
-        </div>
-        {/* Right-aligned; they don't need to line up between notes. The creation date sits below. */}
-        <div className="note-side">
-        <div className="note-actions" data-saves-edit>
-          {ordering ? (
-            // Edit-order mode: instead of the usual buttons, move the note to the top or bottom of the tab.
-            <>
-              <IconButton
-                icon={faAnglesUp}
-                label="Move to top"
-                disabled={list.dragActive || atEndOfGroup(note, "top", list)}
-                onClick={() => moveToEnd(note.id, "top", list.listed, list.sortCategory)}
-              />
-              <IconButton
-                icon={faAnglesDown}
-                label="Move to bottom"
-                disabled={list.dragActive || atEndOfGroup(note, "bottom", list)}
-                onClick={() => moveToEnd(note.id, "bottom", list.listed, list.sortCategory)}
-              />
-            </>
-          ) : canEdit ? (
-            <>
-          <IconButton
-            icon={faPen}
-            label={note.id === editingNote?.id ? "Editing this note" : (hint ?? "Edit note")}
-            disabled={busy || saving || note.id === editingNote?.id || openElsewhere}
-            onClick={() => (isLongForm(note) ? openLongForm(note, { column: list.column }) : startEdit(note))}
-          />
-          {/* New and Active notes can be put on hold; anything else can be reinstated to Active. */}
-          {lifetime === LIFETIME_NEW || lifetime === LIFETIME_ACTIVE ? (
-            <IconButton
-              icon={faHourglass}
-              label={hint ?? "Waiting"}
-              disabled={busy}
-              onClick={() => void changeLifetime(note, "Waiting")}
-            />
-          ) : (
-            <IconButton
-              icon={faRotateLeft}
-              label={hint ?? "Reinstate"}
-              disabled={busy}
-              onClick={() => void changeLifetime(note, "Active")}
-            />
-          )}
-          {/* Anything not yet Archived or in the Bin can be archived; Archived notes can be binned. */}
-          {lifetime === LIFETIME_ARCHIVED ? (
-            canBin && (
-              <IconButton
-                icon={faTrashCan}
-                label={hint ?? "Move to bin"}
-                disabled={busy}
-                onClick={() => void changeLifetime(note, "Bin")}
-              />
-            )
-          ) : (
-            lifetime !== LIFETIME_BIN && (
-              <IconButton
-                icon={faBoxArchive}
-                label={hint ?? "Archive"}
-                disabled={busy}
-                onClick={() => void changeLifetime(note, "Archived")}
-              />
-            )
-          )}
-            </>
-          ) : (
-            // Read-only: no buttons, just a reminder whose note it is.
-            <span className="read-only-mark" title={`Shared by ${note.shared!.ownerName}, to read only`}>
-              <FontAwesomeIcon icon={faEye} />
-            </span>
-          )}
-        </div>
-        {/* The due date if the note has one, otherwise when it was created. */}
-        {(() => {
-          // A Waiting note that goes back to Active when its due date (still to come) is reached.
-          const returnsWhenDue =
-            note.dueDateTime !== undefined && note.returnWhenDue === true && lifetimeOf(note) === LIFETIME_WAITING && Date.parse(note.dueDateTime) > now;
-          const date = (
-            <time
-              className={["note-date", note.dueDateTime && dueClass(note.dueDateTime, now)].filter(Boolean).join(" ")}
-              dateTime={note.dueDateTime ?? note.createdDateTime}
-              title={`${note.dueDateTime ? "Due" : "Created"} ${new Date(note.dueDateTime ?? note.createdDateTime).toLocaleString()}${note.dueDateTime && note.noReminder ? " (no reminder)" : ""}${returnsWhenDue ? " (returns from Waiting)" : ""}`}
-            >
-              {pendingIds.has(note.id) && (
-                <FontAwesomeIcon icon={faClock} className="note-pending" title="Waiting to be saved (offline)" />
-              )}
-              {/* A due date with no reminder: a crossed-out bell before it. */}
-              {note.dueDateTime && note.noReminder && (
-                <FontAwesomeIcon icon={faBellSlash} className="note-no-reminder" title="No reminder" />
-              )}
-              {/* A Waiting note that goes back to Active when it's due. */}
-              {returnsWhenDue && (
-                <FontAwesomeIcon icon={faRotateLeft} className="note-returns" title="Returns from Waiting when due" />
-              )}
-              {note.dueDateTime ? "Due " : "Cr. "}
-              {formatNoteDate(note.dueDateTime ?? note.createdDateTime, note.dueDateTime !== undefined && note.allDay === true)}
-            </time>
-          );
-          // Tapping it sets, changes or clears the due date. Only a note's owner can; not while
-          // selecting notes or ordering them.
-          if (note.shared || bulk || ordering) return date;
-          return (
-            <button
-              type="button"
-              className="note-date-button"
-              aria-label={
-                note.dueDateTime
-                  ? `${dueTitle(dueOf(note)!, note.allDay === true)}${returnsWhenDue ? " (returns from Waiting)" : ""}: change due date`
-                  : "Set due date"
-              }
-              // Another note being edited is saved first, as with the note's other buttons.
-              data-saves-edit={editing ? undefined : true}
-              title={openElsewhere ? OPEN_ELSEWHERE_HINT : undefined}
-              disabled={editing ? saving : busy}
-              onClick={() => (editing ? setChoosingDueDate("list") : setListDueNote(note))}
-            >
-              {date}
-            </button>
-          );
-        })()}
-        </div>
-      </li>
-    );
-  }
+  /** What every note in the lists needs from the page (see NoteItem). */
+  const noteItemContext: NoteItemContext = {
+    categories,
+    bulk,
+    editingNote,
+    openNoteIds: new Set(editors.flatMap((editor) => (editor.id === undefined ? [] : [editor.id]))),
+    blocked,
+    busyNoteId,
+    ordering,
+    rowBlocked,
+    saving,
+    offline,
+    resettingNew,
+    now,
+    pendingIds,
+    pillsFor: (note, list) => specialPills(note, list.tabFilters, list.tabProperties),
+    atEndOfGroup,
+    moveToEnd,
+    openLongForm,
+    startEdit,
+    changeLifetime,
+    chooseEditingDueDate: () => setChoosingDueDate("list"),
+    chooseDueDate: setListDueNote,
+    confirmResetNew: () => setConfirmResetNew(true),
+    toggleBulkNote,
+  };
 
   /** A long-form editor: covering everything above the add area (one-tab mode), or filling its column. */
   function longFormEditor(editor: OpenEditor, inColumn: boolean) {
@@ -2694,7 +1671,7 @@ export function NotesPage({
                 emptyText={column.tab ? "No notes in this tab yet." : "No notes yet. Add your first one below."}
               >
                 {rows.map((row) =>
-                  "gap" in row ? <li key="drag-gap" className="drag-gap" style={{ height: row.gap }} aria-hidden /> : noteItem(row.note, list),
+                  "gap" in row ? <li key="drag-gap" className="drag-gap" style={{ height: row.gap }} aria-hidden /> : <NoteItem key={row.note.id} note={row.note} list={list} ctx={noteItemContext} />,
                 )}
               </SideColumn>
             );
@@ -2709,182 +1686,47 @@ export function NotesPage({
         {leftTabs.length > 0 && leftTabsHidden && <LeftTabsToggle />}
         <div className="notes-main">
           {/* Yellow while any of its dropdowns has something ticked, or a search is typed, so it's clear the tab's list is narrowed. */}
-          <div
-            className={rowFiltering || searchWords.length > 0 ? "filter-row filtered" : "filter-row"}
-            aria-label="More filters for this tab"
-          >
-            {/* The dropdowns, reset and search wrap together like words; edit-order stays top-right. */}
-            <div
-              className={rowCollapsed ? "filter-row-main collapsed" : "filter-row-main"}
-              data-saves-edit
-              ref={rowMainRef}
-              style={rowCollapsed ? { maxHeight: firstLineHeight } : undefined}
-            >
+          <FilterRow filtering={rowFiltering || searchWords.length > 0} end={orderButton}>
             {bulk ? (
               // Multi-select: the filters stay as they are (hidden), and these select every listed note, or none.
-              <div className="bulk-select-all" role="group" aria-label="Select notes">
-                <button
-                  type="button"
-                  className="small-button"
-                  title={bulk.changes.size > 0 ? "Selection is fixed once a tag has been clicked" : "Select every note in the list"}
-                  disabled={bulk.changes.size > 0}
-                  onClick={() => selectBulkNotes(visibleNotes.map((note) => note.id))}
-                >
-                  All
-                </button>
-                <button
-                  type="button"
-                  className="small-button"
-                  title={bulk.changes.size > 0 ? "Selection is fixed once a tag has been clicked" : "Unselect every note"}
-                  disabled={bulk.changes.size > 0}
-                  onClick={() => selectBulkNotes([])}
-                >
-                  None
-                </button>
-              </div>
+              <BulkSelectButtons
+                fixed={bulk.changes.size > 0}
+                onSelectAll={() => selectBulkNotes(visibleNotes.map((note) => note.id))}
+                onSelectNone={() => selectBulkNotes([])}
+              />
             ) : ordering ? (
               // Edit-order mode: in place of the dropdowns and search, buttons that change the listed notes' Lifetime.
-              <div className="list-lifetime" role="group" aria-label="Lifetime of the listed notes">
-                {listedWaiting.length > 0 && (
-                  <button
-                    type="button"
-                    className="small-button"
-                    title="Archive every Waiting note in this list"
-                    disabled={listLifetimeBusy || drag !== undefined}
-                    onClick={() => void changeListedLifetimes("waiting-to-archived", listedWaiting)}
-                  >
-                    Waiting → Archive ({listedWaiting.length})
-                  </button>
-                )}
-                {listedArchived.length > 0 ? (
-                  <button
-                    type="button"
-                    className="small-button"
-                    title="Move every Archived note in this list to the bin"
-                    disabled={listLifetimeBusy || drag !== undefined}
-                    onClick={() => void changeListedLifetimes("archived-to-bin", listedArchived)}
-                  >
-                    Archived → Bin ({listedArchived.length})
-                  </button>
-                ) : (
-                  anyListedArchived && <span className="list-lifetime-note">No permission to move to bin</span>
-                )}
-              </div>
+              <ListLifetimeButtons
+                waiting={listedWaiting}
+                archived={listedArchived}
+                anyArchived={anyListedArchived}
+                disabled={listLifetimeBusy || drag !== undefined}
+                onChange={(action, noteIds) => void changeListedLifetimes(action, noteIds)}
+              />
             ) : (
-              <>
-                {extraCategories.length > 0 && (
-                  <TagPickers
-                    categories={extraCategories}
-                    selection={extraSelection}
-                    onChange={setExtraSelection}
-                    disabled={rowBlocked}
-                    checkLists
-                    counts={filterCounts}
-                    selectAll
-                    showSharing
-                    noneOption
-                  />
-                )}
-                {/* The tab's long-form notes, each with the notes inside it; only when the tab has some. */}
-                {longFormOptions.length > 0 && (
-                  <TagPickers
-                    categories={[longFormCategory(longFormOptions)]}
-                    selection={{ [LONG_FORM_FILTER_ID]: longFormTicks }}
-                    onChange={(selection) => {
-                      // One box changed: which, and whether it's now ticked.
-                      const next = selection[LONG_FORM_FILTER_ID] ?? [];
-                      // "clear selection": untick them all.
-                      if (next.length === 0) {
-                        setExtraSelection({ ...extraSelection, [LONG_FORM_FILTER_ID]: [] });
-                        return;
-                      }
-                      const added = next.find((id) => !longFormTicks.includes(id));
-                      const removed = longFormTicks.find((id) => !next.includes(id));
-                      if (added !== undefined) tickLongForm(added, true);
-                      else if (removed !== undefined) tickLongForm(removed, false);
-                    }}
-                    disabled={rowBlocked}
-                    checkLists
-                    clearSelection
-                    counts={{ byTag: filterCounts.byLongForm, total: filterCounts.total }}
-                    indents={new Map(longFormOptions.map(({ note, depth }) => [note.id, depth]))}
-                    foldable
-                    implied={{
-                      ids: new Set([...(longFormShown ?? [])].filter((id) => !longFormTicks.includes(id))),
-                      hint: "Ticked because a note it's inside is ticked",
-                    }}
-                    // Show in hierarchy: notes whose caret hides the notes under them have a grey tick; clicking it shows them again.
-                    {...(hierarchyOn && {
-                      greyed: {
-                        ids: hidingChildren,
-                        hint: "The notes inside it are hidden: click to show them",
-                        onClick: toggleCollapsed,
-                        onClear: () => setExtraSelection({ ...extraSelection, [LONG_FORM_FILTER_ID]: [], [LONG_FORM_COLLAPSED_ID]: [] }),
-                      },
-                    })}
-                  />
-                )}
-                {/* Rules about the notes themselves (long-form, due dates), after the category dropdowns: each box ticks, then crosses (notes without it), then clears. */}
-                <TagPickers
-                  categories={[PROPERTIES_CATEGORY]}
-                  selection={{ [PROPERTIES_CATEGORY_ID]: properties }}
-                  onChange={(selection) => setExtraSelection({ ...extraSelection, [PROPERTIES_CATEGORY_ID]: selection[PROPERTIES_CATEGORY_ID] ?? [] })}
-                  disabled={rowBlocked}
-                  checkLists
-                  triState
-                  counts={{ byTag: filterCounts.byProperty, total: filterCounts.total }}
-                />
-                {/* Only while a tag or property is ticked; otherwise it takes no space. */}
-                {rowFiltering && (
-                  <IconButton
-                    icon={faReplyAll}
-                    label={rowBlocked ? rowHint : "Reset filters"}
-                    disabled={rowBlocked}
-                    onClick={() => setExtraSelection({})}
-                  />
-                )}
-                <IconButton
-                  icon={faMagnifyingGlass}
-                  label={rowBlocked ? rowHint : searchOn ? "Close search" : "Search"}
-                  disabled={rowBlocked}
-                  pressed={searchOn}
-                  onClick={toggleSearch}
-                />
-                {searchOn && (
-                  <input
-                    className="filter-search"
-                    type="search"
-                    aria-label="Search notes"
-                    placeholder="Search titles and long-form text"
-                    autoComplete="off"
-                    autoFocus
-                    value={searchText}
-                    disabled={rowBlocked}
-                    onChange={(event) => setSearchText(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape") {
-                        event.preventDefault();
-                        toggleSearch();
-                      }
-                    }}
-                  />
-                )}
-              </>
+              <FilterControls
+                extraCategories={extraCategories}
+                extraSelection={extraSelection}
+                setExtraSelection={setExtraSelection}
+                rowBlocked={rowBlocked}
+                rowHint={rowHint}
+                filterCounts={filterCounts}
+                longFormOptions={longFormOptions}
+                longFormTicks={longFormTicks}
+                longFormShown={longFormShown}
+                tickLongForm={tickLongForm}
+                hierarchyOn={hierarchyOn}
+                hidingChildren={hidingChildren}
+                toggleCollapsed={toggleCollapsed}
+                properties={properties}
+                rowFiltering={rowFiltering}
+                searchOn={searchOn}
+                searchText={searchText}
+                setSearchText={setSearchText}
+                toggleSearch={toggleSearch}
+              />
             )}
-            </div>
-            <div className="filter-row-end">
-              {/* Only while the row takes more than one line (or would, when collapsed). */}
-              {firstLineHeight !== undefined && (
-                <IconButton
-                  icon={rowCollapsed ? faChevronDown : faChevronUp}
-                  label={rowCollapsed ? "Show all filters" : "Collapse filters to one row"}
-                  disabled={false}
-                  onClick={() => setRowCollapsed(!rowCollapsed)}
-                />
-              )}
-              {orderButton}
-            </div>
-          </div>
+          </FilterRow>
 
           <div className="note-list" ref={listRef}>
             {visibleNotes.length === 0 ? (
@@ -2905,7 +1747,7 @@ export function NotesPage({
               <ul ref={columnsRef} style={{ columnCount: columnTotal }} onLoadCapture={fitColumns}>
                 {rows.map((row) => {
                   if ("gap" in row) return <li key="drag-gap" className="drag-gap" style={{ height: row.gap }} aria-hidden />;
-                  return noteItem(row.note, oneTabList);
+                  return <NoteItem key={row.note.id} note={row.note} list={oneTabList} ctx={noteItemContext} />;
                 })}
               </ul>
             )}
@@ -3006,31 +1848,7 @@ export function NotesPage({
         </div>
       )}
 
-      {/*
-        The divider between the list and the add/edit area: dragged up or down to change the area's height,
-        with chevron buttons over it to go back to the standard heights.
-      */}
-      <div className={oneTabEditor ? "area-divider over-editor" : "area-divider"}>
-        <div
-          className="area-resize"
-          role="separator"
-          aria-orientation="horizontal"
-          aria-label="Resize the add/edit area"
-          aria-valuenow={areaHeight}
-          aria-valuemin={MIN_AREA_HEIGHT}
-          aria-disabled={areaResizeDisabled || undefined}
-          tabIndex={areaResizeDisabled ? -1 : 0}
-          onPointerDown={startAreaResize}
-          onKeyDown={(event) => {
-            if (areaResizeDisabled) return;
-            const step = event.key === "ArrowUp" ? 10 : event.key === "ArrowDown" ? -10 : 0;
-            if (step === 0) return;
-            event.preventDefault();
-            saveAreaHeight(snapAreaHeight(clampAreaHeight(areaHeight + step)));
-          }}
-        />
-        <div className="area-toggles">{areaToggles}</div>
-      </div>
+      <AreaDivider area={area} overEditor={oneTabEditor !== undefined} />
 
       <div className={["new-note", editingNote && "editing", fullTagList && "full"].filter(Boolean).join(" ")} style={{ height: areaHeight }}>
         <form
@@ -3231,120 +2049,4 @@ export function NotesPage({
       </div>
     </div>
   );
-}
-
-/** A small icon-only button (16px icon in a 24px tap area) for the note list and the filter row. */
-function IconButton({
-  icon,
-  label,
-  disabled,
-  onClick,
-  pressed,
-  wide,
-  primary,
-  savesEdit,
-}: {
-  icon: IconDefinition;
-  label: string;
-  disabled: boolean;
-  onClick: () => void;
-  /** For a toggle: filled in while it's on. */
-  pressed?: boolean;
-  /** For an icon wider than it is tall: the button grows to fit it. */
-  wide?: boolean;
-  /** Styled like the app's main buttons: white on the accent green. */
-  primary?: boolean;
-  /** Using it during an edit saves the note first (see `data-saves-edit`). */
-  savesEdit?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      className={["note-button", pressed && "pressed", wide && "wide", primary && "primary"].filter(Boolean).join(" ")}
-      aria-label={label}
-      aria-pressed={pressed}
-      title={label}
-      disabled={disabled}
-      onClick={onClick}
-      data-saves-edit={savesEdit || undefined}
-    >
-      <FontAwesomeIcon icon={icon} />
-    </button>
-  );
-}
-
-/** A handwritten note's image, shown at the size it was written. */
-function HandwrittenTitle({ image }: { image: string }) {
-  const size = pngSize(image);
-  return (
-    <img
-      className="note-image"
-      src={image}
-      alt="Handwritten note"
-      // Sizing it before it loads keeps the list from jumping (and scrolled to the bottom).
-      width={size ? size.width / INK_SCALE : undefined}
-      height={size ? size.height / INK_SCALE : undefined}
-    />
-  );
-}
-
-/** Reads a PNG data URL's pixel size from its header (bytes 16-23), or undefined if it can't. */
-function pngSize(dataUrl: string): { width: number; height: number } | undefined {
-  try {
-    const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1, dataUrl.indexOf(",") + 1 + 32);
-    const bytes = atob(base64);
-    const read = (at: number) =>
-      ((bytes.charCodeAt(at) << 24) | (bytes.charCodeAt(at + 1) << 16) | (bytes.charCodeAt(at + 2) << 8) | bytes.charCodeAt(at + 3)) >>> 0;
-    return { width: read(16), height: read(20) };
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Search: whether every word appears (ignoring case) in the note's typed title or typed long-form
- * details. With words to find, a handwritten title never matches. No words: every note matches.
- */
-function matchesSearch(note: Note, words: string[]): boolean {
-  if (words.length === 0) return true;
-  if (note.titleText === undefined) return false;
-  const text = `${note.titleText}\n${note.detailsText ?? ""}`.toLowerCase();
-  return words.every((word) => text.includes(word));
-}
-
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-
-/** How a due date stands out: red and bold once past; still to come, black (not grey), and bold within the next week. */
-function dueClass(iso: string, now: number): string {
-  const due = Date.parse(iso);
-  return due < now ? "overdue" : due - now < WEEK_MS ? "due-soon" : "due-later";
-}
-
-/** Whose notebook a note is in, for choosing its parent: its owner's if it's shared with you, otherwise yours (undefined). */
-function noteOwner(note: Note): { id: number; name: string } | undefined {
-  return note.shared ? { id: note.shared.ownerId, name: note.shared.ownerName } : undefined;
-}
-
-/** Whose notebook a new note with these tags goes in: the owner of a tag shared with you, if it has one, otherwise yours. */
-function tagsOwner(tagIds: number[], categories: Category[]): { id: number; name: string } | undefined {
-  const shared = categories.find((category) => category.shared)?.tags.find((tag) => tagIds.includes(tag.id));
-  return shared?.ownerId !== undefined ? { id: shared.ownerId, name: shared.ownerName ?? "its owner" } : undefined;
-}
-
-/**
- * Why a new note with these tags can't be added, if it has tags shared with you: it goes in their
- * owner's notebook, so it can only have tags shared by that one person, all ones you may edit, and no
- * due date (only the owner sets those). The server checks the same.
- */
-function sharedNoteProblem(tagIds: number[], categories: Category[], dueDate: Due | undefined): string | undefined {
-  const shared = categories.find((category) => category.shared)?.tags.filter((tag) => tagIds.includes(tag.id)) ?? [];
-  if (shared.length === 0) return undefined;
-  if (shared.length !== tagIds.filter((id) => !isLifetimeTag(id)).length) {
-    return "A note with a tag shared with you can't also have your own tags.";
-  }
-  if (new Set(shared.map((tag) => tag.ownerId)).size > 1) return "A note can only have tags shared with you by one person.";
-  const readOnly = shared.find((tag) => tag.permission === undefined || !allows(tag.permission, "edit"));
-  if (readOnly) return `"${tagLabel(readOnly)}" is shared with you to read only, so you can't add notes to it.`;
-  if (dueDate) return `Only ${shared[0]!.ownerName ?? "its owner"} can set due dates on their notes.`;
-  return undefined;
 }
