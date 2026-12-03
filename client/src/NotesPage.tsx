@@ -12,32 +12,21 @@ import {
   type SyntheticEvent,
 } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faAlarmClock, faBellSlash, faCircle, faEye, faFileLines } from "@fortawesome/free-regular-svg-icons";
+import { faAlarmClock, faFileLines } from "@fortawesome/free-regular-svg-icons";
 import {
-  faAnglesDown,
-  faAnglesUp,
   faArrowDownWideShort,
-  faBoxArchive,
   faChartDiagram,
   faCheck,
   faChevronDown,
   faChevronUp,
-  faClock,
   faCircleCheck,
   faCirclePlus,
   faCircleUp,
   faDeleteLeft,
-  faCaretDown,
-  faCaretRight,
-  faGripVertical,
-  faHourglass,
   faListCheck,
   faMagnifyingGlass,
   faMaximize,
-  faPen,
   faReplyAll,
-  faRotateLeft,
-  faTrashCan,
   faX,
 } from "@fortawesome/free-solid-svg-icons";
 import { faFinishOrdering } from "./icons";
@@ -45,10 +34,8 @@ import {
   allows,
   isLongForm,
   lifetimeOf,
-  LIFETIME_ACTIVE,
   LIFETIME_ARCHIVED,
   LIFETIME_BIN,
-  LIFETIME_NEW,
   LIFETIME_WAITING,
   noteMatchesFilters,
   noteMatchesProperties,
@@ -72,11 +59,10 @@ import {
 } from "@nwsnotes/shared";
 import { ApiError, api } from "./api";
 import { isWaiting, offlineApi } from "./offline";
-import { noteBackground, noteHue } from "./colours";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { DueDateDialog, dueOf, dueRequest, dueTitle, formatNoteDate, sameDue, type Due } from "./DueDateDialog";
+import { DueDateDialog, dueOf, dueRequest, dueTitle, sameDue, type Due } from "./DueDateDialog";
 import { autoAcceptingTabMoves, describeTabMoveChange, TabMoveDialog } from "./TabMoveDialog";
-import { FormattedText } from "./FormattedText";
+import {  } from "./FormattedText";
 import { flashIgnoredTap } from "./ignoredTap";
 import { useCollapsedCategories, useExtraFilters } from "./extraFilters";
 import {
@@ -114,16 +100,15 @@ import {
   type BulkTagChanges,
   type TagSelection,
 } from "./TagPickers";
-import { TagPills } from "./TagPills";
+import {  } from "./TagPills";
 import { useListColumns } from "./useListColumns";
 import { AreaDivider, useAreaHeight } from "./AreaDivider";
 import { useOrientationLock, usePalmGuard, useScreenTurned } from "./screenGuards";
 import { useNoteListing } from "./useNoteListing";
-import { HandwrittenTitle, IconButton } from "./NoteParts";
+import { NoteItem, type NoteItemContext, type NoteListView } from "./NoteItem";
+import { IconButton } from "./NoteParts";
 import {
   aloneTagIds,
-  dueClass,
-  HIERARCHY_INDENT,
   matchesSearch,
   noteOwner,
   selectionFor,
@@ -199,34 +184,6 @@ const OFFLINE_HINT = "Not available offline";
 /** No filter-row choices (one object, so it stays the same between renders). */
 const NO_EXTRA_SELECTION: TagSelection = {};
 
-/** A list of notes as `noteItem` draws them: the one-tab list, or a side-by-side column. */
-interface NoteListView {
-  /** The notes it lists, in order (for "Move to top" and "Move to bottom"). */
-  listed: Note[];
-  /** What its tab is sorted by, if it's sorted ("Move to top" and "Move to bottom" stay within the note's group). */
-  sortCategory: Category | undefined;
-  /** Its tab's own filters and Properties rules (for the child-note counts). */
-  tabFilters: Tab["categories"];
-  tabProperties: number[];
-  /** Tags left off its notes' pills: those its tab filters on alone in their category. */
-  hideTagIds: number[];
-  /** The note being dragged in this list, following the pointer. */
-  drag?: { noteId: number; top: number; left: number; width: number; height: number };
-  /** Whether any note is being dragged (the move buttons are greyed out meanwhile). */
-  dragActive: boolean;
-  /** Side by side: the column, which a long-form note's edit button opens its editor in. */
-  column?: number;
-  /** With Show in hierarchy: how far each listed note is indented (how many of its ancestors are listed above it). */
-  depths?: Map<number, number>;
-  /**
-   * With Show in hierarchy (one-tab list only): the notes with notes under them in the list, each with a
-   * caret that hides those notes (`collapsed`) or shows them again.
-   */
-  collapse?: { parents: ReadonlySet<number>; collapsed: ReadonlySet<number>; toggle: (noteId: number) => void };
-  /** Handlers for a note's grip. */
-  grip: (noteId: number) => Record<string, (event: ReactPointerEvent<HTMLElement>) => void>;
-}
-
 /** What the notes page shows side by side (see Specs/tabs.md): the columns and what their headers do. */
 export interface SideBySideView {
   /** Each column's tab (undefined for "All"), with its entry as the dropdowns show it. */
@@ -248,8 +205,6 @@ export interface SideBySideView {
   /** The last column's place for the header icons, just left of its "…" menu. */
   iconsRef: (element: HTMLElement | null) => void;
 }
-
-const OPEN_ELSEWHERE_HINT = "Already open in another column";
 
 /** A long-form editor that's open: one-tab mode has at most one; side by side, there can be one in each column. */
 interface OpenEditor {
@@ -1932,237 +1887,32 @@ export function NotesPage({
     />
   );
 
-  /**
-   * One note in a list: the one-tab list, or a side-by-side column (`list` says which: its notes, its
-   * tab's filters, and the drag).
-   */
-  function noteItem(note: Note, list: NoteListView) {
-    const dragging = note.id === list.drag?.noteId;
-    const depth = list.depths?.get(note.id) ?? 0;
-    const collapse = list.collapse;
-    /** Carets only while some listed note has notes under it. */
-    const carets = collapse !== undefined && collapse.parents.size > 0;
-    const collapsed = collapse?.collapsed.has(note.id) === true;
-    const selected = bulk?.noteIds.includes(note.id) ?? false;
-    const lifetime = lifetimeOf(note);
-    // A tag's colour tints the row, shaded by its Lifetime (never Bin notes). While a coloured note is
-    // being edited it shows the edit highlight instead, whatever its Lifetime.
-    const editing = note.id === editingNote?.id;
-    const coloured = lifetime !== LIFETIME_BIN && noteHue(note, categories) !== undefined;
-    const hue = coloured && !editing ? noteHue(note, categories) : undefined;
-    const classes = [
-      dragging && "dragging",
-      editing && "editing",
-      hue !== undefined && "tinted",
-      !coloured && lifetime === LIFETIME_WAITING && "waiting",
-      !coloured && lifetime === LIFETIME_ARCHIVED && "archived",
-      lifetime === LIFETIME_BIN && "binned",
-      selected && "selected",
-      bulk && (bulk.changes.size > 0 || note.shared ? "selection-locked" : "selectable"),
-    ].filter(Boolean);
-    /** A note can only be open in one column at a time: its copies in the others have every button greyed out. */
-    const openElsewhere = editors.some((editor) => editor.id === note.id);
-    const busy = blocked || busyNoteId !== undefined || bulkActive || openElsewhere;
-    // A note shared with you: its buttons follow what its owner lets you do.
-    const canEdit = !note.shared || allows(note.shared.permission, "edit");
-    const canBin = !note.shared || allows(note.shared.permission, "delete");
-    const hint = bulkActive
-      ? "Not while selecting notes"
-      : blocked
-        ? "Finish or cancel the current edit first"
-        : openElsewhere
-          ? OPEN_ELSEWHERE_HINT
-          : undefined;
-    return (
-      <li
-        key={note.id}
-        data-note-id={note.id}
-        className={classes.join(" ") || undefined}
-        style={{
-          ...(hue !== undefined && { background: noteBackground(note, hue) }),
-          ...(dragging && list.drag && { top: list.drag.top, left: list.drag.left, width: list.drag.width, height: list.drag.height }),
-        }}
-        // Multi-select: tapping anywhere on the row toggles it (the greyed buttons do nothing).
-        onClick={bulk ? () => toggleBulkNote(note.id) : undefined}
-        aria-selected={bulk ? selected : undefined}
-      >
-        {bulk && (
-          <span className="note-select" aria-hidden>
-            <FontAwesomeIcon icon={selected ? faCircleCheck : faCircle} />
-          </span>
-        )}
-        {ordering && (
-          <span
-            className="note-grip"
-            title="Drag to reorder"
-            {...list.grip(note.id)}
-          >
-            <FontAwesomeIcon icon={faGripVertical} />
-          </span>
-        )}
-        <div
-          className={carets ? "note-body note-tree" : "note-body"}
-          style={depth ? { paddingLeft: `${depth * HIERARCHY_INDENT}rem` } : undefined}
-        >
-          {/* Show in hierarchy: a note with notes under it has a caret that hides them (and shows them again).
-              The others keep its space, so titles at the same level line up. */}
-          {carets &&
-            (collapse.parents.has(note.id) ? (
-              <button
-                type="button"
-                className="note-caret"
-                aria-expanded={!collapsed}
-                aria-label={`${collapsed ? "Show" : "Hide"} the notes inside ${note.titleText !== undefined ? shortTitle(note, 40) : "this note"}`}
-                title={editingNote ? "Finish or cancel the edit first" : collapsed ? "Show the notes inside it" : "Hide the notes inside it"}
-                disabled={rowBlocked || editingNote !== undefined}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  collapse.toggle(note.id);
-                }}
-              >
-                <FontAwesomeIcon icon={collapsed ? faCaretRight : faCaretDown} />
-              </button>
-            ) : (
-              <span className="note-caret" aria-hidden />
-            ))}
-          <div className="note-tree-content">
-          {note.titleImage !== undefined ? <HandwrittenTitle image={note.titleImage} /> : <FormattedText text={note.titleText ?? ""} />}
-          <TagPills
-            tagIds={note.tagIds}
-            categories={categories}
-            extra={specialPills(note, list.tabFilters, list.tabProperties)}
-            hideTagIds={list.hideTagIds}
-            showSharing
-            // In multi-select the New pill is plain, so tapping it selects the note like the rest of the row.
-            // Offline it's plain too: resetting the New tags needs the server.
-            onNewClick={bulk || offline || !canEdit || openElsewhere ? undefined : () => setConfirmResetNew(true)}
-            newClickDisabled={resettingNew}
-          />
-          </div>
-        </div>
-        {/* Right-aligned; they don't need to line up between notes. The creation date sits below. */}
-        <div className="note-side">
-        <div className="note-actions" data-saves-edit>
-          {ordering ? (
-            // Edit-order mode: instead of the usual buttons, move the note to the top or bottom of the tab.
-            <>
-              <IconButton
-                icon={faAnglesUp}
-                label="Move to top"
-                disabled={list.dragActive || atEndOfGroup(note, "top", list)}
-                onClick={() => moveToEnd(note.id, "top", list.listed, list.sortCategory)}
-              />
-              <IconButton
-                icon={faAnglesDown}
-                label="Move to bottom"
-                disabled={list.dragActive || atEndOfGroup(note, "bottom", list)}
-                onClick={() => moveToEnd(note.id, "bottom", list.listed, list.sortCategory)}
-              />
-            </>
-          ) : canEdit ? (
-            <>
-          <IconButton
-            icon={faPen}
-            label={note.id === editingNote?.id ? "Editing this note" : (hint ?? "Edit note")}
-            disabled={busy || saving || note.id === editingNote?.id || openElsewhere}
-            onClick={() => (isLongForm(note) ? openLongForm(note, { column: list.column }) : startEdit(note))}
-          />
-          {/* New and Active notes can be put on hold; anything else can be reinstated to Active. */}
-          {lifetime === LIFETIME_NEW || lifetime === LIFETIME_ACTIVE ? (
-            <IconButton
-              icon={faHourglass}
-              label={hint ?? "Waiting"}
-              disabled={busy}
-              onClick={() => void changeLifetime(note, "Waiting")}
-            />
-          ) : (
-            <IconButton
-              icon={faRotateLeft}
-              label={hint ?? "Reinstate"}
-              disabled={busy}
-              onClick={() => void changeLifetime(note, "Active")}
-            />
-          )}
-          {/* Anything not yet Archived or in the Bin can be archived; Archived notes can be binned. */}
-          {lifetime === LIFETIME_ARCHIVED ? (
-            canBin && (
-              <IconButton
-                icon={faTrashCan}
-                label={hint ?? "Move to bin"}
-                disabled={busy}
-                onClick={() => void changeLifetime(note, "Bin")}
-              />
-            )
-          ) : (
-            lifetime !== LIFETIME_BIN && (
-              <IconButton
-                icon={faBoxArchive}
-                label={hint ?? "Archive"}
-                disabled={busy}
-                onClick={() => void changeLifetime(note, "Archived")}
-              />
-            )
-          )}
-            </>
-          ) : (
-            // Read-only: no buttons, just a reminder whose note it is.
-            <span className="read-only-mark" title={`Shared by ${note.shared!.ownerName}, to read only`}>
-              <FontAwesomeIcon icon={faEye} />
-            </span>
-          )}
-        </div>
-        {/* The due date if the note has one, otherwise when it was created. */}
-        {(() => {
-          // A Waiting note that goes back to Active when its due date (still to come) is reached.
-          const returnsWhenDue =
-            note.dueDateTime !== undefined && note.returnWhenDue === true && lifetimeOf(note) === LIFETIME_WAITING && Date.parse(note.dueDateTime) > now;
-          const date = (
-            <time
-              className={["note-date", note.dueDateTime && dueClass(note.dueDateTime, now)].filter(Boolean).join(" ")}
-              dateTime={note.dueDateTime ?? note.createdDateTime}
-              title={`${note.dueDateTime ? "Due" : "Created"} ${new Date(note.dueDateTime ?? note.createdDateTime).toLocaleString()}${note.dueDateTime && note.noReminder ? " (no reminder)" : ""}${returnsWhenDue ? " (returns from Waiting)" : ""}`}
-            >
-              {pendingIds.has(note.id) && (
-                <FontAwesomeIcon icon={faClock} className="note-pending" title="Waiting to be saved (offline)" />
-              )}
-              {/* A due date with no reminder: a crossed-out bell before it. */}
-              {note.dueDateTime && note.noReminder && (
-                <FontAwesomeIcon icon={faBellSlash} className="note-no-reminder" title="No reminder" />
-              )}
-              {/* A Waiting note that goes back to Active when it's due. */}
-              {returnsWhenDue && (
-                <FontAwesomeIcon icon={faRotateLeft} className="note-returns" title="Returns from Waiting when due" />
-              )}
-              {note.dueDateTime ? "Due " : "Cr. "}
-              {formatNoteDate(note.dueDateTime ?? note.createdDateTime, note.dueDateTime !== undefined && note.allDay === true)}
-            </time>
-          );
-          // Tapping it sets, changes or clears the due date. Only a note's owner can; not while
-          // selecting notes or ordering them.
-          if (note.shared || bulk || ordering) return date;
-          return (
-            <button
-              type="button"
-              className="note-date-button"
-              aria-label={
-                note.dueDateTime
-                  ? `${dueTitle(dueOf(note)!, note.allDay === true)}${returnsWhenDue ? " (returns from Waiting)" : ""}: change due date`
-                  : "Set due date"
-              }
-              // Another note being edited is saved first, as with the note's other buttons.
-              data-saves-edit={editing ? undefined : true}
-              title={openElsewhere ? OPEN_ELSEWHERE_HINT : undefined}
-              disabled={editing ? saving : busy}
-              onClick={() => (editing ? setChoosingDueDate("list") : setListDueNote(note))}
-            >
-              {date}
-            </button>
-          );
-        })()}
-        </div>
-      </li>
-    );
-  }
+  /** What every note in the lists needs from the page (see NoteItem). */
+  const noteItemContext: NoteItemContext = {
+    categories,
+    bulk,
+    editingNote,
+    openNoteIds: new Set(editors.flatMap((editor) => (editor.id === undefined ? [] : [editor.id]))),
+    blocked,
+    busyNoteId,
+    ordering,
+    rowBlocked,
+    saving,
+    offline,
+    resettingNew,
+    now,
+    pendingIds,
+    pillsFor: (note, list) => specialPills(note, list.tabFilters, list.tabProperties),
+    atEndOfGroup,
+    moveToEnd,
+    openLongForm,
+    startEdit,
+    changeLifetime,
+    chooseEditingDueDate: () => setChoosingDueDate("list"),
+    chooseDueDate: setListDueNote,
+    confirmResetNew: () => setConfirmResetNew(true),
+    toggleBulkNote,
+  };
 
   /** A long-form editor: covering everything above the add area (one-tab mode), or filling its column. */
   function longFormEditor(editor: OpenEditor, inColumn: boolean) {
@@ -2297,7 +2047,7 @@ export function NotesPage({
                 emptyText={column.tab ? "No notes in this tab yet." : "No notes yet. Add your first one below."}
               >
                 {rows.map((row) =>
-                  "gap" in row ? <li key="drag-gap" className="drag-gap" style={{ height: row.gap }} aria-hidden /> : noteItem(row.note, list),
+                  "gap" in row ? <li key="drag-gap" className="drag-gap" style={{ height: row.gap }} aria-hidden /> : <NoteItem key={row.note.id} note={row.note} list={list} ctx={noteItemContext} />,
                 )}
               </SideColumn>
             );
@@ -2508,7 +2258,7 @@ export function NotesPage({
               <ul ref={columnsRef} style={{ columnCount: columnTotal }} onLoadCapture={fitColumns}>
                 {rows.map((row) => {
                   if ("gap" in row) return <li key="drag-gap" className="drag-gap" style={{ height: row.gap }} aria-hidden />;
-                  return noteItem(row.note, oneTabList);
+                  return <NoteItem key={row.note.id} note={row.note} list={oneTabList} ctx={noteItemContext} />;
                 })}
               </ul>
             )}
