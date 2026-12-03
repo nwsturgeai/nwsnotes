@@ -176,7 +176,7 @@ Changing the parent isn't offered when bulk-editing tags.
   - **Page options menu:** opens above its button, and closes on choosing an option, tapping elsewhere or Escape.
     - **Previous page** and **Next page:** as the buttons (greyed out in the same cases).
     - **Add page after this one:** adds a blank page straight after the current one and moves to it, without asking. Greyed out with 10 pages.
-    - **Delete this page:** asks "Delete this page?" (Yes in red, No). Yes deletes it and moves to the page before it, or to the new first page if page 1 was deleted. Greyed out when there's only one page.
+    - **Delete this page:** asks "Delete this page?" (Yes in red, No). Yes deletes it and moves to the page before it, or to the new first page if page 1 was deleted. When it's the only page, Yes clears it instead, leaving one blank page ("1/1"), the same as replacing it with a blank page.
   - **Greyed out** while the details are locked (the title being edited), like the eraser. In stylus mode, finger taps on the buttons and menu options are ignored.
   - **Each page keeps its own canvas** while the editor is open (only the current one is shown), so turning the page never moves or redraws what's written. The eraser and pen thickness carry across pages.
   - **Saving:** adding or deleting a page counts as a change and is autosaved like drawing. Each page is cropped to its own ink, like a single page. Cancel counts the details as empty when no page has ink.

@@ -752,11 +752,14 @@ export function LongFormEditor({
     schedule();
   }
 
-  /** Deletes the current page (never the only one), and shows the one before it (or the new first page). */
+  /**
+   * Deletes the current page, and shows the one before it (or the new first page).
+   * Deleting the only page replaces it with a blank one, as a note always has at least one page.
+   */
   function deletePage() {
     setConfirmingDeletePage(false);
-    if (pagesRef.current.length <= 1) return;
-    const next = pagesRef.current.filter((_, index) => index !== pageIndex);
+    const next =
+      pagesRef.current.length <= 1 ? [{ key: nextPageKey++ }] : pagesRef.current.filter((_, index) => index !== pageIndex);
     pagesRef.current = next;
     setPages(next);
     setPageIndex(Math.max(0, pageIndex - 1));
@@ -1232,8 +1235,6 @@ export function LongFormEditor({
                     type="button"
                     role="menuitem"
                     className="tag-option"
-                    disabled={pages.length <= 1}
-                    title={pages.length <= 1 ? "A note always has at least one page" : undefined}
                     onClick={menuAction(() => {
                       setPageMenu(undefined);
                       setConfirmingDeletePage(true);
