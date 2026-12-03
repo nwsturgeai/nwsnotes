@@ -71,6 +71,18 @@ interface SharedNotebook {
 }
 
 /** The tags shared with someone, as one category: their "Shared with me". */
+/** Notes oldest first by creation time (own and shared mixed), so unordered notes show newest last. Ties keep their order. */
+function byCreation<T extends { createdDateTime: string }>(notes: T[]): T[] {
+  const time = (note: T) => {
+    const ms = Date.parse(note.createdDateTime);
+    return Number.isNaN(ms) ? 0 : ms;
+  };
+  return notes
+    .map((note, index) => ({ note, index, ms: time(note) }))
+    .sort((a, b) => a.ms - b.ms || a.index - b.index)
+    .map((entry) => entry.note);
+}
+
 function sharedCategoryOf(tags: Tag[]): Category {
   return { id: SHARED_CATEGORY_ID, name: SHARED_CATEGORY_NAME, multiSelect: true, shared: true, tags };
 }
@@ -246,7 +258,7 @@ export class Sharing {
     const userCategories = await this.withSharedOut(userId, own.categories.filter((c) => !c.system));
     return {
       ...own,
-      notes: [...own.notes, ...sharedNotes],
+      notes: byCreation([...own.notes, ...sharedNotes]),
       categories: [...userCategories, ...(category ? [category] : []), LIFETIME_CATEGORY],
       tabs: withoutLostShares(own.tabs, category),
     };
