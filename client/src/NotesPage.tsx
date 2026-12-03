@@ -17,16 +17,12 @@ import {
   faArrowDownWideShort,
   faChartDiagram,
   faCheck,
-  faChevronDown,
-  faChevronUp,
   faCircleCheck,
   faCirclePlus,
   faCircleUp,
   faDeleteLeft,
   faListCheck,
-  faMagnifyingGlass,
   faMaximize,
-  faReplyAll,
   faX,
 } from "@fortawesome/free-solid-svg-icons";
 import { faFinishOrdering } from "./icons";
@@ -40,8 +36,6 @@ import {
   noteMatchesFilters,
   noteMatchesProperties,
   noteMatchesTab,
-  PROPERTIES_CATEGORY,
-  PROPERTIES_CATEGORY_ID,
   orderNotes,
   sortGroupOf,
   tagsForTabMove,
@@ -69,7 +63,6 @@ import {
   childNotes,
   LONG_FORM_COLLAPSED_ID,
   LONG_FORM_FILTER_ID,
-  longFormCategory,
   possibleParents,
   shortTitle,
   toggleLongFormTick,
@@ -85,7 +78,7 @@ import { useNoteDrag } from "./noteDrag";
 import { SideColumn } from "./SideBySide";
 import { columnRows, useColumnDrag } from "./columnDrag";
 import { extendUndo, offerUndo } from "./undo";
-import { useFilterRowCollapsed, useLeftTabsHidden, type ColumnsChoice } from "./stylusMode";
+import { useLeftTabsHidden, type ColumnsChoice } from "./stylusMode";
 
 const LONG_FORM_TITLE_FIRST = "Set the long-form note's title first";
 import { StylusPad, type StylusPadHandle } from "./StylusPad";
@@ -94,7 +87,6 @@ import {
   constraintsFor,
   missingRequiredCategory,
   selectedTagIds,
-  TagPickers,
   MixedTagPicker,
   hasNoTagIn,
   type BulkTagChanges,
@@ -106,6 +98,7 @@ import { AreaDivider, useAreaHeight } from "./AreaDivider";
 import { useOrientationLock, usePalmGuard, useScreenTurned } from "./screenGuards";
 import { useNoteListing } from "./useNoteListing";
 import { NoteItem, type NoteItemContext, type NoteListView } from "./NoteItem";
+import { BulkSelectButtons, FilterControls, FilterRow, ListLifetimeButtons } from "./FilterRow";
 import { IconButton } from "./NoteParts";
 import {
   aloneTagIds,
@@ -1840,40 +1833,6 @@ export function NotesPage({
   const rowBlocked = blocked || bulkActive;
   const rowHint = bulkActive ? "Finish selecting notes first" : "Finish or cancel the edit first";
 
-  // Collapsing the filter row: when its dropdowns and buttons wrap onto more than one line, a chevron
-  // shrinks it to the first line, and back. The choice is one for every tab, remembered on this device.
-  const [rowCollapsedSetting, setRowCollapsed] = useFilterRowCollapsed();
-  const rowMainRef = useRef<HTMLDivElement>(null);
-  /** The height of the row's first line (px) when it wraps onto more, otherwise undefined. */
-  const [firstLineHeight, setFirstLineHeight] = useState<number>();
-  const rowCollapsed = rowCollapsedSetting && firstLineHeight !== undefined;
-  useLayoutEffect(() => {
-    const main = rowMainRef.current;
-    if (!main) return;
-    function measure() {
-      if (!main) return;
-      // The row's items: the dropdowns' own wrapper has no box ("display: contents"), so its children are items.
-      const items = [...main.children].flatMap((child) =>
-        getComputedStyle(child).display === "contents" ? [...child.children] : [child],
-      ) as HTMLElement[];
-      const first = items[0]?.getBoundingClientRect();
-      if (!first) return setFirstLineHeight(undefined);
-      // Items are centred on their line, so one on a later line starts below the bottom of the very first.
-      const rects = items.map((item) => item.getBoundingClientRect());
-      const below = rects.map((rect) => rect.top >= first.bottom);
-      const top = main.getBoundingClientRect().top;
-      const lineBottom = Math.max(...rects.filter((_, index) => !below[index]).map((rect) => rect.bottom));
-      const wraps = below.some(Boolean);
-      setFirstLineHeight(wraps ? Math.ceil(lineBottom - top) : undefined);
-      // While collapsed, what's hidden can't be reached with Tab either.
-      items.forEach((item, index) => (item.inert = rowCollapsedSetting && wraps && below[index]!));
-    }
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(main);
-    return () => observer.disconnect();
-  });
-
   /** The edit-order button, in the filter row (side by side, it's "Reorder notes" in the last column's "…" menu instead). */
   const orderButton = (
     <IconButton
@@ -2062,182 +2021,47 @@ export function NotesPage({
         {leftTabs.length > 0 && leftTabsHidden && <LeftTabsToggle />}
         <div className="notes-main">
           {/* Yellow while any of its dropdowns has something ticked, or a search is typed, so it's clear the tab's list is narrowed. */}
-          <div
-            className={rowFiltering || searchWords.length > 0 ? "filter-row filtered" : "filter-row"}
-            aria-label="More filters for this tab"
-          >
-            {/* The dropdowns, reset and search wrap together like words; edit-order stays top-right. */}
-            <div
-              className={rowCollapsed ? "filter-row-main collapsed" : "filter-row-main"}
-              data-saves-edit
-              ref={rowMainRef}
-              style={rowCollapsed ? { maxHeight: firstLineHeight } : undefined}
-            >
+          <FilterRow filtering={rowFiltering || searchWords.length > 0} end={orderButton}>
             {bulk ? (
               // Multi-select: the filters stay as they are (hidden), and these select every listed note, or none.
-              <div className="bulk-select-all" role="group" aria-label="Select notes">
-                <button
-                  type="button"
-                  className="small-button"
-                  title={bulk.changes.size > 0 ? "Selection is fixed once a tag has been clicked" : "Select every note in the list"}
-                  disabled={bulk.changes.size > 0}
-                  onClick={() => selectBulkNotes(visibleNotes.map((note) => note.id))}
-                >
-                  All
-                </button>
-                <button
-                  type="button"
-                  className="small-button"
-                  title={bulk.changes.size > 0 ? "Selection is fixed once a tag has been clicked" : "Unselect every note"}
-                  disabled={bulk.changes.size > 0}
-                  onClick={() => selectBulkNotes([])}
-                >
-                  None
-                </button>
-              </div>
+              <BulkSelectButtons
+                fixed={bulk.changes.size > 0}
+                onSelectAll={() => selectBulkNotes(visibleNotes.map((note) => note.id))}
+                onSelectNone={() => selectBulkNotes([])}
+              />
             ) : ordering ? (
               // Edit-order mode: in place of the dropdowns and search, buttons that change the listed notes' Lifetime.
-              <div className="list-lifetime" role="group" aria-label="Lifetime of the listed notes">
-                {listedWaiting.length > 0 && (
-                  <button
-                    type="button"
-                    className="small-button"
-                    title="Archive every Waiting note in this list"
-                    disabled={listLifetimeBusy || drag !== undefined}
-                    onClick={() => void changeListedLifetimes("waiting-to-archived", listedWaiting)}
-                  >
-                    Waiting → Archive ({listedWaiting.length})
-                  </button>
-                )}
-                {listedArchived.length > 0 ? (
-                  <button
-                    type="button"
-                    className="small-button"
-                    title="Move every Archived note in this list to the bin"
-                    disabled={listLifetimeBusy || drag !== undefined}
-                    onClick={() => void changeListedLifetimes("archived-to-bin", listedArchived)}
-                  >
-                    Archived → Bin ({listedArchived.length})
-                  </button>
-                ) : (
-                  anyListedArchived && <span className="list-lifetime-note">No permission to move to bin</span>
-                )}
-              </div>
+              <ListLifetimeButtons
+                waiting={listedWaiting}
+                archived={listedArchived}
+                anyArchived={anyListedArchived}
+                disabled={listLifetimeBusy || drag !== undefined}
+                onChange={(action, noteIds) => void changeListedLifetimes(action, noteIds)}
+              />
             ) : (
-              <>
-                {extraCategories.length > 0 && (
-                  <TagPickers
-                    categories={extraCategories}
-                    selection={extraSelection}
-                    onChange={setExtraSelection}
-                    disabled={rowBlocked}
-                    checkLists
-                    counts={filterCounts}
-                    selectAll
-                    showSharing
-                    noneOption
-                  />
-                )}
-                {/* The tab's long-form notes, each with the notes inside it; only when the tab has some. */}
-                {longFormOptions.length > 0 && (
-                  <TagPickers
-                    categories={[longFormCategory(longFormOptions)]}
-                    selection={{ [LONG_FORM_FILTER_ID]: longFormTicks }}
-                    onChange={(selection) => {
-                      // One box changed: which, and whether it's now ticked.
-                      const next = selection[LONG_FORM_FILTER_ID] ?? [];
-                      // "clear selection": untick them all.
-                      if (next.length === 0) {
-                        setExtraSelection({ ...extraSelection, [LONG_FORM_FILTER_ID]: [] });
-                        return;
-                      }
-                      const added = next.find((id) => !longFormTicks.includes(id));
-                      const removed = longFormTicks.find((id) => !next.includes(id));
-                      if (added !== undefined) tickLongForm(added, true);
-                      else if (removed !== undefined) tickLongForm(removed, false);
-                    }}
-                    disabled={rowBlocked}
-                    checkLists
-                    clearSelection
-                    counts={{ byTag: filterCounts.byLongForm, total: filterCounts.total }}
-                    indents={new Map(longFormOptions.map(({ note, depth }) => [note.id, depth]))}
-                    foldable
-                    implied={{
-                      ids: new Set([...(longFormShown ?? [])].filter((id) => !longFormTicks.includes(id))),
-                      hint: "Ticked because a note it's inside is ticked",
-                    }}
-                    // Show in hierarchy: notes whose caret hides the notes under them have a grey tick; clicking it shows them again.
-                    {...(hierarchyOn && {
-                      greyed: {
-                        ids: hidingChildren,
-                        hint: "The notes inside it are hidden: click to show them",
-                        onClick: toggleCollapsed,
-                        onClear: () => setExtraSelection({ ...extraSelection, [LONG_FORM_FILTER_ID]: [], [LONG_FORM_COLLAPSED_ID]: [] }),
-                      },
-                    })}
-                  />
-                )}
-                {/* Rules about the notes themselves (long-form, due dates), after the category dropdowns: each box ticks, then crosses (notes without it), then clears. */}
-                <TagPickers
-                  categories={[PROPERTIES_CATEGORY]}
-                  selection={{ [PROPERTIES_CATEGORY_ID]: properties }}
-                  onChange={(selection) => setExtraSelection({ ...extraSelection, [PROPERTIES_CATEGORY_ID]: selection[PROPERTIES_CATEGORY_ID] ?? [] })}
-                  disabled={rowBlocked}
-                  checkLists
-                  triState
-                  counts={{ byTag: filterCounts.byProperty, total: filterCounts.total }}
-                />
-                {/* Only while a tag or property is ticked; otherwise it takes no space. */}
-                {rowFiltering && (
-                  <IconButton
-                    icon={faReplyAll}
-                    label={rowBlocked ? rowHint : "Reset filters"}
-                    disabled={rowBlocked}
-                    onClick={() => setExtraSelection({})}
-                  />
-                )}
-                <IconButton
-                  icon={faMagnifyingGlass}
-                  label={rowBlocked ? rowHint : searchOn ? "Close search" : "Search"}
-                  disabled={rowBlocked}
-                  pressed={searchOn}
-                  onClick={toggleSearch}
-                />
-                {searchOn && (
-                  <input
-                    className="filter-search"
-                    type="search"
-                    aria-label="Search notes"
-                    placeholder="Search titles and long-form text"
-                    autoComplete="off"
-                    autoFocus
-                    value={searchText}
-                    disabled={rowBlocked}
-                    onChange={(event) => setSearchText(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape") {
-                        event.preventDefault();
-                        toggleSearch();
-                      }
-                    }}
-                  />
-                )}
-              </>
+              <FilterControls
+                extraCategories={extraCategories}
+                extraSelection={extraSelection}
+                setExtraSelection={setExtraSelection}
+                rowBlocked={rowBlocked}
+                rowHint={rowHint}
+                filterCounts={filterCounts}
+                longFormOptions={longFormOptions}
+                longFormTicks={longFormTicks}
+                longFormShown={longFormShown}
+                tickLongForm={tickLongForm}
+                hierarchyOn={hierarchyOn}
+                hidingChildren={hidingChildren}
+                toggleCollapsed={toggleCollapsed}
+                properties={properties}
+                rowFiltering={rowFiltering}
+                searchOn={searchOn}
+                searchText={searchText}
+                setSearchText={setSearchText}
+                toggleSearch={toggleSearch}
+              />
             )}
-            </div>
-            <div className="filter-row-end">
-              {/* Only while the row takes more than one line (or would, when collapsed). */}
-              {firstLineHeight !== undefined && (
-                <IconButton
-                  icon={rowCollapsed ? faChevronDown : faChevronUp}
-                  label={rowCollapsed ? "Show all filters" : "Collapse filters to one row"}
-                  disabled={false}
-                  onClick={() => setRowCollapsed(!rowCollapsed)}
-                />
-              )}
-              {orderButton}
-            </div>
-          </div>
+          </FilterRow>
 
           <div className="note-list" ref={listRef}>
             {visibleNotes.length === 0 ? (
