@@ -456,7 +456,7 @@ const pageCount = (page: Page) => page.getByRole("dialog", { name: "Long-form no
 async function pageMenu(page: Page, option: string) {
   const editor = page.getByRole("dialog", { name: "Long-form note" });
   await editor.getByRole("button", { name: "Page options" }).click();
-  await page.getByRole("menu", { name: "Page options" }).getByRole("menuitem", { name: option }).click();
+  await page.getByRole("menu", { name: "Page options" }).getByRole("menuitem", { name: option, exact: true }).click();
 }
 
 /** Starts a new handwritten long-form note with this title, ready to write on. */
@@ -507,7 +507,7 @@ test("handwritten long-form details can have several pages, added, turned and de
   // The menu: Previous is greyed out on the first page; Next and adding a page in the middle.
   await editor.getByRole("button", { name: "Page options" }).click();
   const menu = page.getByRole("menu", { name: "Page options" });
-  await expect(menu.getByRole("menuitem", { name: "Previous page" })).toBeDisabled();
+  await expect(menu.getByRole("menuitem", { name: "Previous page", exact: true })).toBeDisabled();
   await menu.getByRole("menuitem", { name: "Add page after this one" }).click();
   await expect(menu).toBeHidden();
   await expect(pageCount(page)).toHaveText("2/3");
@@ -578,7 +578,7 @@ test("handwritten long-form details have at most 10 pages", async ({ page }) => 
   await editor.getByRole("button", { name: "Page options" }).click();
   const menu = page.getByRole("menu", { name: "Page options" });
   await expect(menu.getByRole("menuitem", { name: "Add page after this one" })).toBeDisabled();
-  await expect(menu.getByRole("menuitem", { name: "Next page" })).toBeDisabled();
+  await expect(menu.getByRole("menuitem", { name: "Next page", exact: true })).toBeDisabled();
   await page.keyboard.press("Escape");
   // In the middle, Next turns the page, but there's still no adding one.
   await editor.getByRole("button", { name: "Previous page" }).click();
@@ -833,4 +833,74 @@ test("a handwritten long-form note holds the add area at the short height, unles
   await noteRow(page, "Sketchbook").getByRole("button", { name: "Edit note" }).click();
   await expect(editor).toBeVisible();
   expect(await height()).toBe(120);
+});
+
+type SavedNote = { id: number; titleText?: string; detailsImage?: string; detailsMorePages?: string[]; tagIds: number[] };
+async function savedNotes(page: Page): Promise<SavedNote[]> {
+  return ((await (await page.request.get("/api/notes")).json()) as { notes: SavedNote[] }).notes;
+}
+
+test("the page menu adds a page before, switches pages, and extracts a page to a new or another note", async ({ page }) => {
+  const editor = await newHandwrittenLongForm(page, "Source pages");
+  const details = editor.getByRole("img", { name: "Details of the long-form note" });
+  const menu = page.getByRole("menu", { name: "Page options" });
+  const open = () => editor.getByRole("button", { name: "Page options" }).click();
+
+  // One page: nothing to switch or extract.
+  await open();
+  await expect(menu.getByRole("menuitem", { name: "Switch with next page" })).toHaveCount(0);
+  await expect(menu.getByRole("menuitem", { name: "Switch with previous page" })).toHaveCount(0);
+  await expect(menu.getByRole("menuitem", { name: "Extract this page to a new note" })).toHaveCount(0);
+  await expect(menu.getByRole("menuitem", { name: "Extract this page to another note" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  // Page 1 has writing; adding a page before it puts a blank one first and shows it.
+  await draw(page, details, 0.2, 0.6);
+  const ink = await inkPixels(details);
+  await pageMenu(page, "Add page before this one");
+  await expect(pageCount(page)).toHaveText("1/2");
+  expect(await inkPixels(details)).toBe(0);
+
+  // Switching with the next page moves the blank page back, and the view goes with it.
+  await open();
+  await expect(menu.getByRole("menuitem", { name: "Switch with previous page" })).toHaveCount(0);
+  await menu.getByRole("menuitem", { name: "Switch with next page" }).click();
+  await expect(pageCount(page)).toHaveText("2/2");
+  expect(await inkPixels(details)).toBe(0);
+  await open();
+  await expect(menu.getByRole("menuitem", { name: "Switch with next page" })).toHaveCount(0);
+  await menu.getByRole("menuitem", { name: "Switch with previous page" }).click();
+  await expect(pageCount(page)).toHaveText("1/2");
+  expect(await inkPixels(details)).toBe(0);
+  await pageMenu(page, "Next page");
+  expect(await inkPixels(details)).toBe(ink);
+
+  // Extract the written page into a new note.
+  await pageMenu(page, "Extract this page to a new note");
+  const ask = page.getByRole("dialog", { name: "Title of the new note" });
+  await ask.getByRole("textbox").fill("Extracted");
+  await ask.getByRole("button", { name: "Create note" }).click();
+  await expect(ask).toBeHidden();
+  await expect(pageCount(page)).toHaveText("1/1");
+  await expect.poll(async () => (await savedNotes(page)).find((n) => n.titleText === "Extracted")?.detailsImage).toMatch(/^data:image\/png;base64,/);
+  let notes = await savedNotes(page);
+  const source = notes.find((n) => n.titleText === "Source pages")!;
+  const extracted = notes.find((n) => n.titleText === "Extracted")!;
+  expect(extracted.tagIds).toEqual(source.tagIds);
+  await expect.poll(async () => (await savedNotes(page)).find((n) => n.titleText === "Source pages")?.detailsImage).toBe("");
+
+  // Extract another page into the existing note.
+  await draw(page, details, 0.2, 0.7);
+  await pageMenu(page, "Add page after this one");
+  await pageMenu(page, "Previous page");
+  await pageMenu(page, "Extract this page to another note");
+  const choose = page.getByRole("dialog", { name: "Add this page to" });
+  await expect(choose.getByText("Source pages")).toHaveCount(0);
+  await choose.getByRole("radio", { name: /Extracted/ }).check();
+  await choose.getByRole("button", { name: "Add page" }).click();
+  await expect(choose).toBeHidden();
+  await expect(pageCount(page)).toHaveText("1/1");
+  await expect.poll(async () => (await savedNotes(page)).find((n) => n.titleText === "Extracted")?.detailsMorePages).toHaveLength(1);
+  notes = await savedNotes(page);
+  expect(notes.find((n) => n.titleText === "Extracted")!.detailsMorePages![0]).toMatch(/^data:image\/png;base64,/);
 });
