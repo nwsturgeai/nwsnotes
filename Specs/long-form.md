@@ -20,7 +20,7 @@ When creating or editing a long-form note whose details are handwritten, there i
 
 ### Pages of handwritten details
 Handwritten details can have several pages (at most 10), each its own image. In the bottom strip, between the pen-thickness buttons and the export button: the page number and count (e.g. "2/5", always shown, "1/1" for a single page), Previous page and Next page buttons (hidden when the screen is too narrow for them; on narrower screens still, the pen-thickness buttons are hidden too), and a page-options button (`fa-copy`, outline style) that opens a menu: Previous page, Next page, Add page after this one, Add page before this one, Switch with next page, Switch with previous page, Extract this page to a new note, Extract this page to another note, Delete this page.
-Next page on the last page asks "This is the last page. Add a new page?"; Yes adds a page and moves to it. Deleting a page asks first. Export joins all the pages into one long image.
+Next page on the last page adds a blank page and moves to it, without asking. Deleting a page asks first. Export joins all the pages into one long image.
 
 ### Eraser
 When creating/editing a long-form note in stylus mode, alongside the Finish button (and maybe Cancel button), right at the left-hand edge of the page, there should be an icon button with icon fa-eraser.
@@ -173,7 +173,7 @@ Changing the parent isn't offered when bulk-editing tags.
   - **Counter:** "2/5" (this page / pages), always shown, "1/1" for a single page. Plain text to the left of the buttons, not a button; its tooltip is "Page 2 of 5".
   - **Narrow screens:** when the bottom row is narrower than 604px, Previous and Next are hidden (they're in the menu too). Below 484px Export and the due-date button are hidden from a handwritten note's row (typed details keep the due date), and only below 300px is the pen-thickness button hidden too (the setting is still in Settings), so everything else fits on a phone.
   - **Previous page:** greyed out on the first page.
-  - **Next page:** on the last page, asks "This is the last page. Add a new page?" (the app's own pop-up, Yes and No). Yes adds a blank page after it and moves to it; No does nothing. With 10 pages it's greyed out on the last page, with the tooltip "10 pages is the most a note can have".
+  - **Next page:** on the last page, adds a blank page after it and moves to it, without asking. With 10 pages it's greyed out on the last page, with the tooltip "10 pages is the most a note can have".
   - **Page options menu:** opens above its button, and closes on choosing an option, tapping elsewhere or Escape.
     - **Previous page** and **Next page:** as the buttons (greyed out in the same cases).
     - **Add page after this one:** adds a blank page straight after the current one and moves to it, without asking. Greyed out with 10 pages.

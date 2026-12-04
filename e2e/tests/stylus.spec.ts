@@ -481,16 +481,8 @@ test("handwritten long-form details can have several pages, added, turned and de
   const firstInk = await inkPixels(details);
   expect(firstInk).toBeGreaterThan(0);
 
-  // Next on the last page asks whether to add one: No stays put.
+  // Next on the last page adds a blank page and turns to it, without asking.
   await next.click();
-  const ask = page.locator("dialog.confirm-dialog").filter({ hasText: "This is the last page. Add a new page?" });
-  await ask.getByRole("button", { name: "No" }).click();
-  await expect(ask).toBeHidden();
-  await expect(pageCount(page)).toHaveText("1/1");
-
-  // Yes adds a blank page and turns to it.
-  await next.click();
-  await ask.getByRole("button", { name: "Yes" }).click();
   await expect(pageCount(page)).toHaveText("2/2");
   await expect(details).toHaveCount(1);
   expect(await inkPixels(details)).toBe(0);

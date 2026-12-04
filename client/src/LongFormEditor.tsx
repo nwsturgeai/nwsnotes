@@ -296,8 +296,6 @@ export function LongFormEditor({
   const [penMenu, setPenMenu] = useState<{ bottom: number; left: number }>();
   const penMenuRef = useRef<HTMLDivElement>(null);
   const penMenuButton = useRef<HTMLButtonElement>(null);
-  /** "Next page" on the last page asks whether to add one. */
-  const [confirmingAddPage, setConfirmingAddPage] = useState(false);
   const [confirmingDeletePage, setConfirmingDeletePage] = useState(false);
   /** Moving the current page out of the note: asking for the new note's title, or which note to add it to. */
   const [extracting, setExtracting] = useState<"new" | "existing">();
@@ -742,19 +740,15 @@ export function LongFormEditor({
     goToPage(pageIndex - 1);
   }
 
-  /** Next page; on the last page, asks whether to add one (unless there are already as many as there can be). */
+  /** Next page; on the last page, adds one (unless there are already as many as there can be). */
   function onNextPage(event: ReactMouseEvent) {
     if (ignoredTap(stylusMode, event)) return;
     if (pageIndex < pages.length - 1) goToPage(pageIndex + 1);
-    else if (pages.length < MAX_DETAILS_PAGES) {
-      setPageMenu(undefined);
-      setConfirmingAddPage(true);
-    }
+    else if (pages.length < MAX_DETAILS_PAGES) addPage();
   }
 
   /** Adds a blank page after the current one, and turns to it. Saved like any other change. */
   function addPage() {
-    setConfirmingAddPage(false);
     setPageMenu(undefined);
     if (pagesRef.current.length >= MAX_DETAILS_PAGES) return;
     const next = [...pagesRef.current];
@@ -1531,16 +1525,6 @@ export function LongFormEditor({
             if (!ignoredTap(stylusMode, event)) chooseHighlighter(colour);
           }}
           onCancel={() => setChoosingHighlighter(false)}
-        />
-      )}
-      {confirmingAddPage && (
-        <ConfirmDialog
-          message="This is the last page. Add a new page?"
-          confirmLabel="Yes"
-          cancelLabel="No"
-          danger={false}
-          onConfirm={addPage}
-          onCancel={() => setConfirmingAddPage(false)}
         />
       )}
       {extracting === "new" && <NewNoteTitleDialog categories={categories} initialSelection={selection} onCreate={(titleText, tagIds) => void extractToNewNote(titleText, tagIds)} onCancel={() => setExtracting(undefined)} />}
