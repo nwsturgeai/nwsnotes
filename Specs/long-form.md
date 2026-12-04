@@ -277,7 +277,7 @@ All go in `LiveMessage` in `shared/src/index.ts`, alongside `data-changed`, and 
 
 #### Who holds a note
 - **The last claim wins:** a note belongs to the page whose `claim` for it came last in the order the server relayed. Every page applies claims in that order, so they all agree. A page that sees someone else's claim after its own has lost, even if it hasn't finished taking over.
-- **Opening a note claims it:** the newest page to open a note gets it. A page that's holding gives it up.
+- **Opening a note claims it:** the newest page to open a note gets it. A page that's holding gives it up. This is deliberate, including when an old tab is reopened, Android restores a tab, or the Edit link is opened in a new tab: the window where I was typing saves its changes first, then locks.
 - **Taking over:** when a page sees its own claim come back:
   - If, as far as it knows, no other page holds the note, it holds it straight away and the editor is unlocked. Opening a note nobody else has open doesn't wait.
   - Otherwise its editor stays locked (the padlock shows a spinner, with the hint "Waiting for the other window to save…") until:
@@ -347,7 +347,6 @@ When a page takes over after `released`, it reloads the notes (as for `data-chan
 In a new `e2e/tests/two-windows.spec.ts`, with two pages logged in as the same user: opening a note open in another page locks that one and waits for its save; the padlock's states and hints in both pages, with typed and handwritten details, in and out of stylus mode; taking over by tapping the padlock, with an unsaved change in the holder that reaches the new holder; a locked editor can't change anything and Finish closes it without saving; a locked editor shows each of the holder's saves in place, with the "updated" line counting from it and its shorter forms in narrow rows, keeping its scroll position (typed) and page (handwriting), and closes if the note is deleted elsewhere; a holder with a "changed elsewhere" question showing refuses to hand over; the holder's page closing (`page-gone`) and not answering (the 10-second fallback, with a shorter time in tests); side by side and pinned editors; three pages. A unit test in `shared/test/` for the message checks, if they live in `shared`.
 
 #### Still to decide
-- **Opening takes the note:** as agreed, the newest page to open a note gets it. This means reopening an old tab, Android restoring a tab, or opening the Edit link in a new tab locks a window where I'm typing (after saving its changes). The alternative is that opening a note another page holds opens it locked, and the padlock has to be tapped.
 - **Faster following:** it's at most 30 seconds behind. Later, the holder could send its unsaved text through the relay (a `draft` message) about half a second after typing stops, with handwriting sent as a page image when each stroke ends.
 - **Changes queued offline** are still sent without the "changed elsewhere" check, so a page that edited offline while another page took over can replace that page's work when it reconnects. Queued long-form updates could keep their starting version, so the server refuses them when the note has changed since; then the offline queue would need a way to ask which version to keep.
 - **The 10-second wait** before taking over from a page that doesn't answer.
