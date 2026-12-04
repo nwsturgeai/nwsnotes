@@ -4354,3 +4354,12 @@ button.note-caret:disabled {
   font-size: 0.75rem;
   pointer-events: none;
 }
+
+/* The tags in the extract-page dialog: the dropdowns wrap, under the title box. */
+.extract-tags {
+  margin-top: 0.75rem;
+}
+
+.extract-tags .due-date-title {
+  margin-bottom: 0.35rem;
+}
