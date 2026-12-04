@@ -32,6 +32,14 @@ test.describe("with the page loaded", () => {
     await openNotes(page);
   });
 
+  test("the browser tab is titled with the open long-form note, and goes back to the tab's name when it closes", async ({ page }) => {
+    await expect(page).toHaveTitle("All - nwsnotes");
+    await startLongForm(page, "Trip to Rome");
+    await expect(page).toHaveTitle("Trip to Rome - nwsnotes");
+    await editor(page).getByRole("button", { name: "Finish" }).click();
+    await expect(page).toHaveTitle("All - nwsnotes");
+  });
+
   test("the empty details box lists the formatting, and until the title is accepted says to accept it", async ({ page }) => {
     const formatting = "\n\nFormatting:\n*text* for bold\n_text_ for underline\n/text/ for italic\n-text- for strikethrough\n#text# for a yellow highlight\n[ ] or [] at the start of a line for a tickbox";
     await page.getByRole("button", { name: "Show all tags" }).click();
