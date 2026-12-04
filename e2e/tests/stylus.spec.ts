@@ -163,16 +163,20 @@ test("the long-form editor has a pen-thickness menu beside the eraser, sharing t
   expect(Math.round(row.x + row.width - (finish.x + finish.width))).toBe(0);
   expect(cancel.x).toBeLessThan(finish.x);
   expect(finish.width).toBe(40);
-  // The pages come after the pen button, with the same wider gap: "1/1", Previous, Next and the page menu.
+  // The pages come after the pen button, with the same wider gap: "1/1" and the page menu.
   const pages = editor.getByRole("group", { name: "Pages" });
   const pagesBox = (await pages.boundingBox())!;
   expect(Math.round(pagesBox.x - (penButtonBox.x + penButtonBox.width))).toBe(16);
   await expect(pages).toHaveText("1/1");
-  const previousBox = (await pages.getByRole("button", { name: "Previous page" }).boundingBox())!;
-  const nextBox = (await pages.getByRole("button", { name: "Next page" }).boundingBox())!;
-  const menuBox = (await pages.getByRole("button", { name: "Page options" }).boundingBox())!;
-  expect(previousBox.x).toBeLessThan(nextBox.x);
-  expect(nextBox.x).toBeLessThan(menuBox.x);
+  // Previous and Next float over the left and right edges of the handwriting, thin and tall.
+  const areaBox = (await editor.locator(".lf-details").boundingBox())!;
+  const previousBox = (await editor.getByRole("button", { name: "Previous page" }).boundingBox())!;
+  const nextBox = (await editor.getByRole("button", { name: "Next page" }).boundingBox())!;
+  expect(Math.round(previousBox.x - areaBox.x)).toBe(0);
+  expect(Math.round(areaBox.x + areaBox.width - (nextBox.x + nextBox.width))).toBe(0);
+  expect(previousBox.height).toBeGreaterThan(previousBox.width * 3);
+  expect(nextBox.height).toBeGreaterThan(nextBox.width * 3);
+  await expect(pages.getByRole("button", { name: "Page options" })).toBeVisible();
   // Export is over at the right too, then the due date just after it, a little way before Cancel.
   const exportBox = (await editor.getByRole("button", { name: "Export as image" }).boundingBox())!;
   const dueBox = (await editor.getByRole("button", { name: "Set the long-form note's due date" }).boundingBox())!;
@@ -590,14 +594,14 @@ test("handwritten long-form details have at most 10 pages", async ({ page }) => 
   expect((await response.json()).error).toBe("The handwritten details have 11 pages; the most is 10.");
 });
 
-test("on a narrow screen, the Previous and Next page buttons are hidden, then Export and the due date, then the pen thickness button", async ({ page }) => {
+test("on a narrow screen, Export and the due date are hidden, then the pen thickness button", async ({ page }) => {
   const editor = await newHandwrittenLongForm(page, "Narrow");
   await expect(editor.getByRole("button", { name: "Next page" })).toBeVisible();
   const pens = editor.getByRole("button", { name: "Pen thickness" });
-  // A little narrower: Previous and Next go, and the pens stay.
+  // A little narrower: the page buttons over the handwriting stay, and so do the pens.
   await page.setViewportSize({ width: 520, height: 800 });
-  await expect(editor.getByRole("button", { name: "Next page" })).toBeHidden();
-  await expect(editor.getByRole("button", { name: "Previous page" })).toBeHidden();
+  await expect(editor.getByRole("button", { name: "Next page" })).toBeVisible();
+  await expect(editor.getByRole("button", { name: "Previous page" })).toBeVisible();
   await expect(editor.getByRole("button", { name: "Page options" })).toBeVisible();
   await expect(pens).toBeVisible();
   const exportButton = editor.getByRole("button", { name: "Export as image" });

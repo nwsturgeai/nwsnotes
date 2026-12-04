@@ -1167,6 +1167,31 @@ export function LongFormEditor({
             </div>
           ))
         )}
+        {kind === "image" && (
+          <>
+            {/* Floating above the handwriting, at its left and right edges; the page menu has them too. */}
+            <button
+              type="button"
+              className="lf-page-edge left"
+              aria-label="Previous page"
+              title="Previous page"
+              disabled={busy || !detailsEditable || pageIndex === 0}
+              onClick={onPreviousPage}
+            >
+              <FontAwesomeIcon icon={faChevronLeft} />
+            </button>
+            <button
+              type="button"
+              className="lf-page-edge right"
+              aria-label="Next page"
+              title={atPageLimit && pageIndex === pages.length - 1 ? PAGE_LIMIT_HINT : "Next page"}
+              disabled={busy || !detailsEditable || (atPageLimit && pageIndex === pages.length - 1)}
+              onClick={onNextPage}
+            >
+              <FontAwesomeIcon icon={faChevronRight} />
+            </button>
+          </>
+        )}
         {!detailsEditable && kind === "image" && (
           <p className="lf-locked-hint">{noteId === undefined ? "Accept the title to write the details" : "Accept the title to keep writing"}</p>
         )}
@@ -1283,27 +1308,6 @@ export function LongFormEditor({
             <span className="lf-page-count" title={`Page ${pageIndex + 1} of ${pages.length}`}>
               {pageIndex + 1}/{pages.length}
             </span>
-            {/* Hidden when the row is too narrow for them; they're in the menu too. */}
-            <button
-              type="button"
-              className="icon-button lf-page-step"
-              aria-label="Previous page"
-              title="Previous page"
-              disabled={busy || !detailsEditable || pageIndex === 0}
-              onClick={onPreviousPage}
-            >
-              <FontAwesomeIcon icon={faChevronLeft} />
-            </button>
-            <button
-              type="button"
-              className="icon-button lf-page-step"
-              aria-label="Next page"
-              title={atPageLimit && pageIndex === pages.length - 1 ? PAGE_LIMIT_HINT : "Next page"}
-              disabled={busy || !detailsEditable || (atPageLimit && pageIndex === pages.length - 1)}
-              onClick={onNextPage}
-            >
-              <FontAwesomeIcon icon={faChevronRight} />
-            </button>
             <div className="lf-page-menu" ref={pageMenuRef}>
               <button
                 ref={pageMenuButton}
