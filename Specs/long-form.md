@@ -73,6 +73,18 @@ Any regular note created whilst creating/editing a long-form note:
 These new regular notes should have their "parentId" field populated with the id of the long-form-note.
 When these regular notes are shown in the notes-list: after any pills for their tags, the regular note should have an additional final pill with the title of the long-form note, truncated to at most 20 characters.  This pill has a different colour from the "Long Form" pill described above.
 
+### Editing the same note in two windows
+*Not built yet.*
+
+This stops two windows (browser tabs, browser windows, or the app on two devices) logged in as me from overwriting each other's changes to the same long-form note. Only one window at a time can edit a note. The others show it, but can't change it.
+
+- When I open a long-form note for editing, my other windows are told. If one of them is showing the editor for the same note, that window saves any unsaved changes straight away and its editor becomes locked. My new editor waits for that save, loads the note as saved, and then I can edit it.
+- The editor's padlock button (the one that already locks typed details in stylus mode) also shows the lock between windows:
+  - **Closed padlock:** I can't edit the note in this window. Tapping it always means "let me type here". If another window is editing the note, tapping takes the note over: that window saves its changes and becomes locked, this window reloads the note, and then it's unlocked here.
+  - **Open padlock:** this window is the one editing the note. If another window also has it open, the open padlock shows even when the stylus-mode padlock wouldn't (for example with handwritten details, or outside stylus mode). Then it's only a sign, and tapping it does nothing.
+- While an editor is locked by another window, nothing in it can be changed: not the details, the title, the tags, the parent or the due date. Finish just closes it.
+- If the other window doesn't answer (it's closed, asleep or offline), this window takes over after a few seconds anyway. If the other window later tries to save something, it gets the usual "changed elsewhere" question, so nothing is overwritten without my knowing.
+
 ## Parent notes
 
 Long-form notes can be children of other long-form notes, so notes form a tree.
@@ -140,10 +152,10 @@ Changing the parent isn't offered when bulk-editing tags.
   - **Finish and Cancel buttons:** 40px icon buttons, like the editor's other buttons, at the right-hand end of the bottom row: Finish (`fa-circle-check`, filled in the accent colour) at the far right, with Cancel (`fa-x`, plain) just to its left when shown. Their tooltips and accessible labels are "Finish (Ctrl+Enter)" (just "Finish" in stylus mode) and "Cancel".
   - "Finish" sends any pending change straight away, then closes the editor. A pending change is also sent straight away if the app goes into the background.
   - Outside stylus mode, Ctrl+Enter, Alt+Enter or Cmd+Enter (Mac) anywhere in the editor does the same as clicking "Finish" (plain Enter still adds a line in the details, or accepts the title).
-  - **The details padlock (typed details in stylus mode):** a 40px icon button immediately left of Finish (between Cancel, when shown, and Finish), only when the details are typed and stylus mode is on. It toggles between a closed padlock (`fa-lock`) and an open one (`fa-lock-open`), labelled "Unlock the details for typing" and pressed while open, with the hint "Locked: tap to type in the details" or "Unlocked: tap to lock the details". It starts closed each time the editor opens. While it's closed the details text box is read-only, so tapping it doesn't bring up the device's keyboard (tickboxes can still be ticked); open, it can be typed in as usual. It isn't remembered.
+  - **The details padlock (typed details in stylus mode):** (also the lock between windows: see "One editor per note across windows" below, which adds to these rules) a 40px icon button immediately left of Finish (between Cancel, when shown, and Finish), only when the details are typed and stylus mode is on. It toggles between a closed padlock (`fa-lock`) and an open one (`fa-lock-open`), labelled "Unlock the details for typing" and pressed while open, with the hint "Locked: tap to type in the details" or "Unlocked: tap to lock the details". It starts closed each time the editor opens. While it's closed the details text box is read-only, so tapping it doesn't bring up the device's keyboard (tickboxes can still be ticked); open, it can be typed in as usual. It isn't remembered.
   - **Cancel (new notes only):** a "Cancel" button left of "Finish", shown only when the editor was opened to create a note (and still shown after its title is accepted), never when editing an existing one. Details count as empty when the typed text is only spaces or the canvas has no ink. With empty details it closes straight away. Otherwise it first asks "Are you sure you want to delete this note?" in the app's own pop-up, with Yes (red, focused) and No (Escape counts as No; the editor stays open). Closing drops any unsent change; if the title had been accepted, the note is deleted on the server (`DELETE /api/notes/:id`, a normal save) and the list reloads. If the delete fails, the error shows in the editor and it stays open. Child notes added while it was open are kept, and lose their parent pill, as when a parent is emptied from the Bin. In stylus mode, finger taps on Cancel are ignored, like Finish.
   - If a save fails, a small notice shows and it's retried at the next window.
-  - Each save tells other open pages to reload. If two pages edit the same note, the last save wins; an open editor isn't changed by live updates.
+  - Each save tells other open pages to reload. An open editor isn't changed by live updates. A save is refused if the note has changed on the server since the editor opened or last saved (it sends the `lastModifiedDateTime` it started from). The editor then asks whether to keep this version (replacing the other change) or discard this window's changes, and saves nothing more until I choose. Changes queued offline are sent without that check when the connection comes back, so they replace whatever is on the server. To stop two windows getting this far, only one window can edit a note at a time (see "One editor per note across windows" below).
 - **Fewer save-files while editing:** the server remembers what caused its last save. When a long-form note is updated and the previous save-file was also an update of that same note, the previous file is deleted after the new one is written. So a long editing session leaves one save-file, not one per 30 seconds. A note's creation, other changes in between (e.g. a child note being added) and server restarts all break the run, so those files are kept.
 - **Stylus mode:** fingers don't draw on the details canvas, and finger taps on "Finish", "Cancel" and the eraser button are ignored (a stylus or mouse works). The editor's other buttons respond to touch. There's no Clear button for the details canvas; the eraser is used instead (see below). If the canvas changes size (e.g. the device is rotated), nothing written is lost (see "Canvas size" below).
 - **Canvas size:** each page of handwritten details is kept on a page behind the canvas that never shrinks while the editor is open, so a smaller canvas (the tablet turned upright, a narrower window) never cuts writing off.
@@ -229,11 +241,93 @@ Several editors at once, one per column. In one-tab mode nothing here applies un
   - **Parent changes are saved straight away** side by side (not with the 30-second autosave), so another editor's Parent pill already greys out a choice that would make a loop. Each editor saves only its own note's parent.
   - **A parent that's gone** (a new note deleted by Cancel, or deleted elsewhere, e.g. Empty Bin on another device) is cleared from an open editor's Parent pill when the list reloads, with no notice; if it was the selected parent, none is selected afterwards; regular notes added inside it lose their parent pill.
   - **A regular note being edited** can be given an open long-form note as parent with its Parent pill (including a new one whose title has been accepted).
-  - **Changes from elsewhere:** as in one-tab mode, an open editor isn't changed by live updates and the last save wins, for each editor separately.
+  - **Changes from elsewhere:** as in one-tab mode, an open editor isn't changed by live updates, and a save is refused if the note changed elsewhere, for each editor separately. Each editor takes part in "One editor per note across windows" on its own.
   - **The note leaving its column:** if a note's tags or lifetime change so its column's tab no longer matches it, its editor stays open in that column. **Keyboard:** Escape and other shortcuts act on the editor that has the focus.
 - **Reorder notes** (and so dragging notes between columns) is greyed out while any long-form editor is open ("Finish the long-form notes first"); if it's on when an editor opens, it's turned off. **Undo** is blocked while any editor is open, as in one-tab mode.
 - **Palm and finger touches in stylus mode:** while any editor is open side by side, finger (and palm) touches in the columns outside the Active column are ignored: they don't make another column Active, open a note, or press anything there (a question being asked, in a dialog, works as usual). A stylus or mouse works everywhere. Ignored taps on buttons flash red, as elsewhere in stylus mode. (The add area keeps its own stylus-mode rule.) To be checked on the tablet.
 - **Tests:** in `side-by-side.spec.ts` (and `longform.spec.ts`, `stylus.spec.ts` where one-tab behaviour changed): the parent button's rules, the Active column rules, tags and Parent pill, Create / Convert, one-column-per-note and the greyed copies, the red pill, finishing on Expand / Settings / narrowing (with a refused save and a held column), the turned screen (with `screen.orientation` mocked) and the lock, the address and History, Reorder blocking, ignored palm touches, the bottom row, the tags band's width rule, and saved-at-once parents. Still to be checked on the tablet: the orientation lock, ignored palm touches, and the order in which Chrome reports a resize and an orientation change.
+
+### One editor per note across windows
+*Not built yet.* The user-facing rules are in "Editing the same note in two windows" above.
+
+- **Words used here:** a *page* is one loaded copy of the app (a browser tab or window, or the installed app), identified by its live-updates connection id (`connectionId` in `client/src/live.ts`). A note *open* in a page means a long-form editor for it is open there: one-tab, in a side-by-side column, or pinned. One page already never has the same note open in two editors (side by side, its copies in other columns are greyed out). The *holder* of a note is the page whose editor may change it. The lock is between pages; within a page the existing rules apply.
+- **Only my own pages:** pages logged in as the same user. Other people a note is shared with aren't locked out; the "changed elsewhere" check still protects against them.
+- **New notes:** a note is only included once it has an id (its title has been accepted). Before that, no other page can have it open.
+
+#### The server only relays
+The server keeps no record of which notes are open or who holds them. The pages work that out from the messages they see. The server does three things:
+- **Relays editor messages:** a page sends editor messages up its existing live-updates WebSocket (today it only receives on it). The server adds the sending page's connection id as `from` and passes each message to every page of the same user, **including the sender**, in the order it received them. So every page sees the same messages in the same order, and a page knows its own message has gone out (and where it falls in that order) when it receives it back.
+- **Says when a page has gone:** when a connection closes for any reason (the page closed, a missed ping, logged out), the server sends `{ type: "page-gone", page }` to that user's other pages.
+- **Checks the messages:** it only relays a message whose type is one of those below, that names a note by a number, and that's under 1 KB (`maxPayload` on the WebSocket server). Anything else is ignored. A user's messages only ever go to that user's pages.
+
+#### Messages
+All go in `LiveMessage` in `shared/src/index.ts`, alongside `data-changed`, and each has `noteId`.
+- **`hello`** (no `noteId`): sent by a page each time its connection opens (first load and every reconnect). Every other page answers with `open` for each note it has open.
+- **`open { noteId, holding }`:** I have this note open, and I'm (or I'm not) the holder. Sent when answering `hello`, when answering a `claim` (see below), and by a reconnecting page for each note it has open.
+- **`claim { noteId }`:** I want to edit this note. Sent when an editor opens for an existing note, and when its closed padlock is tapped.
+- **`released { noteId, claim, lastModifiedDateTime }`:** the holder's reply to a claim. `claim` identifies the claim (its sender). Sent only after the holder's save has reached the server; `lastModifiedDateTime` is the saved version (or the version it already had, if it had nothing to save).
+- **`not-released { noteId, claim, reason }`:** the holder can't hand over (see "When the holder can't hand over").
+- **`closed { noteId }`:** I closed my editor for this note.
+
+#### What each page keeps
+- For every note open in another page: which pages have it open, and which of them (if any) holds it. Built from `open`, `claim`, `closed` and `page-gone` messages. On reconnect it's thrown away and rebuilt from the answers to `hello`.
+- For each of its own editors: holding, locked, or *taking over* (waiting for a holder to hand over).
+- These can be wrong after missed messages. The server's "changed elsewhere" check is the backstop.
+
+#### Who holds a note
+- **The last claim wins:** a note belongs to the page whose `claim` for it came last in the order the server relayed. Every page applies claims in that order, so they all agree. A page that sees someone else's claim after its own has lost, even if it hasn't finished taking over.
+- **Opening a note claims it:** the newest page to open a note gets it. A page that's holding gives it up.
+- **Taking over:** when a page sees its own claim come back:
+  - If, as far as it knows, no other page holds the note, it holds it straight away and the editor is unlocked. Opening a note nobody else has open doesn't wait.
+  - Otherwise its editor stays locked (the padlock shows a spinner, with the hint "Waiting for the other window to save…") until:
+    - `released` for its claim arrives: it reloads the notes and opens a fresh editor for the reloaded note (see "Reloading"), unlocked.
+    - `not-released` arrives: it stays locked, with a notice saying why.
+    - `page-gone` for the holder arrives: it takes over at once (nothing to wait for).
+    - 10 seconds pass with no answer: it takes over anyway, with the notice "The other window didn't answer. If it saves later, you'll be asked which version to keep."
+- **Handing over:** when the holder sees another page's claim, its editor locks at once (nothing more can be changed), then saves as Finish would without closing (`finish(false)`): pending details, tags, parent and due date, and a changed title that hasn't been accepted yet if it's valid. When that save reaches the server, it sends `released`. A pending timer save is cancelled; the save that's running is waited for.
+- **When the holder can't hand over:** it sends `not-released` and stays the holder, unlocked again, if:
+  - its "changed elsewhere" question is showing (reason `question`: "The other window has a question to answer first"), or
+  - its save couldn't reach the server (reason `not-saved`: "The other window couldn't save its changes"). It doesn't queue the change offline in this case, so it can't later replace the other window's work.
+  - Tapping the closed padlock again in the claiming page sends a new claim.
+- **Viewers that don't hold:** a page that has the note open but locked answers a claim with `open { holding: false }`, so the claimant knows it's there (for the open padlock), and stays locked.
+- **The holder closing:** it sends `closed`. The other pages' editors stay locked; tapping the padlock takes over straight away, since no page holds it.
+- **Two holders after a reconnect:** if a page learns from `open` messages that another page also says it holds a note it holds, the one whose `open { holding: true }` came later in the relayed order hands over to the other, as if the other had claimed it (it saves first, which may bring up the "changed elsewhere" question).
+- **While the connection is down:** a page can't send or hear messages. Its editors stay as they are: a holder keeps editing, and a locked editor stays locked, with its padlock greyed out ("Can't reach the server, so this window can't take over"). On reconnect it sends `hello` and `open` for each note it has open, and the rules above sort out any clash.
+
+#### The padlock button
+One button, immediately left of Finish (between Cancel, when shown, and Finish), does both jobs: the stylus-mode details padlock from "Saving" above, and the lock between windows. A closed padlock always means "tap to type here".
+- **When it shows:** as today (typed details in stylus mode), and also whenever this editor is locked by another page, or holds the note while another page has it open. Otherwise it's hidden, as today.
+- **Locked by another page:** closed padlock (`fa-lock`), not pressed, with the hint "Being edited in another window: tap to edit here". Tapping sends a claim. Once this page holds the note:
+  - In stylus mode with typed details, the padlock is open (as if it had also been tapped for typing), so one tap is enough to start typing. The keyboard isn't brought up until the text box is tapped.
+  - Otherwise it shows the open padlock while another page still has the note open, or hides.
+- **Taking over:** a spinner in place of the padlock, disabled, with the hint "Waiting for the other window to save…".
+- **Holding, another page has it open, not stylus-mode typed details:** open padlock (`fa-lock-open`), disabled-looking but not greyed out (it's a sign, not a control), with the hint "Also open in another window: you're editing it here". Tapping does nothing.
+- **Holding, stylus mode with typed details:** works exactly like today's details padlock (closed or open, toggled by tapping). Closing it here only stops typing in this window; it doesn't give the note to another page. While another page has the note open, the hints add "Also open in another window", e.g. "Locked: tap to type in the details (also open in another window)".
+- In stylus mode, finger taps on it are handled as today (they work on the padlock, unlike Finish).
+- Its accessible label is "Edit the note here" while locked by another page, and "Unlock the details for typing" otherwise, as today.
+
+#### A locked editor
+While another page holds the note (or this page is taking over), nothing in the editor can change the note. It shows the note as it was when it was locked, and isn't updated by the holder's later saves.
+- Read-only: the typed details (tickboxes can't be ticked), the canvas (drawing and the eraser), the title box and accept/edit-title button, the tag dropdowns, the Parent pill, the due-date button, and the page buttons (add, delete, switch, extract). Page counter and Previous/Next page still work, as do Export and the tags toggle.
+- Cancel is greyed out ("Being edited in another window").
+- Finish (and Ctrl+Enter) closes it without saving. Nothing is saved when the app is hidden.
+- It sends no saves at all: no autosave timer runs.
+
+#### Reloading
+When a page takes over after `released`, it reloads the notes (as for `data-changed`). If the reloaded note's `lastModifiedDateTime` is older than the one in `released` (the reload raced the save), it reloads again, up to 3 times, a second apart, then takes over with what it has. It then replaces the locked editor with a fresh one for the reloaded note, in the same place (one-tab, column or pinned), with the title locked and the details editable, the tags toggle as it was, and handwriting on the same page number (or the last page, if there are fewer now). Its base version for the "changed elsewhere" check is the reloaded note's. In one-tab mode this doesn't change the address or History.
+
+#### Code
+- **Server:** `server/src/live.ts` listens for messages on each connection, checks them, adds `from`, and relays them to the user's pages (`notifyChanged`'s loop, without skipping the sender). It sends `page-gone` from the existing `close` handler, and from `logOut`/`sessionEnded`, which drop connections without one.
+- **Client:** `client/src/live.ts` gets a way to send messages and to subscribe to editor messages. A new module keeps the per-note record and runs the rules above. `LongFormEditor.tsx` gets the locked state (read-only everywhere, no saves), the merged padlock, and handing over through its existing `finish(false)`. The editor list (`useLongFormEditors.ts`) replaces a locked editor with a fresh one after a takeover.
+
+#### Tests
+In a new `e2e/tests/two-windows.spec.ts`, with two pages logged in as the same user: opening a note open in another page locks that one and waits for its save; the padlock's states and hints in both pages, with typed and handwritten details, in and out of stylus mode; taking over by tapping the padlock, with an unsaved change in the holder that reaches the new holder; a locked editor can't change anything and Finish closes it without saving; a holder with a "changed elsewhere" question showing refuses to hand over; the holder's page closing (`page-gone`) and not answering (the 10-second fallback, with a shorter time in tests); side by side and pinned editors; three pages. A unit test in `shared/test/` for the message checks, if they live in `shared`.
+
+#### Still to decide
+- **Opening takes the note:** as agreed, the newest page to open a note gets it. This means reopening an old tab, Android restoring a tab, or opening the Edit link in a new tab locks a window where I'm typing (after saving its changes). The alternative is that opening a note another page holds opens it locked, and the padlock has to be tapped.
+- **A locked editor following the holder's saves:** it doesn't, for now (it only reloads when it takes over). It could reload after each `data-changed` instead.
+- **Changes queued offline** are still sent without the "changed elsewhere" check, so a page that edited offline while another page took over can replace that page's work when it reconnects. Queued long-form updates could keep their starting version, so the server refuses them when the note has changed since; then the offline queue would need a way to ask which version to keep.
+- **The 10-second wait** before taking over from a page that doesn't answer.
 
 ### Parent notes
 - **Pill order** after a note's tags: "Long Form", then the parent's pill, then the child-count pill.
