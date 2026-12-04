@@ -318,7 +318,7 @@ A sign of life in a locked editor, showing that it's following the holder's save
   - Not connected: "Not connected · updated 3 minutes ago" (grey dot). It shows how stale the view might be.
   - Taking over: "Waiting for the other window to save…", with no dot (the padlock shows the spinner).
 - **A new version arriving:** the dot gets a soft green ring for 1 second, and the time goes back to "just now".
-- **Narrow rows:** when the row is too narrow, the line first drops "Editing in another window · " (leaving "Updated 12 seconds ago", or "Not connected"), then shows just the dot. The full text is always its hint (tooltip). It's done with container queries on the bottom row, like the page buttons (`.lf-page-step`). The widths are chosen when it's built, so that it never pushes a button out of the row. With handwriting on a narrow screen, where Export and the due date are already hidden while the pen menu shows, it follows them and hides too.
+- **Narrow rows:** when the row is too narrow, the line first drops "Editing in another window · " (leaving "Updated 12 seconds ago", or "Not connected"), then shows just the dot. The full text is always its hint (tooltip). It's done with container queries on the bottom row, like the page buttons (`.lf-page-step`). The widths are chosen when it's built, so that it never pushes a button out of the row.
 - **Screen readers:** it's ordinary text, not a live region, so it isn't announced every 5 seconds. The padlock's label already says the note is being edited elsewhere.
 
 #### A locked editor
