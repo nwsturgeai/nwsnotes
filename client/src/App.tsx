@@ -336,6 +336,25 @@ export function App() {
   const sideBySideHint = sideBySideAvailable ? undefined : "Needs a wider window";
   /** Side by side just now: turned on, with room for two columns, and not while multi-select is on (it waits until that ends). */
   const sideBySide = state.screen === "notes" && sideSetting.on && sideBySideAvailable && !bulkActive;
+  // The browser tab's title: the open long-form note, else side by side, else the selected tab; Settings and History have their own.
+  const openNote = page.name === "notes" && typeof page.note === "number" ? notes?.find((note) => note.id === page.note) : undefined;
+  const pageTitle =
+    state.screen !== "notes"
+      ? undefined
+      : page.name === "history"
+        ? "History"
+        : page.name !== "notes"
+          ? "Settings"
+          : page.note === "new"
+            ? "New note"
+            : openNote
+              ? (openNote.titleText ?? "Note")
+              : sideBySide
+                ? "Side-by-side"
+                : (selectedTab?.name ?? ALL_TAB_NAME);
+  useEffect(() => {
+    document.title = pageTitle ? `${pageTitle} - nwsnotes` : "nwsnotes";
+  }, [pageTitle]);
   /** Set once side-by-side has been shown on this page load (when the page opens, the remembered Active column's tab is selected). */
   const sideOpened = useRef(false);
   const selectedColumnTab: ColumnTab = selectedTab?.id ?? null;

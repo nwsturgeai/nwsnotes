@@ -1326,6 +1326,8 @@ body:has(.note-list li.dragging) {
 
 /* 16px icons in 24px tap areas: small, to leave room for note content. */
 .note-button {
+  box-sizing: border-box;
+  text-decoration: none;
   display: grid;
   place-items: center;
   width: 24px;

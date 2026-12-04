@@ -13,6 +13,7 @@ export function IconButton({
   wide,
   primary,
   savesEdit,
+  href,
 }: {
   icon: IconDefinition;
   label: string;
@@ -26,11 +27,44 @@ export function IconButton({
   primary?: boolean;
   /** Using it during an edit saves the note first (see `data-saves-edit`). */
   savesEdit?: boolean;
+  /**
+   * Makes it a real link too: a plain click still just runs `onClick`, but Ctrl/Cmd/Shift-click, middle-click
+   * and the right-click menu open the address in a new tab or window. Ignored while it's disabled.
+   */
+  href?: string;
 }) {
+  const className = ["note-button", pressed && "pressed", wide && "wide", primary && "primary"].filter(Boolean).join(" ");
+  if (href !== undefined && !disabled) {
+    return (
+      <a
+        className={className}
+        href={href}
+        // Still announced as a button, like the others beside it; the address is for the browser's new-tab gestures.
+        role="button"
+        aria-label={label}
+        title={label}
+        onClick={(event) => {
+          // Let the browser handle anything but a plain left-click.
+          if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          onClick();
+        }}
+        onKeyDown={(event) => {
+          // A button's Space key (a link only takes Enter).
+          if (event.key !== " ") return;
+          event.preventDefault();
+          onClick();
+        }}
+        data-saves-edit={savesEdit || undefined}
+      >
+        <FontAwesomeIcon icon={icon} />
+      </a>
+    );
+  }
   return (
     <button
       type="button"
-      className={["note-button", pressed && "pressed", wide && "wide", primary && "primary"].filter(Boolean).join(" ")}
+      className={className}
       aria-label={label}
       aria-pressed={pressed}
       title={label}
