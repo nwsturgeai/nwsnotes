@@ -1,11 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MAX_DETAILS_PAGES, TITLE_MAX_LENGTH, detailsPagesOf, lifetimeOf, LIFETIME_BIN, orderNotes, withoutMarkers, allows, type Note } from "@nwsnotes/shared";
+import { MAX_DETAILS_PAGES, TITLE_MAX_LENGTH, detailsPagesOf, lifetimeOf, LIFETIME_BIN, orderNotes, withoutMarkers, allows, type Category, type Note } from "@nwsnotes/shared";
 import { shortTitle } from "./parents";
+import { selectedTagIds, TagPickers, type TagSelection } from "./TagPickers";
 
-/** The app's own pop-up asking for the title of the new note a page is being moved into. */
-export function NewNoteTitleDialog({ onCreate, onCancel }: { onCreate: (title: string) => void; onCancel: () => void }) {
+/**
+ * The app's own pop-up asking for the title and tags of the new note a page is being moved into. The tags
+ * start as the note the page comes from has them.
+ */
+export function NewNoteTitleDialog({
+  categories,
+  initialSelection,
+  onCreate,
+  onCancel,
+}: {
+  categories: Category[];
+  initialSelection: TagSelection;
+  onCreate: (title: string, tagIds: number[]) => void;
+  onCancel: () => void;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const [title, setTitle] = useState("");
+  const [selection, setSelection] = useState<TagSelection>(initialSelection);
   const trimmed = title.trim();
 
   useEffect(() => {
@@ -26,7 +41,7 @@ export function NewNoteTitleDialog({ onCreate, onCancel }: { onCreate: (title: s
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (trimmed) onCreate(trimmed);
+          if (trimmed) onCreate(trimmed, selectedTagIds(categories, selection));
         }}
       >
         <p id="extract-title-heading" className="due-date-title">
@@ -41,6 +56,12 @@ export function NewNoteTitleDialog({ onCreate, onCancel }: { onCreate: (title: s
           autoFocus
           style={{ width: "100%", boxSizing: "border-box" }}
         />
+        {categories.length > 0 && (
+          <div className="extract-tags" role="group" aria-label="Tags of the new note">
+            <p className="due-date-title">Tags</p>
+            <TagPickers categories={categories} selection={selection} onChange={setSelection} disabled={false} showSharing />
+          </div>
+        )}
         <div className="form-buttons">
           <button type="submit" className="button primary" disabled={!trimmed}>
             Create note

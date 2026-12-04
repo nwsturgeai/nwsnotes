@@ -808,17 +808,17 @@ export function LongFormEditor({
   }
 
   /**
-   * Moves the current page into a new note with the given title and this note's tags. The page only leaves
+   * Moves the current page into a new note with the given title and tags. The page only leaves
    * this note once the new note is saved.
    */
-  async function extractToNewNote(titleText: string) {
+  async function extractToNewNote(titleText: string, tagIds: number[]) {
     setExtracting(undefined);
     if (busyNow.current || pagesRef.current.length < 2) return;
     setBusy(true);
     try {
       const created = await offlineApi.addNote({
         titleText,
-        tagIds: selectedTagIds(categories, latest.current.selection),
+        tagIds,
         detailsImage: currentPageImage(),
       });
       onOtherNoteSaved(created, true);
@@ -1543,7 +1543,7 @@ export function LongFormEditor({
           onCancel={() => setConfirmingAddPage(false)}
         />
       )}
-      {extracting === "new" && <NewNoteTitleDialog onCreate={(titleText) => void extractToNewNote(titleText)} onCancel={() => setExtracting(undefined)} />}
+      {extracting === "new" && <NewNoteTitleDialog categories={categories} initialSelection={selection} onCreate={(titleText, tagIds) => void extractToNewNote(titleText, tagIds)} onCancel={() => setExtracting(undefined)} />}
       {extracting === "existing" && (
         <PageTargetDialog
           targets={pageTargets(notes, noteOrder, noteId)}

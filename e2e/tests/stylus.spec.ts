@@ -879,6 +879,11 @@ test("the page menu adds a page before, switches pages, and extracts a page to a
   await pageMenu(page, "Extract this page to a new note");
   const ask = page.getByRole("dialog", { name: "Title of the new note" });
   await ask.getByRole("textbox").fill("Extracted");
+  // The tags start as the source note's (none here), and can be changed in the dialog.
+  const askTags = ask.getByRole("group", { name: "Tags of the new note" });
+  await askTags.getByRole("button", { name: "Area" }).click();
+  await ask.getByRole("group", { name: "Area", exact: true }).getByRole("button", { name: "Work" }).click();
+  await expect(askTags.getByRole("button", { name: "Work" })).toBeVisible();
   await ask.getByRole("button", { name: "Create note" }).click();
   await expect(ask).toBeHidden();
   await expect(pageCount(page)).toHaveText("1/1");
@@ -886,7 +891,9 @@ test("the page menu adds a page before, switches pages, and extracts a page to a
   let notes = await savedNotes(page);
   const source = notes.find((n) => n.titleText === "Source pages")!;
   const extracted = notes.find((n) => n.titleText === "Extracted")!;
-  expect(extracted.tagIds).toEqual(source.tagIds);
+  // The new note got the tag chosen in the dialog, not the source note's.
+  expect(extracted.tagIds).toHaveLength(source.tagIds.length + 1);
+  expect(extracted.tagIds).toEqual(expect.arrayContaining(source.tagIds));
   await expect.poll(async () => (await savedNotes(page)).find((n) => n.titleText === "Source pages")?.detailsImage).toBe("");
 
   // Extract another page into the existing note.
