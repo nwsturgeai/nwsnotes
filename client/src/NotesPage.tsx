@@ -57,7 +57,7 @@ import { DueDateDialog, dueOf, dueRequest, dueTitle, sameDue, type Due } from ".
 import { autoAcceptingTabMoves, describeTabMoveChange, TabMoveDialog } from "./TabMoveDialog";
 import {  } from "./FormattedText";
 import { flashIgnoredTap } from "./ignoredTap";
-import { useCollapsedCategories, useExtraFilters } from "./extraFilters";
+import { useCollapsedCategories, useExtraFilters, useSideCollapsed } from "./extraFilters";
 import {
   childNotes,
   LONG_FORM_COLLAPSED_ID,
@@ -329,6 +329,8 @@ export function NotesPage({
   const [savedExtraSelection, setExtraSelection] = useExtraFilters(selectedTab?.id);
   /** Side by side there's no filter row: its choices are kept for one-tab mode, but don't apply. */
   const extraSelection = sideBySide ? NO_EXTRA_SELECTION : savedExtraSelection;
+  /** Side by side: each tab's collapsed notes, apart from the one-tab list's (which side by side has no filter row for). */
+  const [sideCollapsed, toggleSideCollapsed] = useSideCollapsed();
   /** The left strip is hidden by the eye button above it (in the header). */
   const [leftTabsHidden] = useLeftTabsHidden();
   /**
@@ -418,6 +420,7 @@ export function NotesPage({
     visibleDepths,
     columnNotes,
     columnDepths,
+    columnCollapse,
     rowFiltering,
     filterCounts,
   } = useNoteListing({
@@ -429,6 +432,7 @@ export function NotesPage({
     ordering,
     allTabHierarchy,
     sideBySide,
+    sideCollapsed,
     searchWords,
     now,
   });
@@ -688,6 +692,28 @@ export function NotesPage({
   });
   /** The tab in side-by-side column `index` (undefined for "All"). */
   const columnTab = (index: number) => sideBySide?.columns[index]?.tab;
+
+  /** A side-by-side note whose caret was just used: its column, and how far below the column's top it was then. */
+  const columnCollapseAnchor = useRef<{ column: number; noteId: number; top: number }>(undefined);
+  /**
+   * Side by side: hides the notes under this one in column `index` (and every column showing its tab), or
+   * shows them again. The note stays where it is in its column, which doesn't jump to the bottom.
+   */
+  function toggleColumnCollapsed(index: number, noteId: number) {
+    const list = columnLists.current[index];
+    const row = list?.querySelector(`[data-note-id="${noteId}"]`);
+    if (list && row) columnCollapseAnchor.current = { column: index, noteId, top: row.getBoundingClientRect().top - list.getBoundingClientRect().top };
+    // Showing notes again isn't notes added: the Active column stays where it is.
+    holdColumnScroll.current = true;
+    toggleSideCollapsed(columnTab(index)?.id, noteId);
+  }
+  useLayoutEffect(() => {
+    const anchor = columnCollapseAnchor.current;
+    columnCollapseAnchor.current = undefined;
+    const list = anchor && columnLists.current[anchor.column];
+    const row = anchor && list?.querySelector(`[data-note-id="${anchor.noteId}"]`);
+    if (anchor && list && row) list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top - anchor.top;
+  }, [sideCollapsed]);
 
   /**
    * Why column `to` can't take a note dragged from column `from`, if it can't: the same rules as dropping
@@ -1626,6 +1652,13 @@ export function NotesPage({
               tabProperties: column.tab?.properties ?? [],
               hideTagIds: aloneTagIds(filters),
               depths: columnDepths?.[index],
+              ...(columnCollapse?.[index] && {
+                collapse: {
+                  parents: columnCollapse[index].parents,
+                  collapsed: columnCollapse[index].collapsed,
+                  toggle: (noteId: number) => toggleColumnCollapsed(index, noteId),
+                },
+              }),
               drag: columnDrag?.from === index ? columnDrag : undefined,
               dragActive: columnDrag !== undefined,
               column: index,

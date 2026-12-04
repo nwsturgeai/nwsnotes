@@ -88,3 +88,46 @@ export function useCollapsedCategories(tabId: ChooserPlace): [number[], (categor
 
   return [state.tabId === tabId ? state.collapsed : loadCollapsed(tabId), set];
 }
+
+/** Local-storage key for the side-by-side columns' collapsed notes, by tab ("all" for the built-in tab). */
+const SIDE_COLLAPSED_KEY = "nwsnotes.sideBySideCollapsed";
+
+function loadSideCollapsed(): Record<string, number[]> {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(SIDE_COLLAPSED_KEY) ?? "{}");
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
+    return Object.fromEntries(
+      Object.entries(parsed).map(([tab, ids]) => [tab, Array.isArray(ids) ? ids.filter((id): id is number => Number.isInteger(id)) : []]),
+    );
+  } catch {
+    return {};
+  }
+}
+
+/** The key a tab's collapsed notes are kept under side by side. */
+export function sideCollapsedKey(tabId: number | undefined): string {
+  return String(tabId ?? "all");
+}
+
+/**
+ * Side by side, with Show in hierarchy: the notes whose caret hides the notes under them, for each tab (by
+ * `sideCollapsedKey`), so every column showing a tab shows it the same. Remembered on this device, apart
+ * from the one-tab list's own (kept with its filter row's choices, which side by side has none of).
+ */
+export function useSideCollapsed(): [Record<string, number[]>, (tabId: number | undefined, noteId: number) => void] {
+  const [collapsed, setCollapsed] = useState(loadSideCollapsed);
+  const toggle = useCallback((tabId: number | undefined, noteId: number) => {
+    setCollapsed((before) => {
+      const key = sideCollapsedKey(tabId);
+      const ids = before[key] ?? [];
+      const next = { ...before, [key]: ids.includes(noteId) ? ids.filter((id) => id !== noteId) : [...ids, noteId] };
+      try {
+        window.localStorage.setItem(SIDE_COLLAPSED_KEY, JSON.stringify(next));
+      } catch {
+        // Storage can be unavailable; the choice then lasts until reload.
+      }
+      return next;
+    });
+  }, []);
+  return [collapsed, toggle];
+}

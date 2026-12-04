@@ -1068,3 +1068,62 @@ test("the tags band starts shown only in a column at least 500px wide, in a wind
   await openEditor(page, 1, "Work plan");
   await expect(columnEditor(page, 1).getByRole("button", { name: "Show tags" })).toHaveAttribute("aria-pressed", "true");
 });
+
+test("with Show in hierarchy, a column's carets hide and show the notes inside a note, remembered for its tab", async ({ page }) => {
+  // Home shows in hierarchy ("Book flights", 8, is inside "Holiday plans", 7); All doesn't.
+  const { tabs } = (await (await page.request.get("/api/notes")).json()) as { tabs: { id: number; name: string }[] };
+  const { id, ...home } = tabs.find((tab) => tab.name === "Home")!;
+  expect((await page.request.put(`/api/tabs/${id}`, { data: { ...home, hierarchy: true } })).ok()).toBe(true);
+  // Enough notes after it that the column scrolls well past it.
+  for (let i = 1; i <= 25; i++) {
+    const response = await page.request.post("/api/notes", { data: { titleText: `Filler ${i}`, tagIds: [2] } });
+    expect(response.status()).toBe(201);
+  }
+  await page.reload();
+  await turnOn(page, true);
+  await expect(columnTab(page, 2)).toHaveAccessibleName("Tab: Home");
+  await expect(column(page, 0).getByRole("button", { name: /the notes inside/ })).toHaveCount(0);
+  const hide = column(page, 2).getByRole("button", { name: "Hide the notes inside Holiday plans" });
+  await expect(hide).toHaveAttribute("aria-expanded", "true");
+  await expect(hide.locator("svg")).toHaveClass(/fa-caret-down/);
+
+  // The Active column, scrolled so the note is in the middle of its view.
+  await column(page, 2).locator(".side-column-header").click();
+  await isActive(page, 2);
+  const row = column(page, 2).locator('li[data-note-id="7"]');
+  const rowTop = () => row.evaluate((li) => li.getBoundingClientRect().top - li.closest(".note-list")!.getBoundingClientRect().top);
+  await row.evaluate((li) => {
+    const list = li.closest<HTMLElement>(".note-list")!;
+    list.scrollTop += li.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientHeight / 3;
+  });
+  const before = await rowTop();
+  expect(before).toBeGreaterThan(50);
+
+  // Collapsing hides what's inside it in that column only, and the note stays where it was.
+  await hide.click();
+  const show = column(page, 2).getByRole("button", { name: "Show the notes inside Holiday plans" });
+  await expect(show).toHaveAttribute("aria-expanded", "false");
+  await expect(show.locator("svg")).toHaveClass(/fa-caret-right/);
+  await expect(column(page, 2).locator('li[data-note-id="8"]')).toHaveCount(0);
+  await expect(column(page, 0).locator('li[data-note-id="8"]')).toHaveCount(1);
+  expect(Math.abs((await rowTop()) - before)).toBeLessThan(3);
+
+  // Showing them again doesn't jump the Active column to its bottom.
+  await show.click();
+  await expect(column(page, 2).locator('li[data-note-id="8"]')).toHaveCount(1);
+  expect(Math.abs((await rowTop()) - before)).toBeLessThan(3);
+
+  // Remembered for the tab on this device, apart from the one-tab list's.
+  await hide.click();
+  await page.reload();
+  // It starts with two columns again.
+  await showThirdTab(page);
+  await expect(columnTab(page, 2)).toHaveAccessibleName("Tab: Home");
+  await expect(column(page, 2).getByRole("button", { name: "Show the notes inside Holiday plans" })).toBeVisible();
+  await expect(column(page, 2).locator('li[data-note-id="8"]')).toHaveCount(0);
+  // The last column expands from its "…" menu.
+  await moreButton(page).click();
+  await moreMenu(page).getByRole("menuitem", { name: "Expand this tab" }).click();
+  await expect(page.locator(".side-column")).toHaveCount(0);
+  await expect(page.locator(".note-list li[data-note-id]").filter({ hasText: "Book flights" })).toHaveCount(1);
+});
