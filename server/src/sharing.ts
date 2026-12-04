@@ -511,7 +511,17 @@ export class Sharing {
   async moveToTab(user: User, id: number, raw: unknown): Promise<Note> {
     const resolved = await this.resolve(user.id, id);
     if (resolved.kind === "shared") throw new RequestError(400, `You can't change the tags of ${resolved.owner.displayName}'s notes.`);
+    await this.checkOwnParent(user, (raw as { parentId?: unknown } | undefined)?.parentId);
     return resolved.store.moveToTab(id, raw, await this.sharedNoteIds(user.id));
+  }
+
+  /** A parent sent for one of the user's own notes: it can't be someone else's note (a note's parent has the same owner). */
+  private async checkOwnParent(user: User, parentId: unknown) {
+    if (!Number.isInteger(parentId)) return;
+    const parent = await this.resolve(user.id, parentId as number).catch(() => undefined);
+    if (parent?.kind === "shared") {
+      throw new RequestError(400, `Your note can't go inside ${parent.owner.displayName}'s long-form note: a note's parent must belong to the same person.`);
+    }
   }
 
   /** Multi-select: only the user's own notes' tags can be changed. */
@@ -525,7 +535,16 @@ export class Sharing {
   }
 
   /** The user's note order: their own notes and the shared ones they can see. */
-  async setNoteOrder(user: User, raw: unknown): Promise<number[]> {
+  async setNoteOrder(user: User, raw: unknown): Promise<{ noteOrder: number[]; note?: Note }> {
+    // With a new parent for a note (edit-order mode with Show in hierarchy): only the user's own notes, inside their own.
+    const parent = (raw as { parent?: { noteId?: unknown; parentId?: unknown } } | undefined)?.parent;
+    if (parent && Number.isInteger(parent.noteId)) {
+      const resolved = await this.resolve(user.id, parent.noteId as number);
+      if (resolved.kind === "shared") {
+        throw new RequestError(400, `Only ${resolved.owner.displayName} can move their notes into or out of long-form notes.`);
+      }
+      await this.checkOwnParent(user, parent.parentId);
+    }
     return (await this.notebooks.for(user.id)).setNoteOrder(raw, await this.sharedNoteIds(user.id));
   }
 

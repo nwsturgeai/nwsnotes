@@ -12,11 +12,13 @@ export interface NoteDrag extends ListDrag {
  */
 export function useNoteDrag(
   listRef: RefObject<HTMLElement | null>,
-  onDrop: (noteId: number, target: number) => void,
+  onDrop: (noteId: number, target: number, shift: number) => void,
   zones?: DropZones,
   clamp?: (noteId: number, target: number) => number,
+  /** The list is drawn as a tree (Show in hierarchy): see `useListDrag`'s `levels`. */
+  levels = false,
 ) {
-  const { drag, gripHandlers } = useListDrag(listRef, onDrop, "li[data-note-id]", (item) => Number(item.dataset.noteId), zones, clamp);
+  const { drag, gripHandlers } = useListDrag(listRef, onDrop, "li[data-note-id]", (item) => Number(item.dataset.noteId), zones, clamp, levels);
   const noteDrag: NoteDrag | undefined = drag && { ...drag, noteId: drag.id };
   return { drag: noteDrag, gripHandlers };
 }

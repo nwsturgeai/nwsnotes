@@ -1068,3 +1068,121 @@ test("the tags band starts shown only in a column at least 500px wide, in a wind
   await openEditor(page, 1, "Work plan");
   await expect(columnEditor(page, 1).getByRole("button", { name: "Show tags" })).toHaveAttribute("aria-pressed", "true");
 });
+
+test("with Show in hierarchy, a column's carets hide and show the notes inside a note, shared with the one-tab list", async ({ page }) => {
+  // Home shows in hierarchy ("Book flights", 8, is inside "Holiday plans", 7); All doesn't.
+  const { tabs } = (await (await page.request.get("/api/notes")).json()) as { tabs: { id: number; name: string }[] };
+  const { id, ...home } = tabs.find((tab) => tab.name === "Home")!;
+  expect((await page.request.put(`/api/tabs/${id}`, { data: { ...home, hierarchy: true } })).ok()).toBe(true);
+  // Enough notes after it that the column scrolls well past it.
+  for (let i = 1; i <= 25; i++) {
+    const response = await page.request.post("/api/notes", { data: { titleText: `Filler ${i}`, tagIds: [2] } });
+    expect(response.status()).toBe(201);
+  }
+  await page.reload();
+  await turnOn(page, true);
+  await expect(columnTab(page, 2)).toHaveAccessibleName("Tab: Home");
+  await expect(column(page, 0).getByRole("button", { name: /the notes inside/ })).toHaveCount(0);
+  const hide = column(page, 2).getByRole("button", { name: "Hide the notes inside Holiday plans" });
+  await expect(hide).toHaveAttribute("aria-expanded", "true");
+  await expect(hide.locator("svg")).toHaveClass(/fa-caret-down/);
+
+  // The Active column, scrolled so the note is in the middle of its view.
+  await column(page, 2).locator(".side-column-header").click();
+  await isActive(page, 2);
+  const row = column(page, 2).locator('li[data-note-id="7"]');
+  const rowTop = () => row.evaluate((li) => li.getBoundingClientRect().top - li.closest(".note-list")!.getBoundingClientRect().top);
+  await row.evaluate((li) => {
+    const list = li.closest<HTMLElement>(".note-list")!;
+    list.scrollTop += li.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientHeight / 3;
+  });
+  const before = await rowTop();
+  expect(before).toBeGreaterThan(50);
+
+  // Collapsing hides what's inside it in that column only, and the note stays where it was.
+  await hide.click();
+  const show = column(page, 2).getByRole("button", { name: "Show the notes inside Holiday plans" });
+  await expect(show).toHaveAttribute("aria-expanded", "false");
+  await expect(show.locator("svg")).toHaveClass(/fa-caret-right/);
+  await expect(column(page, 2).locator('li[data-note-id="8"]')).toHaveCount(0);
+  await expect(column(page, 0).locator('li[data-note-id="8"]')).toHaveCount(1);
+  expect(Math.abs((await rowTop()) - before)).toBeLessThan(3);
+
+  // Showing them again doesn't jump the Active column to its bottom.
+  await show.click();
+  await expect(column(page, 2).locator('li[data-note-id="8"]')).toHaveCount(1);
+  expect(Math.abs((await rowTop()) - before)).toBeLessThan(3);
+
+  // Remembered for the tab on this device.
+  await hide.click();
+  await page.reload();
+  // It starts with two columns again.
+  await showThirdTab(page);
+  await expect(columnTab(page, 2)).toHaveAccessibleName("Tab: Home");
+  await expect(column(page, 2).getByRole("button", { name: "Show the notes inside Holiday plans" })).toBeVisible();
+  await expect(column(page, 2).locator('li[data-note-id="8"]')).toHaveCount(0);
+
+  // The one-tab list shares it: collapsed there too (the filter row filtering), and showing them there shows them side by side.
+  await moreButton(page).click();
+  await moreMenu(page).getByRole("menuitem", { name: "Expand this tab" }).click();
+  await expect(page.locator(".side-column")).toHaveCount(0);
+  const list = page.locator(".note-list");
+  await expect(list.locator('li[data-note-id="8"]')).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Reset filters" })).toBeVisible();
+  await list.getByRole("button", { name: "Show the notes inside Holiday plans" }).click();
+  await expect(list.locator('li[data-note-id="8"]')).toHaveCount(1);
+  await turnOn(page);
+  await chooseColumnTab(page, 1, "Home");
+  await expect(column(page, 1).getByRole("button", { name: "Hide the notes inside Holiday plans" })).toBeVisible();
+  await expect(column(page, 1).locator('li[data-note-id="8"]')).toHaveCount(1);
+});
+
+test("in a column with Show in hierarchy, dragging sideways sets the note's parent, also into another column in the same save", async ({ page }) => {
+  const { tabs } = (await (await page.request.get("/api/notes")).json()) as { tabs: { id: number; name: string }[] };
+  const { id, ...home } = tabs.find((tab) => tab.name === "Home")!;
+  expect((await page.request.put(`/api/tabs/${id}`, { data: { ...home, hierarchy: true } })).ok()).toBe(true);
+  const parentOf = async (title: string) => {
+    const { notes } = (await (await page.request.get("/api/notes")).json()) as { notes: { titleText?: string; parentId?: number }[] };
+    return notes.find((note) => note.titleText === title)?.parentId;
+  };
+  await page.reload();
+  await turnOnOrdering(page);
+  await expectColumn(page, 2, "Home", ["Buy milk", "", "Holiday plans", "Book flights", "Garden ideas"]);
+  const label = column(page, 2).locator(".tree-gap-label");
+
+  // From Work (flat) into Home, below Book flights, one level in: inside Holiday plans, with Home's tags, in one save.
+  const invoice = columnNote(page, 1, "Old invoice");
+  const grip = (await invoice.getByTitle("Drag to reorder").boundingBox())!;
+  const grabX = grip.x + grip.width / 2 - (await invoice.boundingBox())!.x;
+  const flights = (await columnNote(page, 2, "Book flights").boundingBox())!;
+  await pickUpAndMove(page, invoice, flights.x + grabX, flights.y + flights.height - 4);
+  await expect(label).toHaveText("Top level");
+  await page.mouse.move(flights.x + grabX + 45, flights.y + flights.height - 4, { steps: 3 });
+  await expect(label).toHaveText('Inside "Holiday plans"');
+  const saved = page.waitForResponse((response) => /\/api\/notes\/\d+\/tab-move$/.test(response.url()));
+  await page.mouse.up();
+  expect((await saved).ok()).toBe(true);
+  await expectColumn(page, 2, "Home", ["Buy milk", "", "Holiday plans", "Book flights", "Old invoice", "Garden ideas"]);
+  await expect.poll(() => parentOf("Old invoice")).toBe(7);
+  // One Undo takes back the tags, the place and the parent.
+  await undoButton(page).click();
+  await expectColumn(page, 1, "Work", WORK);
+  await expect.poll(() => parentOf("Old invoice")).toBeUndefined();
+
+  // Within Home: Garden ideas, held where it is and moved one level in, goes inside Holiday plans.
+  const garden = columnNote(page, 2, "Garden ideas");
+  const box = (await garden.getByTitle("Drag to reorder").boundingBox())!;
+  await pickUpAndMove(page, garden, box.x + box.width / 2 + 45, box.y + box.height / 2);
+  await expect(label).toHaveText('Inside "Holiday plans"');
+  const order = page.waitForResponse((response) => /\/api\/notes\/order$/.test(response.url()) && response.ok());
+  await page.mouse.up();
+  await order;
+  await expect.poll(() => parentOf("Garden ideas")).toBe(7);
+  await expectColumn(page, 2, "Home", ["Buy milk", "", "Holiday plans", "Book flights", "Garden ideas"]);
+  // A flat column draws no levels.
+  await pickUpAndMove(page, columnNote(page, 1, "Old invoice"), grip.x + 60, grip.y);
+  await expect(column(page, 1).locator(".drag-gap")).toHaveCount(1);
+  await expect(column(page, 1).locator(".tree-gap")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+});

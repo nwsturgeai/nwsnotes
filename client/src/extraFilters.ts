@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { LONG_FORM_COLLAPSED_ID } from "./parents";
 import type { TagSelection } from "./TagPickers";
 
 /** Local-storage key for a tab's additional filters ("all" for the built-in tab). */
@@ -17,6 +18,18 @@ function load(tabId: number | undefined): TagSelection {
   }
 }
 
+/** Told the tab whose saved choices just changed, so every view of them (one tab, or side by side) reloads. */
+const listeners = new Set<(tabId: number | undefined) => void>();
+
+function save(tabId: number | undefined, selection: TagSelection) {
+  try {
+    window.localStorage.setItem(storageKey(tabId), JSON.stringify(selection));
+  } catch {
+    // See load().
+  }
+  for (const listener of listeners) listener(tabId);
+}
+
 /**
  * The selected tab's additional filters (the dropdown row above the note list). Each tab keeps its
  * own choices, remembered on this device, and they come back the next time the tab is opened.
@@ -28,14 +41,21 @@ export function useExtraFilters(tabId: number | undefined): [TagSelection, (sele
     if (state.tabId !== tabId) setState({ tabId, selection: load(tabId) });
   }, [tabId, state.tabId]);
 
+  // Changed elsewhere (side by side, collapsing a note in a column showing this tab): reloaded.
+  useEffect(() => {
+    const listener = (changed: number | undefined) => {
+      if (changed === tabId) setState({ tabId, selection: load(tabId) });
+    };
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }, [tabId]);
+
   const set = useCallback(
     (selection: TagSelection) => {
       setState({ tabId, selection });
-      try {
-        window.localStorage.setItem(storageKey(tabId), JSON.stringify(selection));
-      } catch {
-        // See load().
-      }
+      save(tabId, selection);
     },
     [tabId],
   );
@@ -87,4 +107,41 @@ export function useCollapsedCategories(tabId: ChooserPlace): [number[], (categor
   );
 
   return [state.tabId === tabId ? state.collapsed : loadCollapsed(tabId), set];
+}
+
+
+/** The key a tab's collapsed notes are given by in `useSideCollapsed`'s record ("all" for the built-in tab). */
+export function sideCollapsedKey(tabId: number | undefined): string {
+  return String(tabId ?? "all");
+}
+
+/**
+ * Side by side, with Show in hierarchy: the notes whose caret hides the notes under them, for each of the
+ * columns' tabs (by `sideCollapsedKey`), and a toggle for one. They're the one-tab list's own: kept with
+ * each tab's filter-row choices on this device, so a note collapsed in either view is collapsed in both.
+ */
+export function useSideCollapsed(
+  tabIds: (number | undefined)[],
+): [Record<string, number[]>, (tabId: number | undefined, noteId: number) => void] {
+  /** Bumped whenever any tab's saved choices change, to read them again. */
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    const listener = () => setVersion((v) => v + 1);
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }, []);
+  const tabsKey = tabIds.map(sideCollapsedKey).join(",");
+  const collapsed = useMemo(
+    () => Object.fromEntries(tabIds.map((tabId) => [sideCollapsedKey(tabId), load(tabId)[LONG_FORM_COLLAPSED_ID] ?? []])),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tabsKey, version],
+  );
+  const toggle = useCallback((tabId: number | undefined, noteId: number) => {
+    const selection = load(tabId);
+    const ids = selection[LONG_FORM_COLLAPSED_ID] ?? [];
+    save(tabId, { ...selection, [LONG_FORM_COLLAPSED_ID]: ids.includes(noteId) ? ids.filter((id) => id !== noteId) : [...ids, noteId] });
+  }, []);
+  return [collapsed, toggle];
 }

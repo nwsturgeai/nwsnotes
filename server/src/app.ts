@@ -412,9 +412,9 @@ export function createApp(
   // Multi-select: add and remove tags on several notes at once. (Before "/:id", which would match it.)
   // The shared note order (moving notes in edit-order mode, or adding at the top). Before "/:id".
   notesRouter.put("/order", async (req, res) => {
-    const noteOrder = await sharing.setNoteOrder(userOf(res), req.body);
+    const saved = await sharing.setNoteOrder(userOf(res), req.body);
     notifyChanged(req, res);
-    res.json({ noteOrder });
+    res.json(saved);
   });
 
   notesRouter.put("/bulk-tags", async (req, res) => {

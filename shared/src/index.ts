@@ -6,6 +6,7 @@ export * from "./spokenDue";
 export * from "./calendarText";
 export * from "./alexa";
 export * from "./properties";
+export * from "./treeDrop";
 
 /** A single note, as stored on the server and sent to the website. */
 export interface Note {
@@ -319,6 +320,17 @@ export function isNoteTab(tab: Pick<Tab, "noteId">): boolean {
 /** Body of PUT /api/notes/order: the shared order of the notes, for every tab. */
 export interface NoteOrderRequest {
   noteOrder: number[];
+  /**
+   * Edit-order mode with Show in hierarchy: the note dragged, and its new parent (a long-form note's id,
+   * or null for the top level), saved in the same change as the order.
+   */
+  parent?: { noteId: number; parentId: number | null };
+}
+
+/** Reply to PUT /api/notes/order: the order saved, and the note given a new parent, if one was. */
+export interface NoteOrderResponse {
+  noteOrder: number[];
+  note?: Note;
 }
 
 /** Body of PUT /api/notes/bulk-tags: tags to add to and remove from every listed note (multi-select). */
@@ -484,6 +496,8 @@ export interface TabMoveRequest {
    * (as `PUT /api/notes/order` takes it), saved in the same change as the tags.
    */
   noteOrder?: number[];
+  /** With Show in hierarchy: its new parent (a long-form note's id, or null for the top level). Left out, it keeps its parent. */
+  parentId?: number | null;
 }
 
 /** One category's tags before and after a move to a tab (only categories that change). */

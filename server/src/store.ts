@@ -956,7 +956,7 @@ export class NoteStore {
    */
   moveToTab(id: number, raw: unknown, sharedIds: ReadonlySet<number> = new Set()): Promise<Note> {
     return this.enqueue(async () => {
-      const body = (raw ?? {}) as Partial<Record<"toTabId" | "fromTabId" | "baseModifiedDateTime" | "noteOrder", unknown>>;
+      const body = (raw ?? {}) as Partial<Record<"toTabId" | "fromTabId" | "baseModifiedDateTime" | "noteOrder" | "parentId", unknown>>;
       const existing = this.notes.find((n) => n.id === id);
       if (!existing) throw new RequestError(404, `There is no note with id ${id}.`);
       const tabOf = (tabId: unknown, name: string) => {
@@ -979,15 +979,29 @@ export class NoteStore {
       if (!move.ok) throw new RequestError(400, move.error);
       if (move.changes.length === 0) throw new RequestError(400, `That note is already in "${to.name}".`);
       const noteOrder = body.noteOrder === undefined || body.noteOrder === null ? undefined : this.validNoteOrder(body.noteOrder, sharedIds);
+      // With Show in hierarchy, a new parent too (left out, it keeps its parent).
+      const parentId =
+        body.parentId === undefined || body.parentId === existing.parentId
+          ? existing.parentId
+          : body.parentId === null
+            ? undefined
+            : this.parentFor(body.parentId, id);
       const now = this.nextSaveTime();
       const note: Note = {
-        ...existing,
+        ...withoutParent(existing),
+        ...(parentId !== undefined && { parentId }),
         lastModifiedDateTime: now.toISOString(),
         tagsChangedDateTime: this.tagsChangedTime(existing, move.tagIds, now),
         tagIds: move.tagIds,
       };
+      const moved = `Moved ${label(note)} to tab "${to.name}"`;
       await this.save(now, { notes: this.notes.map((n) => (n.id === id ? note : n)), ...(noteOrder && { noteOrder }) }, {
-        record: { summary: `Moved ${label(note)} to tab "${to.name}"` },
+        record: {
+          summary:
+            parentId === existing.parentId
+              ? moved
+              : `${moved}, and ${this.moveSummary("it", existing.parentId, parentId).replace(/^M|^T/, (first) => first.toLowerCase())}`,
+        },
       });
       return note;
     });
@@ -1385,12 +1399,37 @@ export class NoteStore {
    * Replaces the shared note order (moving notes in any tab), keeping only existing notes' ids, once each:
    * this notebook's, and `sharedIds` (other users' notes this user can see, which they order too).
    */
-  setNoteOrder(raw: unknown, sharedIds: ReadonlySet<number> = new Set()): Promise<number[]> {
+  setNoteOrder(raw: unknown, sharedIds: ReadonlySet<number> = new Set()): Promise<{ noteOrder: number[]; note?: Note }> {
     return this.enqueue(async () => {
-      const noteOrder = this.validNoteOrder((raw as { noteOrder?: unknown } | undefined)?.noteOrder, sharedIds);
-      await this.save(this.nextSaveTime(), { noteOrder }, { record: { summary: "Changed the order of the notes" } });
-      return noteOrder;
+      const body = raw as { noteOrder?: unknown; parent?: unknown } | undefined;
+      const noteOrder = this.validNoteOrder(body?.noteOrder, sharedIds);
+      const move = this.parentMove(body?.parent);
+      if (!move) {
+        await this.save(this.nextSaveTime(), { noteOrder }, { record: { summary: "Changed the order of the notes" } });
+        return { noteOrder };
+      }
+      const { existing, parentId } = move;
+      const now = this.nextSaveTime();
+      const note: Note = { ...withoutParent(existing), ...(parentId !== undefined && { parentId }), lastModifiedDateTime: now.toISOString() };
+      await this.save(now, { notes: this.notes.map((n) => (n.id === note.id ? note : n)), noteOrder }, {
+        record: { summary: this.moveSummary(label(note), existing.parentId, parentId) },
+      });
+      return { noteOrder, note };
     });
+  }
+
+  /**
+   * Edit-order mode with Show in hierarchy: `{ noteId, parentId }` as sent with a new order, checked (see
+   * `parentFor`; null is the top level). Undefined when there's none, or the parent doesn't change.
+   */
+  private parentMove(raw: unknown): { existing: Note; parentId: number | undefined } | undefined {
+    if (raw === undefined || raw === null) return undefined;
+    const { noteId, parentId: rawParentId } = raw as { noteId?: unknown; parentId?: unknown };
+    const existing = Number.isInteger(noteId) ? this.notes.find((n) => n.id === noteId) : undefined;
+    if (!existing) throw new RequestError(404, `There is no note with id ${String(noteId)}.`);
+    if (rawParentId === undefined) throw new RequestError(400, '"parentId" must be a note id or null.');
+    const parentId = rawParentId === null ? undefined : this.parentFor(rawParentId, existing.id);
+    return parentId === existing.parentId ? undefined : { existing, parentId };
   }
 
   /** A note order as sent (note ids), keeping only existing notes' ids, once each (see `setNoteOrder`). */
@@ -1520,4 +1559,10 @@ export class NoteStore {
       options.longFormUpdateId !== undefined && changeId !== undefined ? { noteId: options.longFormUpdateId, changeId, userId: actingId } : undefined;
     this.onSaved?.();
   }
+}
+
+/** A note without its parent (taken out, or about to be given a new one). */
+function withoutParent(note: Note): Note {
+  const { parentId: _parentId, ...rest } = note;
+  return rest;
 }
