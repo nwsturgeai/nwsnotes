@@ -453,6 +453,9 @@ test("handwritten long-form details can be exported as an image, shared or downl
 });
 
 
+/** Like inkPixels, but -1 while a freshly made canvas hasn't been sized yet, so it can be polled. */
+const inkPixelsOrUnsized = (canvas: Locator) => inkPixels(canvas).catch(() => -1);
+
 /** The long-form editor's page counter, e.g. "2/5". */
 const pageCount = (page: Page) => page.getByRole("dialog", { name: "Long-form note" }).locator(".lf-page-count");
 
@@ -848,7 +851,7 @@ test("extracting the only page to a new note leaves the source note with one bla
   await expect(ask).toBeHidden();
   await expect(pageCount(page)).toHaveText("1/1");
   // The page is a fresh blank canvas, which takes a moment to be sized.
-  await expect.poll(() => inkPixels(details)).toBe(0);
+  await expect.poll(() => inkPixelsOrUnsized(details)).toBe(0);
   await expect.poll(async () => (await savedNotes(page)).find((n) => n.titleText === "Taken out")?.detailsImage).toMatch(/^data:image\/png;base64,/);
   await expect.poll(async () => (await savedNotes(page)).find((n) => n.titleText === "Only page")?.detailsImage).toBe("");
 });
@@ -859,13 +862,12 @@ test("the page menu adds a page before, switches pages, and extracts a page to a
   const menu = page.getByRole("menu", { name: "Page options" });
   const open = () => editor.getByRole("button", { name: "Page options" }).click();
 
-  // One page: nothing to switch, and it can't go to another note (it would leave this one with no page),
-  // but it can still be extracted to a new note (see the test after this one).
+  // One page: nothing to switch, but it can still be extracted (the note is left with a blank page).
   await open();
   await expect(menu.getByRole("menuitem", { name: "Switch with next page" })).toHaveCount(0);
   await expect(menu.getByRole("menuitem", { name: "Switch with previous page" })).toHaveCount(0);
   await expect(menu.getByRole("menuitem", { name: "Extract this page to a new note" })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "Extract this page to another note" })).toHaveCount(0);
+  await expect(menu.getByRole("menuitem", { name: "Extract this page to another note" })).toBeVisible();
   await page.keyboard.press("Escape");
 
   // Page 1 has writing; adding a page before it puts a blank one first and shows it.
@@ -924,4 +926,15 @@ test("the page menu adds a page before, switches pages, and extracts a page to a
   await expect.poll(async () => (await savedNotes(page)).find((n) => n.titleText === "Extracted")?.detailsMorePages).toHaveLength(1);
   notes = await savedNotes(page);
   expect(notes.find((n) => n.titleText === "Extracted")!.detailsMorePages![0]).toMatch(/^data:image\/png;base64,/);
+
+  // The only page can go to another note too, leaving this one with a blank page.
+  await draw(page, details, 0.2, 0.5);
+  await pageMenu(page, "Extract this page to another note");
+  await choose.getByRole("radio", { name: /Extracted/ }).check();
+  await choose.getByRole("button", { name: "Add page" }).click();
+  await expect(choose).toBeHidden();
+  await expect(pageCount(page)).toHaveText("1/1");
+  await expect.poll(() => inkPixelsOrUnsized(details)).toBe(0);
+  await expect.poll(async () => (await savedNotes(page)).find((n) => n.titleText === "Extracted")?.detailsMorePages).toHaveLength(2);
+  await expect.poll(async () => (await savedNotes(page)).find((n) => n.titleText === "Source pages")?.detailsImage).toBe("");
 });

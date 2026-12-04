@@ -835,7 +835,7 @@ export function LongFormEditor({
    */
   async function extractToNote(target: Note) {
     setExtracting(undefined);
-    if (busyNow.current || pagesRef.current.length < 2) return;
+    if (busyNow.current) return;
     const targetPages = detailsPagesOf(target);
     if (targetPages.length >= MAX_DETAILS_PAGES) {
       setError(`The page wasn't moved: that note already has ${MAX_DETAILS_PAGES} pages`);
@@ -1386,19 +1386,17 @@ export function LongFormEditor({
                   >
                     Extract this page to a new note
                   </button>
-                  {pages.length > 1 && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="tag-option"
-                      onClick={menuAction(() => {
-                        setPageMenu(undefined);
-                        setExtracting("existing");
-                      })}
-                    >
-                      Extract this page to another note
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="tag-option"
+                    onClick={menuAction(() => {
+                      setPageMenu(undefined);
+                      setExtracting("existing");
+                    })}
+                  >
+                    Extract this page to another note
+                  </button>
                   <button
                     type="button"
                     role="menuitem"
