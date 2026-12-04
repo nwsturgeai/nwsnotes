@@ -11,11 +11,14 @@ export function NewNoteTitleDialog({
   categories,
   initialSelection,
   onCreate,
+  onCreateAndSetParent,
   onCancel,
 }: {
   categories: Category[];
   initialSelection: TagSelection;
   onCreate: (title: string, tagIds: number[]) => void;
+  /** Like onCreate, then the Parent pop-up is shown for the new note. */
+  onCreateAndSetParent: (title: string, tagIds: number[]) => void;
   onCancel: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -65,6 +68,14 @@ export function NewNoteTitleDialog({
         <div className="form-buttons">
           <button type="submit" className="button primary" disabled={!trimmed}>
             Create note
+          </button>
+          <button
+            type="button"
+            className="button"
+            disabled={!trimmed}
+            onClick={() => onCreateAndSetParent(trimmed, selectedTagIds(categories, selection))}
+          >
+            Save and set parent
           </button>
           <button type="button" className="button" onClick={onCancel}>
             Cancel

@@ -297,6 +297,8 @@ export function LongFormEditor({
   const penMenuRef = useRef<HTMLDivElement>(null);
   const penMenuButton = useRef<HTMLButtonElement>(null);
   const [confirmingDeletePage, setConfirmingDeletePage] = useState(false);
+  /** The note a page was just extracted into with "Save and set parent", while its Parent pop-up is open. */
+  const [parentForExtracted, setParentForExtracted] = useState<{ note: Note; tagIds: number[] }>();
   /** Moving the current page out of the note: asking for the new note's title, or which note to add it to. */
   const [extracting, setExtracting] = useState<"new" | "existing">();
 
@@ -809,7 +811,7 @@ export function LongFormEditor({
    * Moves the current page into a new note with the given title and tags. The page only leaves
    * this note once the new note is saved.
    */
-  async function extractToNewNote(titleText: string, tagIds: number[]) {
+  async function extractToNewNote(titleText: string, tagIds: number[], thenSetParent = false) {
     setExtracting(undefined);
     if (busyNow.current) return;
     setBusy(true);
@@ -822,10 +824,40 @@ export function LongFormEditor({
       onOtherNoteSaved(created, true);
       removeExtractedPage();
       setError(undefined);
+      // "Save and set parent": the Parent pop-up for the note just made.
+      if (thenSetParent) setParentForExtracted({ note: created, tagIds });
     } catch (err) {
       failed(err, "The page wasn't moved");
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** The parent chosen for the note a page was extracted into: saved to that note, which is not this one. */
+  async function setExtractedNoteParent(parent: number | undefined) {
+    const target = parentForExtracted;
+    setParentForExtracted(undefined);
+    if (!target || parent === undefined) return;
+    // The note as the app has it now, in case it was changed since it was made.
+    const current = notes.find((other) => other.id === target.note.id) ?? target.note;
+    try {
+      const [first = "", ...more] = detailsPagesOf(current);
+      const saved = await offlineApi.updateNote(
+        current.id,
+        {
+          titleText: current.titleText ?? "",
+          tagIds: current.tagIds,
+          detailsImage: first,
+          detailsMorePages: more,
+          parentId: parent,
+          ...dueRequest(dueOf(current)),
+        },
+        isWaiting(current.id) ? undefined : current.lastModifiedDateTime,
+      );
+      onOtherNoteSaved(saved, false);
+    } catch (err) {
+      if (err instanceof ApiError && err.isUnauthorized) onSessionExpired();
+      else setError(`The parent wasn't set: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
@@ -1531,7 +1563,19 @@ export function LongFormEditor({
           onCancel={() => setChoosingHighlighter(false)}
         />
       )}
-      {extracting === "new" && <NewNoteTitleDialog categories={categories} initialSelection={selection} onCreate={(titleText, tagIds) => void extractToNewNote(titleText, tagIds)} onCancel={() => setExtracting(undefined)} />}
+      {extracting === "new" && <NewNoteTitleDialog categories={categories} initialSelection={selection} onCreate={(titleText, tagIds) => void extractToNewNote(titleText, tagIds)} onCreateAndSetParent={(titleText, tagIds) => void extractToNewNote(titleText, tagIds, true)} onCancel={() => setExtracting(undefined)} />}
+      {parentForExtracted && (
+        <ParentDialog
+          notes={notes}
+          categories={categories}
+          noteOrder={noteOrder}
+          parentId={undefined}
+          childId={parentForExtracted.note.id}
+          owner={sharedOwnerOfTags(categories, parentForExtracted.tagIds)}
+          onSet={(parent) => void setExtractedNoteParent(parent)}
+          onCancel={() => setParentForExtracted(undefined)}
+        />
+      )}
       {extracting === "existing" && (
         <PageTargetDialog
           targets={pageTargets(notes, noteOrder, noteId)}
@@ -1572,7 +1616,11 @@ export function LongFormEditor({
 
 /** Whose notebook a note with these tags is in: the owner of a tag shared with you, if it has one; otherwise yours (undefined). */
 function sharedTagsOwner(categories: Category[], selection: TagSelection): { id: number; name: string } | undefined {
-  const tagIds = selectedTagIds(categories, selection);
+  return sharedOwnerOfTags(categories, selectedTagIds(categories, selection));
+}
+
+/** Whose notebook a note with these tag ids is in (see sharedTagsOwner). */
+function sharedOwnerOfTags(categories: Category[], tagIds: number[]): { id: number; name: string } | undefined {
   const tag = categories.find((category) => category.shared)?.tags.find((t) => tagIds.includes(t.id));
   return tag?.ownerId !== undefined ? { id: tag.ownerId, name: tag.ownerName ?? "its owner" } : undefined;
 }

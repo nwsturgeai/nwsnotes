@@ -834,7 +834,7 @@ test("a handwritten long-form note holds the add area at the short height, unles
   expect(await height()).toBe(120);
 });
 
-type SavedNote = { id: number; titleText?: string; detailsImage?: string; detailsMorePages?: string[]; tagIds: number[] };
+type SavedNote = { id: number; parentId?: number | null; titleText?: string; detailsImage?: string; detailsMorePages?: string[]; tagIds: number[] };
 async function savedNotes(page: Page): Promise<SavedNote[]> {
   return ((await (await page.request.get("/api/notes")).json()) as { notes: SavedNote[] }).notes;
 }
@@ -854,6 +854,31 @@ test("extracting the only page to a new note leaves the source note with one bla
   await expect.poll(() => inkPixelsOrUnsized(details)).toBe(0);
   await expect.poll(async () => (await savedNotes(page)).find((n) => n.titleText === "Taken out")?.detailsImage).toMatch(/^data:image\/png;base64,/);
   await expect.poll(async () => (await savedNotes(page)).find((n) => n.titleText === "Only page")?.detailsImage).toBe("");
+});
+
+test("Save and set parent saves the extracted note, then asks for its parent", async ({ page }) => {
+  const editor = await newHandwrittenLongForm(page, "Source note");
+  const details = editor.getByRole("img", { name: "Details of the long-form note" });
+  await draw(page, details, 0.2, 0.6);
+  await pageMenu(page, "Extract this page to a new note");
+  const ask = page.getByRole("dialog", { name: "Title of the new note" });
+  await ask.getByRole("textbox").fill("Child page");
+  await ask.getByRole("button", { name: "Save and set parent" }).click();
+  await expect(ask).toBeHidden();
+  // The note is saved, and the Parent pop-up for it opens.
+  const parents = page.getByRole("dialog", { name: "Parent note" });
+  await expect(parents).toBeVisible();
+  await expect.poll(async () => (await savedNotes(page)).find((n) => n.titleText === "Child page")?.detailsImage).toMatch(/^data:image\/png;base64,/);
+  expect((await savedNotes(page)).find((n) => n.titleText === "Child page")!.parentId ?? null).toBeNull();
+  // The new note can't be its own parent; the source note can.
+  await expect(parents.getByRole("checkbox", { name: "Child page" })).toBeDisabled();
+  await parents.getByRole("checkbox", { name: "Source note" }).check();
+  await parents.getByRole("button", { name: "Set Parent" }).click();
+  await expect(parents).toBeHidden();
+  await expect.poll(async () => {
+    const notes = await savedNotes(page);
+    return notes.find((n) => n.titleText === "Child page")?.parentId === notes.find((n) => n.titleText === "Source note")?.id;
+  }).toBe(true);
 });
 
 test("the page menu adds a page before, switches pages, and extracts a page to a new or another note", async ({ page }) => {
