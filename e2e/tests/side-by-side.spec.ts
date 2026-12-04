@@ -1037,9 +1037,8 @@ test("the bottom row has room for the parent button: the page counter moves into
   await turnOn(page, true);
   await openEditor(page, 0, "Sketchbook");
   const editor = columnEditor(page, 0);
-  // About 292px wide: no counter in the row, no pen button, and the steppers and Export are hidden.
+  // About 292px wide: no counter in the row, no pen button, and Export is hidden.
   await expect(editor.locator(".lf-page-count")).toBeHidden();
-  await expect(editor.getByRole("button", { name: "Next page" })).toBeHidden();
   await expect(editor.getByRole("button", { name: "Export as image" })).toBeHidden();
   await expect(parentButton(page, 0)).toBeVisible();
   await expect(editor.getByRole("button", { name: "Finish" })).toBeVisible();
@@ -1050,7 +1049,6 @@ test("the bottom row has room for the parent button: the page counter moves into
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(editor.locator(".lf-page-count")).toBeVisible();
   await expect(editor.getByRole("button", { name: "Pen thickness" })).toBeVisible();
-  await expect(editor.getByRole("button", { name: "Next page" })).toBeHidden();
 });
 
 test("the tags band starts shown only in a column at least 500px wide, in a window taller than it is wide", async ({ page }) => {

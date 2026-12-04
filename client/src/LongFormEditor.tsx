@@ -296,9 +296,9 @@ export function LongFormEditor({
   const [penMenu, setPenMenu] = useState<{ bottom: number; left: number }>();
   const penMenuRef = useRef<HTMLDivElement>(null);
   const penMenuButton = useRef<HTMLButtonElement>(null);
-  /** "Next page" on the last page asks whether to add one. */
-  const [confirmingAddPage, setConfirmingAddPage] = useState(false);
   const [confirmingDeletePage, setConfirmingDeletePage] = useState(false);
+  /** The note a page was just extracted into with "Save and set parent", while its Parent pop-up is open. */
+  const [parentForExtracted, setParentForExtracted] = useState<{ note: Note; tagIds: number[] }>();
   /** Moving the current page out of the note: asking for the new note's title, or which note to add it to. */
   const [extracting, setExtracting] = useState<"new" | "existing">();
 
@@ -742,19 +742,15 @@ export function LongFormEditor({
     goToPage(pageIndex - 1);
   }
 
-  /** Next page; on the last page, asks whether to add one (unless there are already as many as there can be). */
+  /** Next page; on the last page, adds one (unless there are already as many as there can be). */
   function onNextPage(event: ReactMouseEvent) {
     if (ignoredTap(stylusMode, event)) return;
     if (pageIndex < pages.length - 1) goToPage(pageIndex + 1);
-    else if (pages.length < MAX_DETAILS_PAGES) {
-      setPageMenu(undefined);
-      setConfirmingAddPage(true);
-    }
+    else if (pages.length < MAX_DETAILS_PAGES) addPage();
   }
 
   /** Adds a blank page after the current one, and turns to it. Saved like any other change. */
   function addPage() {
-    setConfirmingAddPage(false);
     setPageMenu(undefined);
     if (pagesRef.current.length >= MAX_DETAILS_PAGES) return;
     const next = [...pagesRef.current];
@@ -797,9 +793,13 @@ export function LongFormEditor({
     return pad?.hasInk() ? pad.toImage() : "";
   }
 
-  /** Takes the current page out of this note (after it has been put elsewhere), and saves straight away. */
+  /**
+   * Takes the current page out of this note (after it has been put elsewhere), and saves straight away.
+   * The only page is replaced by a blank one, as a note always has at least one page.
+   */
   function removeExtractedPage() {
-    const next = pagesRef.current.filter((_, index) => index !== pageIndex);
+    const next =
+      pagesRef.current.length <= 1 ? [{ key: nextPageKey++ }] : pagesRef.current.filter((_, index) => index !== pageIndex);
     pagesRef.current = next;
     setPages(next);
     setPageIndex(Math.min(pageIndex, next.length - 1));
@@ -811,9 +811,9 @@ export function LongFormEditor({
    * Moves the current page into a new note with the given title and tags. The page only leaves
    * this note once the new note is saved.
    */
-  async function extractToNewNote(titleText: string, tagIds: number[]) {
+  async function extractToNewNote(titleText: string, tagIds: number[], thenSetParent = false) {
     setExtracting(undefined);
-    if (busyNow.current || pagesRef.current.length < 2) return;
+    if (busyNow.current) return;
     setBusy(true);
     try {
       const created = await offlineApi.addNote({
@@ -824,10 +824,40 @@ export function LongFormEditor({
       onOtherNoteSaved(created, true);
       removeExtractedPage();
       setError(undefined);
+      // "Save and set parent": the Parent pop-up for the note just made.
+      if (thenSetParent) setParentForExtracted({ note: created, tagIds });
     } catch (err) {
       failed(err, "The page wasn't moved");
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** The parent chosen for the note a page was extracted into: saved to that note, which is not this one. */
+  async function setExtractedNoteParent(parent: number | undefined) {
+    const target = parentForExtracted;
+    setParentForExtracted(undefined);
+    if (!target || parent === undefined) return;
+    // The note as the app has it now, in case it was changed since it was made.
+    const current = notes.find((other) => other.id === target.note.id) ?? target.note;
+    try {
+      const [first = "", ...more] = detailsPagesOf(current);
+      const saved = await offlineApi.updateNote(
+        current.id,
+        {
+          titleText: current.titleText ?? "",
+          tagIds: current.tagIds,
+          detailsImage: first,
+          detailsMorePages: more,
+          parentId: parent,
+          ...dueRequest(dueOf(current)),
+        },
+        isWaiting(current.id) ? undefined : current.lastModifiedDateTime,
+      );
+      onOtherNoteSaved(saved, false);
+    } catch (err) {
+      if (err instanceof ApiError && err.isUnauthorized) onSessionExpired();
+      else setError(`The parent wasn't set: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
@@ -837,7 +867,7 @@ export function LongFormEditor({
    */
   async function extractToNote(target: Note) {
     setExtracting(undefined);
-    if (busyNow.current || pagesRef.current.length < 2) return;
+    if (busyNow.current) return;
     const targetPages = detailsPagesOf(target);
     if (targetPages.length >= MAX_DETAILS_PAGES) {
       setError(`The page wasn't moved: that note already has ${MAX_DETAILS_PAGES} pages`);
@@ -1173,6 +1203,31 @@ export function LongFormEditor({
             </div>
           ))
         )}
+        {kind === "image" && (
+          <>
+            {/* Floating above the handwriting, at its left and right edges; the page menu has them too. */}
+            <button
+              type="button"
+              className="lf-page-edge left"
+              aria-label="Previous page"
+              title="Previous page"
+              disabled={busy || !detailsEditable || pageIndex === 0}
+              onClick={onPreviousPage}
+            >
+              <FontAwesomeIcon icon={faChevronLeft} />
+            </button>
+            <button
+              type="button"
+              className="lf-page-edge right"
+              aria-label="Next page"
+              title={atPageLimit && pageIndex === pages.length - 1 ? PAGE_LIMIT_HINT : "Next page"}
+              disabled={busy || !detailsEditable || (atPageLimit && pageIndex === pages.length - 1)}
+              onClick={onNextPage}
+            >
+              <FontAwesomeIcon icon={faChevronRight} />
+            </button>
+          </>
+        )}
         {!detailsEditable && kind === "image" && (
           <p className="lf-locked-hint">{noteId === undefined ? "Accept the title to write the details" : "Accept the title to keep writing"}</p>
         )}
@@ -1289,27 +1344,6 @@ export function LongFormEditor({
             <span className="lf-page-count" title={`Page ${pageIndex + 1} of ${pages.length}`}>
               {pageIndex + 1}/{pages.length}
             </span>
-            {/* Hidden when the row is too narrow for them; they're in the menu too. */}
-            <button
-              type="button"
-              className="icon-button lf-page-step"
-              aria-label="Previous page"
-              title="Previous page"
-              disabled={busy || !detailsEditable || pageIndex === 0}
-              onClick={onPreviousPage}
-            >
-              <FontAwesomeIcon icon={faChevronLeft} />
-            </button>
-            <button
-              type="button"
-              className="icon-button lf-page-step"
-              aria-label="Next page"
-              title={atPageLimit && pageIndex === pages.length - 1 ? PAGE_LIMIT_HINT : "Next page"}
-              disabled={busy || !detailsEditable || (atPageLimit && pageIndex === pages.length - 1)}
-              onClick={onNextPage}
-            >
-              <FontAwesomeIcon icon={faChevronRight} />
-            </button>
             <div className="lf-page-menu" ref={pageMenuRef}>
               <button
                 ref={pageMenuButton}
@@ -1373,32 +1407,28 @@ export function LongFormEditor({
                       Switch with previous page
                     </button>
                   )}
-                  {pages.length > 1 && (
-                    <>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="tag-option"
-                        onClick={menuAction(() => {
-                          setPageMenu(undefined);
-                          setExtracting("new");
-                        })}
-                      >
-                        Extract this page to a new note
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="tag-option"
-                        onClick={menuAction(() => {
-                          setPageMenu(undefined);
-                          setExtracting("existing");
-                        })}
-                      >
-                        Extract this page to another note
-                      </button>
-                    </>
-                  )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="tag-option"
+                    onClick={menuAction(() => {
+                      setPageMenu(undefined);
+                      setExtracting("new");
+                    })}
+                  >
+                    Extract this page to a new note
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="tag-option"
+                    onClick={menuAction(() => {
+                      setPageMenu(undefined);
+                      setExtracting("existing");
+                    })}
+                  >
+                    Extract this page to another note
+                  </button>
                   <button
                     type="button"
                     role="menuitem"
@@ -1533,17 +1563,19 @@ export function LongFormEditor({
           onCancel={() => setChoosingHighlighter(false)}
         />
       )}
-      {confirmingAddPage && (
-        <ConfirmDialog
-          message="This is the last page. Add a new page?"
-          confirmLabel="Yes"
-          cancelLabel="No"
-          danger={false}
-          onConfirm={addPage}
-          onCancel={() => setConfirmingAddPage(false)}
+      {extracting === "new" && <NewNoteTitleDialog categories={categories} initialSelection={selection} onCreate={(titleText, tagIds) => void extractToNewNote(titleText, tagIds)} onCreateAndSetParent={(titleText, tagIds) => void extractToNewNote(titleText, tagIds, true)} onCancel={() => setExtracting(undefined)} />}
+      {parentForExtracted && (
+        <ParentDialog
+          notes={notes}
+          categories={categories}
+          noteOrder={noteOrder}
+          parentId={undefined}
+          childId={parentForExtracted.note.id}
+          owner={sharedOwnerOfTags(categories, parentForExtracted.tagIds)}
+          onSet={(parent) => void setExtractedNoteParent(parent)}
+          onCancel={() => setParentForExtracted(undefined)}
         />
       )}
-      {extracting === "new" && <NewNoteTitleDialog categories={categories} initialSelection={selection} onCreate={(titleText, tagIds) => void extractToNewNote(titleText, tagIds)} onCancel={() => setExtracting(undefined)} />}
       {extracting === "existing" && (
         <PageTargetDialog
           targets={pageTargets(notes, noteOrder, noteId)}
@@ -1584,7 +1616,11 @@ export function LongFormEditor({
 
 /** Whose notebook a note with these tags is in: the owner of a tag shared with you, if it has one; otherwise yours (undefined). */
 function sharedTagsOwner(categories: Category[], selection: TagSelection): { id: number; name: string } | undefined {
-  const tagIds = selectedTagIds(categories, selection);
+  return sharedOwnerOfTags(categories, selectedTagIds(categories, selection));
+}
+
+/** Whose notebook a note with these tag ids is in (see sharedTagsOwner). */
+function sharedOwnerOfTags(categories: Category[], tagIds: number[]): { id: number; name: string } | undefined {
   const tag = categories.find((category) => category.shared)?.tags.find((t) => tagIds.includes(t.id));
   return tag?.ownerId !== undefined ? { id: tag.ownerId, name: tag.ownerName ?? "its owner" } : undefined;
 }
