@@ -791,9 +791,13 @@ export function LongFormEditor({
     return pad?.hasInk() ? pad.toImage() : "";
   }
 
-  /** Takes the current page out of this note (after it has been put elsewhere), and saves straight away. */
+  /**
+   * Takes the current page out of this note (after it has been put elsewhere), and saves straight away.
+   * The only page is replaced by a blank one, as a note always has at least one page.
+   */
   function removeExtractedPage() {
-    const next = pagesRef.current.filter((_, index) => index !== pageIndex);
+    const next =
+      pagesRef.current.length <= 1 ? [{ key: nextPageKey++ }] : pagesRef.current.filter((_, index) => index !== pageIndex);
     pagesRef.current = next;
     setPages(next);
     setPageIndex(Math.min(pageIndex, next.length - 1));
@@ -807,7 +811,7 @@ export function LongFormEditor({
    */
   async function extractToNewNote(titleText: string, tagIds: number[]) {
     setExtracting(undefined);
-    if (busyNow.current || pagesRef.current.length < 2) return;
+    if (busyNow.current) return;
     setBusy(true);
     try {
       const created = await offlineApi.addNote({
@@ -1371,31 +1375,29 @@ export function LongFormEditor({
                       Switch with previous page
                     </button>
                   )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="tag-option"
+                    onClick={menuAction(() => {
+                      setPageMenu(undefined);
+                      setExtracting("new");
+                    })}
+                  >
+                    Extract this page to a new note
+                  </button>
                   {pages.length > 1 && (
-                    <>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="tag-option"
-                        onClick={menuAction(() => {
-                          setPageMenu(undefined);
-                          setExtracting("new");
-                        })}
-                      >
-                        Extract this page to a new note
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="tag-option"
-                        onClick={menuAction(() => {
-                          setPageMenu(undefined);
-                          setExtracting("existing");
-                        })}
-                      >
-                        Extract this page to another note
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="tag-option"
+                      onClick={menuAction(() => {
+                        setPageMenu(undefined);
+                        setExtracting("existing");
+                      })}
+                    >
+                      Extract this page to another note
+                    </button>
                   )}
                   <button
                     type="button"

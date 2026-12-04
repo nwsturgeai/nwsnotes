@@ -836,17 +836,35 @@ async function savedNotes(page: Page): Promise<SavedNote[]> {
   return ((await (await page.request.get("/api/notes")).json()) as { notes: SavedNote[] }).notes;
 }
 
+test("extracting the only page to a new note leaves the source note with one blank page", async ({ page }) => {
+  const editor = await newHandwrittenLongForm(page, "Only page");
+  const details = editor.getByRole("img", { name: "Details of the long-form note" });
+  await draw(page, details, 0.2, 0.6);
+  expect(await inkPixels(details)).toBeGreaterThan(0);
+  await pageMenu(page, "Extract this page to a new note");
+  const ask = page.getByRole("dialog", { name: "Title of the new note" });
+  await ask.getByRole("textbox").fill("Taken out");
+  await ask.getByRole("button", { name: "Create note" }).click();
+  await expect(ask).toBeHidden();
+  await expect(pageCount(page)).toHaveText("1/1");
+  // The page is a fresh blank canvas, which takes a moment to be sized.
+  await expect.poll(() => inkPixels(details)).toBe(0);
+  await expect.poll(async () => (await savedNotes(page)).find((n) => n.titleText === "Taken out")?.detailsImage).toMatch(/^data:image\/png;base64,/);
+  await expect.poll(async () => (await savedNotes(page)).find((n) => n.titleText === "Only page")?.detailsImage).toBe("");
+});
+
 test("the page menu adds a page before, switches pages, and extracts a page to a new or another note", async ({ page }) => {
   const editor = await newHandwrittenLongForm(page, "Source pages");
   const details = editor.getByRole("img", { name: "Details of the long-form note" });
   const menu = page.getByRole("menu", { name: "Page options" });
   const open = () => editor.getByRole("button", { name: "Page options" }).click();
 
-  // One page: nothing to switch or extract.
+  // One page: nothing to switch, and it can't go to another note (it would leave this one with no page),
+  // but it can still be extracted to a new note (see the test after this one).
   await open();
   await expect(menu.getByRole("menuitem", { name: "Switch with next page" })).toHaveCount(0);
   await expect(menu.getByRole("menuitem", { name: "Switch with previous page" })).toHaveCount(0);
-  await expect(menu.getByRole("menuitem", { name: "Extract this page to a new note" })).toHaveCount(0);
+  await expect(menu.getByRole("menuitem", { name: "Extract this page to a new note" })).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "Extract this page to another note" })).toHaveCount(0);
   await page.keyboard.press("Escape");
 
