@@ -71,7 +71,7 @@ import { ParentDialog, ParentPill } from "./ParentDialog";
 import type { ExtraPill } from "./TagPills";
 import { LongFormEditor } from "./LongFormEditor";
 import { PinnedNote } from "./PinnedNote";
-import type { Page } from "./route";
+import { pathFor, type Page } from "./route";
 import { LeftTabStrip, LeftTabsToggle, type TabEntry } from "./Header";
 import { useLongPress } from "./longPress";
 import { useNoteDrag } from "./noteDrag";
@@ -1658,6 +1658,7 @@ export function NotesPage({
     atEndOfGroup,
     moveToEnd,
     openLongForm,
+    longFormHref: (note) => pathFor({ name: "notes", tab: selectedTab?.id, note: note.id }),
     startEdit,
     changeLifetime,
     chooseEditingDueDate: () => setChoosingDueDate("list"),
