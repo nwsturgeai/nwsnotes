@@ -77,6 +77,7 @@ import { useLongPress } from "./longPress";
 import { useNoteDrag } from "./noteDrag";
 import { SideColumn } from "./SideBySide";
 import { columnRows, useColumnDrag } from "./columnDrag";
+import { movingWith, treeDropChoice, treeDropOrder, TreeGap, withParent, type TreeDropChoice } from "./treeDrop";
 import { extendUndo, offerUndo } from "./undo";
 import { useLeftTabsHidden, type ColumnsChoice } from "./stylusMode";
 
@@ -429,7 +430,6 @@ export function NotesPage({
     selectedTab,
     extraSelection,
     noteOrder,
-    ordering,
     allTabHierarchy,
     sideBySide,
     sideCollapsed,
@@ -514,18 +514,26 @@ export function NotesPage({
 
   /** The list as it was when a drag started: live updates don't change what's shown until the drop. */
   const dragList = useRef<Note[]>(undefined);
+  /** The dragged note's level when it was picked up (with Show in hierarchy, moving it sideways changes that). */
+  const dragDepth = useRef(0);
   const { drag, gripHandlers } = useNoteDrag(
     listRef,
-    (noteId, target) => void dropNote(noteId, target),
+    (noteId, target, shift) => void (hierarchyOn ? dropInOneTabTree(noteId, target, shift) : dropNote(noteId, target)),
     {
       // Any tab but "All" (which has no data-drop-tab) and the one showing.
       selector: '[data-drop-tab]:not([aria-selected="true"])',
       onDrop: (noteId, zone) => dropNoteOnTab(noteId, Number(zone.dataset.dropTab)),
     },
-    // On a sorted tab, a note can only be dragged among its own group.
-    (noteId, target) => withinGroup(noteId, target, dragList.current ?? visibleNotes, sortCategory),
+    // On a sorted tab, a note can only be dragged among its own group (drawn as a tree, each parent's notes are anyway).
+    (noteId, target) => (hierarchyOn ? target : withinGroup(noteId, target, dragList.current ?? visibleNotes, sortCategory)),
+    hierarchyOn,
   );
-  const listedNotes = drag && dragList.current ? dragList.current : visibleNotes;
+  /** Drawn as a tree, the notes inside the dragged one go with it: they're left out of the list meanwhile. */
+  const oneTabMoving = useMemo(() => (drag && hierarchyOn ? movingWith(notes, drag.noteId) : undefined), [drag?.noteId, hierarchyOn, notes]);
+  const listedAtDrag = drag && dragList.current ? dragList.current : visibleNotes;
+  const listedNotes = drag && oneTabMoving ? listedAtDrag.filter((note) => note.id === drag.noteId || !oneTabMoving.has(note.id)) : listedAtDrag;
+  /** Drawn as a tree: where the dragged note would land (shown in the gap). */
+  const oneTabChoice = drag && hierarchyOn ? treeChoiceAt(drag.noteId, listedNotes, visibleDepths, drag.target, dragDepth.current + drag.shift)?.choice : undefined;
   /** The one-tab list, as `noteItem` draws its notes. */
   const oneTabList: NoteListView = {
     listed: listedNotes,
@@ -541,7 +549,10 @@ export function NotesPage({
       ...gripHandlers(noteId),
       onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
         // What's shown stays as it is until the drop, whatever live updates arrive.
-        if (!drag) dragList.current = visibleNotes;
+        if (!drag) {
+          dragList.current = visibleNotes;
+          dragDepth.current = visibleDepths.get(noteId) ?? 0;
+        }
         gripHandlers(noteId).onPointerDown(event);
       },
     }),
@@ -564,12 +575,75 @@ export function NotesPage({
     return Math.min(Math.max(target, low), high);
   }
 
-  /** Whether a note is already at the top (or bottom) of the list, or of its group in a sorted list. */
+  /**
+   * Whether a note is already at the top (or bottom) of the list, or of its group in a sorted list. Drawn as
+   * a tree, of the notes inside the same note (its siblings), which is where the move buttons take it.
+   */
   function atEndOfGroup(note: Note, end: "top" | "bottom", list: NoteListView): boolean {
     const index = list.listed.findIndex((n) => n.id === note.id);
-    const next = list.listed[end === "top" ? index - 1 : index + 1];
+    const depth = list.depths?.get(note.id) ?? 0;
+    const step = end === "top" ? -1 : 1;
+    let next: Note | undefined;
+    for (let i = index + step; i >= 0 && i < list.listed.length; i += step) {
+      const other = list.listed[i]!;
+      const otherDepth = list.depths?.get(other.id) ?? 0;
+      if (otherDepth < depth) break;
+      if (otherDepth === depth) {
+        next = other;
+        break;
+      }
+    }
     if (!next) return true;
     return list.sortCategory !== undefined && sortGroupOf(next, list.sortCategory) !== sortGroupOf(note, list.sortCategory);
+  }
+
+  /**
+   * In a list drawn as a tree: where note `noteId`, dragged to `target` among `listed` (the notes as listed
+   * when the drag started, without the notes inside it), would land at the level nearest `wanted`.
+   */
+  function treeChoiceAt(noteId: number, listed: Note[], depths: ReadonlyMap<number, number> | undefined, target: number, wanted: number) {
+    const note = notes.find((n) => n.id === noteId);
+    if (!note) return undefined;
+    const moving = movingWith(notes, noteId);
+    const others = listed.filter((other) => !moving.has(other.id));
+    return { note, others, depths, target, choice: treeDropChoice(note, others, depths, target, wanted, notes) };
+  }
+
+  /** The one-tab list drawn as a tree: a note let go at `target`, moved `shift` levels sideways. */
+  async function dropInOneTabTree(noteId: number, target: number, shift: number) {
+    const found = treeChoiceAt(noteId, dragList.current ?? visibleNotes, visibleDepths, target, dragDepth.current + shift);
+    if (found) await saveTreeDrop(found);
+  }
+
+  /**
+   * Saves a note dropped in a list drawn as a tree: its new place in the shared order and, if it changes,
+   * its new parent, in one change. Shown at once; reverted if it fails. Nothing if neither changes.
+   */
+  async function saveTreeDrop({ note, others, depths, target, choice }: { note: Note; others: Note[]; depths: ReadonlyMap<number, number> | undefined; target: number; choice: TreeDropChoice }) {
+    if (!choice.chosen) {
+      setNotice({ text: choice.refused ?? "The note can't go there.", error: true });
+      return;
+    }
+    const next = treeDropOrder(note, others, depths, target, choice.chosen.depth, notes, noteOrder);
+    const parentChanged = choice.parentId !== note.parentId;
+    if (!parentChanged && next.join() === orderNotes(notes, noteOrder).map((n) => n.id).join()) return;
+    onNoteOrderChanged(next);
+    if (parentChanged) onNoteUpdated(withParent(note, choice.parentId));
+    try {
+      const saved = await api.setNoteOrder({
+        noteOrder: next,
+        ...(parentChanged && { parent: { noteId: note.id, parentId: choice.parentId ?? null } }),
+      });
+      if (saved.note) onNoteUpdated(saved.note);
+      offerUndo(saved);
+    } catch (error) {
+      if (error instanceof ApiError && error.isUnauthorized) {
+        onSessionExpired();
+        return;
+      }
+      setNotice({ text: `The note wasn't moved: ${error instanceof Error ? error.message : String(error)}`, error: true });
+      onNotesChanged();
+    }
   }
 
   /** Every note's id in the shared order (unordered notes after, oldest first), without `leaving`. */
@@ -692,6 +766,8 @@ export function NotesPage({
   });
   /** The tab in side-by-side column `index` (undefined for "All"). */
   const columnTab = (index: number) => sideBySide?.columns[index]?.tab;
+  /** The dragged note's level in its column when it was picked up (in a tree column, moving it sideways changes that). */
+  const columnDragDepth = useRef(0);
 
   /** A side-by-side note whose caret was just used: its column, and how far below the column's top it was then. */
   const columnCollapseAnchor = useRef<{ column: number; noteId: number; top: number }>(undefined);
@@ -733,31 +809,44 @@ export function NotesPage({
   /**
    * A note let go in column `to` at `target` (among its notes, the dragged one left out): within its own
    * column it's just a new place. Into another, it also gets the tags that put it in that column's tab
-   * (and take it out of the one it came from), with no dialog, in one save with its new place.
+   * (and take it out of the one it came from), with no dialog, in one save with its new place. In a column
+   * drawn as a tree, moved `shift` levels sideways, it can get a new parent too, in the same save.
    */
-  async function dropIntoColumn(noteId: number, from: number, to: number, target: number) {
+  async function dropIntoColumn(noteId: number, from: number, to: number, target: number, shift: number) {
     const listed = columnsAtDrag.current?.[to] ?? columnNotes?.[to] ?? [];
     columnsAtDrag.current = undefined;
     const note = notes.find((n) => n.id === noteId);
     const toTab = columnTab(to);
     const move = note && toTab && from !== to ? tagsForTabMove(note, categories, toTab, columnTab(from)) : undefined;
+    const tree = columnCollapse?.[to]?.on === true ? treeChoiceAt(noteId, listed, columnDepths?.[to], target, columnDragDepth.current + shift) : undefined;
+    // Not a note added: the notes inside it, left out while dragging, coming back don't jump the column to its bottom.
+    holdColumnScroll.current = true;
     if (!note || !toTab || !move?.ok || move.changes.length === 0) {
       dragList.current = undefined;
-      void dropNote(noteId, target, listed, sortCategoryOf(columnTab(to)));
+      if (tree) void saveTreeDrop(tree);
+      else void dropNote(noteId, target, listed, sortCategoryOf(columnTab(to)));
       return;
     }
-    const noteOrder = orderWith(noteId, target, listed, sortCategoryOf(columnTab(to)), move.tagIds);
+    if (tree && !tree.choice.chosen) {
+      setNotice({ text: tree.choice.refused ?? "The note can't go there.", error: true });
+      return;
+    }
+    const newOrder = tree?.choice.chosen
+      ? treeDropOrder(note, tree.others, tree.depths, target, tree.choice.chosen.depth, notes, noteOrder)
+      : orderWith(noteId, target, listed, sortCategoryOf(columnTab(to)), move.tagIds);
+    const parentChanged = tree !== undefined && tree.choice.parentId !== note.parentId;
     // Shown at once: the new place, and the new tags (it isn't a note added, so the column doesn't jump to its bottom).
     holdColumnScroll.current = true;
-    onNoteOrderChanged(noteOrder);
-    onNoteUpdated({ ...note, tagIds: move.tagIds });
+    onNoteOrderChanged(newOrder);
+    onNoteUpdated({ ...(parentChanged ? withParent(note, tree.choice.parentId) : note), tagIds: move.tagIds });
     setBusyNoteId(note.id);
     try {
       const moved = await api.moveNoteToTab(note.id, {
         toTabId: toTab.id,
         fromTabId: columnTab(from)?.id,
         baseModifiedDateTime: note.lastModifiedDateTime,
-        noteOrder,
+        noteOrder: newOrder,
+        ...(parentChanged && { parentId: tree.choice.parentId ?? null }),
       });
       offerUndo(moved);
       onNoteUpdated(moved);
@@ -779,13 +868,14 @@ export function NotesPage({
   const { drag: columnDrag, gripHandlers: columnGripHandlers } = useColumnDrag(
     columnLists,
     columnRefusal,
-    (noteId, from, to, target) => void dropIntoColumn(noteId, from, to, target),
+    (noteId, from, to, target, shift) => void dropIntoColumn(noteId, from, to, target, shift),
     (reason) => {
       columnsAtDrag.current = undefined;
       setNotice({ text: reason, error: true });
     },
-    // A sorted column takes the note only among its group (by the tags it would have there).
+    // A sorted column takes the note only among its group (by the tags it would have there); drawn as a tree, each parent's notes are anyway.
     (noteId, from, to, target) => {
+      if (columnCollapse?.[to]?.on) return target;
       const listed = columnsAtDrag.current?.[to] ?? columnNotes?.[to] ?? [];
       const category = sortCategoryOf(columnTab(to));
       const note = notes.find((n) => n.id === noteId);
@@ -793,7 +883,10 @@ export function NotesPage({
       const move = note && toTab && from !== to ? tagsForTabMove(note, categories, toTab, columnTab(from)) : undefined;
       return withinGroup(noteId, target, listed, category, move?.ok ? move.tagIds : undefined);
     },
+    (index) => columnCollapse?.[index]?.on === true,
   );
+  /** Drawn as a tree, the notes inside the dragged one go with it: they're left out of every tree column meanwhile. */
+  const columnMoving = useMemo(() => (columnDrag ? movingWith(notes, columnDrag.noteId) : undefined), [columnDrag?.noteId, notes]);
   // A drag that ends without a drop (Escape, let go outside the columns) leaves the columns showing what's current.
   useEffect(() => {
     if (!columnDrag) columnsAtDrag.current = undefined;
@@ -1643,7 +1736,12 @@ export function NotesPage({
         // Side by side: a column per tab, each with its tab dropdown, and no filter row (or left strip).
         <div className="side-columns" style={{ gridTemplateColumns: `repeat(${sideBySide.columns.length}, minmax(0, 1fr))` }}>
           {sideBySide.columns.map((column, index) => {
-            const listed = (columnDrag && columnsAtDrag.current?.[index]) || (columnNotes?.[index] ?? []);
+            const listedAtDrag = (columnDrag && columnsAtDrag.current?.[index]) || (columnNotes?.[index] ?? []);
+            const tree = columnCollapse?.[index]?.on === true;
+            const listed =
+              columnDrag && tree && columnMoving
+                ? listedAtDrag.filter((note) => note.id === columnDrag.noteId || !columnMoving.has(note.id))
+                : listedAtDrag;
             const filters = column.tab?.categories ?? [];
             const list: NoteListView = {
               listed,
@@ -1666,13 +1764,21 @@ export function NotesPage({
                 ...columnGripHandlers(noteId, index),
                 onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
                   // What's shown stays as it is until the drop, whatever live updates arrive.
-                  if (!columnDrag) columnsAtDrag.current = columnNotes;
+                  if (!columnDrag) {
+                    columnsAtDrag.current = columnNotes;
+                    columnDragDepth.current = columnDepths?.[index]?.get(noteId) ?? 0;
+                  }
                   columnGripHandlers(noteId, index).onPointerDown(event);
                 },
               }),
             };
             const dropHere = columnDrag !== undefined && columnDrag.over === index && columnDrag.from !== index;
             const rows = columnRows(listed, index, columnDrag);
+            /** Drawn as a tree: where the dragged note would land here (shown in the gap). */
+            const choice =
+              columnDrag && tree && columnDrag.over === index
+                ? treeChoiceAt(columnDrag.noteId, listed, columnDepths?.[index], columnDrag.target, columnDragDepth.current + columnDrag.shift)?.choice
+                : undefined;
             return (
               <SideColumn
                 // By place, so a column keeps its list when its tab changes.
@@ -1686,7 +1792,8 @@ export function NotesPage({
                 onChoose={(id) => sideBySide.onChoose(index, id)}
                 onExpand={() => void finishAllThen(() => sideBySide.onExpand(index))}
                 tabKey={String(column.entry.id ?? "all")}
-                length={listed.length}
+                // As listed without a drag (which leaves out the notes inside the dragged one): their coming back isn't notes added.
+                length={listedAtDrag.length}
                 scrollToTop={index === sideBySide.active ? scrollToTop : undefined}
                 holdScroll={holdColumnScroll}
                 empty={rows.length === 0}
@@ -1730,7 +1837,15 @@ export function NotesPage({
                 }
               >
                 {rows.map((row) =>
-                  "gap" in row ? <li key="drag-gap" className="drag-gap" style={{ height: row.gap }} aria-hidden /> : <NoteItem key={row.note.id} note={row.note} list={list} ctx={noteItemContext} />,
+                  "gap" in row ? (
+                    choice ? (
+                      <TreeGap key="drag-gap" height={row.gap} choice={choice} />
+                    ) : (
+                      <li key="drag-gap" className="drag-gap" style={{ height: row.gap }} aria-hidden />
+                    )
+                  ) : (
+                    <NoteItem key={row.note.id} note={row.note} list={list} ctx={noteItemContext} />
+                  ),
                 )}
               </SideColumn>
             );
@@ -1820,7 +1935,13 @@ export function NotesPage({
               // A handwritten note's picture loading can change how much fits, so the columns are worked out again.
               <ul ref={columnsRef} style={{ columnCount: columnTotal }} onLoadCapture={fitColumns}>
                 {rows.map((row) => {
-                  if ("gap" in row) return <li key="drag-gap" className="drag-gap" style={{ height: row.gap }} aria-hidden />;
+                  if ("gap" in row) {
+                    return oneTabChoice ? (
+                      <TreeGap key="drag-gap" height={row.gap} choice={oneTabChoice} />
+                    ) : (
+                      <li key="drag-gap" className="drag-gap" style={{ height: row.gap }} aria-hidden />
+                    );
+                  }
                   return <NoteItem key={row.note.id} note={row.note} list={oneTabList} ctx={noteItemContext} />;
                 })}
               </ul>

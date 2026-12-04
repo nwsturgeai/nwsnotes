@@ -34,6 +34,7 @@ import {
   type NotesData,
   type Tab,
   type NoteOrderRequest,
+  type NoteOrderResponse,
   type NoteStats,
   type GoogleStatus,
   type AlexaLinkCode,
@@ -218,7 +219,7 @@ export const api = {
   addTab: (body: TabRequest) => request<Tab>("POST", "/api/tabs", body, changeHeaders()),
   updateTab: (id: number, body: TabRequest) => request<Tab>("PUT", `/api/tabs/${id}`, body, changeHeaders()),
   setAllTab: (body: AllTabRequest) => request<AllTabRequest>("PUT", "/api/tabs/all", body, changeHeaders()),
-  setNoteOrder: (body: NoteOrderRequest) => request<NoteOrderRequest>("PUT", "/api/notes/order", body, changeHeaders()),
+  setNoteOrder: (body: NoteOrderRequest) => request<NoteOrderResponse>("PUT", "/api/notes/order", body, changeHeaders()),
   deleteTab: (id: number) => request<{ ok: true }>("DELETE", `/api/tabs/${id}`, undefined, changeHeaders()),
   /** Reminders: the server's public push key, and registering or forgetting this device. */
   history: (before?: number) => request<HistoryPage>("GET", `/api/history${before === undefined ? "" : `?before=${before}`}`),

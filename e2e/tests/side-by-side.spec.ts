@@ -1136,3 +1136,53 @@ test("with Show in hierarchy, a column's carets hide and show the notes inside a
   await expect(column(page, 1).getByRole("button", { name: "Hide the notes inside Holiday plans" })).toBeVisible();
   await expect(column(page, 1).locator('li[data-note-id="8"]')).toHaveCount(1);
 });
+
+test("in a column with Show in hierarchy, dragging sideways sets the note's parent, also into another column in the same save", async ({ page }) => {
+  const { tabs } = (await (await page.request.get("/api/notes")).json()) as { tabs: { id: number; name: string }[] };
+  const { id, ...home } = tabs.find((tab) => tab.name === "Home")!;
+  expect((await page.request.put(`/api/tabs/${id}`, { data: { ...home, hierarchy: true } })).ok()).toBe(true);
+  const parentOf = async (title: string) => {
+    const { notes } = (await (await page.request.get("/api/notes")).json()) as { notes: { titleText?: string; parentId?: number }[] };
+    return notes.find((note) => note.titleText === title)?.parentId;
+  };
+  await page.reload();
+  await turnOnOrdering(page);
+  await expectColumn(page, 2, "Home", ["Buy milk", "", "Holiday plans", "Book flights", "Garden ideas"]);
+  const label = column(page, 2).locator(".tree-gap-label");
+
+  // From Work (flat) into Home, below Book flights, one level in: inside Holiday plans, with Home's tags, in one save.
+  const invoice = columnNote(page, 1, "Old invoice");
+  const grip = (await invoice.getByTitle("Drag to reorder").boundingBox())!;
+  const grabX = grip.x + grip.width / 2 - (await invoice.boundingBox())!.x;
+  const flights = (await columnNote(page, 2, "Book flights").boundingBox())!;
+  await pickUpAndMove(page, invoice, flights.x + grabX, flights.y + flights.height - 4);
+  await expect(label).toHaveText("Top level");
+  await page.mouse.move(flights.x + grabX + 45, flights.y + flights.height - 4, { steps: 3 });
+  await expect(label).toHaveText('Inside "Holiday plans"');
+  const saved = page.waitForResponse((response) => /\/api\/notes\/\d+\/tab-move$/.test(response.url()));
+  await page.mouse.up();
+  expect((await saved).ok()).toBe(true);
+  await expectColumn(page, 2, "Home", ["Buy milk", "", "Holiday plans", "Book flights", "Old invoice", "Garden ideas"]);
+  await expect.poll(() => parentOf("Old invoice")).toBe(7);
+  // One Undo takes back the tags, the place and the parent.
+  await undoButton(page).click();
+  await expectColumn(page, 1, "Work", WORK);
+  await expect.poll(() => parentOf("Old invoice")).toBeUndefined();
+
+  // Within Home: Garden ideas, held where it is and moved one level in, goes inside Holiday plans.
+  const garden = columnNote(page, 2, "Garden ideas");
+  const box = (await garden.getByTitle("Drag to reorder").boundingBox())!;
+  await pickUpAndMove(page, garden, box.x + box.width / 2 + 45, box.y + box.height / 2);
+  await expect(label).toHaveText('Inside "Holiday plans"');
+  const order = page.waitForResponse((response) => /\/api\/notes\/order$/.test(response.url()) && response.ok());
+  await page.mouse.up();
+  await order;
+  await expect.poll(() => parentOf("Garden ideas")).toBe(7);
+  await expectColumn(page, 2, "Home", ["Buy milk", "", "Holiday plans", "Book flights", "Garden ideas"]);
+  // A flat column draws no levels.
+  await pickUpAndMove(page, columnNote(page, 1, "Old invoice"), grip.x + 60, grip.y);
+  await expect(column(page, 1).locator(".drag-gap")).toHaveCount(1);
+  await expect(column(page, 1).locator(".tree-gap")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+});

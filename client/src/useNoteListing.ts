@@ -36,8 +36,6 @@ export interface NoteListingInput {
   extraSelection: TagSelection;
   /** The shared order of the notes. */
   noteOrder: number[];
-  /** Edit-order mode: the list is flat (no hierarchy), so any note can be dragged anywhere. */
-  ordering: boolean;
   /** Whether the built-in "All" tab has Show in hierarchy on. */
   allTabHierarchy: boolean;
   /** Side-by-side tabs, when they're showing. */
@@ -56,7 +54,6 @@ export function useNoteListing({
   selectedTab,
   extraSelection,
   noteOrder,
-  ordering,
   allTabHierarchy,
   sideBySide,
   sideCollapsed,
@@ -114,10 +111,10 @@ export function useNoteListing({
 
   /**
    * Show in hierarchy, each tab's own setting ("All" too, set on its settings page): child notes are listed
-   * under their parents, indented. Not in edit-order mode, where the list is flat so any note can be dragged anywhere.
+   * under their parents, indented. In edit-order mode too, where dragging a note sideways changes its parent.
    */
   const showHierarchy = useCallback((tab: Tab | undefined) => (tab ? tab.hierarchy === true : allTabHierarchy), [allTabHierarchy]);
-  const hierarchyOn = showHierarchy(selectedTab) && !ordering;
+  const hierarchyOn = showHierarchy(selectedTab);
   /**
    * With Show in hierarchy (and the filter row, so not side by side): the notes whose caret hides the notes
    * under them (kept with the row's choices, under a made-up id), if they're still Long-form options.
@@ -188,11 +185,11 @@ export function useNoteListing({
                 sortCategoryOf(column.tab),
               ),
               notes,
-              showHierarchy(column.tab) && !ordering,
+              showHierarchy(column.tab),
             ),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [columnFiltersKey, sideBySide?.active, visibleTree, notes, noteOrder, showHierarchy, ordering, sortCategoryOf, propertyContext],
+    [columnFiltersKey, sideBySide?.active, visibleTree, notes, noteOrder, showHierarchy, sortCategoryOf, propertyContext],
   );
   /**
    * Side by side, with Show in hierarchy: each column's notes with notes under them (`parents`, which have a
@@ -202,13 +199,13 @@ export function useNoteListing({
     () =>
       fullColumnTrees?.map((tree, index) => {
         const column = sideBySide?.columns[index];
-        const on = showHierarchy(column?.tab) && !ordering;
+        const on = showHierarchy(column?.tab);
         const collapsed = new Set(on ? (sideCollapsed[sideCollapsedKey(column?.tab?.id)] ?? []) : []);
         const { tree: shown, parents } = collapseTree(tree, collapsed);
-        return { tree: shown, parents, collapsed: new Set([...collapsed].filter((id) => parents.has(id))) };
+        return { on, tree: shown, parents, collapsed: new Set([...collapsed].filter((id) => parents.has(id))) };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [fullColumnTrees, sideCollapsed, showHierarchy, ordering],
+    [fullColumnTrees, sideCollapsed, showHierarchy],
   );
   const columnTrees = useMemo(() => columnCollapse?.map(({ tree }) => tree), [columnCollapse]);
   const columnNotes = useMemo(() => columnTrees?.map((tree) => tree.map(({ note }) => note)), [columnTrees]);

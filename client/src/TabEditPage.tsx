@@ -468,7 +468,7 @@ function HierarchySwitch({ on, onChange, disabled }: { on: boolean; onChange: (o
         <span className="switch-label">Show in hierarchy</span>
       </label>
       <p className="hint" id="tab-hierarchy-hint">
-        Lists each child note under its parent, indented. While you're editing the order the list is flat.
+        Lists each child note under its parent, indented. While you're editing the order, drag a note sideways to put it inside another note or take it out.
       </p>
     </div>
   );

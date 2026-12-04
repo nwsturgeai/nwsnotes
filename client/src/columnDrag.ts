@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { LEVEL_STEP } from "./listDrag";
 
 /*
  * Side by side, in edit-order mode: dragging a note by its grip within its column, or into another
@@ -22,6 +23,8 @@ export interface ColumnDrag {
   refused: string | undefined;
   /** Where the gap is in `over`: the index among its notes (the dragged one left out) that the note would take. */
   target: number;
+  /** In a column drawn as a tree (`levelsIn`): how many levels deeper (or, negative, shallower) the note has been moved sideways. */
+  shift: number;
   /** The dragged note follows the pointer at a fixed position (viewport coordinates). */
   top: number;
   left: number;
@@ -34,8 +37,13 @@ interface Active {
   from: number;
   pointerId: number;
   grip: HTMLElement;
-  /** Each column's notes' middles when the drag started (the dragged note left out), in its content coordinates. */
-  mids: number[][];
+  /**
+   * Each column's notes' middles (the dragged note left out), in its content coordinates, and the left edge
+   * of its rows (on the window). Measured once the columns have drawn the drag's start: they leave out the
+   * notes inside the dragged one, which go with it (and the dragged note's copies in other columns).
+   */
+  mids: number[][] | undefined;
+  lefts: (number | undefined)[];
   /** Where the note started in its own column: its target if it isn't moved. */
   start: number;
   /** Pointer position within the dragged note, so it doesn't jump when picked up (it follows the pointer across columns too). */
@@ -47,6 +55,7 @@ interface Active {
   clientY: number;
   over: number | undefined;
   target: number;
+  shift: number;
   frame: number;
 }
 
@@ -61,14 +70,16 @@ interface Active {
 export function useColumnDrag(
   lists: RefObject<(HTMLElement | null)[]>,
   refusal: (noteId: number, from: number, to: number) => string | undefined,
-  onDrop: (noteId: number, from: number, to: number, target: number) => void,
+  onDrop: (noteId: number, from: number, to: number, target: number, shift: number) => void,
   onRefused: (reason: string) => void,
   clamp?: (noteId: number, from: number, to: number, target: number) => number,
+  /** Whether column `index` is drawn as a tree (Show in hierarchy), where moving the note sideways changes its level. */
+  levelsIn?: (index: number) => boolean,
 ) {
   const [drag, setDrag] = useState<ColumnDrag>();
   const active = useRef<Active>(undefined);
-  const callbacks = useRef({ refusal, onDrop, onRefused, clamp });
-  callbacks.current = { refusal, onDrop, onRefused, clamp };
+  const callbacks = useRef({ refusal, onDrop, onRefused, clamp, levelsIn });
+  callbacks.current = { refusal, onDrop, onRefused, clamp, levelsIn };
 
   function refusedFor(a: Active): string | undefined {
     return a.over === undefined || a.over === a.from ? undefined : callbacks.current.refusal(a.noteId, a.from, a.over);
@@ -81,6 +92,7 @@ export function useColumnDrag(
       over: a.over,
       refused: refusedFor(a),
       target: a.target,
+      shift: a.shift,
       top: a.clientY - a.grabY,
       left: a.clientX - a.grabX,
       width: a.width,
@@ -102,8 +114,8 @@ export function useColumnDrag(
   function targetAt(a: Active): number {
     if (a.over === undefined) return a.start;
     const list = lists.current?.[a.over];
-    const mids = a.mids[a.over] ?? [];
-    if (!list) return a.start;
+    const mids = a.mids?.[a.over];
+    if (!list || !mids) return a.start;
     const y = a.clientY + list.scrollTop;
     const index = mids.findIndex((mid) => mid > y);
     const target = index < 0 ? mids.length : index;
@@ -113,7 +125,26 @@ export function useColumnDrag(
   function update(a: Active) {
     a.over = columnAt(a.clientX, a.clientY);
     a.target = targetAt(a);
+    const left = a.over === undefined ? undefined : a.lefts[a.over];
+    a.shift = left !== undefined && callbacks.current.levelsIn?.(a.over!) ? Math.round((a.clientX - a.grabX - left) / LEVEL_STEP) : 0;
   }
+
+  /** Measures where each column's notes are (see `Active.mids`). */
+  function measure(a: Active) {
+    const columns = (lists.current ?? []).map((list) =>
+      list
+        ? [...list.querySelectorAll<HTMLElement>("li[data-note-id]")]
+            .filter((item) => Number(item.dataset.noteId) !== a.noteId)
+            .map((item) => item.getBoundingClientRect())
+        : [],
+    );
+    a.mids = columns.map((rects, index) => rects.map((rect) => (rect.top + rect.bottom) / 2 + (lists.current?.[index]?.scrollTop ?? 0)));
+    a.lefts = (lists.current ?? []).map((list, index) => columns[index]?.[0]?.left ?? list?.getBoundingClientRect().left);
+  }
+  useLayoutEffect(() => {
+    const a = active.current;
+    if (a && !a.mids) measure(a);
+  });
 
   function end(drop: boolean) {
     const a = active.current;
@@ -125,7 +156,7 @@ export function useColumnDrag(
     if (!drop || a.over === undefined) return;
     const refused = refusedFor(a);
     if (refused) callbacks.current.onRefused(refused);
-    else if (a.over !== a.from || a.target !== a.start) callbacks.current.onDrop(a.noteId, a.from, a.over, a.target);
+    else if (a.over !== a.from || a.target !== a.start || a.shift !== 0) callbacks.current.onDrop(a.noteId, a.from, a.over, a.target, a.shift);
   }
 
   function startDrag(event: ReactPointerEvent<HTMLElement>, noteId: number, from: number) {
@@ -140,24 +171,14 @@ export function useColumnDrag(
     const grip = event.currentTarget;
     grip.setPointerCapture(event.pointerId);
 
-    // Each column's notes, without the dragged one (nor its copy in another column, which is hidden meanwhile).
-    const mids = (lists.current ?? []).map((list) =>
-      list
-        ? items(list)
-            .filter((item) => Number(item.dataset.noteId) !== noteId)
-            .map((item) => {
-              const rect = item.getBoundingClientRect();
-              return (rect.top + rect.bottom) / 2 + list.scrollTop;
-            })
-        : [],
-    );
     const rect = dragged.getBoundingClientRect();
     const a: Active = {
       noteId,
       from,
       pointerId: event.pointerId,
       grip,
-      mids,
+      mids: undefined,
+      lefts: [],
       start,
       grabX: event.clientX - rect.left,
       grabY: event.clientY - rect.top,
@@ -167,6 +188,7 @@ export function useColumnDrag(
       clientY: event.clientY,
       over: from,
       target: start,
+      shift: 0,
       frame: 0,
     };
     active.current = a;
@@ -182,7 +204,7 @@ export function useColumnDrag(
         if (a.clientY < bounds.top + EDGE) list.scrollTop -= SCROLL_SPEED;
         else if (a.clientY > bounds.bottom - EDGE) list.scrollTop += SCROLL_SPEED;
         if (list.scrollTop !== before) {
-          a.target = targetAt(a);
+          update(a);
           show(a);
         }
       }

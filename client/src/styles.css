@@ -809,6 +809,79 @@ a:focus-visible {
   background: var(--editing-bg);
 }
 
+/*
+ * The gap in a list drawn as a tree (edit-order mode with Show in hierarchy): a dashed line at each level it
+ * offers, and the chosen one a solid box from that level's indent (where a note's caret or title starts),
+ * joined by an elbow to the note it will be inside, saying where it goes.
+ */
+.note-list > ul > li.drag-gap.tree-gap {
+  --tree-base: calc(0.7rem + 24px);
+  position: relative;
+  border: none;
+  background: none;
+}
+
+.tree-gap-level {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: calc(var(--tree-base) + var(--depth) * 1.5rem);
+  border-left: 2px dashed var(--muted);
+}
+
+.tree-gap-elbow {
+  position: absolute;
+  top: 0;
+  height: 50%;
+  left: calc(var(--tree-base) + (var(--depth) - 1) * 1.5rem + 0.55rem);
+  width: 0.95rem;
+  border-left: 2px solid var(--accent);
+  border-bottom: 2px solid var(--accent);
+  border-bottom-left-radius: 4px;
+}
+
+.tree-gap-box {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: calc(var(--tree-base) + var(--depth) * 1.5rem);
+  right: 4px;
+  box-sizing: border-box;
+  border: 2px solid var(--accent);
+  border-radius: 4px;
+  background: var(--editing-bg);
+}
+
+/* Above the dragged note (z-index 30), which floats over the gap. */
+.tree-gap-label {
+  position: absolute;
+  z-index: 31;
+  top: -0.7rem;
+  left: calc(var(--tree-base) + var(--depth) * 1.5rem + 0.4rem);
+  max-width: calc(100% - var(--tree-base) - var(--depth) * 1.5rem - 1rem);
+  padding: 0.1rem 0.5rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.3);
+  pointer-events: none;
+}
+
+.tree-gap.refused .tree-gap-box {
+  border-color: var(--error);
+  background: var(--error-bg);
+}
+
+.tree-gap.refused .tree-gap-label {
+  background: var(--error);
+}
+
 /* The page shows the grabbing cursor wherever the pointer goes mid-drag. */
 body:has(.note-list li.dragging) {
   cursor: grabbing;

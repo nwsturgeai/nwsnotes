@@ -145,6 +145,7 @@ In side-by-side mode (see [tabs.md](tabs.md)), notes can be dragged from one col
   - It's shown at once. It then leaves the column it came from if that tab no longer shows it; if that tab still does (e.g. "All"), it moves there to its new place in the shared order. It always shows in the column it was dropped in (with no filter row, nothing can hide it).
 - **Saving:** one request, one History entry and one undo step. `PUT /api/notes/:id/tab-move` takes an optional `noteOrder` (the whole new order, as `PUT /api/notes/order` takes it), saved in the same change as the tags; the History entry is as before ('Moved "Old invoice" to tab "Home"'). When only the order changes, it's saved as for a drop within a tab. If the save fails, the tags and the order go back as they were, and the error shows as a notice.
 - **Long-form notes:** only the dragged note moves; its children keep their tags, as for a drop onto a tab.
+- **Columns with Show in hierarchy:** dragging sideways sets the note's parent as well (see [tabs.md](tabs.md), Show in hierarchy, "Edit-order mode"), saved in the same change as the tags and the order.
 - **Live updates** from another device mid-drag wait until the drop, as now.
 - **Tests:** `side-by-side.spec.ts`.
 

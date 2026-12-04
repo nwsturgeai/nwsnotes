@@ -96,11 +96,10 @@ test("show in hierarchy lists child notes under their parents, indented one leve
   await selectTab(page, "Home");
   expect(await titleLeft(page, "Pick a hotel")).toBe(left + 2 * step);
 
-  // Edit-order mode lists them flat, so any note can be dragged anywhere; finishing puts the hierarchy back.
+  // Edit-order mode keeps the hierarchy (dragging sideways changes a note's parent).
   await filterRow(page).getByRole("button", { name: "Edit order" }).click();
-  const ordering = await noteTitles(page);
-  expect(ordering.slice(ordering.indexOf("Holiday plans"))).toEqual(flat.slice(flat.indexOf("Holiday plans")));
-  expect(await titleLeft(page, "Book flights")).toBe(await titleLeft(page, "Holiday plans"));
+  expect(await noteTitles(page)).toEqual(tree);
+  expect(await titleLeft(page, "Book flights")).toBeGreaterThan(await titleLeft(page, "Holiday plans"));
   await filterRow(page).getByRole("button", { name: "Finish ordering" }).click();
   expect(await titleLeft(page, "Pick a hotel")).toBe(left + 2 * step);
 });
@@ -272,3 +271,121 @@ test("show in hierarchy: expanding or collapsing a note keeps it where it was in
   await expect(noteRow(page, "Step 8")).toBeAttached();
   expect(Math.abs((await rowTop()) - before)).toBeLessThan(3);
 });
+
+// ---- Reordering a tree: dragging sets the parent as well as the place ----
+
+/** A note's parent, as saved. */
+async function parentOf(request: APIRequestContext, title: string): Promise<number | undefined> {
+  const { notes } = (await (await request.get("/api/notes")).json()) as { notes: { titleText?: string; parentId?: number }[] };
+  return notes.find((note) => note.titleText === title)?.parentId;
+}
+
+/** Picks a note up by its grip and moves the pointer by (dx, dy), still held. Returns where it was pressed. */
+async function pickUp(page: Page, title: string, dx: number, dy: number): Promise<{ x: number; y: number }> {
+  const grip = noteRow(page, title).first().getByTitle("Drag to reorder");
+  const box = (await grip.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 5 });
+  await page.mouse.move(x + dx, y + dy, { steps: 5 });
+  return { x, y };
+}
+
+const gapBox = (page: Page) => page.locator(".tree-gap .tree-gap-label");
+const gapLevels = (page: Page) => page.locator(".tree-gap .tree-gap-level");
+const savedOrder = (page: Page) => page.waitForResponse((response) => /\/api\/notes\/order$/.test(response.url()) && response.ok());
+
+test.describe("edit-order mode with show in hierarchy", () => {
+  test.beforeEach(async ({ page }) => {
+    // One column, so the notes are one above another.
+    await page.addInitScript(() => localStorage.setItem("nwsnotes.columns", "single"));
+  });
+
+  test("moving a note sideways chooses its level, which the gap shows; letting go sets its parent", async ({ page }) => {
+    const hotels = await addNote(page.request, "Hotels", { long: true, parentId: HOLIDAY_PLANS });
+    await addNote(page.request, "Pick a hotel", { parentId: hotels.id });
+    await addNote(page.request, "Tidy the shed");
+    await openNotes(page);
+    await turnOnHierarchy(page, "Home");
+    const tree = await noteTitles(page);
+    expect(tree.slice(tree.indexOf("Holiday plans"))).toEqual(["Holiday plans", "Book flights", "Hotels", "Pick a hotel", "Garden ideas", "Tidy the shed"]);
+    await filterRow(page).getByRole("button", { name: "Edit order" }).click();
+
+    // Garden ideas, held where it is (below Pick a hotel, inside Hotels inside Holiday plans): three levels.
+    const at = await pickUp(page, "Garden ideas", 0, 0);
+    const sideways = (dx: number) => page.mouse.move(at.x + dx, at.y, { steps: 3 });
+    await expect(gapBox(page)).toHaveText("Top level");
+    await expect(gapLevels(page)).toHaveCount(2);
+    await sideways(45);
+    await expect(gapBox(page)).toHaveText('Inside "Holiday plans"');
+    await sideways(85);
+    await expect(gapBox(page)).toHaveText('Inside "Hotels"');
+    // No deeper: Pick a hotel isn't a long-form note.
+    await sideways(200);
+    await expect(gapBox(page)).toHaveText('Inside "Hotels"');
+    await expect(page.locator(".tree-gap")).toHaveAttribute("data-level", "2");
+    await sideways(85);
+    const saved = savedOrder(page);
+    await page.mouse.up();
+    await saved;
+    expect(await parentOf(page.request, "Garden ideas")).toBe(hotels.id);
+    const left = await titleLeft(page, "Holiday plans");
+    expect(await titleLeft(page, "Garden ideas")).toBe(await titleLeft(page, "Pick a hotel"));
+
+    // Back out to the top level, at the bottom of the list (below Tidy the shed).
+    await pickUp(page, "Garden ideas", -85, (await rowCentre(page, "Tidy the shed")) - (await rowCentre(page, "Garden ideas")) + 12);
+    await expect(gapBox(page)).toHaveText("Top level");
+    const back = savedOrder(page);
+    await page.mouse.up();
+    await back;
+    expect(await parentOf(page.request, "Garden ideas")).toBeUndefined();
+    expect(await titleLeft(page, "Garden ideas")).toBe(left);
+    const after = await noteTitles(page);
+    expect(after.slice(after.indexOf("Holiday plans"))).toEqual(["Holiday plans", "Book flights", "Hotels", "Pick a hotel", "Tidy the shed", "Garden ideas"]);
+
+    // One Undo takes back both the place and the parent.
+    await page.getByRole("button", { name: /^Undo/ }).click();
+    await expect.poll(() => parentOf(page.request, "Garden ideas")).toBe(hotels.id);
+  });
+
+  test("a note's notes go with it, and a note dropped inside a collapsed note goes after the notes inside it", async ({ page }) => {
+    const hotels = await addNote(page.request, "Hotels", { long: true, parentId: HOLIDAY_PLANS });
+    await addNote(page.request, "Pick a hotel", { parentId: hotels.id });
+    await openNotes(page);
+    await turnOnHierarchy(page, "Home");
+    await filterRow(page).getByRole("button", { name: "Edit order" }).click();
+
+    // Hotels (with Pick a hotel) to the top level, below Garden ideas: Pick a hotel isn't listed while it's held.
+    await pickUp(page, "Hotels", -45, (await rowCentre(page, "Garden ideas")) - (await rowCentre(page, "Hotels")) + 12);
+    await expect(noteRow(page, "Pick a hotel")).toHaveCount(0);
+    await expect(gapBox(page)).toHaveText("Top level");
+    const saved = savedOrder(page);
+    await page.mouse.up();
+    await saved;
+    expect(await parentOf(page.request, "Hotels")).toBeUndefined();
+    expect(await parentOf(page.request, "Pick a hotel")).toBe(hotels.id);
+    let titles = await noteTitles(page);
+    expect(titles.slice(titles.indexOf("Holiday plans"))).toEqual(["Holiday plans", "Book flights", "Garden ideas", "Hotels", "Pick a hotel"]);
+
+    // Holiday plans collapsed (still shown collapsed while ordering): Garden ideas dropped one level inside it goes after Book flights.
+    await page.locator(".note-list").getByRole("button", { name: "Hide the notes inside Holiday plans" }).click();
+    await expect(noteRow(page, "Book flights")).toHaveCount(0);
+    await pickUp(page, "Garden ideas", 45, 0);
+    await expect(gapBox(page)).toHaveText('Inside "Holiday plans"');
+    const inside = savedOrder(page);
+    await page.mouse.up();
+    await inside;
+    expect(await parentOf(page.request, "Garden ideas")).toBe(HOLIDAY_PLANS);
+    await page.locator(".note-list").getByRole("button", { name: "Show the notes inside Holiday plans" }).click();
+    titles = await noteTitles(page);
+    expect(titles.slice(titles.indexOf("Holiday plans"))).toEqual(["Holiday plans", "Book flights", "Garden ideas", "Hotels", "Pick a hotel"]);
+  });
+});
+
+/** The middle of a note's row, top to bottom. */
+async function rowCentre(page: Page, title: string): Promise<number> {
+  const box = (await noteRow(page, title).first().boundingBox())!;
+  return box.y + box.height / 2;
+}

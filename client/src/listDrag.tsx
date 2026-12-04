@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faGripVertical } from "@fortawesome/free-solid-svg-icons";
 
@@ -10,12 +10,16 @@ import { faGripVertical } from "@fortawesome/free-solid-svg-icons";
 /** How close (px) to the scrolling area's top or bottom edge the pointer must be to scroll it, and how fast (px per frame). */
 const EDGE = 40;
 const SCROLL_SPEED = 10;
+/** With levels (a list drawn as a tree): how far (px) the dragged row must move sideways to go one level deeper or shallower. */
+export const LEVEL_STEP = 40;
 
 /** A row being dragged, as the list draws it. */
 export interface ListDrag {
   id: number;
   /** Where the gap is: the index among the other draggable rows that the dragged row would take. */
   target: number;
+  /** With levels: how many levels deeper (or, negative, shallower) the row has been moved sideways. */
+  shift: number;
   /** The dragged row follows the pointer at a fixed position (viewport coordinates). */
   top: number;
   left: number;
@@ -37,8 +41,10 @@ interface Active {
   scroller: HTMLElement;
   /** The dragged row's index among all draggable rows, i.e. its target if it isn't moved. */
   start: number;
-  others: Slot[];
+  /** Undefined until measured (with levels, once the list has drawn the drag: see `measure`). */
+  others: Slot[] | undefined;
   /** Pointer position within the dragged row, so it doesn't jump when picked up. */
+  grabX: number;
   grabY: number;
   left: number;
   width: number;
@@ -46,6 +52,7 @@ interface Active {
   clientX: number;
   clientY: number;
   target: number;
+  shift: number;
   frame: number;
   /** The drop zone outside the list the pointer is over (see `DropZones`), if any. */
   zone: HTMLElement | undefined;
@@ -98,11 +105,17 @@ function visibleBounds(scroller: HTMLElement): { top: number; bottom: number } {
  */
 export function useListDrag(
   listRef: RefObject<HTMLElement | null>,
-  onDrop: (id: number, target: number) => void,
+  onDrop: (id: number, target: number, shift: number) => void,
   itemSelector = "[data-drag-id]",
   idOf: (item: HTMLElement) => number = (item) => Number(item.dataset.dragId),
   zones?: DropZones,
   clamp?: (id: number, target: number) => number,
+  /**
+   * A list drawn as a tree (notes with Show in hierarchy): the dragged row follows the pointer sideways
+   * too, and `shift` says how far, in levels. The list may leave rows out while dragging (the notes inside
+   * the dragged one, which go with it), so drop points are measured once it has drawn the drag.
+   */
+  levels = false,
 ) {
   const [drag, setDrag] = useState<ListDrag>();
   const clampRef = useRef(clamp);
@@ -124,7 +137,35 @@ export function useListDrag(
   }
 
   function show(a: Active) {
-    setDrag({ id: a.id, target: a.target, top: a.clientY - a.grabY, left: a.left, width: a.width, height: a.height });
+    const left = levels ? a.clientX - a.grabX : a.left;
+    setDrag({ id: a.id, target: a.target, shift: a.shift, top: a.clientY - a.grabY, left, width: a.width, height: a.height });
+  }
+
+  /** Where the other rows are, in the scrolling area's content coordinates (the dragged one left out). */
+  function measure(a: Active) {
+    const list = listRef.current;
+    if (!list) return;
+    const scroll = a.scroller.scrollTop;
+    a.others = [...list.querySelectorAll<HTMLElement>(itemSelector)]
+      .filter((item) => idOf(item) !== a.id)
+      .map((item) => {
+        const r = item.getBoundingClientRect();
+        return { left: Math.round(r.left), mid: (r.top + r.bottom) / 2 + scroll };
+      });
+  }
+  // With levels, measured once the list has drawn the drag's start (rows it leaves out meanwhile gone).
+  useLayoutEffect(() => {
+    const a = active.current;
+    if (a && !a.others) measure(a);
+  });
+
+  /** Where the pointer is: the target, and with levels the sideways shift. */
+  function place(a: Active) {
+    a.target = targetAt(a);
+    if (!levels || !a.others) return;
+    const columns = [...new Set(a.others.map((slot) => slot.left))].sort((p, q) => p - q);
+    const column = columns.filter((left) => left <= a.clientX).pop() ?? columns[0] ?? a.left;
+    a.shift = Math.round((a.clientX - a.grabX - column) / LEVEL_STEP);
   }
 
   /** The index among the other rows where the pointer would drop the dragged one. */
@@ -135,6 +176,7 @@ export function useListDrag(
 
   /** The index among the other rows the pointer is at. */
   function pointerTarget(a: Active): number {
+    if (!a.others) return a.start;
     const x = a.clientX;
     const y = a.clientY + a.scroller.scrollTop;
     // Rows in the same column share a left edge; pick the column the pointer is over.
@@ -160,7 +202,7 @@ export function useListDrag(
     updateZone(a, true);
     setDrag(undefined);
     if (drop && zone) zonesRef.current?.onDrop(a.id, zone);
-    else if (drop && a.target !== a.start) onDropRef.current(a.id, a.target);
+    else if (drop && (a.target !== a.start || a.shift !== 0)) onDropRef.current(a.id, a.target, a.shift);
   }
 
   function startDrag(event: ReactPointerEvent<HTMLElement>, id: number) {
@@ -175,21 +217,15 @@ export function useListDrag(
     grip.setPointerCapture(event.pointerId);
 
     const scroller = scrollerOf(list);
-    const scroll = scroller.scrollTop;
     const rect = dragged.getBoundingClientRect();
-    const others = items
-      .filter((_, index) => index !== start)
-      .map((item) => {
-        const r = item.getBoundingClientRect();
-        return { left: Math.round(r.left), mid: (r.top + r.bottom) / 2 + scroll };
-      });
     const a: Active = {
       id,
       pointerId: event.pointerId,
       grip,
       scroller,
       start,
-      others,
+      others: undefined,
+      grabX: event.clientX - rect.left,
       grabY: event.clientY - rect.top,
       left: rect.left,
       width: rect.width,
@@ -197,9 +233,12 @@ export function useListDrag(
       clientX: event.clientX,
       clientY: event.clientY,
       target: start,
+      shift: 0,
       frame: 0,
       zone: undefined,
     };
+    // Without levels the list draws the same rows, so they're measured now (with the dragged one where it is).
+    if (!levels) measure(a);
     active.current = a;
     show(a);
 
@@ -216,7 +255,7 @@ export function useListDrag(
       if (a.clientY < bounds.top + EDGE) scroller.scrollTop -= SCROLL_SPEED;
       else if (a.clientY > bounds.bottom - EDGE) scroller.scrollTop += SCROLL_SPEED;
       if (scroller.scrollTop !== before) {
-        a.target = targetAt(a);
+        place(a);
         show(a);
       }
       a.frame = requestAnimationFrame(tick);
@@ -230,7 +269,10 @@ export function useListDrag(
     a.clientX = event.clientX;
     a.clientY = event.clientY;
     updateZone(a);
-    a.target = a.zone ? a.start : targetAt(a);
+    if (a.zone) {
+      a.target = a.start;
+      a.shift = 0;
+    } else place(a);
     show(a);
   }
 
