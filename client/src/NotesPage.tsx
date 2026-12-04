@@ -329,8 +329,8 @@ export function NotesPage({
   const [savedExtraSelection, setExtraSelection] = useExtraFilters(selectedTab?.id);
   /** Side by side there's no filter row: its choices are kept for one-tab mode, but don't apply. */
   const extraSelection = sideBySide ? NO_EXTRA_SELECTION : savedExtraSelection;
-  /** Side by side: each tab's collapsed notes, apart from the one-tab list's (which side by side has no filter row for). */
-  const [sideCollapsed, toggleSideCollapsed] = useSideCollapsed();
+  /** Side by side: each column's tab's collapsed notes (the same as its one-tab list's). */
+  const [sideCollapsed, toggleSideCollapsed] = useSideCollapsed(sideBySide?.columns.map((column) => column.tab?.id) ?? []);
   /** The left strip is hidden by the eye button above it (in the header). */
   const [leftTabsHidden] = useLeftTabsHidden();
   /**

@@ -1069,7 +1069,7 @@ test("the tags band starts shown only in a column at least 500px wide, in a wind
   await expect(columnEditor(page, 1).getByRole("button", { name: "Show tags" })).toHaveAttribute("aria-pressed", "true");
 });
 
-test("with Show in hierarchy, a column's carets hide and show the notes inside a note, remembered for its tab", async ({ page }) => {
+test("with Show in hierarchy, a column's carets hide and show the notes inside a note, shared with the one-tab list", async ({ page }) => {
   // Home shows in hierarchy ("Book flights", 8, is inside "Holiday plans", 7); All doesn't.
   const { tabs } = (await (await page.request.get("/api/notes")).json()) as { tabs: { id: number; name: string }[] };
   const { id, ...home } = tabs.find((tab) => tab.name === "Home")!;
@@ -1113,7 +1113,7 @@ test("with Show in hierarchy, a column's carets hide and show the notes inside a
   await expect(column(page, 2).locator('li[data-note-id="8"]')).toHaveCount(1);
   expect(Math.abs((await rowTop()) - before)).toBeLessThan(3);
 
-  // Remembered for the tab on this device, apart from the one-tab list's.
+  // Remembered for the tab on this device.
   await hide.click();
   await page.reload();
   // It starts with two columns again.
@@ -1121,9 +1121,18 @@ test("with Show in hierarchy, a column's carets hide and show the notes inside a
   await expect(columnTab(page, 2)).toHaveAccessibleName("Tab: Home");
   await expect(column(page, 2).getByRole("button", { name: "Show the notes inside Holiday plans" })).toBeVisible();
   await expect(column(page, 2).locator('li[data-note-id="8"]')).toHaveCount(0);
-  // The last column expands from its "…" menu.
+
+  // The one-tab list shares it: collapsed there too (the filter row filtering), and showing them there shows them side by side.
   await moreButton(page).click();
   await moreMenu(page).getByRole("menuitem", { name: "Expand this tab" }).click();
   await expect(page.locator(".side-column")).toHaveCount(0);
-  await expect(page.locator(".note-list li[data-note-id]").filter({ hasText: "Book flights" })).toHaveCount(1);
+  const list = page.locator(".note-list");
+  await expect(list.locator('li[data-note-id="8"]')).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Reset filters" })).toBeVisible();
+  await list.getByRole("button", { name: "Show the notes inside Holiday plans" }).click();
+  await expect(list.locator('li[data-note-id="8"]')).toHaveCount(1);
+  await turnOn(page);
+  await chooseColumnTab(page, 1, "Home");
+  await expect(column(page, 1).getByRole("button", { name: "Hide the notes inside Holiday plans" })).toBeVisible();
+  await expect(column(page, 1).locator('li[data-note-id="8"]')).toHaveCount(1);
 });
