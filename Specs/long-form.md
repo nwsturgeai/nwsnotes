@@ -84,7 +84,8 @@ This stops two windows (browser tabs, browser windows, or the app on two devices
   - **Open padlock:** this window is the one editing the note. If another window also has it open, the open padlock shows even when the stylus-mode padlock wouldn't (for example with handwritten details, or outside stylus mode). Then it's only a sign, and tapping it does nothing.
 - While an editor is locked by another window, nothing in it can be changed: not the details, the title, the tags, the parent or the due date. Finish just closes it.
 - A locked editor keeps up with the window that's editing: each time that window saves (at most every 30 seconds, or when it finishes), the locked editor shows the new version. It stays scrolled where I left it. Just left of the due-date button, a short line says "● Editing in another window · updated 12 seconds ago", so I can see it's keeping up.
-- If the other window doesn't answer (it's closed, asleep or offline), this window takes over after a few seconds anyway. If the other window later tries to save something, it gets the usual "changed elsewhere" question, so nothing is overwritten without my knowing.
+- Taking over is normally instant. If the other window doesn't answer within 3 seconds (it's closed, asleep or offline), this window takes over anyway. If it answers that it's saving, this window waits up to 30 seconds for the save. While it waits, tapping the padlock again takes over at once. If the other window saves something later, I'm asked which version to keep, so nothing is overwritten without my knowing.
+- Changes made in a window while it was offline never replace changes made elsewhere in the meantime. If they clash, they're saved as a separate copy of the note (see "Changes queued offline" below).
 
 ## Parent notes
 
@@ -267,6 +268,7 @@ All go in `LiveMessage` in `shared/src/index.ts`, alongside `data-changed`, and 
 - **`open { noteId, holding }`:** I have this note open, and I'm (or I'm not) the holder. Sent when answering `hello`, when answering a `claim` (see below), and by a reconnecting page for each note it has open.
 - **`claim { noteId }`:** I want to edit this note. Sent when an editor opens for an existing note, and when its closed padlock is tapped.
 - **`released { noteId, claim, lastModifiedDateTime }`:** the holder's reply to a claim. `claim` identifies the claim (its sender). Sent only after the holder's save has reached the server; `lastModifiedDateTime` is the saved version (or the version it already had, if it had nothing to save).
+- **`saving { noteId, claim }`:** the holder's first reply to a claim, sent the moment it sees the claim, before it starts saving. It tells the claimant the holder is alive, so it's worth waiting longer.
 - **`not-released { noteId, claim, reason }`:** the holder can't hand over (see "When the holder can't hand over").
 - **`closed { noteId }`:** I closed my editor for this note.
 
@@ -280,12 +282,15 @@ All go in `LiveMessage` in `shared/src/index.ts`, alongside `data-changed`, and 
 - **Opening a note claims it:** the newest page to open a note gets it. A page that's holding gives it up. This is deliberate, including when an old tab is reopened, Android restores a tab, or the Edit link is opened in a new tab: the window where I was typing saves its changes first, then locks.
 - **Taking over:** when a page sees its own claim come back:
   - If, as far as it knows, no other page holds the note, it holds it straight away and the editor is unlocked. Opening a note nobody else has open doesn't wait.
-  - Otherwise its editor stays locked (the padlock shows a spinner, with the hint "Waiting for the other window to save…") until:
-    - `released` for its claim arrives: it reloads the notes and opens a fresh editor for the reloaded note (see "Reloading"), unlocked.
+  - Otherwise its editor stays locked (the padlock shows a spinner, with the hint "Waiting for the other window to save… tap to take over now") until:
+    - `released` for its claim arrives: it reloads the notes and shows the saved version in place, unlocked (see "Taking over" below).
     - `not-released` arrives: it stays locked, with a notice saying why.
     - `page-gone` for the holder arrives: it takes over at once (nothing to wait for).
-    - 10 seconds pass with no answer: it takes over anyway, with the notice "The other window didn't answer. If it saves later, you'll be asked which version to keep."
-- **Handing over:** when the holder sees another page's claim, its editor locks at once (nothing more can be changed), then saves as Finish would without closing (`finish(false)`): pending details, tags, parent and due date, and a changed title that hasn't been accepted yet if it's valid. When that save reaches the server, it sends `released`. A pending timer save is cancelled; the save that's running is waited for.
+    - **3 seconds** pass with no answer at all (no `saving`, `released` or `not-released`): the holder is taken to be gone, and it takes over anyway, with the notice "The other window didn't answer. If it saves later, you'll be asked which version to keep."
+    - The holder sent `saving`, then **30 seconds** pass without `released` or `not-released`: it takes over anyway, with the notice "The other window didn't finish saving. If it saves later, you'll be asked which version to keep."
+    - The padlock is tapped again while the spinner shows: it takes over at once, without that notice. The holder's save carries on, and if it arrives later, this window's next save gets the "changed elsewhere" question.
+  - Taking over without `released` doesn't reload first: the editor unlocks with the version it already shows (kept up to date by "Following the holder's saves").
+- **Handing over:** when the holder sees another page's claim, its editor locks at once (nothing more can be changed), then saves as Finish would without closing (`finish(false)`): pending details, tags, parent and due date, and a changed title that hasn't been accepted yet if it's valid. It sends `saving` first, as soon as it sees the claim. When the save reaches the server, it sends `released`. A pending timer save is cancelled; the save that's running is waited for.
 - **When the holder can't hand over:** it sends `not-released` and stays the holder, unlocked again, if:
   - its "changed elsewhere" question is showing (reason `question`: "The other window has a question to answer first"), or
   - its save couldn't reach the server (reason `not-saved`: "The other window couldn't save its changes"). It doesn't queue the change offline in this case, so it can't later replace the other window's work.
@@ -295,13 +300,26 @@ All go in `LiveMessage` in `shared/src/index.ts`, alongside `data-changed`, and 
 - **Two holders after a reconnect:** if a page learns from `open` messages that another page also says it holds a note it holds, the one whose `open { holding: true }` came later in the relayed order hands over to the other, as if the other had claimed it (it saves first, which may bring up the "changed elsewhere" question).
 - **While the connection is down:** a page can't send or hear messages. Its editors stay as they are: a holder keeps editing, and a locked editor stays locked, with its padlock greyed out ("Can't reach the server, so this window can't take over"). On reconnect it sends `hello` and `open` for each note it has open, and the rules above sort out any clash.
 
+#### Changes queued offline
+The lock can't protect a page that's offline: it doesn't hear that another page has taken the note. So queued saves of long-form notes are checked too, and a clash makes a copy rather than losing anything.
+- **What's checked:** a queued update of a long-form note keeps the version it started from (`startedFrom`, the editor's base version). When the outbox sends it, the server refuses it if the note has changed since (`ApiError.isNoteChanged`), as it does online. When several offline edits of the note are merged into one outbox entry, the entry keeps the earliest version. Updates of regular notes are sent as now, without the check, and the last change to reach the server still wins for them.
+- **No check when there's no version:** a note created offline (a temporary id) and a save after "Keep mine" (no base version) are sent as now.
+- **A refused save becomes a copy:** instead of being dropped with "changes lost", the queued version is saved as a new long-form note:
+  - Title: the note's title plus " (offline copy)". If that's too long, the original title is shortened to make room.
+  - Its details, tags and parent are as in the queued version. It has no due date, so a reminder doesn't go off twice.
+  - The original note is left as the server has it, with its children.
+  - Notice: `Your offline changes to "Garden plan for spring" clashed with changes made elsewhere, so they were saved as a new note: "Garden plan for spring (offline copy)".`
+- **The note deleted elsewhere** (the server answers 404): the same, with the notice `"Garden plan for spring" was deleted elsewhere, so your offline changes were saved as a new note: "Garden plan for spring (offline copy)".`
+- **An editor still open on the note** when this happens: it's closed, as after "Discard my changes", since what it shows is now the copy's content and the note it's editing has changed. The notice says where the changes went.
+- **Code:** `client/src/offline.ts`: `updateNote` stores `startedFrom` in queued long-form updates, and `send` passes it on and makes the copy on a refusal. Its comment at `updateNote` ("A queued edit is sent without it") changes to match. See also [offline-and-updates.md](offline-and-updates.md).
+
 #### The padlock button
 One button, immediately left of Finish (between Cancel, when shown, and Finish), does both jobs: the stylus-mode details padlock from "Saving" above, and the lock between windows. A closed padlock always means "tap to type here".
 - **When it shows:** as today (typed details in stylus mode), and also whenever this editor is locked by another page, or holds the note while another page has it open. Otherwise it's hidden, as today.
 - **Locked by another page:** closed padlock (`fa-lock`), not pressed, with the hint "Being edited in another window: tap to edit here". Tapping sends a claim. Once this page holds the note:
   - In stylus mode with typed details, the padlock is open (as if it had also been tapped for typing), so one tap is enough to start typing. The keyboard isn't brought up until the text box is tapped.
   - Otherwise it shows the open padlock while another page still has the note open, or hides.
-- **Taking over:** a spinner in place of the padlock, disabled, with the hint "Waiting for the other window to save…".
+- **Taking over:** a spinner in place of the padlock, with the hint "Waiting for the other window to save… tap to take over now". Tapping it takes over at once (see "Who holds a note").
 - **Holding, another page has it open, not stylus-mode typed details:** open padlock (`fa-lock-open`), disabled-looking but not greyed out (it's a sign, not a control), with the hint "Also open in another window: you're editing it here". Tapping does nothing.
 - **Holding, stylus mode with typed details:** works exactly like today's details padlock (closed or open, toggled by tapping). Closing it here only stops typing in this window; it doesn't give the note to another page. While another page has the note open, the hints add "Also open in another window", e.g. "Locked: tap to type in the details (also open in another window)".
 - In stylus mode, finger taps on it are handled as today (they work on the padlock, unlike Finish).
@@ -341,15 +359,13 @@ When a page takes over after `released`, it reloads the notes (as for `data-chan
 
 #### Code
 - **Server:** `server/src/live.ts` listens for messages on each connection, checks them, adds `from`, and relays them to the user's pages (`notifyChanged`'s loop, without skipping the sender). It sends `page-gone` from the existing `close` handler, and from `logOut`/`sessionEnded`, which drop connections without one.
-- **Client:** `client/src/live.ts` gets a way to send messages and to subscribe to editor messages. A new module keeps the per-note record and runs the rules above. `LongFormEditor.tsx` gets the locked state (read-only everywhere, no saves), the merged padlock, and handing over through its existing `finish(false)`. A locked editor updates itself in place from the reloaded notes (it already gets them), keeping its scroll position and page.
+- **Client:** `client/src/live.ts` gets a way to send messages and to subscribe to editor messages. A new module keeps the per-note record and runs the rules above. `LongFormEditor.tsx` gets the locked state (read-only everywhere, no saves), the merged padlock, and handing over through its existing `finish(false)`. A locked editor updates itself in place from the reloaded notes (it already gets them), keeping its scroll position and page. `client/src/offline.ts` checks queued long-form saves (see "Changes queued offline").
 
 #### Tests
-In a new `e2e/tests/two-windows.spec.ts`, with two pages logged in as the same user: opening a note open in another page locks that one and waits for its save; the padlock's states and hints in both pages, with typed and handwritten details, in and out of stylus mode; taking over by tapping the padlock, with an unsaved change in the holder that reaches the new holder; a locked editor can't change anything and Finish closes it without saving; a locked editor shows each of the holder's saves in place, with the "updated" line counting from it and its shorter forms in narrow rows, keeping its scroll position (typed) and page (handwriting), and closes if the note is deleted elsewhere; a holder with a "changed elsewhere" question showing refuses to hand over; the holder's page closing (`page-gone`) and not answering (the 10-second fallback, with a shorter time in tests); side by side and pinned editors; three pages. A unit test in `shared/test/` for the message checks, if they live in `shared`.
+In a new `e2e/tests/two-windows.spec.ts`, with two pages logged in as the same user: opening a note open in another page locks that one and waits for its save; the padlock's states and hints in both pages, with typed and handwritten details, in and out of stylus mode; taking over by tapping the padlock, with an unsaved change in the holder that reaches the new holder; a locked editor can't change anything and Finish closes it without saving; a locked editor shows each of the holder's saves in place, with the "updated" line counting from it and its shorter forms in narrow rows, keeping its scroll position (typed) and page (handwriting), and closes if the note is deleted elsewhere; a holder with a "changed elsewhere" question showing refuses to hand over; the holder's page closing (`page-gone`), not answering at all (the 3-second wait), and answering `saving` but not finishing (the 30-second wait), with shorter times in tests; tapping the spinner to take over at once; a queued offline save of a long-form note that clashes, or whose note was deleted, becomes an "(offline copy)" note with the notice, while a queued save of a regular note still replaces the server's version (in `offline.spec.ts`); side by side and pinned editors; three pages. A unit test in `shared/test/` for the message checks, if they live in `shared`.
 
-#### Still to decide
+#### Later, perhaps
 - **Faster following:** it's at most 30 seconds behind. Later, the holder could send its unsaved text through the relay (a `draft` message) about half a second after typing stops, with handwriting sent as a page image when each stroke ends.
-- **Changes queued offline** are still sent without the "changed elsewhere" check, so a page that edited offline while another page took over can replace that page's work when it reconnects. Queued long-form updates could keep their starting version, so the server refuses them when the note has changed since; then the offline queue would need a way to ask which version to keep.
-- **The 10-second wait** before taking over from a page that doesn't answer.
 
 ### Parent notes
 - **Pill order** after a note's tags: "Long Form", then the parent's pill, then the child-count pill.
