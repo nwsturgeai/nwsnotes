@@ -83,6 +83,7 @@ This stops two windows (browser tabs, browser windows, or the app on two devices
   - **Closed padlock:** I can't edit the note in this window. Tapping it always means "let me type here". If another window is editing the note, tapping takes the note over: that window saves its changes and becomes locked, this window reloads the note, and then it's unlocked here.
   - **Open padlock:** this window is the one editing the note. If another window also has it open, the open padlock shows even when the stylus-mode padlock wouldn't (for example with handwritten details, or outside stylus mode). Then it's only a sign, and tapping it does nothing.
 - While an editor is locked by another window, nothing in it can be changed: not the details, the title, the tags, the parent or the due date. Finish just closes it.
+- A locked editor keeps up with the window that's editing: each time that window saves (at most every 30 seconds, or when it finishes), the locked editor shows the new version. It stays scrolled where I left it.
 - If the other window doesn't answer (it's closed, asleep or offline), this window takes over after a few seconds anyway. If the other window later tries to save something, it gets the usual "changed elsewhere" question, so nothing is overwritten without my knowing.
 
 ## Parent notes
@@ -307,25 +308,34 @@ One button, immediately left of Finish (between Cancel, when shown, and Finish),
 - Its accessible label is "Edit the note here" while locked by another page, and "Unlock the details for typing" otherwise, as today.
 
 #### A locked editor
-While another page holds the note (or this page is taking over), nothing in the editor can change the note. It shows the note as it was when it was locked, and isn't updated by the holder's later saves.
+While another page holds the note (or this page is taking over), nothing in the editor can change the note. It follows the holder's saves (see "Following the holder's saves").
 - Read-only: the typed details (tickboxes can't be ticked), the canvas (drawing and the eraser), the title box and accept/edit-title button, the tag dropdowns, the Parent pill, the due-date button, and the page buttons (add, delete, switch, extract). Page counter and Previous/Next page still work, as do Export and the tags toggle.
 - Cancel is greyed out ("Being edited in another window").
 - Finish (and Ctrl+Enter) closes it without saving. Nothing is saved when the app is hidden.
 - It sends no saves at all: no autosave timer runs.
 
-#### Reloading
-When a page takes over after `released`, it reloads the notes (as for `data-changed`). If the reloaded note's `lastModifiedDateTime` is older than the one in `released` (the reload raced the save), it reloads again, up to 3 times, a second apart, then takes over with what it has. It then replaces the locked editor with a fresh one for the reloaded note, in the same place (one-tab, column or pinned), with the title locked and the details editable, the tags toggle as it was, and handwriting on the same page number (or the last page, if there are fewer now). Its base version for the "changed elsewhere" check is the reloaded note's. In one-tab mode this doesn't change the address or History.
+#### Following the holder's saves
+Each save by the holder already makes the server tell the other pages to reload the notes (`data-changed`). No new message is needed.
+- **When:** after each reload of the notes, a locked editor compares the reloaded note's `lastModifiedDateTime` with the version it shows. If it's newer, the editor shows the new version in place: title, typed details or handwriting pages, tags, Parent pill and due date. The holder saves at most every 30 seconds (and on Finish, when the app is hidden, and when handing over), so that's how far behind a locked editor can be.
+- **In place, not a fresh editor:** the editor isn't closed and reopened. Nothing else about it changes: the tags toggle, an open pop-up, the handwriting page shown.
+- **Scrolling stays put:** typed details keep their scroll position (if the text got shorter, as far down as it now goes). Handwriting stays on the same page number (or the last page, if there are fewer now), scrolled as it was. The view doesn't follow where the holder is working.
+- **The note deleted or put in the Bin elsewhere:** the locked editor closes, with the notice "That note has been deleted." (as for a link to a deleted note).
+- **Only while locked:** a holder's editor is never changed by reloads, as today.
+
+#### Taking over
+When a page takes over after `released`, it reloads the notes (as for `data-changed`). If the reloaded note's `lastModifiedDateTime` is older than the one in `released` (the reload raced the save), it reloads again, up to 3 times, a second apart, then takes over with what it has. It shows that version in place, exactly as when following saves (same scroll position and page), then unlocks: the title locked and the details editable. Its base version for the "changed elsewhere" check is the reloaded note's. In one-tab mode this doesn't change the address or History.
 
 #### Code
 - **Server:** `server/src/live.ts` listens for messages on each connection, checks them, adds `from`, and relays them to the user's pages (`notifyChanged`'s loop, without skipping the sender). It sends `page-gone` from the existing `close` handler, and from `logOut`/`sessionEnded`, which drop connections without one.
-- **Client:** `client/src/live.ts` gets a way to send messages and to subscribe to editor messages. A new module keeps the per-note record and runs the rules above. `LongFormEditor.tsx` gets the locked state (read-only everywhere, no saves), the merged padlock, and handing over through its existing `finish(false)`. The editor list (`useLongFormEditors.ts`) replaces a locked editor with a fresh one after a takeover.
+- **Client:** `client/src/live.ts` gets a way to send messages and to subscribe to editor messages. A new module keeps the per-note record and runs the rules above. `LongFormEditor.tsx` gets the locked state (read-only everywhere, no saves), the merged padlock, and handing over through its existing `finish(false)`. A locked editor updates itself in place from the reloaded notes (it already gets them), keeping its scroll position and page.
 
 #### Tests
-In a new `e2e/tests/two-windows.spec.ts`, with two pages logged in as the same user: opening a note open in another page locks that one and waits for its save; the padlock's states and hints in both pages, with typed and handwritten details, in and out of stylus mode; taking over by tapping the padlock, with an unsaved change in the holder that reaches the new holder; a locked editor can't change anything and Finish closes it without saving; a holder with a "changed elsewhere" question showing refuses to hand over; the holder's page closing (`page-gone`) and not answering (the 10-second fallback, with a shorter time in tests); side by side and pinned editors; three pages. A unit test in `shared/test/` for the message checks, if they live in `shared`.
+In a new `e2e/tests/two-windows.spec.ts`, with two pages logged in as the same user: opening a note open in another page locks that one and waits for its save; the padlock's states and hints in both pages, with typed and handwritten details, in and out of stylus mode; taking over by tapping the padlock, with an unsaved change in the holder that reaches the new holder; a locked editor can't change anything and Finish closes it without saving; a locked editor shows each of the holder's saves in place, keeping its scroll position (typed) and page (handwriting), and closes if the note is deleted elsewhere; a holder with a "changed elsewhere" question showing refuses to hand over; the holder's page closing (`page-gone`) and not answering (the 10-second fallback, with a shorter time in tests); side by side and pinned editors; three pages. A unit test in `shared/test/` for the message checks, if they live in `shared`.
 
 #### Still to decide
 - **Opening takes the note:** as agreed, the newest page to open a note gets it. This means reopening an old tab, Android restoring a tab, or opening the Edit link in a new tab locks a window where I'm typing (after saving its changes). The alternative is that opening a note another page holds opens it locked, and the padlock has to be tapped.
-- **A locked editor following the holder's saves:** it doesn't, for now (it only reloads when it takes over). It could reload after each `data-changed` instead.
+- **A sign that following works:** see the two mock-ups (a line of text in the bottom row, or a strip above the details), still to be chosen.
+- **Faster following:** it's at most 30 seconds behind. Later, the holder could send its unsaved text through the relay (a `draft` message) about half a second after typing stops, with handwriting sent as a page image when each stroke ends.
 - **Changes queued offline** are still sent without the "changed elsewhere" check, so a page that edited offline while another page took over can replace that page's work when it reconnects. Queued long-form updates could keep their starting version, so the server refuses them when the note has changed since; then the offline queue would need a way to ask which version to keep.
 - **The 10-second wait** before taking over from a page that doesn't answer.
 
