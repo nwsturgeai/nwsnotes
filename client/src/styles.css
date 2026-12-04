@@ -4363,3 +4363,109 @@ button.note-caret:disabled {
 .extract-tags .due-date-title {
   margin-bottom: 0.35rem;
 }
+
+/*
+ * The "updated" line of an editor locked by another window (Specs/long-form.md, "The 'updated' line"): a dot
+ * and how long ago it last showed that window's save. It sits before Export (handwriting) or the due date
+ * (typed), and takes the space the button's own push to the right would have, so the buttons stay together
+ * on its right. It shrinks (and is clipped) before it would push a button out of the row.
+ */
+.lf-live {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-left: auto;
+  margin-right: 8px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.lf-live > span:not(.lf-live-dot) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lf-live-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #16a34a;
+}
+
+.lf-live.offline .lf-live-dot {
+  background: #9ca3af;
+}
+
+/* A new version has just come in: a soft green ring that fades over a second. */
+.lf-live-dot.ring {
+  animation: lf-live-ring 1s ease-out;
+}
+
+@keyframes lf-live-ring {
+  from {
+    box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.35);
+  }
+  to {
+    box-shadow: 0 0 0 4px rgba(22, 163, 74, 0);
+  }
+}
+
+/* The full wording at first; shorter, then just the dot, as the row gets narrower (the full text is always its hint). */
+.lf-live-medium {
+  display: none;
+}
+
+@container (max-width: 559px) {
+  .lf-finish:not(:has(.lf-pen-menu)) .lf-live-long {
+    display: none;
+  }
+
+  .lf-finish:not(:has(.lf-pen-menu)) .lf-live-medium {
+    display: inline;
+  }
+}
+
+@container (max-width: 379px) {
+  .lf-finish:not(:has(.lf-pen-menu)) .lf-live-medium {
+    display: none;
+  }
+}
+
+@container (max-width: 979px) {
+  .lf-finish:has(.lf-pen-menu) .lf-live-long {
+    display: none;
+  }
+
+  .lf-finish:has(.lf-pen-menu) .lf-live-medium {
+    display: inline;
+  }
+}
+
+@container (max-width: 769px) {
+  .lf-finish:has(.lf-pen-menu) .lf-live-medium {
+    display: none;
+  }
+}
+
+/* The line has taken the free space: the button after it follows straight on. */
+.lf-live + .lf-export,
+.lf-live + .lf-due,
+.lf-live + .lf-finish-end {
+  margin-left: 0;
+}
+
+/* The padlock as a sign only (this window is editing, and another has the note open too): not greyed, not a control. */
+.lf-padlock-sign {
+  cursor: default;
+}
+
+/* Locked by another window: the text is for reading, and shows as such. */
+.lf-details.elsewhere .lf-text textarea {
+  cursor: default;
+}

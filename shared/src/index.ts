@@ -867,10 +867,78 @@ export const OTHER_USER_LOGGED_IN = "Someone else has logged in in another tab o
 export const NOTE_CHANGED_STATUS = 412;
 export const NOTE_CHANGED_ELSEWHERE = "This note was changed somewhere else (in another tab, or on another device) since you started editing it.";
 
+/**
+ * What a page says about the long-form note editors it has open, sent up the live-updates WebSocket and
+ * relayed by the server to all of that user's pages, the sender too (see Specs/long-form.md, "One editor
+ * per note across windows"). `claim` is the page id of the page that made the claim being answered.
+ */
+export type EditorMessage =
+  /** Sent each time a connection opens; every other page answers with `open` for each note it has open. */
+  | { type: "hello" }
+  /** This page has the note open, and is (or isn't) the one that may change it. */
+  | { type: "open"; noteId: number; holding: boolean }
+  /** This page wants to edit the note. */
+  | { type: "claim"; noteId: number }
+  /** The holder's first answer to a claim: it's alive, and is saving. */
+  | { type: "saving"; noteId: number; claim: string }
+  /** The holder's save reached the server (`lastModifiedDateTime` is the saved version): the claimant may edit. */
+  | { type: "released"; noteId: number; claim: string; lastModifiedDateTime: string }
+  /** The holder can't hand over. */
+  | { type: "not-released"; noteId: number; claim: string; reason: "question" | "not-saved" }
+  /** This page closed its editor for the note. */
+  | { type: "closed"; noteId: number };
+
 /** Messages the server sends over the live-updates WebSocket. */
-export interface LiveMessage {
+export type LiveMessage =
   /** Notes or categories were changed by another page; reload them. */
-  type: "data-changed";
+  | { type: "data-changed" }
+  /** The page with this connection id disconnected. */
+  | { type: "page-gone"; page: string }
+  /** An editor message from the page `from` (possibly this one). */
+  | (EditorMessage & { from: string });
+
+/** The most a page's message can be, in bytes: the server drops longer ones. */
+export const EDITOR_MESSAGE_MAX_BYTES = 1024;
+
+const EDITOR_REASONS: readonly string[] = ["question", "not-saved"];
+
+function isNoteId(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+function isShortString(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= 64;
+}
+
+/**
+ * Checks a message a page sent: returns it with only its known fields, or undefined if it isn't one of
+ * the editor messages or has anything wrong with it.
+ */
+export function parseEditorMessage(raw: unknown): EditorMessage | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const m = raw as Record<string, unknown>;
+  switch (m.type) {
+    case "hello":
+      return { type: "hello" };
+    case "open":
+      return isNoteId(m.noteId) && typeof m.holding === "boolean" ? { type: "open", noteId: m.noteId, holding: m.holding } : undefined;
+    case "claim":
+      return isNoteId(m.noteId) ? { type: "claim", noteId: m.noteId } : undefined;
+    case "closed":
+      return isNoteId(m.noteId) ? { type: "closed", noteId: m.noteId } : undefined;
+    case "saving":
+      return isNoteId(m.noteId) && isShortString(m.claim) ? { type: "saving", noteId: m.noteId, claim: m.claim } : undefined;
+    case "released":
+      return isNoteId(m.noteId) && isShortString(m.claim) && isShortString(m.lastModifiedDateTime)
+        ? { type: "released", noteId: m.noteId, claim: m.claim, lastModifiedDateTime: m.lastModifiedDateTime }
+        : undefined;
+    case "not-released":
+      return isNoteId(m.noteId) && isShortString(m.claim) && typeof m.reason === "string" && EDITOR_REASONS.includes(m.reason)
+        ? { type: "not-released", noteId: m.noteId, claim: m.claim, reason: m.reason as "question" | "not-saved" }
+        : undefined;
+    default:
+      return undefined;
+  }
 }
 
 type Check<T> = { ok: true; value: T } | { ok: false; error: string };

@@ -22,6 +22,17 @@ In the list, a long-form note shows its title and an amber "Long Form" pill. Tap
 
 Opening a long-form note is like opening a new page. The browser's **Back** button (or your phone's back button) saves and closes it, as Finish does, and **Forward** opens it again. Reloading the page keeps it open. If the note has since been deleted or put in the Bin, it doesn't open: you'll see "That note has been deleted" instead. A new note you deleted with Cancel is simply skipped.
 
+## Editing the same note in two windows
+
+Only one window at a time can edit a long-form note, so two windows (or two devices) can't overwrite each other's changes.
+
+- **Opening a long-form note takes it.** If another of your windows has the same note open, it saves what you'd written there, locks, and your new window shows the note as saved. You can start typing a moment later.
+- **A locked window** shows the note but can't change it. A **padlock** (closed) sits just left of Finish; tap it to edit the note in that window instead. The window that had it then saves and locks. Finish still closes a locked window, without saving anything.
+- **It keeps up.** A locked window shows each save of the window that's editing, as they happen (at most every 30 seconds), staying scrolled where you left it. Beside the due-date button a small line says "Editing in another window · updated 12 seconds ago", with a green dot while it's connected.
+- **The window that has the note** shows an **open padlock** while another window has the note open too. It's only a sign.
+- **If the other window has gone quiet** (it's asleep, or has lost its connection), your window waits 3 seconds and then takes over; if the other window says it's saving, it waits up to 30. While it waits, the padlock turns into a spinner, and tapping it takes over straight away. If the other window saves later, you'll be asked which version to keep, as usual: nothing is replaced without you knowing.
+- **In stylus mode,** the padlock for typed details (tap to type) is the same button: closed means "tap to type here", whether it's locked for that or because another window has the note.
+
 ## Notes that belong to it
 
 Any note can belong to a long-form note, its **parent**, and that includes other long-form notes, so you can build a tree: "Holiday plans", with "Flight options" inside it, and notes inside that.

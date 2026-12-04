@@ -193,10 +193,19 @@ export function App() {
   // What syncing the offline changes does to what's shown.
   useEffect(() => {
     setOfflineHandlers({
-      onSynced: (saved, lost) => {
-        const savedText = saved > 0 ? `${saved} offline ${saved === 1 ? "change" : "changes"} saved.` : "";
+      onSynced: (saved, lost, copies) => {
+        // A change that was saved as a copy is told of below, not counted here.
+        const plain = saved - copies.length;
+        const savedText = plain > 0 ? `${plain} offline ${plain === 1 ? "change" : "changes"} saved.` : "";
         const lostText = lost.length > 0 ? ` The change to ${lost.join(", ")} couldn't be saved and was dropped.` : "";
-        setSyncNotice({ text: (savedText + lostText).trim(), error: lost.length > 0, key: Date.now() });
+        const copiesText = copies
+          .map((copy) =>
+            copy.deleted
+              ? ` "${copy.title}" was deleted elsewhere, so your offline changes were saved as a new note: "${copy.copyTitle}".`
+              : ` Your offline changes to "${copy.title}" clashed with changes made elsewhere, so they were saved as a new note: "${copy.copyTitle}".`,
+          )
+          .join("");
+        setSyncNotice({ text: (savedText + lostText + copiesText).trim(), error: lost.length > 0, key: Date.now() });
         void refreshNotes();
       },
       onRemapped: (tempId, note) =>
@@ -670,6 +679,7 @@ export function App() {
               onNoteAdded={addNote}
               onNoteUpdated={updateNote}
               onNotesChanged={() => void refreshNotes()}
+              reloadNotes={refreshNotes}
               noteOrder={state.data.noteOrder ?? []}
               onNoteOrderChanged={(noteOrder) => applySaved((data) => ({ ...data, noteOrder }))}
               onBulkChange={setBulkActive}

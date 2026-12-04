@@ -23,6 +23,7 @@ import {
   faShareFromSquare,
   faLock,
   faLockOpen,
+  faSpinner,
   faTags,
   faX,
 } from "@fortawesome/free-solid-svg-icons";
@@ -30,6 +31,8 @@ import { faAlarmClock, faCopy } from "@fortawesome/free-regular-svg-icons";
 import {
   DETAILS_TEXT_MAX_LENGTH,
   detailsPagesOf,
+  lifetimeOf,
+  LIFETIME_BIN,
   MAX_DETAILS_PAGES,
   NOTE_CHANGED_ELSEWHERE,
   TITLE_MAX_LENGTH,
@@ -45,7 +48,8 @@ import {
   tickboxToggle,
 } from "@nwsnotes/shared";
 import { ApiError } from "./api";
-import { isWaiting, offlineApi } from "./offline";
+import { useEditorLock } from "./editorLock";
+import { isWaiting, offlineApi, onOfflineCopied } from "./offline";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DueDateDialog, dueOf, dueRequest, dueTitle, sameDue, type Due } from "./DueDateDialog";
 import { ParentDialog, ParentPill } from "./ParentDialog";
@@ -99,6 +103,10 @@ interface Props {
   parentButton?: { selected: boolean; hint?: string; onToggle: () => void };
   /** Side by side: a click or focus anywhere in the editor (its column becomes Active, and it the parent). */
   onInteract?: (event: SyntheticEvent) => void;
+  /** Reloads the notes from the server (resolves once they're in `notes`), for taking over a note from another window. */
+  onReload: () => Promise<void>;
+  /** Something to tell the user, as a notice on the notes page. */
+  onNotice: (text: string) => void;
   /** A version of the note was saved (`created` the first time). */
   onSaved: (note: Note, created: boolean) => void;
   /** Another note was changed by moving a page out of this one: a new note (`created`), or the note the page was added to. */
@@ -202,6 +210,8 @@ export function LongFormEditor({
   column,
   parentButton,
   onInteract,
+  onReload,
+  onNotice,
   onSaved,
   onOtherNoteSaved,
   onFinish,
@@ -330,10 +340,104 @@ export function LongFormEditor({
     const saved = await offlineApi.updateNote(id, request(titleText), base.current);
     offerUndo(saved, { longFormNoteId: id });
     base.current = isWaiting(saved.id) ? undefined : saved.lastModifiedDateTime;
+    shownVersion.current = saved.lastModifiedDateTime;
+    savedOffline.current = isWaiting(saved.id);
     onSaved(saved, false);
   }
 
-  const detailsEditable = titleLocked && noteId !== undefined;
+  // ---- The lock between windows (Specs/long-form.md, "One editor per note across windows") ----
+
+  /** The version of the note this editor shows: its own last save, or the newest saved elsewhere that it has taken in. */
+  const shownVersion = useRef(note?.lastModifiedDateTime);
+  /** The last save only went to the offline outbox. */
+  const savedOffline = useRef(false);
+  /** Set while this editor saves for another window that's taking the note over. */
+  const handingOver = useRef(false);
+  const notesRef = useRef(notes);
+  notesRef.current = notes;
+  const noteIdRef = useRef(noteId);
+  noteIdRef.current = noteId;
+  /** When the editor last showed a new version from the window editing, and how many it has, for the "updated" line. */
+  const [updatedAt, setUpdatedAt] = useState(() => Date.now());
+  const [updateCount, setUpdateCount] = useState(0);
+  /** The padlock was tapped to take the note: once it's ours, typed details in stylus mode are unlocked too. */
+  const tappedPadlock = useRef(false);
+  /** Where the text box was scrolled before another version replaced its text. */
+  const restoreScroll = useRef<number>(undefined);
+
+  /** Shows a newer saved version of the note in place of what's shown: the title, details, tags, parent and due date. The view stays where it is. */
+  function applyVersion(saved: Note) {
+    if (shownVersion.current !== undefined && Date.parse(saved.lastModifiedDateTime) <= Date.parse(shownVersion.current)) return;
+    shownVersion.current = saved.lastModifiedDateTime;
+    base.current = isWaiting(saved.id) ? undefined : saved.lastModifiedDateTime;
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+    dirty.current = false;
+    savedTitle.current = saved.titleText ?? "";
+    setTitle(saved.titleText ?? "");
+    const nextSelection = selectionFor(saved, categories, tabTags);
+    setSelection(nextSelection);
+    latest.current.selection = nextSelection;
+    setParentId(saved.parentId);
+    latest.current.parentId = saved.parentId;
+    const due = dueOf(saved);
+    setDueDate(due);
+    latest.current.dueDate = due;
+    if (kind === "text") {
+      const text = detailsForTextBox(saved.detailsText ?? "");
+      restoreScroll.current = detailsRef.current?.scrollTop;
+      setDetailsText(text);
+      latest.current.detailsText = text;
+    } else {
+      const images = detailsPagesOf(saved);
+      const next = (images.length > 0 ? images : [""]).map((image) => ({ key: nextPageKey++, ...(image && { image }) }));
+      setPages(next);
+      pagesRef.current = next;
+      setInkedPages(new Set());
+      setPageIndex((index) => Math.min(index, next.length - 1));
+    }
+    setUpdatedAt(Date.now());
+    setUpdateCount((count) => count + 1);
+  }
+
+  /** Taking the note over: reloads the notes until the note is at `version` or newer (a few tries), and shows it. */
+  async function catchUp(version: string | undefined): Promise<void> {
+    const current = () => notesRef.current.find((other) => other.id === noteIdRef.current);
+    for (let attempt = 0; attempt < 4; attempt++) {
+      await onReload();
+      // Let the notes reach this editor's props.
+      await new Promise((resolve) => window.setTimeout(resolve, 50));
+      const found = current();
+      if (found && (version === undefined || Date.parse(found.lastModifiedDateTime) >= Date.parse(version))) break;
+      if (version === undefined) break;
+      await new Promise((resolve) => window.setTimeout(resolve, 1000));
+    }
+    const found = current();
+    if (found) applyVersion(found);
+  }
+
+  /** Another window is taking the note: saves what's unsaved (the editor is already locked), without closing. */
+  async function handOver() {
+    handingOver.current = true;
+    try {
+      savedOffline.current = false;
+      if (!(await finish(false))) return { ok: false as const, reason: conflictRef.current ? ("question" as const) : ("not-saved" as const) };
+      // A save that only reached the outbox hasn't reached the server, so the other window can't have it.
+      if (savedOffline.current) return { ok: false as const, reason: "not-saved" as const };
+      return { ok: true as const, lastModifiedDateTime: shownVersion.current };
+    } finally {
+      handingOver.current = false;
+    }
+  }
+
+  const lock = useEditorLock(noteId, { handOver, catchUp, version: () => shownVersion.current, notice: onNotice });
+  /** Another window has the note (or this one is waiting to take it): nothing can be changed here. */
+  const locked = lock.status !== "holding";
+  const lockedRef = useRef(locked);
+  lockedRef.current = locked;
+  /** The title has been accepted, so there are details to show. */
+  const titleDone = titleLocked && noteId !== undefined;
+  const detailsEditable = titleDone && !locked;
   /** As many pages as handwritten details can have: no more can be added. */
   const atPageLimit = pages.length >= MAX_DETAILS_PAGES;
 
@@ -382,7 +486,8 @@ export function LongFormEditor({
     window.clearTimeout(timer.current);
     timer.current = undefined;
     saving.current = saving.current.then(async () => {
-      if (!dirty.current || noteId === undefined || conflictRef.current) return;
+      // Locked by another window, nothing is saved (apart from what's handed over to it).
+      if (!dirty.current || noteId === undefined || conflictRef.current || (lockedRef.current && !handingOver.current)) return;
       dirty.current = false;
       try {
         await sendUpdate(noteId, savedTitle.current);
@@ -409,6 +514,7 @@ export function LongFormEditor({
 
   /** A details or tag change: save it once the 30-second window ends. */
   function schedule() {
+    if (lockedRef.current && !handingOver.current) return;
     dirty.current = true;
     if (conflictRef.current) return;
     if (timer.current === undefined) timer.current = window.setTimeout(() => void flush(), SAVE_DELAY_MS);
@@ -489,6 +595,13 @@ export function LongFormEditor({
   // React is still updating the page, which would put the text box's old text back).
   useLayoutEffect(() => {
     if (tickboxesToSpace.current.length > 0) queueMicrotask(spaceTickboxes);
+  }, [detailsText]);
+
+  // A newer version replaced the typed details: the text box stays scrolled where it was.
+  useLayoutEffect(() => {
+    if (restoreScroll.current === undefined || !detailsRef.current) return;
+    detailsRef.current.scrollTop = restoreScroll.current;
+    restoreScroll.current = undefined;
   }, [detailsText]);
 
   function onDetailsInput(box: HTMLTextAreaElement, input: InputEvent | undefined) {
@@ -982,6 +1095,36 @@ export function LongFormEditor({
     onFinish(noteId !== undefined);
   }
 
+  // Locked by another window: it keeps up with that window's saves (each one reloads the notes), and closes if the note is gone.
+  useEffect(() => {
+    if (!locked || handingOver.current || noteId === undefined) return;
+    const found = notes.find((other) => other.id === noteId);
+    if (!found || lifetimeOf(found) === LIFETIME_BIN) {
+      onNotice("That note has been deleted.");
+      onFinish();
+      return;
+    }
+    applyVersion(found);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notes, locked]);
+
+  // Its offline changes clashed with others and were saved as a new note: this editor closes, as after "Discard mine".
+  const discardRef = useRef(discardMine);
+  discardRef.current = discardMine;
+  useEffect(() => onOfflineCopied((copied) => copied === noteIdRef.current && discardRef.current()), []);
+
+  // Locked just now: the "updated" line counts from here. And once the padlock's tap has taken the note, typed details in stylus mode are unlocked too.
+  const wasLocked = useRef(locked);
+  useEffect(() => {
+    if (locked && !wasLocked.current) setUpdatedAt(Date.now());
+    if (!locked && wasLocked.current && tappedPadlock.current) {
+      tappedPadlock.current = false;
+      if (kind === "text" && stylusMode) setDetailsLocked(false);
+    }
+    wasLocked.current = locked;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locked]);
+
   // After accepting the title, move into the typed details.
   useEffect(() => {
     if (detailsEditable && !busy && focusDetails.current) {
@@ -1000,7 +1143,7 @@ export function LongFormEditor({
 
   return (
     <div
-      className={["long-form-editor", inColumn && "in-column", pinned && "pinned", held && "held"].filter(Boolean).join(" ")}
+      className={["long-form-editor", inColumn && "in-column", pinned && "pinned", held && "held", locked && "locked-elsewhere"].filter(Boolean).join(" ")}
       aria-hidden={held || undefined}
       data-column={column}
       style={pinned ? undefined : inColumn ? (column === undefined ? undefined : { gridColumn: column + 1 }) : { bottom }}
@@ -1024,7 +1167,7 @@ export function LongFormEditor({
           // Read-only rather than disabled while locked, so a click on it can start editing the title.
           readOnly={titleLocked}
           title={titleLocked ? "Click to edit the title" : undefined}
-          disabled={busy}
+          disabled={busy || locked}
           onClick={() => {
             if (titleLocked) void editTitle();
           }}
@@ -1039,7 +1182,7 @@ export function LongFormEditor({
             className="icon-button"
             aria-label="Edit title"
             title="Edit title"
-            disabled={busy}
+            disabled={busy || locked}
             onClick={() => void editTitle()}
           >
             <FontAwesomeIcon icon={faPen} />
@@ -1050,7 +1193,7 @@ export function LongFormEditor({
             className="icon-button primary"
             aria-label="Accept title"
             title="Accept title"
-            disabled={busy}
+            disabled={busy || locked}
             onClick={() => void acceptTitle()}
           >
             <FontAwesomeIcon icon={faCheck} />
@@ -1077,20 +1220,20 @@ export function LongFormEditor({
           categories={categories}
           selection={selection}
           onChange={changeTags}
-          disabled={busy || note?.shared !== undefined}
+          disabled={busy || locked || note?.shared !== undefined}
           showSharing
         />
         {/* After the dropdowns: the note's parent, when there's a long-form note it could go inside. */}
         {possibleParents(notes).some((other) => other.id !== noteId) && (
           <div className="lf-parent" role="group" aria-label="Parent">
             <span className="tag-pill-category">Parent</span>
-            <ParentPill notes={notes} parentId={parentId} disabled={busy} onClick={() => setChoosingParent(true)} />
+            <ParentPill notes={notes} parentId={parentId} disabled={busy || locked} onClick={() => setChoosingParent(true)} />
           </div>
         )}
       </div>
       )}
 
-      <div className={detailsEditable ? "lf-details" : "lf-details locked"}>
+      <div className={!titleDone ? "lf-details locked" : locked ? "lf-details elsewhere" : "lf-details"}>
         {kind === "text" ? (
           // Exactly overlapping layers: the formatted text underneath, the real text box on top with
           // invisible text, so typing, the cursor and selection work as usual, and above that only the
@@ -1105,12 +1248,12 @@ export function LongFormEditor({
             <textarea
               ref={detailsRef}
               aria-label="Details"
-              placeholder={detailsEditable ? DETAILS_PLACEHOLDER : LOCKED_DETAILS_PLACEHOLDER}
+              placeholder={titleDone ? DETAILS_PLACEHOLDER : LOCKED_DETAILS_PLACEHOLDER}
               value={detailsText}
               maxLength={DETAILS_TEXT_MAX_LENGTH}
-              disabled={!detailsEditable}
-              // Locked by the padlock (stylus mode): it can't be typed in, so tapping it doesn't bring up the keyboard.
-              readOnly={stylusMode && detailsLocked}
+              disabled={!titleDone}
+              // Locked by another window, or by the padlock (stylus mode): it can't be typed in, so tapping it doesn't bring up the keyboard.
+              readOnly={locked || (stylusMode && detailsLocked)}
               onChange={(event) => onDetailsInput(event.currentTarget, event.nativeEvent as InputEvent)}
               onCompositionEnd={onDetailsCompositionEnd}
               onKeyDown={(event) => {
@@ -1173,7 +1316,7 @@ export function LongFormEditor({
             </div>
           ))
         )}
-        {!detailsEditable && kind === "image" && (
+        {!titleDone && kind === "image" && (
           <p className="lf-locked-hint">{noteId === undefined ? "Accept the title to write the details" : "Accept the title to keep writing"}</p>
         )}
       </div>
@@ -1295,7 +1438,7 @@ export function LongFormEditor({
               className="icon-button lf-page-step"
               aria-label="Previous page"
               title="Previous page"
-              disabled={busy || !detailsEditable || pageIndex === 0}
+              disabled={busy || !titleDone || pageIndex === 0}
               onClick={onPreviousPage}
             >
               <FontAwesomeIcon icon={faChevronLeft} />
@@ -1305,7 +1448,7 @@ export function LongFormEditor({
               className="icon-button lf-page-step"
               aria-label="Next page"
               title={atPageLimit && pageIndex === pages.length - 1 ? PAGE_LIMIT_HINT : "Next page"}
-              disabled={busy || !detailsEditable || (atPageLimit && pageIndex === pages.length - 1)}
+              disabled={busy || !titleDone || ((atPageLimit || locked) && pageIndex === pages.length - 1)}
               onClick={onNextPage}
             >
               <FontAwesomeIcon icon={faChevronRight} />
@@ -1319,7 +1462,7 @@ export function LongFormEditor({
                 title="Page options"
                 aria-haspopup="menu"
                 aria-expanded={pageMenu !== undefined}
-                disabled={busy || !detailsEditable}
+                disabled={busy || !titleDone}
                 onClick={togglePageMenu}
               >
                 <FontAwesomeIcon icon={faCopy} />
@@ -1337,7 +1480,7 @@ export function LongFormEditor({
                     type="button"
                     role="menuitem"
                     className="tag-option"
-                    disabled={atPageLimit && pageIndex === pages.length - 1}
+                    disabled={(atPageLimit || locked) && pageIndex === pages.length - 1}
                     title={atPageLimit && pageIndex === pages.length - 1 ? PAGE_LIMIT_HINT : undefined}
                     onClick={onNextPage}
                   >
@@ -1347,7 +1490,7 @@ export function LongFormEditor({
                     type="button"
                     role="menuitem"
                     className="tag-option"
-                    disabled={atPageLimit}
+                    disabled={atPageLimit || locked}
                     title={atPageLimit ? PAGE_LIMIT_HINT : undefined}
                     onClick={menuAction(addPage)}
                   >
@@ -1357,19 +1500,19 @@ export function LongFormEditor({
                     type="button"
                     role="menuitem"
                     className="tag-option"
-                    disabled={atPageLimit}
+                    disabled={atPageLimit || locked}
                     title={atPageLimit ? PAGE_LIMIT_HINT : undefined}
                     onClick={menuAction(addPageBefore)}
                   >
                     Add page before this one
                   </button>
                   {pages.length > 1 && pageIndex < pages.length - 1 && (
-                    <button type="button" role="menuitem" className="tag-option" onClick={menuAction(() => movePage(1))}>
+                    <button type="button" role="menuitem" className="tag-option" disabled={locked} onClick={menuAction(() => movePage(1))}>
                       Switch with next page
                     </button>
                   )}
                   {pages.length > 1 && pageIndex > 0 && (
-                    <button type="button" role="menuitem" className="tag-option" onClick={menuAction(() => movePage(-1))}>
+                    <button type="button" role="menuitem" className="tag-option" disabled={locked} onClick={menuAction(() => movePage(-1))}>
                       Switch with previous page
                     </button>
                   )}
@@ -1379,6 +1522,7 @@ export function LongFormEditor({
                         type="button"
                         role="menuitem"
                         className="tag-option"
+                        disabled={locked}
                         onClick={menuAction(() => {
                           setPageMenu(undefined);
                           setExtracting("new");
@@ -1390,6 +1534,7 @@ export function LongFormEditor({
                         type="button"
                         role="menuitem"
                         className="tag-option"
+                        disabled={locked}
                         onClick={menuAction(() => {
                           setPageMenu(undefined);
                           setExtracting("existing");
@@ -1403,6 +1548,7 @@ export function LongFormEditor({
                     type="button"
                     role="menuitem"
                     className="tag-option"
+                    disabled={locked}
                     onClick={menuAction(() => {
                       setPageMenu(undefined);
                       setConfirmingDeletePage(true);
@@ -1414,18 +1560,21 @@ export function LongFormEditor({
               )}
             </div>
           </div>
+          {locked && <UpdatedLine taking={lock.status === "taking"} connected={lock.connected} since={updatedAt} updates={updateCount} />}
           <button
             type="button"
             className="icon-button lf-export"
             aria-label="Export as image"
             title="Export as image"
-            disabled={busy || !detailsEditable || !padHasInk}
+            disabled={busy || !titleDone || !padHasInk}
             onClick={onExportClick}
           >
             <FontAwesomeIcon icon={faShareFromSquare} />
           </button>
           </>
         )}
+        {/* Typed details: the "updated" line goes before the due date (handwriting has it before Export). */}
+        {locked && kind === "text" && <UpdatedLine taking={lock.status === "taking"} connected={lock.connected} since={updatedAt} updates={updateCount} />}
         {/* The note's due date: after Export (or in its place, for typed details). Only its owner sets it. */}
         {!note?.shared && (
           <button
@@ -1433,7 +1582,7 @@ export function LongFormEditor({
             className={dueDate ? "icon-button primary lf-due" : "icon-button lf-due"}
             aria-label={dueDate ? "Change the long-form note's due date" : "Set the long-form note's due date"}
             title={noteId === undefined ? "Accept the title first" : dueDate ? dueTitle(dueDate) : "Set due date"}
-            disabled={busy || noteId === undefined}
+            disabled={busy || locked || noteId === undefined}
             onClick={() => setChoosingDueDate(true)}
           >
             <FontAwesomeIcon icon={faAlarmClock} />
@@ -1462,25 +1611,63 @@ export function LongFormEditor({
             className="icon-button"
             aria-label="Cancel"
             // A note already on the server (positive id) can't be deleted offline.
-            disabled={busy || (offline && noteId !== undefined && noteId > 0)}
-            title={offline && noteId !== undefined && noteId > 0 ? "Not available offline" : "Cancel"}
+            disabled={busy || locked || (offline && noteId !== undefined && noteId > 0)}
+            title={locked ? "Being edited in another window" : offline && noteId !== undefined && noteId > 0 ? "Not available offline" : "Cancel"}
             onClick={onCancelClick}
           >
             <FontAwesomeIcon icon={faX} />
           </button>
         )}
-        {/* Typed details in stylus mode: locked (closed padlock) until it's tapped, so a stray tap doesn't bring up the keyboard. */}
-        {kind === "text" && stylusMode && (
+        {/*
+          The padlock: for typed details in stylus mode, closed until it's tapped, so a stray tap doesn't bring up
+          the keyboard. It's also the lock between windows: closed when another window is editing the note (tap to
+          edit here; a spinner while this window waits for that one), and open as a sign when this window is
+          editing a note that another window has open too.
+        */}
+        {locked ? (
           <button
             type="button"
-            className="icon-button"
+            className="icon-button lf-padlock"
+            aria-label="Edit the note here"
+            title={
+              !lock.connected
+                ? "Can't reach the server, so this window can't take over"
+                : lock.status === "taking"
+                  ? "Waiting for the other window to save… tap to take over now"
+                  : "Being edited in another window: tap to edit here"
+            }
+            disabled={!lock.connected}
+            onClick={() => {
+              tappedPadlock.current = true;
+              lock.claim();
+            }}
+          >
+            <FontAwesomeIcon icon={lock.status === "taking" ? faSpinner : faLock} spin={lock.status === "taking"} />
+          </button>
+        ) : kind === "text" && stylusMode ? (
+          <button
+            type="button"
+            className="icon-button lf-padlock"
             aria-label="Unlock the details for typing"
             aria-pressed={!detailsLocked}
-            title={detailsLocked ? "Locked: tap to type in the details" : "Unlocked: tap to lock the details"}
+            title={`${detailsLocked ? "Locked: tap to type in the details" : "Unlocked: tap to lock the details"}${lock.othersOpen ? " (also open in another window)" : ""}`}
             onClick={() => setDetailsLocked(!detailsLocked)}
           >
             <FontAwesomeIcon icon={detailsLocked ? faLock : faLockOpen} />
           </button>
+        ) : (
+          lock.othersOpen && (
+            <button
+              type="button"
+              className="icon-button lf-padlock lf-padlock-sign"
+              aria-label="Also open in another window"
+              aria-disabled
+              title="Also open in another window: you're editing it here"
+              tabIndex={-1}
+            >
+              <FontAwesomeIcon icon={faLockOpen} />
+            </button>
+          )
         )}
         {!pinned && (
           <button
@@ -1597,6 +1784,38 @@ function dataUrlToBlob(dataUrl: string): Blob {
 }
 
 /** An exported image's file name: the note's title and today's date, e.g. "Garden plan 2026-11-19.png". */
+/** How long ago, as the "updated" line says it: "just now", then steps of 5 seconds, then minutes. */
+export function agoText(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  if (seconds < 10) return "just now";
+  if (seconds < 60) return `${Math.floor(seconds / 5) * 5} seconds ago`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return minutes === 1 ? "1 minute ago" : `${minutes} minutes ago`;
+  return "over an hour ago";
+}
+
+/**
+ * A sign of life in an editor locked by another window: that it's following that window's saves, and how long
+ * ago the last one came. Shorter, then just a dot, as the row gets narrower (see .lf-live in styles.css).
+ */
+function UpdatedLine({ taking, connected, since, updates }: { taking: boolean; connected: boolean; since: number; updates: number }) {
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => redraw((n) => n + 1), 5000);
+    return () => window.clearInterval(id);
+  }, []);
+  const ago = agoText(Date.now() - since);
+  const full = taking ? "Waiting for the other window to save…" : connected ? `Editing in another window · updated ${ago}` : `Not connected · updated ${ago}`;
+  const medium = taking ? full : connected ? `Updated ${ago}` : "Not connected";
+  return (
+    <span className={connected || taking ? "lf-live" : "lf-live offline"} title={full}>
+      {!taking && <span key={updates} className={updates > 0 ? "lf-live-dot ring" : "lf-live-dot"} aria-hidden />}
+      <span className="lf-live-long">{full}</span>
+      <span className="lf-live-medium">{medium}</span>
+    </span>
+  );
+}
+
 function exportFileName(title: string, now = new Date()): string {
   const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   // Characters that file names can't have (on Windows, the strictest), and control characters.

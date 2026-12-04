@@ -74,7 +74,6 @@ These new regular notes should have their "parentId" field populated with the id
 When these regular notes are shown in the notes-list: after any pills for their tags, the regular note should have an additional final pill with the title of the long-form note, truncated to at most 20 characters.  This pill has a different colour from the "Long Form" pill described above.
 
 ### Editing the same note in two windows
-*Not built yet.*
 
 This stops two windows (browser tabs, browser windows, or the app on two devices) logged in as me from overwriting each other's changes to the same long-form note. Only one window at a time can edit a note. The others show it, but can't change it.
 
@@ -250,7 +249,7 @@ Several editors at once, one per column. In one-tab mode nothing here applies un
 - **Tests:** in `side-by-side.spec.ts` (and `longform.spec.ts`, `stylus.spec.ts` where one-tab behaviour changed): the parent button's rules, the Active column rules, tags and Parent pill, Create / Convert, one-column-per-note and the greyed copies, the red pill, finishing on Expand / Settings / narrowing (with a refused save and a held column), the turned screen (with `screen.orientation` mocked) and the lock, the address and History, Reorder blocking, ignored palm touches, the bottom row, the tags band's width rule, and saved-at-once parents. Still to be checked on the tablet: the orientation lock, ignored palm touches, and the order in which Chrome reports a resize and an orientation change.
 
 ### One editor per note across windows
-*Not built yet.* The user-facing rules are in "Editing the same note in two windows" above.
+The user-facing rules are in "Editing the same note in two windows" above. Built in `client/src/editorLock.ts` (the rules), `server/src/live.ts` (the relay) and `shared/src/index.ts` (the messages).
 
 - **Words used here:** a *page* is one loaded copy of the app (a browser tab or window, or the installed app), identified by its live-updates connection id (`connectionId` in `client/src/live.ts`). A note *open* in a page means a long-form editor for it is open there: one-tab, in a side-by-side column, or pinned. One page already never has the same note open in two editors (side by side, its copies in other columns are greyed out). The *holder* of a note is the page whose editor may change it. The lock is between pages; within a page the existing rules apply.
 - **Only my own pages:** pages logged in as the same user. Other people a note is shared with aren't locked out; the "changed elsewhere" check still protects against them.
@@ -260,7 +259,7 @@ Several editors at once, one per column. In one-tab mode nothing here applies un
 The server keeps no record of which notes are open or who holds them. The pages work that out from the messages they see. The server does three things:
 - **Relays editor messages:** a page sends editor messages up its existing live-updates WebSocket (today it only receives on it). The server adds the sending page's connection id as `from` and passes each message to every page of the same user, **including the sender**, in the order it received them. So every page sees the same messages in the same order, and a page knows its own message has gone out (and where it falls in that order) when it receives it back.
 - **Says when a page has gone:** when a connection closes for any reason (the page closed, a missed ping, logged out), the server sends `{ type: "page-gone", page }` to that user's other pages.
-- **Checks the messages:** it only relays a message whose type is one of those below, that names a note by a number, and that's under 1 KB (`maxPayload` on the WebSocket server). Anything else is ignored. A user's messages only ever go to that user's pages.
+- **Checks the messages:** it only relays a message whose type is one of those below, that names a note by a positive whole number, and that's under 1 KB (`maxPayload` on the WebSocket server, which closes a connection that sends more; the page then reconnects). Anything else is ignored (`parseEditorMessage`, with a unit test). A user's messages only ever go to that user's pages.
 
 #### Messages
 All go in `LiveMessage` in `shared/src/index.ts`, alongside `data-changed`, and each has `noteId`.
@@ -279,6 +278,7 @@ All go in `LiveMessage` in `shared/src/index.ts`, alongside `data-changed`, and 
 
 #### Who holds a note
 - **The last claim wins:** a note belongs to the page whose `claim` for it came last in the order the server relayed. Every page applies claims in that order, so they all agree. A page that sees someone else's claim after its own has lost, even if it hasn't finished taking over.
+- **A page that's only just loaded** (its connection isn't open yet) claims when it connects, unless the app is offline, where there's nobody to ask and the editor is used as it is.
 - **Opening a note claims it:** the newest page to open a note gets it. A page that's holding gives it up. This is deliberate, including when an old tab is reopened, Android restores a tab, or the Edit link is opened in a new tab: the window where I was typing saves its changes first, then locks.
 - **Taking over:** when a page sees its own claim come back:
   - If, as far as it knows, no other page holds the note, it holds it straight away and the editor is unlocked. Opening a note nobody else has open doesn't wait.

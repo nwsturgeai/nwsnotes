@@ -1,10 +1,12 @@
 import { useSyncExternalStore } from "react";
 import {
   isLifetimeTag,
+  isLongForm,
   lifetimeOf,
   LIFETIME_CHANGES,
   LIFETIME_NEW,
   sameTags,
+  TITLE_MAX_LENGTH,
   withoutMarkers,
   type LifetimeChange,
   type NewNoteRequest,
@@ -39,7 +41,12 @@ import { idbAvailable, idbDelete, idbGet, idbSet } from "./offlineStore";
 
 type OutboxEntry = { seq: number; sending?: boolean } & (
   | { kind: "add"; tempId: number; body: NewNoteRequest }
-  | { kind: "update"; noteId: number; body: NewNoteRequest }
+  /**
+   * `longForm`: the note is a long-form note, so if the server finds it changed since `startedFrom` (the version
+   * the edit started from; several edits merged into one keep the earliest), or gone, the edit is saved as a
+   * new "(offline copy)" note rather than replacing it or being dropped. Other notes are sent without a check.
+   */
+  | { kind: "update"; noteId: number; body: NewNoteRequest; longForm?: boolean; startedFrom?: string }
   | { kind: "lifetime"; noteId: number; lifetime: LifetimeChange; tagsChangedDateTime?: string }
   | { kind: "delete"; noteId: number }
 );
@@ -110,8 +117,11 @@ export function isOffline(): boolean {
 
 /** What the app does when syncing changes something it shows. */
 interface Handlers {
-  /** The outbox was sent: `saved` changes reached the server; `lost` names notes whose change was rejected. */
-  onSynced: (saved: number, lost: string[]) => void;
+  /**
+   * The outbox was sent: `saved` changes reached the server; `lost` names notes whose change was rejected;
+   * `copies` are long-form notes whose offline changes clashed with others (or the note was deleted), saved as new notes.
+   */
+  onSynced: (saved: number, lost: string[], copies: OfflineCopy[]) => void;
   /** A note created offline now has its real id (and the server's version of it). */
   onRemapped: (tempId: number, note: Note) => void;
   /** The session expired; the outbox is kept and sent after logging in again. */
@@ -122,7 +132,31 @@ interface Handlers {
   onLoggedOut: () => void;
 }
 
+/** A long-form note's offline changes that were saved as a new note, because the note changed (or was deleted) meanwhile. */
+export interface OfflineCopy {
+  title: string;
+  copyTitle: string;
+  /** The note was deleted elsewhere (rather than changed). */
+  deleted: boolean;
+}
+
+/** What the title of a long-form note's offline copy ends with. */
+export const OFFLINE_COPY_SUFFIX = " (offline copy)";
+
+/** The offline copy's title: the title and " (offline copy)", the title shortened if that would be too long. */
+export function offlineCopyTitle(title: string): string {
+  return title.slice(0, TITLE_MAX_LENGTH - OFFLINE_COPY_SUFFIX.length).trimEnd() + OFFLINE_COPY_SUFFIX;
+}
+
 let handlers: Partial<Handlers> = {};
+
+const copiedListeners = new Set<(noteId: number) => void>();
+
+/** Calls `listener` with the id of each long-form note whose offline changes were saved as a copy: an editor open on it closes (its changes are in the copy). */
+export function onOfflineCopied(listener: (noteId: number) => void): () => void {
+  copiedListeners.add(listener);
+  return () => copiedListeners.delete(listener);
+}
 
 export function setOfflineHandlers(next: Partial<Handlers>) {
   handlers = next;
@@ -404,8 +438,10 @@ export async function addNote(body: NewNoteRequest): Promise<Note> {
 
 /**
  * Edits a note. `startedFrom`: its lastModifiedDateTime when the edit started; online, the edit is refused
- * (ApiError.isNoteChanged) if the note has changed since. A queued edit is sent without it, as before:
- * an offline change replaces any made elsewhere meanwhile, rather than being lost when it's sent.
+ * (ApiError.isNoteChanged) if the note has changed since. A queued edit of a long-form note keeps it, and is
+ * checked when it's sent: if the note has changed meanwhile, the edit is saved as a new "(offline copy)" note
+ * rather than replacing the change (see `saveAsCopy`). A queued edit of any other note is sent without it:
+ * it replaces any change made elsewhere meanwhile.
  */
 export async function updateNote(id: number, body: NewNoteRequest, startedFrom?: string): Promise<Note> {
   const sent = await tryOnline(() => api.updateNote(resolve(id), withParentResolved(body), startedFrom));
@@ -419,6 +455,7 @@ export async function updateNote(id: number, body: NewNoteRequest, startedFrom?:
   // A parent id sets it, null takes it away, and leaving it out keeps the one it has.
   const parentId = body.parentId === undefined ? oldParent : (body.parentId ?? undefined);
   const now = new Date().toISOString();
+  const longForm = isLongForm(base);
   // Editing keeps the note's Lifetime.
   const tagIds = [...userTags(body.tagIds), lifetimeOf(base)];
   const tagsChanged = !sameTags(base.tagIds, tagIds);
@@ -445,8 +482,10 @@ export async function updateNote(id: number, body: NewNoteRequest, startedFrom?:
       // Only the latest version needs sending (e.g. long-form autosaves), with a parent change it made kept.
       const keptParent = body.parentId === undefined && update.body.parentId !== undefined ? { parentId: update.body.parentId } : {};
       update.body = { ...body, ...keptParent, ...tagsTime(update.body) };
+      // The earliest version it started from is the one to check.
+      if (longForm && update.longForm === undefined) Object.assign(update, { longForm, startedFrom });
     } else {
-      p.outbox.push({ seq: p.nextSeq++, kind: "update", noteId, body: { ...body, ...tagsTime(undefined) } });
+      p.outbox.push({ seq: p.nextSeq++, kind: "update", noteId, body: { ...body, ...tagsTime(undefined) }, ...(longForm && { longForm, startedFrom }) });
     }
     p.latest[noteId] = note;
   });
@@ -584,7 +623,7 @@ async function send(entry: OutboxEntry): Promise<Note | undefined> {
       return api.addNote(withParentResolved(body));
     }
     case "update":
-      await api.updateNote(resolve(entry.noteId), withParentResolved(entry.body));
+      await api.updateNote(resolve(entry.noteId), withParentResolved(entry.body), entry.startedFrom);
       return undefined;
     case "lifetime":
       await api.setLifetime(resolve(entry.noteId), entry.lifetime, entry.tagsChangedDateTime);
@@ -611,6 +650,7 @@ export async function flush(): Promise<void> {
   flushing = true;
   let saved = 0;
   const lost: string[] = [];
+  const copies: OfflineCopy[] = [];
   try {
     await withLock("nwsnotes-sync", async () => {
       for (;;) {
@@ -634,6 +674,17 @@ export async function flush(): Promise<void> {
           } else if (error instanceof ApiError && error.isUnauthorized) {
             handlers.onSessionExpired?.();
             outcome = "stop";
+          } else if (entry.kind === "update" && entry.longForm && error instanceof ApiError && (error.isNoteChanged || error.status === 404)) {
+            // A long-form note that changed (or went) while this was waiting: what was written isn't thrown away, nor does it replace that.
+            const copy = await saveAsCopy(entry, error.status === 404);
+            if (copy === "stop") outcome = "stop";
+            else if (copy === "failed") {
+              lost.push(describe(entry));
+              outcome = "dropped";
+            } else {
+              copies.push(copy);
+              for (const listener of [...copiedListeners]) listener(resolve(entry.noteId));
+            }
           } else if (error instanceof ApiError && error.status !== undefined && error.status < 500) {
             lost.push(describe(entry));
             outcome = "dropped";
@@ -675,7 +726,35 @@ export async function flush(): Promise<void> {
   } finally {
     flushing = false;
   }
-  if (saved > 0 || lost.length > 0) handlers.onSynced?.(saved, lost);
+  if (saved > 0 || lost.length > 0 || copies.length > 0) handlers.onSynced?.(saved, lost, copies);
+}
+
+/**
+ * A long-form note's queued edit the server refused (the note changed meanwhile) or couldn't apply (it's gone):
+ * saves what was written as a new long-form note titled "<title> (offline copy)", with the same details, tags and
+ * parent but no due date (a reminder shouldn't go off twice). The note itself is left as the server has it.
+ */
+async function saveAsCopy(entry: OutboxEntry & { kind: "update" }, deleted: boolean): Promise<OfflineCopy | "stop" | "failed"> {
+  const title = entry.body.titleText ?? "";
+  const copyTitle = offlineCopyTitle(title);
+  const body: Record<string, unknown> = { ...entry.body, titleText: copyTitle, clientId: crypto.randomUUID() };
+  // No due date, and no "no parent" (that's only for taking one away from an existing note).
+  for (const key of ["dueDateTime", "noReminder", "returnWhenDue", "baseModifiedDateTime"]) delete body[key];
+  if (typeof entry.body.parentId !== "number") delete body.parentId;
+  try {
+    await api.addNote(withParentResolved(body as unknown as NewNoteRequest));
+    return { title, copyTitle, deleted };
+  } catch (error) {
+    if (error instanceof ApiError && error.isNetworkError) {
+      goOffline();
+      return "stop";
+    }
+    if (error instanceof ApiError && error.isUnauthorized) {
+      handlers.onSessionExpired?.();
+      return "stop";
+    }
+    return "failed";
+  }
 }
 
 /** The note changes, made online or queued while offline; used like `api`. */
