@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MAX_DETAILS_PAGES, TITLE_MAX_LENGTH, detailsPagesOf, lifetimeOf, LIFETIME_BIN, orderNotes, withoutMarkers, allows, type Category, type Note } from "@nwsnotes/shared";
+import { DETAILS_TEXT_MAX_LENGTH, MAX_DETAILS_PAGES, TITLE_MAX_LENGTH, appendOnNewLine, detailsPagesOf, lifetimeOf, LIFETIME_BIN, longNoteSize, orderNotes, withoutMarkers, allows, type Category, type Note } from "@nwsnotes/shared";
 import { shortTitle } from "./parents";
 import { selectedTagIds, TagPickers, type TagSelection } from "./TagPickers";
 
@@ -151,6 +151,83 @@ export function PageTargetDialog({ targets, onChoose, onCancel }: { targets: Not
       <div className="form-buttons">
         <button type="button" className="button primary" disabled={!target} onClick={() => target && onChoose(target)}>
           Add page
+        </button>
+        <button type="button" className="button" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
+/**
+ * The long text notes some selected text could be added to: not the note itself, nothing in the Bin,
+ * nothing without room for it (put on a new line at the end), and nothing the user can't edit.
+ */
+export function textTargets(notes: Note[], noteOrder: number[], excludeId: number | undefined, addition: string): Note[] {
+  return orderNotes(
+    notes.filter(
+      (note) =>
+        note.id !== excludeId &&
+        note.detailsText !== undefined &&
+        lifetimeOf(note) !== LIFETIME_BIN &&
+        appendOnNewLine(note.detailsText, addition).length <= DETAILS_TEXT_MAX_LENGTH &&
+        (!note.shared || allows(note.shared.permission, "edit")),
+    ),
+    noteOrder,
+  );
+}
+
+/** The app's own pop-up listing the long text notes the selected text can be added to (at the end), with one chosen. */
+export function TextTargetDialog({ targets, onChoose, onCancel }: { targets: Note[]; onChoose: (note: Note) => void; onCancel: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [chosen, setChosen] = useState<number>();
+  const target = useMemo(() => targets.find((note) => note.id === chosen), [targets, chosen]);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
+
+  return (
+    <dialog
+      ref={ref}
+      className="confirm-dialog parent-dialog"
+      aria-labelledby="selection-target-heading"
+      onCancel={(event) => {
+        event.preventDefault();
+        onCancel();
+      }}
+    >
+      <p id="selection-target-heading" className="due-date-title">
+        Add the selection to
+      </p>
+      {targets.length === 0 ? (
+        <p className="parent-dialog-empty">There are no other long text notes with room for the selection.</p>
+      ) : (
+        <div className="parent-dialog-list" role="radiogroup" aria-label="Notes to add the selection to">
+          {targets.map((note) => {
+            const lines = longNoteSize(note)?.count ?? 0;
+            return (
+              <div key={note.id} className="parent-dialog-row">
+                <label title={withoutMarkers(note.titleText ?? "")}>
+                  <input type="radio" name="selection-target" checked={chosen === note.id} onChange={() => setChosen(note.id)} />
+                  <span className="parent-dialog-title">
+                    {shortTitle(note, 50)}
+                    {note.shared && <span className="parent-dialog-owner"> ({note.shared.ownerName})</span>}{" "}
+                    <span className="parent-dialog-owner">
+                      ({lines} {lines === 1 ? "line" : "lines"})
+                    </span>
+                  </span>
+                </label>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div className="form-buttons">
+        <button type="button" className="button primary" disabled={!target} onClick={() => target && onChoose(target)}>
+          Add selection
         </button>
         <button type="button" className="button" onClick={onCancel}>
           Cancel

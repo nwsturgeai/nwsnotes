@@ -2199,7 +2199,7 @@ body:has(.note-list li.dragging) {
   pointer-events: none;
 }
 
-/* The editor's bottom row: the eraser, pen thicknesses and pages at the left; Export, the due date, Cancel and Finish at the right. */
+/* The editor's bottom row: the eraser, pen thicknesses and pages (or, for typed details, the scissors) at the left; Export, the due date, Cancel and Finish at the right. */
 .lf-finish {
   display: flex;
   align-items: center;
@@ -2328,14 +2328,21 @@ body:has(.note-list li.dragging) {
 }
 
 .lf-page-menu-list .tag-option:disabled,
-.lf-pen-menu-list .tag-option:disabled {
+.lf-pen-menu-list .tag-option:disabled,
+.lf-selection-menu-list .tag-option:disabled {
   color: var(--muted);
   cursor: default;
 }
 
 .lf-page-menu-list .tag-option:disabled:hover,
-.lf-pen-menu-list .tag-option:disabled:hover {
+.lf-pen-menu-list .tag-option:disabled:hover,
+.lf-selection-menu-list .tag-option:disabled:hover {
   background: none;
+}
+
+/* Typed details' scissors menu opens above its button (at the row's far left): copy or cut the selection into another note. */
+.lf-selection-menu-list {
+  min-width: 17rem;
 }
 
 /* A wider gap between the eraser and the pen-thickness button. */
@@ -4551,6 +4558,39 @@ button.note-caret:disabled {
 
 @container (max-width: 813px) {
   .lf-finish:has(.lf-alongside):has(.lf-pen-menu) .lf-live-medium {
+    display: none;
+  }
+}
+
+/* With the scissors in the row (typed details), the line shortens 44px sooner again (that button's room). */
+@container (max-width: 603px) {
+  .lf-finish:has(.lf-scissors) .lf-live-long {
+    display: none;
+  }
+
+  .lf-finish:has(.lf-scissors) .lf-live-medium {
+    display: inline;
+  }
+}
+
+@container (max-width: 423px) {
+  .lf-finish:has(.lf-scissors) .lf-live-medium {
+    display: none;
+  }
+}
+
+@container (max-width: 647px) {
+  .lf-finish:has(.lf-scissors):has(.lf-alongside) .lf-live-long {
+    display: none;
+  }
+
+  .lf-finish:has(.lf-scissors):has(.lf-alongside) .lf-live-medium {
+    display: inline;
+  }
+}
+
+@container (max-width: 467px) {
+  .lf-finish:has(.lf-scissors):has(.lf-alongside) .lf-live-medium {
     display: none;
   }
 }
