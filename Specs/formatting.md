@@ -10,6 +10,7 @@ _text_ renders as underline, with the underscores disappearing.
 Formatting resets at the start of a new line.
 In long note details only (not titles), "[ ] " at the start of a line is a tickbox. "[x] " is a ticked one, and the rest of its line is struck through. Clicking or tapping a tickbox ticks or unticks it. Typing "[]" and then text spaces it out to "[ ] " once the text starts.
 In the long editor's text box, the formatting should show while typing (the markers can stay visible there).
+In typed note titles in the notes list, web addresses are clickable links that open in a new tab.
 
 The whole app should use the font Atkinson Hyperlegible.
 
@@ -36,6 +37,13 @@ The whole app should use the font Atkinson Hyperlegible.
 - **Highlight:** a bright yellow background (`#ffff00`) with black text, so it reads the same whatever the text colour around it. Underline and strikethrough together show both lines.
 - **Search** matches the text as typed, so searching "bold" finds `*bold*`.
 - **Handwritten titles and drawn details** aren't affected.
+
+### Links in titles
+- **What counts:** text starting "https://", "http://" or "www." at the start of a word, up to the next space. "www." addresses open with "https://". Punctuation that ends the sentence (`. , ; : ! ? " '` and the formatting markers) isn't part of the link, nor is a closing bracket without its opening one in the address, so "(see https://a.com/x)." links just "https://a.com/x" while "https://en.wikipedia.org/wiki/Foo_(bar)" keeps its brackets. Found by `linkParts` in `shared/`.
+- **Where:** only typed note titles in the notes list. Links are found within each formatted run, so a link can be bold, highlighted etc. Titles shown as plain text elsewhere, title boxes and long details don't have links.
+- **Opening:** an `<a>` with `target="_blank"` and `rel="noopener noreferrer"`. In the installed Android app (Chrome), a page outside the app opens in a Custom Tab over the app. The click doesn't reach the note row.
+- **Multi-select:** titles have no links, so a tap anywhere on the row selects it as before.
+- **Looks:** underlined in the accent colour (inside a highlight it keeps the highlight's black). A long address wraps rather than widening the row.
 
 ### Tickboxes
 - **Only in long details:** in the long editor's text box. Titles (in the list or anywhere else) show "[ ]" as typed.

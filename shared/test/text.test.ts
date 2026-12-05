@@ -3,6 +3,7 @@ import {
   detailsForTextBox,
   detailsFromTextBox,
   formatLine,
+  linkParts,
   TICKED_IN_TEXT_BOX,
   tickboxOf,
   tickboxSpacing,
@@ -91,5 +92,35 @@ describe("tickboxes", () => {
     expect(apply("x\n  [x]Done", tickboxSpacing("x\n  [x]Done", 2))).toBe("x\n  [x] Done");
     expect(tickboxSpacing("[ ] Fine", 0)).toBeUndefined();
     expect(tickboxSpacing("[]", 0)).toBeUndefined();
+  });
+});
+
+describe("linkParts", () => {
+  /** Each part as "text" or "text->href". */
+  const parts = (text: string) => linkParts(text).map((part) => (part.href ? `${part.text}->${part.href}` : part.text));
+
+  it("finds web addresses", () => {
+    expect(parts("Read https://example.com/a?b=1#c now")).toEqual(["Read ", "https://example.com/a?b=1#c->https://example.com/a?b=1#c", " now"]);
+    expect(parts("http://a.org")).toEqual(["http://a.org->http://a.org"]);
+    expect(parts("see www.example.com and HTTPS://B.COM")).toEqual(["see ", "www.example.com->https://www.example.com", " and ", "HTTPS://B.COM->HTTPS://B.COM"]);
+  });
+
+  it("leaves out punctuation ending the sentence", () => {
+    expect(parts("Go to https://a.com/x.")).toEqual(["Go to ", "https://a.com/x->https://a.com/x", "."]);
+    expect(parts("https://a.com, then")).toEqual(["https://a.com->https://a.com", ", then"]);
+    expect(parts('"https://a.com"')).toEqual(['"', "https://a.com->https://a.com", '"']);
+  });
+
+  it("keeps a closing bracket only with its opening one", () => {
+    expect(parts("(see https://a.com/x)")).toEqual(["(see ", "https://a.com/x->https://a.com/x", ")"]);
+    expect(parts("https://en.wikipedia.org/wiki/Foo_(bar)")).toEqual(["https://en.wikipedia.org/wiki/Foo_(bar)->https://en.wikipedia.org/wiki/Foo_(bar)"]);
+    expect(parts("(https://a.com/x).")).toEqual(["(", "https://a.com/x->https://a.com/x", ")."]);
+  });
+
+  it("ignores what isn't an address", () => {
+    expect(parts("no links here")).toEqual(["no links here"]);
+    expect(parts("https:// alone, and https://.")).toEqual(["https:// alone, and https://."]);
+    expect(parts("me@www.example.com")).toEqual(["me@www.example.com"]);
+    expect(parts("")).toEqual([]);
   });
 });
