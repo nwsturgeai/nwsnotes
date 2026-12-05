@@ -4,7 +4,7 @@
  * parent of new notes. Opening, finishing (as Finish does) and going straight on to the next note, columns
  * that go (held or finished), and the add area's dropdowns while an editor is open.
  */
-import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction, type SyntheticEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction, type SyntheticEvent } from "react";
 import { isLongForm, lifetimeOf, LIFETIME_BIN, type Category, type Note, type Tab } from "@nwsnotes/shared";
 import type { SideBySideView } from "./NotesPage";
 import type { Page } from "./route";
@@ -384,9 +384,10 @@ export function useLongFormEditors({
   /**
    * Finishes every open editor (as their Finish buttons do), then does `action`: leaving side by side
    * (Expand, Settings). If any can't be finished, all stay open and `action` isn't done, nor later.
+   * The editor `keep` (by key) is left open.
    */
-  async function finishAllThen(action: () => void) {
-    const open = editorsRef.current.filter((editor) => editor.side);
+  async function finishAllThen(action: () => void, keep?: number) {
+    const open = editorsRef.current.filter((editor) => editor.side && editor.key !== keep);
     if (open.length === 0) {
       action();
       return;
@@ -401,9 +402,67 @@ export function useLongFormEditors({
   // While any editor is open (either mode) the screen is locked to the orientation it was in when the first one opened.
   useOrientationLock(editors.length > 0);
 
-  // A one-tab editor still open when the columns come back (the window widened, and it couldn't be finished) is finished.
+  // ---- "Open tab alongside" (Specs/long-form.md, "Opening a tab alongside"): the one-tab editor moves into a column, as it is ----
+
+  /** Set just before side by side is turned on by "Open tab alongside" (or Forward to it): the one-tab editor goes into the Active column. */
+  const carrying = useRef(false);
+
+  /** "Open tab alongside", or Forward back to it: side by side is about to come on, and the one-tab editor goes with it. */
+  function carryAlongside() {
+    carrying.current = true;
+  }
+
+  /**
+   * Back to the page before "Open tab alongside": every editor but note `noteId`'s is finished (as Expand
+   * does), then that one goes back to one tab as it is, and `leave` turns side by side off. If any can't be
+   * finished, everything stays as it is.
+   */
+  async function backToOneTab(noteId: number | undefined, leave: () => void): Promise<void> {
+    const kept = noteId === undefined ? undefined : editorsRef.current.find((editor) => editor.side && editor.id === noteId);
+    await finishAllThen(() => {
+      if (kept) {
+        setEditors((was) => was.map((editor) => (editor.key === kept.key ? { ...editor, side: false, column: 0 } : editor)));
+        setSelectedEditor(undefined);
+      }
+      leave();
+    }, kept?.key);
+  }
+
+  // Side by side coming on: the one-tab editor is carried into the Active column (by "Open tab alongside"),
+  // or else (the window widened, and it couldn't be finished) it's finished. Before the page is drawn, so the
+  // carried editor isn't seen covering the columns.
+  const wasSideBySide = useRef(sideBySideOn);
+  useLayoutEffect(() => {
+    const was = wasSideBySide.current;
+    wasSideBySide.current = sideBySideOn;
+    const carry = carrying.current;
+    carrying.current = false;
+    if (was || !sideBySideOn || !sideBySide) return;
+    const oneTab = editorsRef.current.find((editor) => !editor.side);
+    if (!oneTab) return;
+    if (!carry) {
+      void finishOneTab(undefined, true);
+      return;
+    }
+    const column = sideBySide.active;
+    selectionBeforeLongForm.current = undefined;
+    setEditors((all) => all.map((editor) => (editor.key === oneTab.key ? { ...editor, side: true, column } : editor)));
+    if (oneTab.id !== undefined) selectEditor(oneTab.key, column);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sideBySideOn]);
+
+  // Side by side going off: an editor carried back (Back from "Open tab alongside") gets the add area's dropdowns
+  // as a one-tab editor does (after the parent's dropdowns above are put back), and the address's note is followed.
+  const wasSideBySideAfter = useRef(sideBySideOn);
   useEffect(() => {
-    if (sideBySideOn && editorsRef.current.some((editor) => !editor.side)) void finishOneTab(undefined, true);
+    const was = wasSideBySideAfter.current;
+    wasSideBySideAfter.current = sideBySideOn;
+    if (!was || sideBySideOn) return;
+    if (editorsRef.current.some((editor) => !editor.side)) {
+      selectionBeforeLongForm.current = { tabId: selectedTab?.id, selection: {} };
+      startChildTags({});
+    }
+    followOpenNote.current?.(openNote);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sideBySideOn]);
 
@@ -449,6 +508,8 @@ export function useLongFormEditors({
     finishFor,
     finisherFor,
     finishAllThen,
+    carryAlongside,
+    backToOneTab,
     longFormFinished,
     editorSaved,
     toggleParent,

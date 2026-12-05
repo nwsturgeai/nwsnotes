@@ -99,6 +99,27 @@ function currentAddress(): string {
 interface HistoryState {
   from?: string;
   index?: number;
+  /**
+   * Set on the two entries either side of "Open tab alongside" (see Specs/long-form.md): Back to the
+   * one before goes back to one tab, and Forward to the one after goes side by side again, with its columns.
+   */
+  layout?: EntryLayout;
+}
+
+/** How an entry was shown, for going back or forward to it: one tab, or side by side with these columns ("All" is null). */
+export type EntryLayout = "one-tab" | { columns: (number | null)[] };
+
+/** Where `navigate` puts a page in the history. */
+export interface NavigateOptions {
+  /** In place of the current entry. */
+  replace?: boolean;
+  /** Always a new history entry (changing tab, opening a note), never going back to the page this one came from. */
+  newEntry?: boolean;
+  /**
+   * A new entry shown this way, even at the same address, with the current entry marked as `from` (see
+   * `HistoryState.layout`).
+   */
+  layout?: { from: EntryLayout; to: EntryLayout };
 }
 
 function historyState(): HistoryState {
@@ -114,7 +135,8 @@ function historyState(): HistoryState {
 export function usePage(
   blocked?: RefObject<boolean>,
   skip?: RefObject<((page: Page) => boolean) | undefined>,
-): [Page, (page: Page, options?: { replace?: boolean; newEntry?: boolean }) => void] {
+  onLayout?: RefObject<((layout: EntryLayout, page: Page) => void) | undefined>,
+): [Page, (page: Page, options?: NavigateOptions) => void] {
   const [page, setPage] = useState<Page>(currentPage);
   /** The current entry's place in the history. */
   const index = useRef(historyState().index ?? 0);
@@ -153,6 +175,8 @@ export function usePage(
         return;
       }
       index.current = now;
+      const layout = historyState().layout;
+      if (layout) onLayout?.current?.(layout, next);
       setPage(next);
     };
     window.addEventListener("popstate", onPopState);
@@ -160,12 +184,15 @@ export function usePage(
       window.removeEventListener("popstate", onPopState);
       window.clearTimeout(skipTimer.current);
     };
-  }, [blocked, skip]);
+  }, [blocked, skip, onLayout]);
 
-  /** `newEntry`: always a new history entry (changing tab, opening a note), never going back to the page this one came from. */
-  const navigate = useCallback((next: Page, options?: { replace?: boolean; newEntry?: boolean }) => {
+  const navigate = useCallback((next: Page, options?: NavigateOptions) => {
     const path = pathFor(next);
-    if (options?.replace) {
+    if (options?.layout) {
+      window.history.replaceState({ ...historyState(), index: index.current, layout: options.layout.from } satisfies HistoryState, "");
+      index.current += 1;
+      window.history.pushState({ from: currentAddress(), index: index.current, layout: options.layout.to } satisfies HistoryState, "", path);
+    } else if (options?.replace) {
       // Still remembering where it was opened from.
       window.history.replaceState({ ...historyState(), index: index.current } satisfies HistoryState, "", path);
     } else if (!options?.newEntry && historyState().from === path) {
