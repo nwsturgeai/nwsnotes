@@ -122,3 +122,107 @@ test.describe(() => {
     await expect.poll(async () => (await savedNote(page, "Opened offline")) !== undefined).toBe(true);
   });
 });
+
+/*
+ * A long-form note edited offline whose note changed (or was deleted) elsewhere meanwhile isn't replaced, nor
+ * are the offline changes thrown away: they're saved as a new "(offline copy)" note (Specs/long-form.md,
+ * "Changes queued offline"). The seed's long-form note 7, "Holiday plans", has the details "Flights\nHotel".
+ */
+
+const longFormEditor = (page: Page) => page.getByRole("dialog", { name: "Long-form note" });
+
+/** The server's copy of a note by id. */
+async function savedById(page: Page, id: number) {
+  const data = (await (await page.request.get("/api/notes")).json()) as { notes: { id: number; titleText?: string; detailsText?: string }[] };
+  return data.notes.find((note) => note.id === id);
+}
+
+/** Opens the long-form note's editor, goes offline, and writes `text` in its details, finishing so the change is queued. */
+async function writeOffline(page: Page, context: import("@playwright/test").BrowserContext, text: string) {
+  await noteRow(page, /^Holiday plans/).getByRole("button", { name: "Edit note" }).click();
+  await expect(longFormEditor(page)).toBeVisible();
+  await context.setOffline(true);
+  await longFormEditor(page).getByRole("textbox", { name: "Details" }).fill(text);
+  await longFormEditor(page).getByRole("button", { name: "Finish" }).click();
+  await expect(longFormEditor(page)).toHaveCount(0);
+  await expect(offlineIcon(page)).toBeVisible();
+}
+
+test("offline changes to a long-form note that changed elsewhere meanwhile are saved as a copy", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  await openNotes(page);
+  await writeOffline(page, context, "Flights\nHotel\nWritten offline");
+  expect((await page.request.put("/api/notes/7", { data: { titleText: "Holiday plans", tagIds: [2], detailsText: "Changed elsewhere" } })).ok()).toBe(true);
+
+  await context.setOffline(false);
+  await expect(offlineIcon(page)).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByText(`Your offline changes to "Holiday plans" clashed with changes made elsewhere, so they were saved as a new note: "Holiday plans (offline copy)".`)).toBeVisible({ timeout: 20_000 });
+  // The note keeps the change made elsewhere; the offline version is a new long-form note.
+  expect((await savedById(page, 7))?.detailsText).toBe("Changed elsewhere");
+  const copy = await savedNote(page, "Holiday plans (offline copy)");
+  expect(copy).toBeDefined();
+  expect((await savedById(page, copy!.id))?.detailsText).toBe("Flights\nHotel\nWritten offline");
+  await expect(noteRow(page, /^Holiday plans \(offline copy\)/)).toBeVisible();
+});
+
+test("offline changes to a long-form note deleted elsewhere meanwhile are saved as a copy", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  await openNotes(page);
+  await writeOffline(page, context, "Flights\nHotel\nWritten offline");
+  expect((await page.request.delete("/api/notes/7")).ok()).toBe(true);
+
+  await context.setOffline(false);
+  await expect(offlineIcon(page)).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByText(`"Holiday plans" was deleted elsewhere, so your offline changes were saved as a new note: "Holiday plans (offline copy)".`)).toBeVisible({ timeout: 20_000 });
+  const copy = await savedNote(page, "Holiday plans (offline copy)");
+  expect(copy).toBeDefined();
+  expect((await savedById(page, copy!.id))?.detailsText).toBe("Flights\nHotel\nWritten offline");
+});
+
+test("offline changes to a long-form note nobody else changed are saved as usual", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  await openNotes(page);
+  await writeOffline(page, context, "Flights\nHotel\nWritten offline");
+
+  await context.setOffline(false);
+  await expect(offlineIcon(page)).toHaveCount(0, { timeout: 30_000 });
+  await expect.poll(async () => (await savedById(page, 7))?.detailsText, { timeout: 20_000 }).toBe("Flights\nHotel\nWritten offline");
+  expect(await savedNote(page, "Holiday plans (offline copy)")).toBeUndefined();
+});
+
+test("offline changes to a regular note still replace a change made elsewhere", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  await openNotes(page);
+  const milk = (await savedNote(page, "Buy milk"))!;
+  await context.setOffline(true);
+  await noteRow(page, "Buy milk").getByRole("button", { name: "Edit note" }).click();
+  await page.getByRole("textbox", { name: "Note title" }).fill("Buy oat milk");
+  await page.getByRole("button", { name: "Update" }).click();
+  await expect(offlineIcon(page)).toBeVisible();
+  expect((await page.request.put(`/api/notes/${milk.id}`, { data: { titleText: "Buy bread", tagIds: [] } })).ok()).toBe(true);
+
+  await context.setOffline(false);
+  await expect(offlineIcon(page)).toHaveCount(0, { timeout: 30_000 });
+  await expect.poll(async () => (await savedById(page, milk.id))?.titleText, { timeout: 20_000 }).toBe("Buy oat milk");
+});
+
+test("an editor still open on the note closes when its offline changes were saved as a copy", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  await page.clock.install();
+  await openNotes(page);
+  await noteRow(page, /^Holiday plans/).getByRole("button", { name: "Edit note" }).click();
+  await expect(longFormEditor(page)).toBeVisible();
+  await context.setOffline(true);
+  await longFormEditor(page).getByRole("textbox", { name: "Details" }).fill("Flights\nHotel\nTyped while offline");
+  // The 30-second autosave runs and is queued; the editor stays open.
+  await page.clock.fastForward(31_000);
+  await expect(offlineIcon(page)).toBeVisible();
+  expect((await page.request.put("/api/notes/7", { data: { titleText: "Holiday plans", tagIds: [2], detailsText: "Changed elsewhere" } })).ok()).toBe(true);
+
+  await context.setOffline(false);
+  // The app checks for the server every 15 seconds.
+  await page.clock.fastForward(16_000);
+  await expect(longFormEditor(page)).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByText(/saved as a new note: "Holiday plans \(offline copy\)"/)).toBeVisible();
+  expect((await savedById(page, 7))?.detailsText).toBe("Changed elsewhere");
+});

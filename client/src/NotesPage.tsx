@@ -141,6 +141,8 @@ interface Props {
   onNoteUpdated: (note: Note) => void;
   /** Several notes changed at once (resetting the New tags); reload them. */
   onNotesChanged: () => void;
+  /** Reloads the notes, resolving when that's done: for taking a long-form note over from another window. */
+  reloadNotes: () => Promise<void>;
   /** The shared order of the notes, for every tab ("All" included). */
   noteOrder: number[];
   /** The note order changed (shown straight away, before it's saved). */
@@ -222,6 +224,7 @@ export function NotesPage({
   onNoteAdded,
   onNoteUpdated,
   onNotesChanged,
+  reloadNotes,
   noteOrder,
   onNoteOrderChanged,
   onBulkChange,
@@ -1705,6 +1708,8 @@ export function NotesPage({
         }}
         finishRef={finisherFor(editor.key)}
         offline={offline}
+        onReload={reloadNotes}
+        onNotice={(text) => setNotice({ text })}
         onSessionExpired={onSessionExpired}
       />
     );
@@ -1830,6 +1835,8 @@ export function NotesPage({
                       stylusMode={stylusMode}
                       offline={offline}
                       width={columnLists.current[index]?.clientWidth}
+                      onReload={reloadNotes}
+                      onNotice={(text) => setNotice({ text })}
                       onNoteUpdated={onNoteUpdated}
                       onNoteAdded={onNoteAdded}
                       onSessionExpired={onSessionExpired}
@@ -1869,6 +1876,8 @@ export function NotesPage({
               categories={userCategories}
               stylusMode={stylusMode}
               offline={offline}
+              onReload={reloadNotes}
+              onNotice={(text) => setNotice({ text })}
               onNoteUpdated={onNoteUpdated}
               onNoteAdded={onNoteAdded}
               onSessionExpired={onSessionExpired}

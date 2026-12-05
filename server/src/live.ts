@@ -1,7 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
-import { LIVE_LOGGED_OUT_CLOSE_CODE, LIVE_UPDATES_PATH, type LiveMessage } from "@nwsnotes/shared";
+import { EDITOR_MESSAGE_MAX_BYTES, LIVE_LOGGED_OUT_CLOSE_CODE, LIVE_UPDATES_PATH, parseEditorMessage, type LiveMessage } from "@nwsnotes/shared";
 import { readCookie, SESSION_COOKIE, sessionUser } from "./auth.js";
 import type { Users } from "./users.js";
 
@@ -11,9 +11,14 @@ const PING_INTERVAL_MS = 30_000;
  * Live updates: each open website keeps a WebSocket to /ws. When one page changes
  * the notes, every other page of the same user is told to reload them. Each connection belongs to the user
  * whose cookie opened it.
+ *
+ * The pages also use the connection to say which long-form notes they have open, and who may edit them
+ * (Specs/long-form.md, "One editor per note across windows"). The server only relays those messages, with the
+ * sender's connection id, to all the user's pages (the sender too), and says when a page's connection is gone.
+ * It keeps no record of what's open.
  */
 export class LiveUpdates {
-  private readonly wss = new WebSocketServer({ noServer: true });
+  private readonly wss = new WebSocketServer({ noServer: true, maxPayload: EDITOR_MESSAGE_MAX_BYTES });
   /**
    * Open connections, with the connection id each page sent, the session cookie that opened it (shared by
    * a browser's tabs) and whether it answered the last ping.
@@ -60,6 +65,38 @@ export class LiveUpdates {
     }
   }
 
+  /** Sends `message` to every page of the user, in the order the messages came. */
+  private broadcast(userId: number, message: LiveMessage): void {
+    const text = JSON.stringify(message);
+    for (const [ws, client] of this.clients) {
+      if (client.userId === userId && ws.readyState === ws.OPEN) ws.send(text);
+    }
+  }
+
+  /** A page sent a message: if it's one of the editor messages, every page of its user (it too) gets it. */
+  private onMessage(ws: WebSocket, data: unknown): void {
+    const client = this.clients.get(ws);
+    if (!client || !client.id) return;
+    let raw: unknown;
+    try {
+      raw = JSON.parse(String(data));
+    } catch {
+      return;
+    }
+    const message = parseEditorMessage(raw);
+    if (message) this.broadcast(client.userId, { ...message, from: client.id });
+  }
+
+  /** A connection is gone, however it ended: forgets it, and tells the user's other pages. */
+  private drop(ws: WebSocket): void {
+    const client = this.clients.get(ws);
+    if (!client) return;
+    this.clients.delete(ws);
+    // A page that reconnected has a newer connection: its old one closing late doesn't mean it's gone.
+    const stillThere = [...this.clients.values()].some((other) => other.id === client.id);
+    if (client.id && !stillThere) this.broadcast(client.userId, { type: "page-gone", page: client.id });
+  }
+
   /**
    * The user's logins stopped working (turned off, or the session version raised): closes their
    * connections, apart from `exceptId`'s (the page that changed its own password, which has a fresh
@@ -69,7 +106,7 @@ export class LiveUpdates {
     for (const [ws, client] of this.clients) {
       if (client.userId !== userId || (exceptId && client.id === exceptId)) continue;
       ws.close(LIVE_LOGGED_OUT_CLOSE_CODE, "Logged out");
-      this.clients.delete(ws);
+      this.drop(ws);
     }
   }
 
@@ -84,7 +121,7 @@ export class LiveUpdates {
     for (const [ws, client] of this.clients) {
       if (client.session !== session || (exceptId && client.id === exceptId)) continue;
       ws.close(LIVE_LOGGED_OUT_CLOSE_CODE, "Logged out");
-      this.clients.delete(ws);
+      this.drop(ws);
     }
   }
 
@@ -100,7 +137,8 @@ export class LiveUpdates {
       const client = this.clients.get(ws);
       if (client) client.alive = true;
     });
-    ws.on("close", () => this.clients.delete(ws));
+    ws.on("message", (data) => this.onMessage(ws, data));
+    ws.on("close", () => this.drop(ws));
     ws.on("error", (error) => console.error("WebSocket error:", error));
   }
 

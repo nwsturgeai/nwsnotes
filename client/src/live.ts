@@ -1,8 +1,41 @@
 import { useEffect, useRef } from "react";
-import { LIVE_LOGGED_OUT_CLOSE_CODE, LIVE_UPDATES_PATH, type LiveMessage } from "@nwsnotes/shared";
+import { LIVE_LOGGED_OUT_CLOSE_CODE, LIVE_UPDATES_PATH, type EditorMessage, type LiveMessage } from "@nwsnotes/shared";
 
 /** Identifies this page to the server, so it isn't told about its own changes. */
 export const connectionId = crypto.randomUUID();
+
+/** The open connection, if any: editor messages (Specs/long-form.md, "One editor per note across windows") go up it. */
+let openSocket: WebSocket | undefined;
+const messageListeners = new Set<(message: LiveMessage) => void>();
+const connectionListeners = new Set<(connected: boolean) => void>();
+
+/** Whether the live-updates connection is open just now. */
+export function isLiveConnected(): boolean {
+  return openSocket !== undefined;
+}
+
+/** Sends an editor message to the server, which relays it to all of this user's pages; false if there's no connection. */
+export function sendEditorMessage(message: EditorMessage): boolean {
+  if (!openSocket) return false;
+  openSocket.send(JSON.stringify(message));
+  return true;
+}
+
+/** Calls `onMessage` with each message from the server that isn't a plain "data-changed", and `onConnection` when the connection opens or closes. */
+export function subscribeLive(onMessage: (message: LiveMessage) => void, onConnection: (connected: boolean) => void): () => void {
+  messageListeners.add(onMessage);
+  connectionListeners.add(onConnection);
+  return () => {
+    messageListeners.delete(onMessage);
+    connectionListeners.delete(onConnection);
+  };
+}
+
+function setOpenSocket(ws: WebSocket | undefined) {
+  const was = openSocket !== undefined;
+  openSocket = ws;
+  if (was !== (ws !== undefined)) for (const listener of [...connectionListeners]) listener(ws !== undefined);
+}
 
 const FIRST_RETRY_MS = 1000;
 const MAX_RETRY_MS = 30_000;
@@ -37,6 +70,7 @@ export function useLiveUpdates(enabled: boolean, onChanged: () => void) {
 
       ws.onopen = () => {
         retryMs = FIRST_RETRY_MS;
+        setOpenSocket(ws);
         // The notes were loaded just before the first attempt; after that, something may have been missed.
         if (attempts > 1) onChangedRef.current();
       };
@@ -48,10 +82,12 @@ export function useLiveUpdates(enabled: boolean, onChanged: () => void) {
           return;
         }
         if (message.type === "data-changed") onChangedRef.current();
+        else if (typeof message.type === "string") for (const listener of [...messageListeners]) listener(message as LiveMessage);
       };
       ws.onclose = (event) => {
         if (socket !== ws) return;
         socket = undefined;
+        setOpenSocket(undefined);
         // This user's logins were stopped (e.g. their password changed elsewhere): reloading finds out
         // whether this page was logged out too, and shows the login page if so.
         if (event.code === LIVE_LOGGED_OUT_CLOSE_CODE) onChangedRef.current();
@@ -84,6 +120,7 @@ export function useLiveUpdates(enabled: boolean, onChanged: () => void) {
       window.clearTimeout(retryTimer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       socket?.close();
+      setOpenSocket(undefined);
     };
   }, [enabled]);
 }

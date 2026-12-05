@@ -14,6 +14,8 @@ interface Props {
   offline: boolean;
   /** Side by side: the column's width, for whether the tags band starts shown. */
   width?: number;
+  onReload: () => Promise<void>;
+  onNotice: (text: string) => void;
   onNoteUpdated: (note: Note) => void;
   onNoteAdded: (note: Note) => void;
   onSessionExpired: () => void;
@@ -24,7 +26,7 @@ interface Props {
  * "Pinned notes"). It has no Finish button: it stays until another tab is chosen or Settings opened, which
  * unmounts it, and the editor saves what's unsaved as it goes.
  */
-export function PinnedNote({ noteId, notes, noteOrder, categories, stylusMode, offline, width, onNoteUpdated, onNoteAdded, onSessionExpired }: Props) {
+export function PinnedNote({ noteId, notes, noteOrder, categories, stylusMode, offline, width, onReload, onNotice, onNoteUpdated, onNoteAdded, onSessionExpired }: Props) {
   const note = notes.find((other) => other.id === noteId);
   /** Bumped when the editor closes itself (the other version was kept after a conflict), to open it afresh on the saved note. */
   const [reopened, setReopened] = useState(0);
@@ -53,6 +55,8 @@ export function PinnedNote({ noteId, notes, noteOrder, categories, stylusMode, o
       onOtherNoteSaved={(other, created) => (created ? onNoteAdded(other) : onNoteUpdated(other))}
       onFinish={() => setReopened((n) => n + 1)}
       offline={offline}
+      onReload={onReload}
+      onNotice={onNotice}
       onSessionExpired={onSessionExpired}
     />
   );

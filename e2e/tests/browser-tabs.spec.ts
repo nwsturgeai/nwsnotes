@@ -96,7 +96,7 @@ test("saving an edit of a note changed in another tab asks first", async ({ page
   await expect(noteRow(other, "Buy oat milk")).toBeVisible({ timeout: 10_000 });
 });
 
-test("a long-form note changed in another tab asks which version to keep", async ({ page, context }) => {
+test("a long-form note changed elsewhere asks which version to keep", async ({ page }) => {
   await openNotes(page);
   await page.getByRole("button", { name: "Show all tags" }).click();
   await page.locator(".new-note").getByRole("button", { name: "Create long-form note" }).click();
@@ -104,14 +104,12 @@ test("a long-form note changed in another tab asks which version to keep", async
   await editor(page).getByRole("textbox", { name: "Long-form note title" }).press("Enter");
   await expect(editor(page).getByRole("textbox", { name: "Details" })).toBeFocused();
   await editor(page).getByRole("textbox", { name: "Details" }).fill("Mine");
+  const id = (await savedNote(page, "Trip to Rome"))!.id;
 
-  // Meanwhile another tab edits the same note.
-  const other = await context.newPage();
-  await openNotes(other);
-  await noteRow(other, "Trip to Rome").getByRole("button", { name: "Edit note" }).click();
-  await editor(other).getByRole("textbox", { name: "Details" }).fill("Theirs");
-  await editor(other).getByRole("button", { name: "Finish" }).click();
-  await expect(editor(other)).toHaveCount(0);
+  // Meanwhile the note is changed from somewhere that doesn't take part in the lock between windows (another
+  // person it's shared with, say). Two editors of one note in this browser can't happen: see two-windows.spec.ts.
+  const change = (detailsText: string) => page.request.put(`/api/notes/${id}`, { data: { titleText: "Trip to Rome", tagIds: [], detailsText } });
+  expect((await change("Theirs")).ok()).toBe(true);
   await expect.poll(async () => (await savedNote(page, "Trip to Rome"))?.detailsText).toBe("Theirs");
 
   // Finishing here asks; keeping mine saves it and finishes.
@@ -122,13 +120,10 @@ test("a long-form note changed in another tab asks which version to keep", async
   await expect(editor(page)).toHaveCount(0);
   await expect.poll(async () => (await savedNote(page, "Trip to Rome"))?.detailsText).toBe("Mine");
 
-  // Again, discarding mine this time: the other tab's version stays.
-  await expect(noteRow(other, "Trip to Rome")).toBeVisible();
+  // Again, discarding mine this time: the other version stays.
   await noteRow(page, "Trip to Rome").getByRole("button", { name: "Edit note" }).click();
   await editor(page).getByRole("textbox", { name: "Details" }).fill("Mine again");
-  await noteRow(other, "Trip to Rome").getByRole("button", { name: "Edit note" }).click();
-  await editor(other).getByRole("textbox", { name: "Details" }).fill("Theirs again");
-  await editor(other).getByRole("button", { name: "Finish" }).click();
+  expect((await change("Theirs again")).ok()).toBe(true);
   await expect.poll(async () => (await savedNote(page, "Trip to Rome"))?.detailsText).toBe("Theirs again");
   await editor(page).getByRole("button", { name: "Finish" }).click();
   await question.getByRole("button", { name: "Discard mine" }).click();
