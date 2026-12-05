@@ -1602,6 +1602,15 @@ export function detailsFromTextBox(text: string): string {
   return swapTickboxInsides(text, new RegExp(`^${TICKED_IN_TEXT_BOX}$`), "x");
 }
 
+/**
+ * Long text details with `addition` put at the end, starting on a line of its own: after a line break
+ * if the details don't already end with one (nothing is added before it when the details are empty).
+ */
+export function appendOnNewLine(details: string, addition: string): string {
+  if (details === "" || details.endsWith("\n")) return details + addition;
+  return `${details}\n${addition}`;
+}
+
 /** A change to make to some text: replace [from, to) with `insert`. */
 export interface TextEdit {
   from: number;

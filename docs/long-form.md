@@ -22,6 +22,15 @@ In the list, a long note shows its title and an amber "Long" pill, which says ho
 
 Opening a long note is like opening a new page. The browser's **Back** button (or your phone's back button) saves and closes it, as Finish does, and **Forward** opens it again. Reloading the page keeps it open. If the note has since been deleted or put in the Bin, it doesn't open: you'll see "That note has been deleted" instead. A new note you deleted with Cancel is simply skipped.
 
+## Moving text to another note
+
+To copy or move part of a long note's typed details into another note, select it and tap the **scissors** at the bottom left of the long editor (they're greyed out until some text is selected). Choose:
+
+- **Copy selection to new note** or **Cut selection into new note**: give the new long note a title and Tags, then tap **Create note**, or **Save and set parent** to choose where it belongs as well.
+- **Copy selection and append to existing** or **Cut selection and append to existing**: choose one of your other long typed notes, then tap **Add selection**. The text is added at the end of that note, starting on a new line.
+
+Copy leaves the text where it is; Cut takes it out of this note once it's safely in the other one. Cut isn't available while another window is editing the note.
+
 ## Editing the same note in two windows
 
 Only one window at a time can edit a long note, so two windows (or two devices) can't overwrite each other's changes.

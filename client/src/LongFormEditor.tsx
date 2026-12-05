@@ -20,6 +20,7 @@ import {
   faEraser,
   faHighlighter,
   faPen,
+  faScissors,
   faShareFromSquare,
   faLock,
   faLockOpen,
@@ -30,6 +31,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { faAlarmClock, faCopy } from "@fortawesome/free-regular-svg-icons";
 import {
+  appendOnNewLine,
   DETAILS_TEXT_MAX_LENGTH,
   detailsPagesOf,
   lifetimeOf,
@@ -55,7 +57,7 @@ import { isWaiting, offlineApi, onOfflineCopied } from "./offline";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DueDateDialog, dueOf, dueRequest, dueTitle, sameDue, type Due } from "./DueDateDialog";
 import { ParentDialog, ParentPill } from "./ParentDialog";
-import { NewNoteTitleDialog, PageTargetDialog, pageTargets } from "./ExtractPageDialogs";
+import { NewNoteTitleDialog, PageTargetDialog, pageTargets, TextTargetDialog, textTargets } from "./ExtractPageDialogs";
 import { possibleParents } from "./parents";
 import { FormattedText, TickboxTargets } from "./FormattedText";
 import { flashIgnoredTap } from "./ignoredTap";
@@ -322,6 +324,17 @@ export function LongFormEditor({
   const [parentForExtracted, setParentForExtracted] = useState<{ note: Note; tagIds: number[] }>();
   /** Moving the current page out of the note: asking for the new note's title, or which note to add it to. */
   const [extracting, setExtracting] = useState<"new" | "existing">();
+  /** Whether any of the typed details is selected, for the scissors button. */
+  const [hasSelection, setHasSelection] = useState(false);
+  /** Where the open selection menu (the scissors) sits on the window (above its button), if it's open. */
+  const [selectionMenu, setSelectionMenu] = useState<{ bottom: number; left: number }>();
+  const selectionMenuRef = useRef<HTMLDivElement>(null);
+  const selectionMenuButton = useRef<HTMLButtonElement>(null);
+  /**
+   * Copying or cutting the selected text into another note, as chosen from the selection menu: asking for the
+   * new note's title, or which note to add it to. Where the text was ([from, to)) and what it was, as saved.
+   */
+  const [movingSelection, setMovingSelection] = useState<{ from: number; to: number; text: string; cut: boolean; where: "new" | "existing" }>();
 
   /** The pages as they are now, for saves that run from a timer. */
   const pagesRef = useRef(pages);
@@ -957,7 +970,7 @@ export function LongFormEditor({
     }
   }
 
-  /** The parent chosen for the note a page was extracted into: saved to that note, which is not this one. */
+  /** The parent chosen for the note a page (or selected text) was extracted into: saved to that note, which is not this one. */
   async function setExtractedNoteParent(parent: number | undefined) {
     const target = parentForExtracted;
     setParentForExtracted(undefined);
@@ -971,8 +984,8 @@ export function LongFormEditor({
         {
           titleText: current.titleText ?? "",
           tagIds: current.tagIds,
-          detailsImage: first,
-          detailsMorePages: more,
+          // A note made from selected text has typed details; one made from a page, handwritten.
+          ...(current.detailsText !== undefined ? { detailsText: current.detailsText } : { detailsImage: first, detailsMorePages: more }),
           parentId: parent,
           ...dueRequest(dueOf(current)),
         },
@@ -1016,6 +1029,109 @@ export function LongFormEditor({
       setError(undefined);
     } catch (err) {
       failed(err, "The page wasn't moved");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Whether any of the typed details is selected now. */
+  function updateHasSelection() {
+    const box = detailsRef.current;
+    setHasSelection(box !== null && box.selectionStart !== box.selectionEnd);
+  }
+  // The text box's selection can change without an event on it (e.g. selected with the mouse, or the text replaced).
+  useEffect(() => {
+    if (kind !== "text") return;
+    document.addEventListener("selectionchange", updateHasSelection);
+    return () => document.removeEventListener("selectionchange", updateHasSelection);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(updateHasSelection, [detailsText]);
+
+  function toggleSelectionMenu(event: ReactMouseEvent) {
+    if (ignoredTap(stylusMode, event)) return;
+    const rect = selectionMenuButton.current?.getBoundingClientRect();
+    if (selectionMenu || !rect) setSelectionMenu(undefined);
+    else setSelectionMenu({ bottom: window.innerHeight - rect.top + 4, left: rect.left });
+  }
+
+  useCloseOnOutside(selectionMenu !== undefined, selectionMenuRef, () => setSelectionMenu(undefined));
+
+  /** A selection menu item: the selected text (as saved) is to be copied or cut into a new note or another one. */
+  function chooseSelectionAction(cut: boolean, where: "new" | "existing") {
+    setSelectionMenu(undefined);
+    const box = detailsRef.current;
+    if (!box || box.selectionStart === box.selectionEnd) return;
+    const { selectionStart: from, selectionEnd: to } = box;
+    setMovingSelection({ from, to, text: detailsFromTextBox(latest.current.detailsText).slice(from, to), cut, where });
+  }
+
+  /**
+   * Cut: takes the selected text out of this note (after it has been put elsewhere), and saves straight
+   * away. If the details have changed since it was chosen, it's left where it is.
+   */
+  function removeMovedSelection({ from, to, text }: { from: number; to: number; text: string }) {
+    if (detailsFromTextBox(latest.current.detailsText).slice(from, to) !== text) {
+      setError("The selection was copied, not cut: the details changed meanwhile");
+      return;
+    }
+    editDetails({ from, to, insert: "" });
+    setHasSelection(false);
+    dirty.current = true;
+    void flush();
+  }
+
+  /** "Copy (or cut) selection into a new note": a new long text note with the given title and tags. */
+  async function selectionToNewNote(titleText: string, tagIds: number[], thenSetParent = false) {
+    const moving = movingSelection;
+    setMovingSelection(undefined);
+    if (!moving || busyNow.current) return;
+    setBusy(true);
+    try {
+      const created = await offlineApi.addNote({ titleText, tagIds, detailsText: moving.text });
+      onOtherNoteSaved(created, true);
+      setError(undefined);
+      if (moving.cut) removeMovedSelection(moving);
+      // "Save and set parent": the Parent pop-up for the note just made.
+      if (thenSetParent) setParentForExtracted({ note: created, tagIds });
+    } catch (err) {
+      failed(err, moving.cut ? "The selection wasn't moved" : "The selection wasn't copied");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /**
+   * "Copy (or cut) selection and append to existing": adds the selected text at the end of another long
+   * text note, starting on a new line. Cut takes it out of this note only once the other note is saved;
+   * if that note has changed since this window got it, nothing is added.
+   */
+  async function selectionToNote(target: Note) {
+    const moving = movingSelection;
+    setMovingSelection(undefined);
+    if (!moving || busyNow.current) return;
+    const what = moving.cut ? "The selection wasn't moved" : "The selection wasn't copied";
+    // The note as the app has it now.
+    const current = notes.find((other) => other.id === target.id) ?? target;
+    const detailsText = appendOnNewLine(current.detailsText ?? "", moving.text);
+    if (detailsText.length > DETAILS_TEXT_MAX_LENGTH) {
+      setError(`${what}: that note doesn't have room for it`);
+      return;
+    }
+    setBusy(true);
+    try {
+      const saved = await offlineApi.updateNote(
+        current.id,
+        { titleText: current.titleText ?? "", tagIds: current.tagIds, detailsText, ...dueRequest(dueOf(current)) },
+        isWaiting(current.id) ? undefined : current.lastModifiedDateTime,
+      );
+      onOtherNoteSaved(saved, false);
+      setError(undefined);
+      if (moving.cut) removeMovedSelection(moving);
+    } catch (err) {
+      // It's the other note that changed, not this one.
+      if (err instanceof ApiError && err.isNoteChanged) setError(`${what}: that note has just been changed elsewhere; try again`);
+      else failed(err, what);
     } finally {
       setBusy(false);
     }
@@ -1320,6 +1436,7 @@ export function LongFormEditor({
                 const { selectionStart, selectionEnd } = event.currentTarget;
                 editDetails({ from: selectionStart, to: selectionEnd, insert: "\t" });
               }}
+              onSelect={updateHasSelection}
               onCopy={(event) => onDetailsCopy(event, false)}
               onCut={(event) => onDetailsCopy(event, true)}
               onScroll={(event) => {
@@ -1631,6 +1748,40 @@ export function LongFormEditor({
           </button>
           </>
         )}
+        {/* Typed details: the scissors, at the far left, for copying or cutting the selected text into another note. */}
+        {kind === "text" && (
+          <div className="lf-selection-menu" ref={selectionMenuRef}>
+            <button
+              ref={selectionMenuButton}
+              type="button"
+              className="icon-button lf-scissors"
+              aria-label="Copy or cut the selection"
+              title={hasSelection ? "Copy or cut the selection into another note" : "Select some text to copy or cut it into another note"}
+              aria-haspopup="menu"
+              aria-expanded={selectionMenu !== undefined}
+              disabled={busy || !hasSelection}
+              onClick={toggleSelectionMenu}
+            >
+              <FontAwesomeIcon icon={faScissors} />
+            </button>
+            {selectionMenu && (
+              <div className="tag-dropdown-list lf-selection-menu-list" role="menu" aria-label="Selection options" style={selectionMenu}>
+                <button type="button" role="menuitem" className="tag-option" onClick={menuAction(() => chooseSelectionAction(false, "new"))}>
+                  Copy selection to new note
+                </button>
+                <button type="button" role="menuitem" className="tag-option" disabled={!detailsEditable} onClick={menuAction(() => chooseSelectionAction(true, "new"))}>
+                  Cut selection into new note
+                </button>
+                <button type="button" role="menuitem" className="tag-option" onClick={menuAction(() => chooseSelectionAction(false, "existing"))}>
+                  Copy selection and append to existing
+                </button>
+                <button type="button" role="menuitem" className="tag-option" disabled={!detailsEditable} onClick={menuAction(() => chooseSelectionAction(true, "existing"))}>
+                  Cut selection and append to existing
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         {/* Typed details: the "updated" line goes before the due date (handwriting has it before Export). */}
         {locked && kind === "text" && <UpdatedLine taking={lock.status === "taking"} connected={lock.connected} since={updatedAt} updates={updateCount} />}
         {kind === "text" && alongsideButton}
@@ -1801,6 +1952,22 @@ export function LongFormEditor({
           owner={sharedOwnerOfTags(categories, parentForExtracted.tagIds)}
           onSet={(parent) => void setExtractedNoteParent(parent)}
           onCancel={() => setParentForExtracted(undefined)}
+        />
+      )}
+      {movingSelection?.where === "new" && (
+        <NewNoteTitleDialog
+          categories={categories}
+          initialSelection={selection}
+          onCreate={(titleText, tagIds) => void selectionToNewNote(titleText, tagIds)}
+          onCreateAndSetParent={(titleText, tagIds) => void selectionToNewNote(titleText, tagIds, true)}
+          onCancel={() => setMovingSelection(undefined)}
+        />
+      )}
+      {movingSelection?.where === "existing" && (
+        <TextTargetDialog
+          targets={textTargets(notes, noteOrder, noteId, movingSelection.text)}
+          onChoose={(target) => void selectionToNote(target)}
+          onCancel={() => setMovingSelection(undefined)}
         />
       )}
       {extracting === "existing" && (
