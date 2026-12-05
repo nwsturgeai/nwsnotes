@@ -524,6 +524,11 @@ test("handwritten long details can have several pages, added, turned and deleted
   expect(note.detailsMorePages).toHaveLength(2);
   expect(note.detailsMorePages![0]).toBe("");
   expect(note.detailsMorePages![1]).toMatch(/^data:image\/png;base64,/);
+  // Its "Long" pill counts the pages, blank ones included, with a page icon after the number.
+  const longPill = noteRow(page, "Garden pages").locator(".pills li.long-form");
+  await expect(longPill).toHaveText("Long (3)");
+  await expect(longPill.locator("svg.pill-icon.end")).toHaveCount(1);
+  await expect(longPill.getByRole("button", { name: "Long (3 pages)" })).toBeVisible();
 
   await noteRow(page, "Garden pages").getByRole("button", { name: "Edit note" }).click();
   await expect(pageCount(page)).toHaveText("1/3");

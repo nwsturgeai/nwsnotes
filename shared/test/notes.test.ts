@@ -13,6 +13,7 @@ import {
   LIFETIME_CATEGORY_ID,
   LIFETIME_NEW,
   lifetimeOf,
+  longNoteSize,
   mergeNoteOrders,
   orderNotes,
   sameTags,
@@ -44,6 +45,16 @@ describe("share permissions", () => {
 });
 
 describe("note kinds", () => {
+  it("measures long notes in lines as typed, or pages", () => {
+    expect(longNoteSize(note({ id: 1 }))).toBeUndefined();
+    expect(longNoteSize(note({ id: 1, detailsText: "" }))).toEqual({ count: 0, unit: "lines" });
+    expect(longNoteSize(note({ id: 1, detailsText: "\n \n" }))).toEqual({ count: 0, unit: "lines" });
+    expect(longNoteSize(note({ id: 1, detailsText: "One" }))).toEqual({ count: 1, unit: "lines" });
+    expect(longNoteSize(note({ id: 1, detailsText: "One\n\nThree\n\n" }))).toEqual({ count: 3, unit: "lines" });
+    expect(longNoteSize(note({ id: 1, detailsImage: "" }))).toEqual({ count: 1, unit: "pages" });
+    expect(longNoteSize(note({ id: 1, detailsImage: PNG, detailsMorePages: ["", PNG] }))).toEqual({ count: 3, unit: "pages" });
+  });
+
   it("knows long and stylus notes", () => {
     expect(isLongForm(note({ id: 1 }))).toBe(false);
     expect(isLongForm(note({ id: 1, detailsText: "" }))).toBe(true);

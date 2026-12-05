@@ -49,7 +49,9 @@ On the server, when receiving an update for a long-form-note (either because of 
 If the most recent previous save file was also created because of an edit of this same long note, then after creating the new save file, delete the previous save file.
 
 New long notes should start with the "New" lifetime tag (the same as regular notes).
-Long notes are displayed in the notes list the same as regular notes.  The only difference: after any tag pills, there should be an extra pill with text "Long".  This final pill should have a different colour.
+Long notes are displayed in the notes list the same as regular notes.  The only difference: after any tag pills, there should be an extra pill with text "Long", followed in brackets by how long the note is, e.g. "Long (12)".  This final pill should have a different colour.
+
+For a note with typed details, the number is its number of lines; for one with handwritten details, it's the number of pages, followed by a page icon.
 
 
 ### Editing a long note
@@ -207,7 +209,11 @@ Changing the parent isn't offered when bulk-editing tags.
   - **The image:** what's on the canvases at that moment, including strokes not yet autosaved, as one PNG of black ink on a white background (the stored image is transparent, which some apps show as black). Each page with ink is cropped to it with the usual margin, and the pages go one under another, lined up on the left, with a 32-pixel gap and a thin grey line between them; blank pages are left out. Only the handwriting: no title.
   - **File name:** the note's title and the date, e.g. `Garden plan 2026-11-19.png`, with characters not allowed in file names taken out (just the date if nothing is left).
   - **How it's handed over:** the device's share sheet (`navigator.share` with the file) where the browser can share files, as on Android, so it can be saved to Photos or Files or sent to another app. Elsewhere (most PC browsers) the file is downloaded instead. Closing the share sheet without choosing anything does nothing.
-- **In the list:** long notes show their title and tag pills, then a "Long" pill in a distinct colour (amber); their details aren't shown. Child notes show, after their tag pills, a pill with the parent's title cut to at most 20 characters (19 and "…"), in purple (`--parent-pill-bg`, `--parent-pill-text`). Long notes get the usual buttons (edit, waiting, archive and so on).
+- **In the list:** long notes show their title and tag pills, then a "Long" pill in a distinct colour (amber); their details aren't shown. The pill says how long the note is, in brackets (`longNoteSize` in `shared/src/index.ts`):
+  - **Typed details:** "Long (12)": the lines as typed, split at each line break, blank lines included except at the end. Empty details show "Long (0)". Wrapping on screen doesn't count.
+  - **Handwritten details:** "Long (3 <page icon>)": the pages, blank ones included, then the outline page icon (`fa-file`).
+  - **Its accessible name and tooltip** spell the unit out: "Long (12 lines)", "Long (1 page)".
+  - The count is worked out when the list is drawn, from the details the page already has, so it changes when the note is saved (Finish, or an autosave). The Long filter, the Properties rule and the tab email still say just "Long" / "long note". Child notes show, after their tag pills, a pill with the parent's title cut to at most 20 characters (19 and "…"), in purple (`--parent-pill-bg`, `--parent-pill-text`). Long notes get the usual buttons (edit, waiting, archive and so on).
 
 ### Long notes side by side
 Several editors at once, one per column. In one-tab mode nothing here applies unless it says so.

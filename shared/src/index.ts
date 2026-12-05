@@ -765,6 +765,19 @@ export function detailsPagesOf(note: Pick<Note, "detailsImage" | "detailsMorePag
   return note.detailsImage === undefined ? [] : [note.detailsImage, ...(note.detailsMorePages ?? [])];
 }
 
+/**
+ * How long a long note is, for its "Long" pill: handwritten details' pages (blank ones included), or
+ * typed details' lines as typed (split at each line break, ignoring blank lines at the end; 0 when
+ * empty). Undefined for a regular note.
+ */
+export function longNoteSize(note: Pick<Note, "detailsText" | "detailsImage" | "detailsMorePages">): { count: number; unit: "pages" | "lines" } | undefined {
+  if (note.detailsImage !== undefined) return { count: detailsPagesOf(note).length, unit: "pages" };
+  if (note.detailsText === undefined) return undefined;
+  const lines = note.detailsText.split("\n");
+  while (lines.length > 0 && (lines[lines.length - 1] ?? "").trim() === "") lines.pop();
+  return { count: lines.length, unit: "lines" };
+}
+
 /** GET /api/me/stats: the logged-in user's number of notes, and the space they take in the database (bytes). */
 export interface NoteStats {
   noteCount: number;

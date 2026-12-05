@@ -80,7 +80,10 @@ test.describe("with the page loaded", () => {
     await editor(page).getByRole("button", { name: "Finish" }).click();
     await expect(editor(page)).toHaveCount(0);
 
-    await expect(pills(noteRow(page, "Trip to Rome"))).toHaveText(["Home", "New", "Long"]);
+    await expect(pills(noteRow(page, "Trip to Rome"))).toHaveText(["Home", "New", "Long (2)"]);
+    // The pill counts the lines as typed, with no icon; its name spells out the unit.
+    await expect(noteRow(page, "Trip to Rome").getByRole("button", { name: "Long (2 lines)" })).toBeVisible();
+    await expect(noteRow(page, "Trip to Rome").locator(".pills li.long-form svg")).toHaveCount(0);
     expect((await savedNote(page, "Trip to Rome"))?.detailsText).toBe("Pack\nBook the hotel");
 
     // Opening it again shows the details, and the title is locked until Edit title.
@@ -243,7 +246,7 @@ test.describe("with the page loaded", () => {
     // It closes once the details are saved.
     await expect(editor(page)).toHaveCount(0);
 
-    await expect(pills(noteRow(page, "Garden ideas"))).toHaveText(["Home", "Ideas", "Long"]);
+    await expect(pills(noteRow(page, "Garden ideas"))).toHaveText(["Home", "Ideas", "Long (1)"]);
     expect((await savedNote(page, "Garden ideas"))?.detailsText).toBe("Plant tulips");
   });
 

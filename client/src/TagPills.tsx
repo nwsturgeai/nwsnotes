@@ -12,7 +12,7 @@ import type { IconDefinition } from "@fortawesome/free-solid-svg-icons";
 import { SharingIcons } from "./sharingIcons";
 
 /**
- * A pill after a note's tags that isn't a tag, each kind in its own colour: "Long" (amber), a
+ * A pill after a note's tags that isn't a tag, each kind in its own colour: "Long (12)" (amber), a
  * child note's parent (purple), a long note's child count (purple, after an icon), and a tab's
  * Properties rule in the settings list (amber, like "Long").
  */
@@ -20,6 +20,9 @@ export interface ExtraPill {
   kind: "long-form" | "parent" | "children" | "property";
   text: string;
   icon?: IconDefinition;
+  /** An icon after the text, and then `endText` (e.g. the page icon in "Long (3 <icon>)"). */
+  endIcon?: IconDefinition;
+  endText?: string;
   /** Shown on hover. */
   title?: string;
   /** Makes the pill a button. */
@@ -88,6 +91,8 @@ export function TagPills({
           <>
             {pill.icon && <FontAwesomeIcon icon={pill.icon} className="pill-icon" />}
             {pill.text}
+            {pill.endIcon && <FontAwesomeIcon icon={pill.endIcon} className="pill-icon end" />}
+            {pill.endText}
           </>
         );
         return (

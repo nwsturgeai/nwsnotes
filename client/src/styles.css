@@ -2906,6 +2906,12 @@ body:has(.note-list li.dragging) {
   font-size: 0.85em;
 }
 
+/* An icon after a pill's text, e.g. the page icon in a handwritten note's "Long (3 <icon>)". */
+.pill-icon.end {
+  margin-right: 0;
+  margin-left: 0.25rem;
+}
+
 /* The "Parent" line's pill, under the tag pills when adding or editing a note (expanded area). */
 .tag-pill.parent-pill:hover:not(:disabled) {
   border-color: var(--parent-pill-text);

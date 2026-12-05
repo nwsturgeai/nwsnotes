@@ -18,7 +18,7 @@ The details can use the same formatting as titles: `*bold*`, `_underline_` and `
 
 ## Opening it again
 
-In the list, a long note shows its title and an amber "Long" pill. Tap its pen to open it again.
+In the list, a long note shows its title and an amber "Long" pill, which says how long it is: "Long (12)" is 12 lines of typing, and a number with a page icon is how many handwritten pages it has. Tap its pen to open it again.
 
 Opening a long note is like opening a new page. The browser's **Back** button (or your phone's back button) saves and closes it, as Finish does, and **Forward** opens it again. Reloading the page keeps it open. If the note has since been deleted or put in the Bin, it doesn't open: you'll see "That note has been deleted" instead. A new note you deleted with Cancel is simply skipped.
 

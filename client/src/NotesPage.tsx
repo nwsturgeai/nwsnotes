@@ -12,7 +12,7 @@ import {
   type RefObject,
 } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faAlarmClock, faFileLines } from "@fortawesome/free-regular-svg-icons";
+import { faAlarmClock, faFile, faFileLines } from "@fortawesome/free-regular-svg-icons";
 import {
   faArrowDownWideShort,
   faChartDiagram,
@@ -29,6 +29,7 @@ import { faFinishOrdering } from "./icons";
 import {
   allows,
   isLongForm,
+  longNoteSize,
   lifetimeOf,
   LIFETIME_ARCHIVED,
   LIFETIME_BIN,
@@ -537,10 +538,11 @@ export function NotesPage({
     setExtraSelection({ ...extraSelection, [LONG_FORM_COLLAPSED_ID]: [...next] });
   }
 
-  /** The extra pills after a note's tags: "Long", its parent's title, and a long note's child count. */
+  /** The extra pills after a note's tags: "Long (12)", its parent's title, and a long note's child count. */
   function specialPills(note: Note, tabFilters: Tab["categories"], tabProperties: number[]): ExtraPill[] {
     const pills: ExtraPill[] = [];
-    if (isLongForm(note)) {
+    const size = longNoteSize(note);
+    if (size) {
       // Red while it's the parent new notes go inside; tapping it makes it that parent (again to make it none).
       // Not in multi-select, which needs the row's taps, nor side by side, which adds no notes.
       // Side by side it's the selected editor's note, red in every column showing it (set with its parent button).
@@ -548,7 +550,11 @@ export function NotesPage({
       const canChoose = !sideBySide && !bulk && lifetimeOf(note) !== LIFETIME_BIN;
       pills.push({
         kind: "long-form",
-        text: "Long",
+        // How long it is: typed lines, or handwritten pages with a page icon.
+        ...(size.unit === "pages"
+          ? { text: `Long (${size.count}`, endIcon: faFile, endText: ")" }
+          : { text: `Long (${size.count})` }),
+        label: `Long (${size.count} ${size.count === 1 ? size.unit.slice(0, -1) : size.unit})`,
         selected,
         ...(canChoose && {
           title: selected ? "New notes go inside this note: tap to stop" : "Tap to put new notes inside this note",

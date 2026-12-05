@@ -67,9 +67,9 @@ test("a long note can go inside another, and long notes show how many notes are 
   await addNote(page.request, "Ask for leave", { parentId: HOLIDAY_PLANS, tagIds: [WORK] });
   await openNotes(page);
 
-  // "Long", then the parent, then the child count (direct children only).
-  await expect(pills(noteRow(page, /^Holiday plans/))).toHaveText(["Home", "Long", "3"]);
-  await expect(pills(noteRow(page, /^Flight options/))).toHaveText(["Home", "New", "Long", "Holiday plans", "1"]);
+  // "Long (lines)", then the parent, then the child count (direct children only).
+  await expect(pills(noteRow(page, /^Holiday plans/))).toHaveText(["Home", "Long (2)", "3"]);
+  await expect(pills(noteRow(page, /^Flight options/))).toHaveText(["Home", "New", "Long (0)", "Holiday plans", "1"]);
   await expect(pills(noteRow(page, "Compare prices"))).toHaveText(["Home", "New", "Flight options"]);
   // The parent's pill isn't the colour of "Long".
   const colour = (text: string) => pills(noteRow(page, /^Flight options/)).filter({ hasText: text }).evaluate((li) => getComputedStyle(li).backgroundColor);
@@ -78,7 +78,7 @@ test("a long note can go inside another, and long notes show how many notes are 
 
   // In a tab that doesn't show all of them: how many it shows, of how many.
   await selectTab(page, "Home");
-  await expect(pills(noteRow(page, /^Holiday plans/))).toHaveText(["Long", "2 of 3"]);
+  await expect(pills(noteRow(page, /^Holiday plans/))).toHaveText(["Long (2)", "2 of 3"]);
 });
 
 test("the Long filter lists the tab's long notes as a tree, and shows a ticked note with everything inside it", async ({ page }) => {
@@ -316,7 +316,7 @@ test("a child note can become a long note, keeping its parent", async ({ page })
   await noteRow(page, "Book flights").getByRole("button", { name: "Edit note" }).click();
   await addArea(page).getByRole("button", { name: "Convert to long note" }).click();
   await editor(page).getByRole("button", { name: "Finish" }).click();
-  await expect(pills(noteRow(page, "Book flights"))).toHaveText(["Home", "Long", "Holiday plans"]);
+  await expect(pills(noteRow(page, "Book flights"))).toHaveText(["Home", "Long (0)", "Holiday plans"]);
   expect((await savedNote(page.request, "Book flights"))?.parentId).toBe(HOLIDAY_PLANS);
 });
 
