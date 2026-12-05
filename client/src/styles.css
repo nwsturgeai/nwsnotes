@@ -2188,7 +2188,7 @@ body:has(.note-list li.dragging) {
   display: flex;
   align-items: center;
   gap: 4px;
-  /* So the page buttons can be hidden when the row is too narrow for them (see .lf-page-step). */
+  /* So the rest of the row can be hidden when it is too narrow (see the container queries below). */
   container-type: inline-size;
 }
 
@@ -2202,7 +2202,7 @@ body:has(.note-list li.dragging) {
   visibility: hidden;
 }
 
-/* The pages: "2/5", Previous, Next and the page menu, after the pen thicknesses with the same wider gap. */
+/* The pages: "2/5" and the page menu, after the pen thicknesses with the same wider gap. */
 .lf-pages {
   display: flex;
   align-items: center;
@@ -2218,11 +2218,45 @@ body:has(.note-list li.dragging) {
   white-space: nowrap;
 }
 
-/* Previous and Next go when the row is too narrow for everything (they're in the page menu too). */
-@container (max-width: 604px) {
-  .lf-pages .lf-page-step {
-    display: none;
-  }
+/* Previous and Next page: thin, tall buttons floating over the left and right edges of the handwriting. */
+.lf-page-edge {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 96px;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  opacity: 0.6;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.lf-page-edge.left {
+  left: 0;
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+}
+
+.lf-page-edge.right {
+  right: 0;
+  border-right: 0;
+  border-radius: 8px 0 0 8px;
+}
+
+.lf-page-edge:hover:not(:disabled),
+.lf-page-edge:focus-visible {
+  opacity: 0.95;
+}
+
+.lf-page-edge:disabled {
+  opacity: 0.2;
+  cursor: default;
 }
 
 /* Narrower still, Export and the due date go from a handwritten note's row, before the pen-thickness button does. */
@@ -2243,12 +2277,6 @@ body:has(.note-list li.dragging) {
  * Side by side, the parent button takes a button's room (44px) from the row, so everything that goes when the
  * row is too narrow goes about that much sooner, and below 300px the page counter goes too (it's in the page menu).
  */
-@container (max-width: 648px) {
-  .lf-finish:has(.lf-parent-button) .lf-pages .lf-page-step {
-    display: none;
-  }
-}
-
 @container (max-width: 528px) {
   .lf-finish:has(.lf-parent-button):has(.lf-pen-menu) :is(.lf-export, .lf-due) {
     display: none;

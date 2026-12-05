@@ -163,16 +163,20 @@ test("the long-form editor has a pen-thickness menu beside the eraser, sharing t
   expect(Math.round(row.x + row.width - (finish.x + finish.width))).toBe(0);
   expect(cancel.x).toBeLessThan(finish.x);
   expect(finish.width).toBe(40);
-  // The pages come after the pen button, with the same wider gap: "1/1", Previous, Next and the page menu.
+  // The pages come after the pen button, with the same wider gap: "1/1" and the page menu.
   const pages = editor.getByRole("group", { name: "Pages" });
   const pagesBox = (await pages.boundingBox())!;
   expect(Math.round(pagesBox.x - (penButtonBox.x + penButtonBox.width))).toBe(16);
   await expect(pages).toHaveText("1/1");
-  const previousBox = (await pages.getByRole("button", { name: "Previous page" }).boundingBox())!;
-  const nextBox = (await pages.getByRole("button", { name: "Next page" }).boundingBox())!;
-  const menuBox = (await pages.getByRole("button", { name: "Page options" }).boundingBox())!;
-  expect(previousBox.x).toBeLessThan(nextBox.x);
-  expect(nextBox.x).toBeLessThan(menuBox.x);
+  // Previous and Next float over the left and right edges of the handwriting, thin and tall.
+  const areaBox = (await editor.locator(".lf-details").boundingBox())!;
+  const previousBox = (await editor.getByRole("button", { name: "Previous page" }).boundingBox())!;
+  const nextBox = (await editor.getByRole("button", { name: "Next page" }).boundingBox())!;
+  expect(Math.round(previousBox.x - areaBox.x)).toBe(0);
+  expect(Math.round(areaBox.x + areaBox.width - (nextBox.x + nextBox.width))).toBe(0);
+  expect(previousBox.height).toBeGreaterThan(previousBox.width * 3);
+  expect(nextBox.height).toBeGreaterThan(nextBox.width * 3);
+  await expect(pages.getByRole("button", { name: "Page options" })).toBeVisible();
   // Export is over at the right too, then the due date just after it, a little way before Cancel.
   const exportBox = (await editor.getByRole("button", { name: "Export as image" }).boundingBox())!;
   const dueBox = (await editor.getByRole("button", { name: "Set the long-form note's due date" }).boundingBox())!;
@@ -449,6 +453,9 @@ test("handwritten long-form details can be exported as an image, shared or downl
 });
 
 
+/** Like inkPixels, but -1 while a freshly made canvas hasn't been sized yet, so it can be polled. */
+const inkPixelsOrUnsized = (canvas: Locator) => inkPixels(canvas).catch(() => -1);
+
 /** The long-form editor's page counter, e.g. "2/5". */
 const pageCount = (page: Page) => page.getByRole("dialog", { name: "Long-form note" }).locator(".lf-page-count");
 
@@ -481,16 +488,8 @@ test("handwritten long-form details can have several pages, added, turned and de
   const firstInk = await inkPixels(details);
   expect(firstInk).toBeGreaterThan(0);
 
-  // Next on the last page asks whether to add one: No stays put.
+  // Next on the last page adds a blank page and turns to it, without asking.
   await next.click();
-  const ask = page.locator("dialog.confirm-dialog").filter({ hasText: "This is the last page. Add a new page?" });
-  await ask.getByRole("button", { name: "No" }).click();
-  await expect(ask).toBeHidden();
-  await expect(pageCount(page)).toHaveText("1/1");
-
-  // Yes adds a blank page and turns to it.
-  await next.click();
-  await ask.getByRole("button", { name: "Yes" }).click();
   await expect(pageCount(page)).toHaveText("2/2");
   await expect(details).toHaveCount(1);
   expect(await inkPixels(details)).toBe(0);
@@ -598,14 +597,14 @@ test("handwritten long-form details have at most 10 pages", async ({ page }) => 
   expect((await response.json()).error).toBe("The handwritten details have 11 pages; the most is 10.");
 });
 
-test("on a narrow screen, the Previous and Next page buttons are hidden, then Export and the due date, then the pen thickness button", async ({ page }) => {
+test("on a narrow screen, Export and the due date are hidden, then the pen thickness button", async ({ page }) => {
   const editor = await newHandwrittenLongForm(page, "Narrow");
   await expect(editor.getByRole("button", { name: "Next page" })).toBeVisible();
   const pens = editor.getByRole("button", { name: "Pen thickness" });
-  // A little narrower: Previous and Next go, and the pens stay.
+  // A little narrower: the page buttons over the handwriting stay, and so do the pens.
   await page.setViewportSize({ width: 520, height: 800 });
-  await expect(editor.getByRole("button", { name: "Next page" })).toBeHidden();
-  await expect(editor.getByRole("button", { name: "Previous page" })).toBeHidden();
+  await expect(editor.getByRole("button", { name: "Next page" })).toBeVisible();
+  await expect(editor.getByRole("button", { name: "Previous page" })).toBeVisible();
   await expect(editor.getByRole("button", { name: "Page options" })).toBeVisible();
   await expect(pens).toBeVisible();
   const exportButton = editor.getByRole("button", { name: "Export as image" });
@@ -835,10 +834,52 @@ test("a handwritten long-form note holds the add area at the short height, unles
   expect(await height()).toBe(120);
 });
 
-type SavedNote = { id: number; titleText?: string; detailsImage?: string; detailsMorePages?: string[]; tagIds: number[] };
+type SavedNote = { id: number; parentId?: number | null; titleText?: string; detailsImage?: string; detailsMorePages?: string[]; tagIds: number[] };
 async function savedNotes(page: Page): Promise<SavedNote[]> {
   return ((await (await page.request.get("/api/notes")).json()) as { notes: SavedNote[] }).notes;
 }
+
+test("extracting the only page to a new note leaves the source note with one blank page", async ({ page }) => {
+  const editor = await newHandwrittenLongForm(page, "Only page");
+  const details = editor.getByRole("img", { name: "Details of the long-form note" });
+  await draw(page, details, 0.2, 0.6);
+  expect(await inkPixels(details)).toBeGreaterThan(0);
+  await pageMenu(page, "Extract this page to a new note");
+  const ask = page.getByRole("dialog", { name: "Title of the new note" });
+  await ask.getByRole("textbox").fill("Taken out");
+  await ask.getByRole("button", { name: "Create note" }).click();
+  await expect(ask).toBeHidden();
+  await expect(pageCount(page)).toHaveText("1/1");
+  // The page is a fresh blank canvas, which takes a moment to be sized.
+  await expect.poll(() => inkPixelsOrUnsized(details)).toBe(0);
+  await expect.poll(async () => (await savedNotes(page)).find((n) => n.titleText === "Taken out")?.detailsImage).toMatch(/^data:image\/png;base64,/);
+  await expect.poll(async () => (await savedNotes(page)).find((n) => n.titleText === "Only page")?.detailsImage).toBe("");
+});
+
+test("Save and set parent saves the extracted note, then asks for its parent", async ({ page }) => {
+  const editor = await newHandwrittenLongForm(page, "Source note");
+  const details = editor.getByRole("img", { name: "Details of the long-form note" });
+  await draw(page, details, 0.2, 0.6);
+  await pageMenu(page, "Extract this page to a new note");
+  const ask = page.getByRole("dialog", { name: "Title of the new note" });
+  await ask.getByRole("textbox").fill("Child page");
+  await ask.getByRole("button", { name: "Save and set parent" }).click();
+  await expect(ask).toBeHidden();
+  // The note is saved, and the Parent pop-up for it opens.
+  const parents = page.getByRole("dialog", { name: "Parent note" });
+  await expect(parents).toBeVisible();
+  await expect.poll(async () => (await savedNotes(page)).find((n) => n.titleText === "Child page")?.detailsImage).toMatch(/^data:image\/png;base64,/);
+  expect((await savedNotes(page)).find((n) => n.titleText === "Child page")!.parentId ?? null).toBeNull();
+  // The new note can't be its own parent; the source note can.
+  await expect(parents.getByRole("checkbox", { name: "Child page" })).toBeDisabled();
+  await parents.getByRole("checkbox", { name: "Source note" }).check();
+  await parents.getByRole("button", { name: "Set Parent" }).click();
+  await expect(parents).toBeHidden();
+  await expect.poll(async () => {
+    const notes = await savedNotes(page);
+    return notes.find((n) => n.titleText === "Child page")?.parentId === notes.find((n) => n.titleText === "Source note")?.id;
+  }).toBe(true);
+});
 
 test("the page menu adds a page before, switches pages, and extracts a page to a new or another note", async ({ page }) => {
   const editor = await newHandwrittenLongForm(page, "Source pages");
@@ -846,12 +887,12 @@ test("the page menu adds a page before, switches pages, and extracts a page to a
   const menu = page.getByRole("menu", { name: "Page options" });
   const open = () => editor.getByRole("button", { name: "Page options" }).click();
 
-  // One page: nothing to switch or extract.
+  // One page: nothing to switch, but it can still be extracted (the note is left with a blank page).
   await open();
   await expect(menu.getByRole("menuitem", { name: "Switch with next page" })).toHaveCount(0);
   await expect(menu.getByRole("menuitem", { name: "Switch with previous page" })).toHaveCount(0);
-  await expect(menu.getByRole("menuitem", { name: "Extract this page to a new note" })).toHaveCount(0);
-  await expect(menu.getByRole("menuitem", { name: "Extract this page to another note" })).toHaveCount(0);
+  await expect(menu.getByRole("menuitem", { name: "Extract this page to a new note" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Extract this page to another note" })).toBeVisible();
   await page.keyboard.press("Escape");
 
   // Page 1 has writing; adding a page before it puts a blank one first and shows it.
@@ -910,4 +951,15 @@ test("the page menu adds a page before, switches pages, and extracts a page to a
   await expect.poll(async () => (await savedNotes(page)).find((n) => n.titleText === "Extracted")?.detailsMorePages).toHaveLength(1);
   notes = await savedNotes(page);
   expect(notes.find((n) => n.titleText === "Extracted")!.detailsMorePages![0]).toMatch(/^data:image\/png;base64,/);
+
+  // The only page can go to another note too, leaving this one with a blank page.
+  await draw(page, details, 0.2, 0.5);
+  await pageMenu(page, "Extract this page to another note");
+  await choose.getByRole("radio", { name: /Extracted/ }).check();
+  await choose.getByRole("button", { name: "Add page" }).click();
+  await expect(choose).toBeHidden();
+  await expect(pageCount(page)).toHaveText("1/1");
+  await expect.poll(() => inkPixelsOrUnsized(details)).toBe(0);
+  await expect.poll(async () => (await savedNotes(page)).find((n) => n.titleText === "Extracted")?.detailsMorePages).toHaveLength(2);
+  await expect.poll(async () => (await savedNotes(page)).find((n) => n.titleText === "Source pages")?.detailsImage).toBe("");
 });
