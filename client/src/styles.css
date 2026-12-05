@@ -1822,6 +1822,22 @@ body:has(.note-list li.dragging) {
   pointer-events: none;
 }
 
+/* One-tab mode: the editors' place, with no box of its own, so the editor covers the page as above. */
+.one-tab-editors {
+  display: contents;
+}
+
+/* A one-tab editor still open as the columns come back (being finished): it can still be used. */
+.side-editors > .long-form-editor:not(.in-column) {
+  pointer-events: auto;
+}
+
+/* A pinned note's editor is drawn in one place and moved into its slot (one-tab mode, or a column). */
+.pinned-slot,
+.pinned-host {
+  display: contents;
+}
+
 .long-form-editor.in-column {
   position: relative;
   inset: auto;
@@ -2414,6 +2430,31 @@ body:has(.note-list li.dragging) {
 .lf-export + .lf-due,
 .lf-due + .lf-finish-end {
   margin-left: 0;
+}
+
+/*
+ * "Open tab alongside" (one-tab mode, wide enough for side by side): just left of Export, or of the due date
+ * where there's no Export (typed details), taking the free space itself so the two stay 4px apart.
+ */
+.lf-alongside {
+  margin-left: auto;
+}
+
+.lf-alongside + .lf-export,
+.lf-alongside + .lf-due,
+.lf-live + .lf-alongside {
+  margin-left: 0;
+}
+
+/* Its dialog: the tabs, as a list to pick one from. */
+.alongside-dialog .alongside-list {
+  min-width: 16rem;
+}
+
+.alongside-list .tab-name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Each thickness in the menu: a tick if it's the one chosen, a short line at that thickness, then its size. */
@@ -4477,6 +4518,33 @@ button.note-caret:disabled {
 
 @container (max-width: 769px) {
   .lf-finish:has(.lf-pen-menu) .lf-live-medium {
+    display: none;
+  }
+}
+
+/* With "Open tab alongside" in the row, the line shortens 44px sooner (that button's room). */
+@container (max-width: 603px) {
+  .lf-finish:has(.lf-alongside):not(:has(.lf-pen-menu)) .lf-live-long {
+    display: none;
+  }
+
+  .lf-finish:has(.lf-alongside):not(:has(.lf-pen-menu)) .lf-live-medium {
+    display: inline;
+  }
+}
+
+@container (max-width: 1023px) {
+  .lf-finish:has(.lf-alongside):has(.lf-pen-menu) .lf-live-long {
+    display: none;
+  }
+
+  .lf-finish:has(.lf-alongside):has(.lf-pen-menu) .lf-live-medium {
+    display: inline;
+  }
+}
+
+@container (max-width: 813px) {
+  .lf-finish:has(.lf-alongside):has(.lf-pen-menu) .lf-live-medium {
     display: none;
   }
 }

@@ -24,6 +24,7 @@ import {
   faLock,
   faLockOpen,
   faSpinner,
+  faTableColumns,
   faTags,
   faX,
 } from "@fortawesome/free-solid-svg-icons";
@@ -47,6 +48,7 @@ import {
   tickboxSpacing,
   tickboxToggle,
 } from "@nwsnotes/shared";
+import { AlongsideDialog, type AlongsideChoice } from "./AlongsideDialog";
 import { ApiError } from "./api";
 import { useEditorLock } from "./editorLock";
 import { isWaiting, offlineApi, onOfflineCopied } from "./offline";
@@ -131,6 +133,12 @@ interface Props {
    * resolves to whether the editor closed: it stays open after a refused save, for the user to choose.
    */
   finishRef?: RefObject<((close?: boolean) => Promise<boolean>) | undefined>;
+  /**
+   * One-tab mode, on a window wide enough for side by side: the bottom row's "Open tab alongside" button
+   * (`fa-table-columns`), whose dialog lists `choices`, starting on `initial`. `hint` is why it can't be
+   * pressed just now (a new note before its title is accepted). See Specs/long-form.md, "Opening a tab alongside".
+   */
+  alongside?: { choices: AlongsideChoice[]; initial: number | undefined; hint?: string; onOpen: (tabId: number | undefined) => void };
 }
 
 /** The tags band starts shown only when the editor is at least this wide (px), and the window is taller than it's wide. */
@@ -220,6 +228,7 @@ export function LongFormEditor({
   tabTags,
   onSessionExpired,
   finishRef,
+  alongside,
 }: Props) {
   const [noteId, setNoteId] = useState(note?.id);
   const [title, setTitle] = useState(note?.titleText ?? "");
@@ -244,6 +253,8 @@ export function LongFormEditor({
   /** The note's due date, sent with every save (leaving it out would clear it). Only the owner can change it. */
   const [dueDate, setDueDate] = useState<Due | undefined>(() => dueOf(note));
   const [choosingDueDate, setChoosingDueDate] = useState(false);
+  /** The "Open tab alongside" dialog is open. */
+  const [choosingAlongside, setChoosingAlongside] = useState(false);
   /** Typed or handwritten details: fixed for an existing note; for a new one, from stylus mode now. */
   const [kind] = useState<"text" | "image">(() =>
     note ? (note.detailsImage !== undefined ? "image" : "text") : stylusMode ? "image" : "text",
@@ -1171,6 +1182,22 @@ export function LongFormEditor({
     requestAnimationFrame(() => titleRef.current?.focus());
   }
 
+  /** "Open tab alongside": next to Export (or where Export would be, for typed details). In stylus mode, finger taps are ignored. */
+  const alongsideButton = alongside && (
+    <button
+      type="button"
+      className="icon-button lf-alongside"
+      aria-label="Open a tab alongside"
+      title={alongside.hint ?? "Open a tab alongside"}
+      disabled={busy || alongside.hint !== undefined}
+      onClick={(event) => {
+        if (!ignoredTap(stylusMode, event)) setChoosingAlongside(true);
+      }}
+    >
+      <FontAwesomeIcon icon={faTableColumns} />
+    </button>
+  );
+
   return (
     <div
       className={["long-form-editor", inColumn && "in-column", pinned && "pinned", held && "held", locked && "locked-elsewhere"].filter(Boolean).join(" ")}
@@ -1591,6 +1618,7 @@ export function LongFormEditor({
             </div>
           </div>
           {locked && <UpdatedLine taking={lock.status === "taking"} connected={lock.connected} since={updatedAt} updates={updateCount} />}
+          {alongsideButton}
           <button
             type="button"
             className="icon-button lf-export"
@@ -1605,6 +1633,7 @@ export function LongFormEditor({
         )}
         {/* Typed details: the "updated" line goes before the due date (handwriting has it before Export). */}
         {locked && kind === "text" && <UpdatedLine taking={lock.status === "taking"} connected={lock.connected} since={updatedAt} updates={updateCount} />}
+        {kind === "text" && alongsideButton}
         {/* The note's due date: after Export (or in its place, for typed details). Only its owner sets it. */}
         {!note?.shared && (
           <button
@@ -1714,6 +1743,17 @@ export function LongFormEditor({
         </div>
       </div>
 
+      {choosingAlongside && alongside && (
+        <AlongsideDialog
+          choices={alongside.choices}
+          initial={alongside.initial}
+          onOpen={(tabId) => {
+            setChoosingAlongside(false);
+            alongside.onOpen(tabId);
+          }}
+          onCancel={() => setChoosingAlongside(false)}
+        />
+      )}
       {choosingDueDate && (
         <DueDateDialog due={dueDate} onSet={changeDueDate} onCancel={() => setChoosingDueDate(false)} />
       )}

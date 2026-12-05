@@ -7,7 +7,7 @@ import { ErrorPage } from "./ErrorPage";
 import { BLOCKED_HINT, Header, OFFLINE_HINT } from "./Header";
 import { useLiveUpdates } from "./live";
 import { LoginPage } from "./LoginPage";
-import { NotesPage } from "./NotesPage";
+import { NotesPage, type LayoutControl } from "./NotesPage";
 import {
   clearOfflineUser,
   goOffline,
@@ -23,7 +23,7 @@ import {
   withPending,
 } from "./offline";
 import { registerReminders, turnOffReminders } from "./reminders";
-import { usePage, type Page } from "./route";
+import { usePage, type EntryLayout, type Page } from "./route";
 import { HistoryPage } from "./HistoryPage";
 import { PasswordPage } from "./PasswordPage";
 import { NamePage } from "./NamePage";
@@ -56,7 +56,9 @@ export function App() {
   const historyBlocked = useRef<boolean>(false);
   /** History entries to pass over (set by the notes page: long-form notes its Cancel deleted). */
   const historySkip = useRef<(page: Page) => boolean>(undefined);
-  const [page, navigate] = usePage(historyBlocked, historySkip);
+  /** Back or Forward to an entry either side of "Open tab alongside" (set below, once side by side is known). */
+  const historyLayout = useRef<(layout: EntryLayout, page: Page) => void>(undefined);
+  const [page, navigate] = usePage(historyBlocked, historySkip, historyLayout);
   const [stylusMode, setStylusMode] = useStylusMode();
   const [columns, setColumns] = useColumns();
   const [showTabCounts, setShowTabCounts] = useTabCounts();
@@ -401,7 +403,8 @@ export function App() {
       }
     }
     // Side by side the address doesn't name an open long-form note: one in a link, or left by a reload, is
-    // ignored and dropped (in place).
+    // ignored and dropped (in place). Not while Back is going back to one tab from "Open tab alongside".
+    if (leavingSide.current) return;
     if (page.note !== undefined) {
       navigate({ name: "notes", tab: page.tab }, { replace: true });
       return;
@@ -409,6 +412,51 @@ export function App() {
     const remembered = [...shownColumns, ...laterTabs(shownColumns)];
     if (remembered.join() !== sideSetting.tabs.join() || activeColumn !== sideSetting.active) rememberColumns(true, shownColumns, activeColumn);
   });
+  // ---- "Open tab alongside" (see Specs/long-form.md): from a one-tab long-form editor to side by side, and Back ----
+
+  /** What the long-form editors do as Back or Forward goes over "Open tab alongside" (set by the notes page). */
+  const layoutControl = useRef<LayoutControl>(undefined);
+  /** Set while Back goes back to one tab from "Open tab alongside" (finishing the other editors first). */
+  const leavingSide = useRef(false);
+  /** "Open tab alongside": side by side, the selected tab (with its editor) in the first column and `tabId` in the second, as a new history entry. */
+  function openAlongside(tabId: number | undefined) {
+    const columns: ColumnTab[] = [selectedColumnTab, tabId ?? null];
+    sideOpened.current = true;
+    setThirdColumn(false);
+    rememberColumns(true, columns, 0);
+    navigate({ name: "notes", tab: selectedTab?.id }, { layout: { from: "one-tab", to: { columns } } });
+  }
+  /** Turns side by side off (Back to one tab), as it is when that's done. */
+  const leaveSide = useRef<() => void>(() => {});
+  leaveSide.current = () => {
+    setThirdColumn(false);
+    rememberColumns(false, shownColumns, activeColumn);
+  };
+  historyLayout.current = (layout, next) => {
+    if (next.name !== "notes") return;
+    if (layout === "one-tab") {
+      // Back to the page before "Open tab alongside": back to one tab, the note's editor with it.
+      if (!sideBySide || leavingSide.current) return;
+      leavingSide.current = true;
+      const leave = () => leaveSide.current();
+      const done = () => {
+        leavingSide.current = false;
+      };
+      if (layoutControl.current) void layoutControl.current.toOneTab(typeof next.note === "number" ? next.note : undefined, leave).finally(done);
+      else {
+        leave();
+        done();
+      }
+      return;
+    }
+    // Forward to the page after it: side by side again, with the same columns, the one-tab editor going into the first.
+    if (sideSetting.on || !sideBySideAvailable || bulkActive) return;
+    layoutControl.current?.toSide();
+    sideOpened.current = true;
+    setThirdColumn(false);
+    rememberColumns(true, layout.columns.filter((tab) => tab === null || tabs.some((other) => other.id === tab)), 0);
+  };
+
   /** The tabs as the column dropdowns list them ("All" first), with their counts and sharing icons. */
   const tabEntries: TabEntry[] = [
     { id: undefined, name: ALL_TAB_NAME, count: tabCounts?.get("all") },
@@ -665,6 +713,8 @@ export function App() {
                     }
                   : undefined
               }
+              alongside={sideBySideAvailable && !sideBySide && !bulkActive ? { tabEntries, onOpen: openAlongside } : undefined}
+              layoutControl={layoutControl}
               openNote={page.name === "notes" ? page.note : undefined}
               onOpenNoteChange={(note, options) => navigate({ name: "notes", tab: selectedTab?.id, note }, options)}
               historySkip={historySkip}

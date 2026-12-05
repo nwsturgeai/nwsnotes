@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { isLongForm, lifetimeOf, LIFETIME_BIN, type Category, type Note } from "@nwsnotes/shared";
 import { LongFormEditor } from "./LongFormEditor";
+import type { AlongsideChoice } from "./AlongsideDialog";
 
 const NO_TAGS: ReadonlyMap<number, number> = new Map();
 
@@ -19,6 +20,8 @@ interface Props {
   onNoteUpdated: (note: Note) => void;
   onNoteAdded: (note: Note) => void;
   onSessionExpired: () => void;
+  /** One-tab mode, wide enough for side by side: "Open tab alongside" (see LongFormEditor). */
+  alongside?: { choices: AlongsideChoice[]; initial: number | undefined; onOpen: (tabId: number | undefined) => void };
 }
 
 /**
@@ -26,7 +29,7 @@ interface Props {
  * "Pinned notes"). It has no Finish button: it stays until another tab is chosen or Settings opened, which
  * unmounts it, and the editor saves what's unsaved as it goes.
  */
-export function PinnedNote({ noteId, notes, noteOrder, categories, stylusMode, offline, width, onReload, onNotice, onNoteUpdated, onNoteAdded, onSessionExpired }: Props) {
+export function PinnedNote({ noteId, notes, noteOrder, categories, stylusMode, offline, width, onReload, onNotice, onNoteUpdated, onNoteAdded, onSessionExpired, alongside }: Props) {
   const note = notes.find((other) => other.id === noteId);
   /** Bumped when the editor closes itself (the other version was kept after a conflict), to open it afresh on the saved note. */
   const [reopened, setReopened] = useState(0);
@@ -58,6 +61,7 @@ export function PinnedNote({ noteId, notes, noteOrder, categories, stylusMode, o
       onReload={onReload}
       onNotice={onNotice}
       onSessionExpired={onSessionExpired}
+      alongside={alongside}
     />
   );
 }

@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import {
   useEffect,
   useLayoutEffect,
@@ -71,6 +72,7 @@ import { ParentDialog, ParentPill } from "./ParentDialog";
 import type { ExtraPill } from "./TagPills";
 import { LongFormEditor } from "./LongFormEditor";
 import { PinnedNote } from "./PinnedNote";
+import { initialAlongside, type AlongsideChoice } from "./AlongsideDialog";
 import { pathFor, type Page } from "./route";
 import { LeftTabStrip, LeftTabsToggle, type TabEntry } from "./Header";
 import { useLongPress } from "./longPress";
@@ -173,6 +175,35 @@ interface Props {
   historySkip: RefObject<((page: Page) => boolean) | undefined>;
   /** Side-by-side tabs, when they're showing. */
   sideBySide?: SideBySideView;
+  /**
+   * One-tab mode, when side by side would fit: the long-form editor's "Open tab alongside" (see
+   * Specs/long-form.md), listing `tabEntries` ("All" first) and opening the chosen one alongside the editor.
+   */
+  alongside?: { tabEntries: TabEntry[]; onOpen: (tabId: number | undefined) => void };
+  /** Set here, for Back and Forward over "Open tab alongside": what the editors do as side by side goes off or comes on. */
+  layoutControl?: RefObject<LayoutControl | undefined>;
+}
+
+/** What the long-form editors do when Back or Forward goes over "Open tab alongside" (see useLongFormEditors). */
+export interface LayoutControl {
+  /** Back to one tab: every editor but note `noteId`'s is finished, that one goes back to one tab, then `leave` turns side by side off. */
+  toOneTab: (noteId: number | undefined, leave: () => void) => Promise<void>;
+  /** Forward to side by side: the one-tab editor goes into the Active column. */
+  toSide: () => void;
+}
+
+/** Where a pinned note's editor (drawn in one place, see NotesPage) is shown: `host` is moved into this slot. */
+function PinnedSlot({ host }: { host: HTMLDivElement }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const slot = ref.current;
+    if (!slot) return;
+    slot.appendChild(host);
+    return () => {
+      if (host.parentNode === slot) slot.removeChild(host);
+    };
+  }, [host]);
+  return <div className="pinned-slot" ref={ref} />;
 }
 
 const OFFLINE_HINT = "Not available offline";
@@ -239,6 +270,8 @@ export function NotesPage({
   onOpenNoteChange,
   historySkip,
   sideBySide,
+  alongside,
+  layoutControl,
 }: Props) {
   const listRef = useRef<HTMLDivElement>(null);
   const { columnTotal, columnsRef, fitColumns } = useListColumns(listRef, columns, sideBySide === undefined);
@@ -290,6 +323,8 @@ export function NotesPage({
     finishFor,
     finisherFor,
     finishAllThen,
+    carryAlongside,
+    backToOneTab,
     longFormFinished,
     editorSaved,
     toggleParent,
@@ -312,8 +347,52 @@ export function NotesPage({
     setNotice,
   });
 
+  if (layoutControl) layoutControl.current = { toOneTab: backToOneTab, toSide: carryAlongside };
+
+  /**
+   * "Open tab alongside" for the one-tab editor of note `noteId` (undefined: a new note before its title is
+   * accepted): every tab, the note's own pseudo-tab greyed out, starting on the selected tab.
+   */
+  function alongsideFor(noteId: number | undefined) {
+    if (!alongside) return undefined;
+    const choices: AlongsideChoice[] = alongside.tabEntries.map((entry) => ({
+      entry,
+      disabled: noteId !== undefined && entry.id !== undefined && tabs.find((tab) => tab.id === entry.id)?.noteId === noteId ? "This note is already open" : undefined,
+    }));
+    return {
+      choices,
+      initial: initialAlongside(choices, selectedTab?.id),
+      hint: noteId === undefined ? "Accept the title first" : undefined,
+      onOpen: (tabId: number | undefined) => {
+        carryAlongside();
+        alongside.onOpen(tabId);
+      },
+    };
+  }
+
   /** The long-form note pinned as the selected tab (a pseudo-tab), one-tab mode; its editor is open while the tab is selected. */
   const pinnedNoteId = sideBySide ? undefined : selectedTab?.noteId;
+  /** Where each pinned note's editor shows: one-tab mode's place, or the first column showing its tab (another column showing it has its own). */
+  const pinnedPlaces = new Map<number, number | "one-tab">();
+  if (sideBySide) {
+    sideBySide.columns.forEach((column, index) => {
+      const noteId = column.tab?.noteId;
+      if (noteId !== undefined && !pinnedPlaces.has(noteId)) pinnedPlaces.set(noteId, index);
+    });
+  } else if (pinnedNoteId !== undefined) {
+    pinnedPlaces.set(pinnedNoteId, "one-tab");
+  }
+  /** Each pinned note's editor's own element, moved into wherever it shows (see PinnedSlot). */
+  const pinnedHosts = useRef(new Map<number, HTMLDivElement>());
+  function pinnedHost(noteId: number): HTMLDivElement {
+    let host = pinnedHosts.current.get(noteId);
+    if (!host) {
+      host = document.createElement("div");
+      host.className = "pinned-host";
+      pinnedHosts.current.set(noteId, host);
+    }
+    return host;
+  }
   /** A pinned note's editor is open: one-tab mode's, or in any side-by-side column. */
   const pinnedOpen = sideBySide ? sideBySide.columns.some((column) => column.tab?.noteId !== undefined) : pinnedNoteId !== undefined;
   const unsaved = editingNote !== undefined || editors.length > 0 || pinnedOpen || bulkActive || title.trim() !== "" || padInked;
@@ -1707,6 +1786,7 @@ export function NotesPage({
           if (deleted) onNotesChanged();
         }}
         finishRef={finisherFor(editor.key)}
+        alongside={inColumn ? undefined : alongsideFor(editor.id)}
         offline={offline}
         onReload={reloadNotes}
         onNotice={(text) => setNotice({ text })}
@@ -1826,7 +1906,9 @@ export function NotesPage({
                 }
                 emptyText={column.tab ? "No notes in this tab yet." : "No notes yet. Add your first one below."}
                 pinned={
-                  column.tab?.noteId === undefined ? undefined : (
+                  column.tab?.noteId === undefined ? undefined : pinnedPlaces.get(column.tab.noteId) === index ? (
+                    <PinnedSlot host={pinnedHost(column.tab.noteId)} />
+                  ) : (
                     <PinnedNote
                       noteId={column.tab.noteId}
                       notes={notes}
@@ -1869,19 +1951,7 @@ export function NotesPage({
         <div className="notes-main">
           {pinnedNoteId !== undefined ? (
             // A pseudo-tab: its note's editor, where the filter row and the list would be.
-            <PinnedNote
-              noteId={pinnedNoteId}
-              notes={notes}
-              noteOrder={noteOrder}
-              categories={userCategories}
-              stylusMode={stylusMode}
-              offline={offline}
-              onReload={reloadNotes}
-              onNotice={(text) => setNotice({ text })}
-              onNoteUpdated={onNoteUpdated}
-              onNoteAdded={onNoteAdded}
-              onSessionExpired={onSessionExpired}
-            />
+            <PinnedSlot host={pinnedHost(pinnedNoteId)} />
           ) : (
             <>
           {/* Yellow while any of its dropdowns has something ticked, or a search is typed, so it's clear the tab's list is narrowed. */}
@@ -2040,19 +2110,50 @@ export function NotesPage({
         />
       )}
 
-      {/* One-tab mode: the editor covers everything above the add area. */}
-      {oneTabEditor && longFormEditor(oneTabEditor, false)}
       {/*
-        Side by side: each editor is over its own column. They're all in this one place, whether or not their
-        column is showing, so a hidden column's editor keeps its state and comes back as it was.
+        One-tab mode: the editor covers everything above the add area. Side by side: each editor is over its own
+        column. They're all in this one place, whether or not their column is showing, so a hidden column's editor
+        keeps its state and comes back as it was, and "Open tab alongside" (or Back) moves an editor between one
+        tab and a column as it is.
       */}
-      {editors.some((editor) => editor.side) && (
+      {editors.length > 0 && (
         <div
-          className="side-editors"
-          style={{ bottom: areaHeight, gridTemplateColumns: `repeat(${Math.max(shownColumns, 1)}, minmax(0, 1fr))` }}
+          className={editors.some((editor) => editor.side) ? "side-editors" : "one-tab-editors"}
+          style={
+            editors.some((editor) => editor.side)
+              ? { bottom: areaHeight, gridTemplateColumns: `repeat(${Math.max(shownColumns, 1)}, minmax(0, 1fr))` }
+              : undefined
+          }
         >
-          {editors.filter((editor) => editor.side).map((editor) => longFormEditor(editor, true))}
+          {editors.map((editor) => longFormEditor(editor, editor.side))}
         </div>
+      )}
+
+      {/*
+        Pinned notes' editors, drawn here and moved into their slots (one-tab mode's, or a column's), so one
+        keeps its state when "Open tab alongside" (or Back) moves it between one tab and a column. After the
+        slots, so a slot holds its editor before the editor measures itself.
+      */}
+      {[...pinnedPlaces].map(([noteId, place]) =>
+        createPortal(
+          <PinnedNote
+            noteId={noteId}
+            notes={notes}
+            noteOrder={noteOrder}
+            categories={userCategories}
+            stylusMode={stylusMode}
+            offline={offline}
+            width={place === "one-tab" ? undefined : columnLists.current[place]?.clientWidth}
+            onReload={reloadNotes}
+            onNotice={(text) => setNotice({ text })}
+            onNoteUpdated={onNoteUpdated}
+            onNoteAdded={onNoteAdded}
+            onSessionExpired={onSessionExpired}
+            alongside={place === "one-tab" ? alongsideFor(noteId) : undefined}
+          />,
+          pinnedHost(noteId),
+          String(noteId),
+        ),
       )}
 
       <AreaDivider area={area} overEditor={oneTabEditor !== undefined} />
