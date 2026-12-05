@@ -44,7 +44,7 @@ describe("share permissions", () => {
 });
 
 describe("note kinds", () => {
-  it("knows long-form and stylus notes", () => {
+  it("knows long and stylus notes", () => {
     expect(isLongForm(note({ id: 1 }))).toBe(false);
     expect(isLongForm(note({ id: 1, detailsText: "" }))).toBe(true);
     expect(isLongForm(note({ id: 1, detailsImage: "" }))).toBe(true);

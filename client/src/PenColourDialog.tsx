@@ -18,7 +18,7 @@ interface Props {
 }
 
 /**
- * A pop-up of colours for long-form notes' handwriting (the pen's, or the highlighter's): tapping one
+ * A pop-up of colours for long notes' handwriting (the pen's, or the highlighter's): tapping one
  * chooses it. Black is in the pen menu.
  */
 export function PenColourDialog({ title = "Pen colour", colours = PEN_COLOURS, light, colour, onChoose, onCancel }: Props) {

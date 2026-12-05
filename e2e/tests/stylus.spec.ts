@@ -82,11 +82,11 @@ test("in stylus mode, a button a finger tap is ignored on flashes red for half a
   await expect(handwritten(page)).toHaveCount(notes);
   expect(await inkPixels(pad)).toBeGreaterThan(0);
 
-  // In the long-form editor too.
+  // In the long editor too.
   await page.getByRole("button", { name: "Show all tags" }).click();
-  await addArea(page).getByRole("button", { name: "Create long-form note" }).click();
-  const editor = page.getByRole("dialog", { name: "Long-form note" });
-  await editor.getByRole("textbox", { name: "Long-form note title" }).fill("Sketch");
+  await addArea(page).getByRole("button", { name: "Create long note" }).click();
+  const editor = page.getByRole("dialog", { name: "Long note" });
+  await editor.getByRole("textbox", { name: "Long note title" }).fill("Sketch");
   await editor.getByRole("button", { name: "Accept title" }).click();
   const eraser = editor.getByRole("button", { name: "Eraser" });
   await eraser.tap();
@@ -104,15 +104,15 @@ test("in stylus mode, the expanded add area's five buttons are in one column", a
   expect(new Set(boxes).size).toBe(1);
 });
 
-test("the eraser removes ink from handwritten long-form details", async ({ page }) => {
+test("the eraser removes ink from handwritten long details", async ({ page }) => {
   await turnOnStylusMode(page);
   await page.getByRole("button", { name: "Show all tags" }).click();
-  await addArea(page).getByRole("button", { name: "Create long-form note" }).click();
-  const editor = page.getByRole("dialog", { name: "Long-form note" });
-  await editor.getByRole("textbox", { name: "Long-form note title" }).fill("Sketch");
+  await addArea(page).getByRole("button", { name: "Create long note" }).click();
+  const editor = page.getByRole("dialog", { name: "Long note" });
+  await editor.getByRole("textbox", { name: "Long note title" }).fill("Sketch");
   await editor.getByRole("button", { name: "Accept title" }).click();
 
-  const details = editor.getByRole("img", { name: "Details of the long-form note" });
+  const details = editor.getByRole("img", { name: "Details of the long note" });
   await expect(editor.getByRole("button", { name: "Eraser" })).toBeEnabled();
   await draw(page, details, 0.2, 0.8);
   const before = await inkPixels(details);
@@ -129,12 +129,12 @@ test("the eraser removes ink from handwritten long-form details", async ({ page 
   await expect(eraser).toHaveAttribute("aria-pressed", "false");
 });
 
-test("the long-form editor has a pen-thickness menu beside the eraser, sharing the setting", async ({ page }) => {
+test("the long editor has a pen-thickness menu beside the eraser, sharing the setting", async ({ page }) => {
   await turnOnStylusMode(page);
   await page.getByRole("button", { name: "Show all tags" }).click();
-  await addArea(page).getByRole("button", { name: "Create long-form note" }).click();
-  const editor = page.getByRole("dialog", { name: "Long-form note" });
-  await editor.getByRole("textbox", { name: "Long-form note title" }).fill("Thick and thin");
+  await addArea(page).getByRole("button", { name: "Create long note" }).click();
+  const editor = page.getByRole("dialog", { name: "Long note" });
+  await editor.getByRole("textbox", { name: "Long note title" }).fill("Thick and thin");
   await editor.getByRole("button", { name: "Accept title" }).click();
 
   // One button, which opens a menu of the three thicknesses (above it), with the current one ticked.
@@ -179,7 +179,7 @@ test("the long-form editor has a pen-thickness menu beside the eraser, sharing t
   await expect(pages.getByRole("button", { name: "Page options" })).toBeVisible();
   // Export is over at the right too, then the due date just after it, a little way before Cancel.
   const exportBox = (await editor.getByRole("button", { name: "Export as image" }).boundingBox())!;
-  const dueBox = (await editor.getByRole("button", { name: "Set the long-form note's due date" }).boundingBox())!;
+  const dueBox = (await editor.getByRole("button", { name: "Set the long note's due date" }).boundingBox())!;
   expect(Math.round(dueBox.x - (exportBox.x + exportBox.width))).toBe(4);
   expect(Math.round(cancel.x - (dueBox.x + dueBox.width))).toBe(24);
 
@@ -195,7 +195,7 @@ test("the long-form editor has a pen-thickness menu beside the eraser, sharing t
   // Clicking elsewhere closes it, choosing nothing.
   await editor.click({ position: { x: 5, y: 5 } });
   await expect(penMenu).toHaveCount(0);
-  const details = editor.getByRole("img", { name: "Details of the long-form note" });
+  const details = editor.getByRole("img", { name: "Details of the long note" });
   await draw(page, details, 0.2, 0.4);
   const thick = await inkPixels(details);
   await penButton.click();
@@ -227,11 +227,11 @@ function inkColour(canvas: Locator, from = 0, to = 1): Promise<[number, number, 
   );
 }
 
-test("the pen menu chooses a pen colour for long-form notes, remembered on this device, and back to black", async ({ page }) => {
+test("the pen menu chooses a pen colour for long notes, remembered on this device, and back to black", async ({ page }) => {
   let editor = await newHandwrittenLongForm(page, "Colours");
   const penButton = editor.getByRole("button", { name: "Pen thickness" });
   const penMenu = page.getByRole("menu", { name: "Pen thickness" });
-  const details = editor.getByRole("img", { name: "Details of the long-form note" });
+  const details = editor.getByRole("img", { name: "Details of the long note" });
 
   // Black to start with, so "Black pen" is greyed out.
   await penButton.click();
@@ -260,9 +260,9 @@ test("the pen menu chooses a pen colour for long-form notes, remembered on this 
   await editor.getByRole("button", { name: "Finish" }).click();
   await expect(editor).toHaveCount(0);
   await page.reload();
-  await addArea(page).getByRole("button", { name: "Create long-form note" }).click();
-  editor = page.getByRole("dialog", { name: "Long-form note" });
-  await editor.getByRole("textbox", { name: "Long-form note title" }).fill("Still red");
+  await addArea(page).getByRole("button", { name: "Create long note" }).click();
+  editor = page.getByRole("dialog", { name: "Long note" });
+  await editor.getByRole("textbox", { name: "Long note title" }).fill("Still red");
   await editor.getByRole("button", { name: "Accept title" }).click();
   await expect(editor.getByRole("button", { name: "Pen thickness" })).toBeEnabled();
   await editor.getByRole("button", { name: "Pen thickness" }).click();
@@ -299,7 +299,7 @@ test("the pen menu's highlighter draws thick lines behind the writing, until the
   const editor = await newHandwrittenLongForm(page, "Highlights");
   const penButton = editor.getByRole("button", { name: "Pen thickness" });
   const penMenu = page.getByRole("menu", { name: "Pen thickness" });
-  const details = editor.getByRole("img", { name: "Details of the long-form note" });
+  const details = editor.getByRole("img", { name: "Details of the long note" });
   await expect(penButton).toBeEnabled();
   await draw(page, details, 0.2, 0.6);
   const black = await pixelsOf(details, [0, 0, 0]);
@@ -346,25 +346,25 @@ test("the pen colour doesn't apply to regular notes' handwritten titles", async 
   const pad = addArea(page).getByRole("img", { name: "Writing area for a new note" });
   await draw(page, pad);
   expect(await inkColour(pad)).toEqual([0, 0, 0]);
-  // While a long-form note's details are in blue.
+  // While a long note's details are in blue.
   await addArea(page).getByRole("button", { name: "Clear" }).click();
   await page.getByRole("button", { name: "Show all tags" }).click();
-  await addArea(page).getByRole("button", { name: "Create long-form note" }).click();
-  const editor = page.getByRole("dialog", { name: "Long-form note" });
-  await editor.getByRole("textbox", { name: "Long-form note title" }).fill("Blue");
+  await addArea(page).getByRole("button", { name: "Create long note" }).click();
+  const editor = page.getByRole("dialog", { name: "Long note" });
+  await editor.getByRole("textbox", { name: "Long note title" }).fill("Blue");
   await editor.getByRole("button", { name: "Accept title" }).click();
   // Ready to write in once the pen button is enabled.
   await expect(editor.getByRole("button", { name: "Pen thickness" })).toBeEnabled();
-  const details = editor.getByRole("img", { name: "Details of the long-form note" });
+  const details = editor.getByRole("img", { name: "Details of the long note" });
   await draw(page, details);
   expect(await inkColour(details)).toEqual([0x1f, 0x5f, 0xd1]);
 });
 
-test("with a handwritten long-form note open, the add area is collapsed and can't be expanded", async ({ page }) => {
+test("with a handwritten long note open, the add area is collapsed and can't be expanded", async ({ page }) => {
   await turnOnStylusMode(page);
   await page.getByRole("button", { name: "Show all tags" }).click();
-  await addArea(page).getByRole("button", { name: "Create long-form note" }).click();
-  const editor = page.getByRole("dialog", { name: "Long-form note" });
+  await addArea(page).getByRole("button", { name: "Create long note" }).click();
+  const editor = page.getByRole("dialog", { name: "Long note" });
   await expect(addArea(page)).not.toHaveClass(/\bfull\b/);
   await expect(page.getByRole("button", { name: "Show all tags" })).toBeDisabled();
   // The editor reaches down to the collapsed area, giving the canvas more room.
@@ -400,17 +400,17 @@ test("the pen thickness setting draws thicker or thinner lines", async ({ page }
   expect(thick).toBeGreaterThan(thin * 2);
 });
 
-test("handwritten long-form details can be exported as an image, shared or downloaded", async ({ page }) => {
+test("handwritten long details can be exported as an image, shared or downloaded", async ({ page }) => {
   await turnOnStylusMode(page);
   await page.getByRole("button", { name: "Show all tags" }).click();
-  await addArea(page).getByRole("button", { name: "Create long-form note" }).click();
-  const editor = page.getByRole("dialog", { name: "Long-form note" });
-  await editor.getByRole("textbox", { name: "Long-form note title" }).fill("Garden: plan?");
+  await addArea(page).getByRole("button", { name: "Create long note" }).click();
+  const editor = page.getByRole("dialog", { name: "Long note" });
+  await editor.getByRole("textbox", { name: "Long note title" }).fill("Garden: plan?");
   await editor.getByRole("button", { name: "Accept title" }).click();
   const exportButton = editor.getByRole("button", { name: "Export as image" });
   // Nothing written yet.
   await expect(exportButton).toBeDisabled();
-  await draw(page, editor.getByRole("img", { name: "Details of the long-form note" }), 0.2, 0.6);
+  await draw(page, editor.getByRole("img", { name: "Details of the long note" }), 0.2, 0.6);
   await expect(exportButton).toBeEnabled();
 
   const today = await page.evaluate(() => {
@@ -456,30 +456,30 @@ test("handwritten long-form details can be exported as an image, shared or downl
 /** Like inkPixels, but -1 while a freshly made canvas hasn't been sized yet, so it can be polled. */
 const inkPixelsOrUnsized = (canvas: Locator) => inkPixels(canvas).catch(() => -1);
 
-/** The long-form editor's page counter, e.g. "2/5". */
-const pageCount = (page: Page) => page.getByRole("dialog", { name: "Long-form note" }).locator(".lf-page-count");
+/** The long editor's page counter, e.g. "2/5". */
+const pageCount = (page: Page) => page.getByRole("dialog", { name: "Long note" }).locator(".lf-page-count");
 
 /** Opens the page menu and chooses one of its options. */
 async function pageMenu(page: Page, option: string) {
-  const editor = page.getByRole("dialog", { name: "Long-form note" });
+  const editor = page.getByRole("dialog", { name: "Long note" });
   await editor.getByRole("button", { name: "Page options" }).click();
   await page.getByRole("menu", { name: "Page options" }).getByRole("menuitem", { name: option, exact: true }).click();
 }
 
-/** Starts a new handwritten long-form note with this title, ready to write on. */
+/** Starts a new handwritten long note with this title, ready to write on. */
 async function newHandwrittenLongForm(page: Page, title: string) {
   await turnOnStylusMode(page);
   await page.getByRole("button", { name: "Show all tags" }).click();
-  await addArea(page).getByRole("button", { name: "Create long-form note" }).click();
-  const editor = page.getByRole("dialog", { name: "Long-form note" });
-  await editor.getByRole("textbox", { name: "Long-form note title" }).fill(title);
+  await addArea(page).getByRole("button", { name: "Create long note" }).click();
+  const editor = page.getByRole("dialog", { name: "Long note" });
+  await editor.getByRole("textbox", { name: "Long note title" }).fill(title);
   await editor.getByRole("button", { name: "Accept title" }).click();
   return editor;
 }
 
-test("handwritten long-form details can have several pages, added, turned and deleted", async ({ page }) => {
+test("handwritten long details can have several pages, added, turned and deleted", async ({ page }) => {
   const editor = await newHandwrittenLongForm(page, "Garden pages");
-  const details = editor.getByRole("img", { name: "Details of the long-form note" });
+  const details = editor.getByRole("img", { name: "Details of the long note" });
   const previous = editor.getByRole("button", { name: "Previous page" });
   const next = editor.getByRole("button", { name: "Next page" });
   await expect(pageCount(page)).toHaveText("1/1");
@@ -565,7 +565,7 @@ test("handwritten long-form details can have several pages, added, turned and de
   expect(one.detailsMorePages).toBeUndefined();
 });
 
-test("handwritten long-form details have at most 10 pages", async ({ page }) => {
+test("handwritten long details have at most 10 pages", async ({ page }) => {
   const editor = await newHandwrittenLongForm(page, "Ten pages");
   for (let i = 2; i <= 10; i++) {
     await pageMenu(page, "Add page after this one");
@@ -608,7 +608,7 @@ test("on a narrow screen, Export and the due date are hidden, then the pen thick
   await expect(editor.getByRole("button", { name: "Page options" })).toBeVisible();
   await expect(pens).toBeVisible();
   const exportButton = editor.getByRole("button", { name: "Export as image" });
-  const due = editor.getByRole("button", { name: "Set the long-form note's due date" });
+  const due = editor.getByRole("button", { name: "Set the long note's due date" });
   await expect(exportButton).toBeVisible();
   await expect(due).toBeVisible();
   const finishWide = (await editor.getByRole("button", { name: "Finish" }).boundingBox())!;
@@ -631,10 +631,10 @@ test("on a narrow screen, Export and the due date are hidden, then the pen thick
   expect(finish.x + finish.width).toBeLessThanOrEqual(300);
 });
 
-test("in stylus mode, a typed long-form note's details are locked by a padlock left of Finish until it's opened", async ({ page }) => {
+test("in stylus mode, a typed long note's details are locked by a padlock left of Finish until it's opened", async ({ page }) => {
   const response = await page.request.post("/api/notes", { data: { titleText: "Shopping list", tagIds: [2], detailsText: "Bread" } });
   expect(response.status(), await response.text()).toBe(201);
-  const editor = page.getByRole("dialog", { name: "Long-form note" });
+  const editor = page.getByRole("dialog", { name: "Long note" });
   const padlock = editor.getByRole("button", { name: "Unlock the details for typing" });
   const details = editor.getByRole("textbox", { name: "Details" });
 
@@ -676,7 +676,7 @@ test("in stylus mode, a typed long-form note's details are locked by a padlock l
 
 test("exporting several pages gives one long image, with blank pages left out", async ({ page }) => {
   const editor = await newHandwrittenLongForm(page, "Long export");
-  const details = editor.getByRole("img", { name: "Details of the long-form note" });
+  const details = editor.getByRole("img", { name: "Details of the long note" });
   await page.evaluate(() => {
     const win = window as unknown as { heights: number[] };
     win.heights = [];
@@ -735,7 +735,7 @@ test("handwriting isn't cut off when the details get narrower: it's shown smalle
   // The tablet turned sideways.
   await page.setViewportSize({ width: 1024, height: 768 });
   const editor = await newHandwrittenLongForm(page, "Turned upright");
-  const details = editor.getByRole("img", { name: "Details of the long-form note" });
+  const details = editor.getByRole("img", { name: "Details of the long note" });
   const scaleLabel = editor.locator(".stylus-pad-scale");
   // Writing right across, to near the right-hand edge.
   await draw(page, details, 0.05, 0.95);
@@ -793,7 +793,7 @@ test("handwriting isn't cut off when the details get narrower: it's shown smalle
 test("handwriting that fits is shown full size, after a narrower window and back", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   const editor = await newHandwrittenLongForm(page, "Fits");
-  const details = editor.getByRole("img", { name: "Details of the long-form note" });
+  const details = editor.getByRole("img", { name: "Details of the long note" });
   const scaleLabel = editor.locator(".stylus-pad-scale");
   await draw(page, details, 0.05, 0.4);
   const before = await inkPixels(details);
@@ -808,12 +808,12 @@ test("handwriting that fits is shown full size, after a narrower window and back
   expect(await inkPixels(details)).toBe(before);
 });
 
-test("a handwritten long-form note holds the add area at the short height, unless it's already lower", async ({ page }) => {
+test("a handwritten long note holds the add area at the short height, unless it's already lower", async ({ page }) => {
   const created = await page.request.post("/api/notes", { data: { titleText: "Sketchbook", tagIds: [], detailsImage: "" } });
   expect(created.ok()).toBe(true);
   const height = () => addArea(page).evaluate((element) => Math.round(element.getBoundingClientRect().height));
   await openNotes(page);
-  const editor = page.getByRole("dialog", { name: "Long-form note" });
+  const editor = page.getByRole("dialog", { name: "Long note" });
   // From the tall area, it's held at the short height (150px) while the note is open, and comes back after.
   await page.getByRole("button", { name: "Show all tags" }).click();
   expect(await height()).toBe(250);
@@ -841,7 +841,7 @@ async function savedNotes(page: Page): Promise<SavedNote[]> {
 
 test("extracting the only page to a new note leaves the source note with one blank page", async ({ page }) => {
   const editor = await newHandwrittenLongForm(page, "Only page");
-  const details = editor.getByRole("img", { name: "Details of the long-form note" });
+  const details = editor.getByRole("img", { name: "Details of the long note" });
   await draw(page, details, 0.2, 0.6);
   expect(await inkPixels(details)).toBeGreaterThan(0);
   await pageMenu(page, "Extract this page to a new note");
@@ -858,7 +858,7 @@ test("extracting the only page to a new note leaves the source note with one bla
 
 test("Save and set parent saves the extracted note, then asks for its parent", async ({ page }) => {
   const editor = await newHandwrittenLongForm(page, "Source note");
-  const details = editor.getByRole("img", { name: "Details of the long-form note" });
+  const details = editor.getByRole("img", { name: "Details of the long note" });
   await draw(page, details, 0.2, 0.6);
   await pageMenu(page, "Extract this page to a new note");
   const ask = page.getByRole("dialog", { name: "Title of the new note" });
@@ -883,7 +883,7 @@ test("Save and set parent saves the extracted note, then asks for its parent", a
 
 test("the page menu adds a page before, switches pages, and extracts a page to a new or another note", async ({ page }) => {
   const editor = await newHandwrittenLongForm(page, "Source pages");
-  const details = editor.getByRole("img", { name: "Details of the long-form note" });
+  const details = editor.getByRole("img", { name: "Details of the long note" });
   const menu = page.getByRole("menu", { name: "Page options" });
   const open = () => editor.getByRole("button", { name: "Page options" }).click();
 

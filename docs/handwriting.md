@@ -14,11 +14,11 @@ Stylus mode is remembered on each device, so it can be on for the tablet and off
 
 ## Pen thickness
 
-Choose from three thicknesses in **Settings** (the Pen section, shown while stylus mode is on), or with the buttons at the bottom of a handwritten long-form note.
+Choose from three thicknesses in **Settings** (the Pen section, shown while stylus mode is on), or with the buttons at the bottom of a handwritten long note.
 
-## Long-form notes by hand
+## Long notes by hand
 
-In stylus mode, a new [long-form note](long-form.md) has a whole page to write on. Along the bottom:
+In stylus mode, a new [long note](long-form.md) has a whole page to write on. Along the bottom:
 
 - the **eraser** button: while it's on, the pen rubs out instead of writing (the end of the pen may work as an eraser too);
 - the **pen thickness** buttons;

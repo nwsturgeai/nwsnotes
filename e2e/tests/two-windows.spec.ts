@@ -2,13 +2,13 @@ import type { Page } from "@playwright/test";
 import { expect, noteRow, openNotes, test } from "./fixtures";
 
 /*
- * One editor per long-form note across windows (Specs/long-form.md, "Editing the same note in two
- * windows"): two pages of the same browser, logged in as the same user. The seed has the long-form note 7,
+ * One editor per long note across windows (Specs/long-form.md, "Editing the same note in two
+ * windows"): two pages of the same browser, logged in as the same user. The seed has the long note 7,
  * "Holiday plans", with the details "Flights\nHotel".
  */
 
 const TITLE = "Holiday plans";
-const editor = (page: Page) => page.getByRole("dialog", { name: "Long-form note" });
+const editor = (page: Page) => page.getByRole("dialog", { name: "Long note" });
 const details = (page: Page) => editor(page).getByRole("textbox", { name: "Details" });
 /** The padlock of an editor that's locked by another window (or waiting to take the note over). */
 const takePadlock = (page: Page) => editor(page).getByRole("button", { name: "Edit the note here" });
@@ -82,7 +82,7 @@ test("a locked editor can't change anything, and Finish closes it without saving
   await openEditor(other);
   await expect(takePadlock(page)).toBeVisible();
 
-  await expect(editor(page).getByRole("textbox", { name: "Long-form note title" })).toBeDisabled();
+  await expect(editor(page).getByRole("textbox", { name: "Long note title" })).toBeDisabled();
   await expect(details(page)).not.toBeEditable();
   await expect(editor(page).getByRole("button", { name: "Edit title" })).toBeDisabled();
   await expect(editor(page).getByRole("button", { name: /due date/ })).toBeDisabled();

@@ -6,7 +6,7 @@ The settings page should not be available whilst offline.
 For now, tag reordering is not supported whilst offline.
 Bulk tag updates (multi-select) are not supported whilst offline.
 Note ordering (edit-order mode) is not supported whilst offline.
-If the same note is changed both offline on one device and online elsewhere, the last change to reach the server wins. The exception is a long-form note: if it changed elsewhere while it was being edited offline, the offline version is saved as a new note, "(offline copy)", instead of replacing it (see "Changes queued offline" in [long-form.md](long-form.md)).
+If the same note is changed both offline on one device and online elsewhere, the last change to reach the server wins. The exception is a long note: if it changed elsewhere while it was being edited offline, the offline version is saved as a new note, "(offline copy)", instead of replacing it (see "Changes queued offline" in [long-form.md](long-form.md)).
 Editing a note online that has changed elsewhere since the edit started (another tab, another device, or someone it's shared with) doesn't silently replace that change: the app says so and lets the user choose.
 
 ## Several tabs in one browser
@@ -47,7 +47,7 @@ The settings page should show which version is running, and have a button to che
   - The first time this version reaches a device, the version running there has no "Reload" notice. So this one update only takes over once the app is fully closed and opened again. Later updates show the notice.
 - **The notice:** "A new version is ready" with a "Reload" button, in the same style as the app's other notices. It stays until it's tapped and doesn't fade.
   - It shows on the notes page and the settings pages.
-  - It's hidden while a note is being edited, a long-form note is open, or a title is being typed in the new-note area, so tapping it can't lose unsaved work. It appears again once that's finished.
+  - It's hidden while a note is being edited, a long note is open, or a title is being typed in the new-note area, so tapping it can't lose unsaved work. It appears again once that's finished.
   - Changes waiting in the offline outbox are kept in IndexedDB, so they survive the reload and are sent afterwards.
 - **Daily check:** the app keeps the time of its last check in local storage (`nwsnotes.lastUpdateCheck`). When the app starts, when it comes back on screen, and every hour while it's open, it checks for a new version if the last check was 24 hours or more ago.
   - A check asks the server for the service worker file (`/sw.js`), which is small. If it has changed, the new version downloads in the background and the notice appears once it's ready.
@@ -67,13 +67,13 @@ The settings page should show which version is running, and have a button to che
   - If the app starts and the server can't be reached, it opens from this copy instead of showing the startup error page. That works from cold, e.g. after the tablet restarts with no signal, because the service worker already serves the app's own files offline.
   - IndexedDB is used rather than local storage, because handwritten notes are images and local storage is small (about 5 MB).
 - **Outbox:** every change made offline goes into an outbox, also in IndexedDB. It survives reloads and restarts, and is applied to the local copy straight away, so the list behaves as it does online. Each entry is one API call to make later:
-  - adding a note: typed, handwritten or long-form, child notes included;
-  - editing a note, including long-form autosaves. Pending edits of the same note collapse into the latest one, so 30-second autosaves don't pile up;
+  - adding a note: typed, handwritten or long, child notes included;
+  - editing a note, including long autosaves. Pending edits of the same note collapse into the latest one, so 30-second autosaves don't pile up;
   - waiting, archive, reinstate and bin;
-  - cancelling a new long-form note, which deletes it. If that note was itself created offline, its add and delete cancel each other out in the outbox.
+  - cancelling a new long note, which deletes it. If that note was itself created offline, its add and delete cancel each other out in the outbox.
 - **Temporary ids:** the server hands out note ids, so a note created offline gets a temporary negative id (-1001, -1002, …) until it's sent.
   - Real note ids are always positive. Lifetime's negative ids are tag ids, which are a separate set, so there's no clash.
-  - When the add is sent, the server's real id replaces the temporary one everywhere: in the local copy, and in later outbox entries. That includes a child note's `parentId` pointing at a long-form note created offline.
+  - When the add is sent, the server's real id replaces the temporary one everywhere: in the local copy, and in later outbox entries. That includes a child note's `parentId` pointing at a long note created offline.
 - **No duplicate notes:** every add (online or offline) sends a random `clientId`.
   - The server keeps each note's `clientId`. If an add arrives with a `clientId` it already has, it returns that note instead of creating a second one. This covers a connection that drops after the server saved the note but before the reply arrived.
   - `clientId` is optional, so older pages still work.
@@ -91,7 +91,7 @@ The settings page should show which version is running, and have a button to che
 - **Conflicts:** an offline edit replaces any edit made elsewhere in the meantime, when it reaches the server (its queued update is sent without `baseModifiedDateTime`), so offline work is never dropped as a conflict.
 - **Edits that started from an old version (online):** `PUT /api/notes/:id` takes an optional `baseModifiedDateTime`, the note's `lastModifiedDateTime` when the edit started. If the note has changed since, the server refuses with 412 and changes nothing. The check runs in the notebook's queue of changes, so two edits from the same starting point can't both be saved.
   - The new-note area's edit mode sends it. A refusal keeps what was typed and says "This note was changed somewhere else … Save again to replace that change with yours, or cancel to keep it." Saving again sends no `baseModifiedDateTime`.
-  - The long-form editor sends it with every save, moving it on to each reply's `lastModifiedDateTime`. On a refusal it stops autosaving and asks "Keep mine" (saves without the check, and finishes if Finish was what was refused) or "Discard mine" (closes, leaving the other version).
+  - The long editor sends it with every save, moving it on to each reply's `lastModifiedDateTime`. On a refusal it stops autosaving and asks "Keep mine" (saves without the check, and finishes if Finish was what was refused) or "Discard mine" (closes, leaving the other version).
   - A note with changes still in the outbox has no server version to compare against, so its edits are sent without the check.
 - **Several tabs:**
   - The outbox is one IndexedDB value shared by the browser's tabs. Before deciding whether a change can go straight to the server, a tab re-reads it, so a change never overtakes one another tab queued earlier; if it has to queue behind them and the tab can reach the server, it sends the outbox.
@@ -103,7 +103,7 @@ The settings page should show which version is running, and have a button to che
   - The settings page, and with it category editing and tag reordering. The cog is greyed out with the hint "Not available offline". If the connection drops while the settings page is open, it's replaced by a short message saying settings need a connection, with a "← Notes" link.
   - Bulk tag updates: the list-check button is greyed out, with the same hint. If multi-select is already on when the connection drops, Accept is greyed out until it's back.
   - Note ordering: the Edit order button is greyed out, with the same hint. If edit-order mode is on when the connection drops, it turns off.
-  - The "New" pill's "reset the New tags" pop-up, and the long-form editor's Cancel for a note created online (deleting needs the server). Cancel still works for a long-form note created offline.
+  - The "New" pill's "reset the New tags" pop-up, and the long editor's Cancel for a note created online (deleting needs the server). Cancel still works for a long note created offline.
 - **Showing the state:**
   - While offline, a small red cloud-with-a-slash icon sits just left of the stylus icon in the header, at the same 24px size. `fa-cloud-slash` itself is only in Font Awesome Pro, so it's `fa-cloud` with `fa-slash` drawn over it. Hovering shows "Offline" plus the number of changes waiting, e.g. "Offline: 3 changes waiting".
   - A note with changes still waiting to be sent shows a small `fa-clock` icon beside its creation date, until it's synced.

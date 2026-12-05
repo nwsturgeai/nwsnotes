@@ -472,17 +472,17 @@ test("a note dragged between two columns showing the same tab only changes its p
   expect(tabMoves).toEqual([]);
 });
 
-// ---- Long-form notes in columns (Specs/long-form.md, "Long-form notes side by side") ----
+// ---- Long notes in columns (Specs/long-form.md, "Long notes side by side") ----
 
-/** A long-form note "Work plan" on the Work tab, beside the seed's "Holiday plans" (Home). The page is reloaded to show it. */
+/** A long note "Work plan" on the Work tab, beside the seed's "Holiday plans" (Home). The page is reloaded to show it. */
 async function addWorkPlan(page: Page) {
   const response = await page.request.post("/api/notes", { data: { titleText: "Work plan", tagIds: [1], detailsText: "" } });
   expect(response.ok()).toBe(true);
   await openNotes(page);
 }
 
-/** The long-form editor in a column. */
-const columnEditor = (page: Page, index: number) => page.locator(`[role="dialog"][aria-label="Long-form note"][data-column="${index}"]`);
+/** The long editor in a column. */
+const columnEditor = (page: Page, index: number) => page.locator(`[role="dialog"][aria-label="Long note"][data-column="${index}"]`);
 
 /** An editor's parent button: pressed while new regular notes go inside its note. */
 const parentButton = (page: Page, index: number) => columnEditor(page, index).getByRole("button", { name: "New notes go inside this note" });
@@ -501,14 +501,14 @@ async function addRegularNote(page: Page, title: string) {
   await expect(box).toHaveValue("");
 }
 
-test("a long-form note opens in the column of the copy clicked, covering its header, and the other columns stay live", async ({ page }) => {
+test("a long note opens in the column of the copy clicked, covering its header, and the other columns stay live", async ({ page }) => {
   await addWorkPlan(page);
   await turnOn(page, true);
   // Holiday plans is in "All" (column 0) and "Home" (column 2): the editor opens where it was clicked.
   await openEditor(page, 2, "Holiday plans");
   await expect(columnEditor(page, 0)).toHaveCount(0);
   await expect(columnEditor(page, 1)).toHaveCount(0);
-  await expect(columnEditor(page, 2).getByRole("textbox", { name: "Long-form note title" })).toHaveValue("Holiday plans");
+  await expect(columnEditor(page, 2).getByRole("textbox", { name: "Long note title" })).toHaveValue("Holiday plans");
   // It fills the column from the top of its header to the add area, and the header can't be used meanwhile.
   const header = (await column(page, 2).locator(".side-column-header").boundingBox())!;
   const box = (await columnEditor(page, 2).boundingBox())!;
@@ -640,7 +640,7 @@ test("another column becoming Active unselects the parent; clicking an editor in
   await isActive(page, 0);
 });
 
-test("Create long-form note opens in the Active column and becomes the parent once its title is accepted", async ({ page }) => {
+test("Create long note opens in the Active column and becomes the parent once its title is accepted", async ({ page }) => {
   await turnOn(page, true);
   await openEditor(page, 2, "Holiday plans");
   // Making another column Active unselects the parent; the new note opens in that Active column.
@@ -648,23 +648,23 @@ test("Create long-form note opens in the Active column and becomes the parent on
   await isActive(page, 1);
   await expect(parentButton(page, 2)).toHaveAttribute("aria-pressed", "false");
   await page.getByRole("button", { name: "Show all tags" }).click();
-  await page.locator(".new-note").getByRole("button", { name: "Create long-form note" }).click();
+  await page.locator(".new-note").getByRole("button", { name: "Create long note" }).click();
   await expect(columnEditor(page, 1)).toBeVisible();
   await expect(columnEditor(page, 2)).toBeVisible();
   await expect(parentButton(page, 1)).toBeDisabled();
   // The add area isn't greyed out before the new note's title is accepted.
   await expect(page.getByRole("textbox", { name: "New note", exact: true })).toBeEnabled();
-  await columnEditor(page, 1).getByRole("textbox", { name: "Long-form note title" }).fill("Plan B");
-  await columnEditor(page, 1).getByRole("textbox", { name: "Long-form note title" }).press("Enter");
+  await columnEditor(page, 1).getByRole("textbox", { name: "Long note title" }).fill("Plan B");
+  await columnEditor(page, 1).getByRole("textbox", { name: "Long note title" }).press("Enter");
   await expect(columnEditor(page, 1).getByRole("textbox", { name: "Details" })).toBeFocused();
   await expect(parentButton(page, 1)).toHaveAttribute("aria-pressed", "true");
   await expect(parentButton(page, 2)).toHaveAttribute("aria-pressed", "false");
   // Creating another finishes the Active column's editor first, and the new note goes inside it.
-  await page.locator(".new-note").getByRole("button", { name: "Create long-form note" }).click();
-  await expect(columnEditor(page, 1).getByRole("textbox", { name: "Long-form note title" })).toHaveValue("");
+  await page.locator(".new-note").getByRole("button", { name: "Create long note" }).click();
+  await expect(columnEditor(page, 1).getByRole("textbox", { name: "Long note title" })).toHaveValue("");
   await expect(columnEditor(page, 2)).toBeVisible();
-  await columnEditor(page, 1).getByRole("textbox", { name: "Long-form note title" }).fill("Plan C");
-  await columnEditor(page, 1).getByRole("textbox", { name: "Long-form note title" }).press("Enter");
+  await columnEditor(page, 1).getByRole("textbox", { name: "Long note title" }).fill("Plan C");
+  await columnEditor(page, 1).getByRole("textbox", { name: "Long note title" }).press("Enter");
   await expect(parentButton(page, 1)).toHaveAttribute("aria-pressed", "true");
   await expect.poll(async () => {
     const data = (await (await page.request.get("/api/notes")).json()) as { notes: { id: number; titleText?: string; parentId?: number }[] };
@@ -681,7 +681,7 @@ test("a new note cancelled before its title is accepted leaves the selection as 
   await turnOn(page);
   await chooseColumnTab(page, 0, "Home");
   await page.getByRole("button", { name: "Show all tags" }).click();
-  await page.locator(".new-note").getByRole("button", { name: "Create long-form note" }).click();
+  await page.locator(".new-note").getByRole("button", { name: "Create long note" }).click();
   await expect(columnEditor(page, 0)).toBeVisible();
   await columnEditor(page, 0).getByRole("button", { name: "Cancel" }).click();
   await expect(columnEditor(page, 0)).toHaveCount(0);
@@ -723,13 +723,13 @@ test("Expand finishes every open editor first, as Finish does, and a new note wh
   await typeDetails(page, 0, "Pack the bags");
   await column(page, 1).locator(".side-column-header").click();
   await page.getByRole("button", { name: "Show all tags" }).click();
-  await page.locator(".new-note").getByRole("button", { name: "Create long-form note" }).click();
-  await columnEditor(page, 1).getByRole("textbox", { name: "Long-form note title" }).fill("Never accepted");
+  await page.locator(".new-note").getByRole("button", { name: "Create long note" }).click();
+  await columnEditor(page, 1).getByRole("textbox", { name: "Long note title" }).fill("Never accepted");
   // The expand button of a column without an editor.
   await column(page, 2).getByRole("button", { name: "More options" }).click();
   await moreMenu(page).getByRole("menuitem", { name: "Expand this tab" }).click();
   await expect(page.locator(".side-column")).toHaveCount(0);
-  await expect(page.getByRole("dialog", { name: "Long-form note" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Long note" })).toHaveCount(0);
   await expect.poll(() => savedDetails(page, "Holiday plans")).toBe("Pack the bags");
   expect(await savedDetails(page, "Never accepted")).toBeUndefined();
 });
@@ -781,7 +781,7 @@ test("a window narrowed to fewer columns finishes the editors of the columns tha
   await page.setViewportSize({ width: 800, height: 800 });
   await expect(page.locator(".side-column")).toHaveCount(2);
   await expect.poll(() => savedDetails(page, "Holiday plans")).toBe("Third column");
-  await expect(page.getByRole("dialog", { name: "Long-form note" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Long note" })).toHaveCount(0);
 });
 
 test("a window narrowed to one tab finishes every editor", async ({ page }) => {
@@ -792,7 +792,7 @@ test("a window narrowed to one tab finishes every editor", async ({ page }) => {
   await page.setViewportSize({ width: 500, height: 800 });
   await expect(page.locator(".side-column")).toHaveCount(0);
   await expect.poll(() => savedDetails(page, "Holiday plans")).toBe("Both columns");
-  await expect(page.getByRole("dialog", { name: "Long-form note" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Long note" })).toHaveCount(0);
 });
 
 test("a column whose editor can't be finished when the window narrows is held hidden, with a notice and Finish it", async ({ page }) => {
@@ -806,7 +806,7 @@ test("a column whose editor can't be finished when the window narrows is held hi
   await expect(page.getByRole("status").filter({ hasText: "Column 3 is hidden" })).toContainText("the window is too narrow");
   // The question about the two versions shows, though the editor itself is hidden.
   await expect(conflictQuestion(page)).toBeVisible();
-  await expect(page.getByRole("dialog", { name: "Long-form note" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Long note" })).toHaveCount(0);
   // Widening shows the column again, as it was.
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(page.locator(".side-column")).toHaveCount(3);
@@ -834,7 +834,7 @@ test("turning the screen holds a column that no longer fits, unfinished; turning
   await expect(page.locator(".side-column")).toHaveCount(2);
   const notice = page.getByRole("status").filter({ hasText: "Column 3 is hidden" });
   await expect(notice).toHaveText(/Column 3 is hidden while the tablet is upright. Turn it back to see it./);
-  await expect(page.getByRole("dialog", { name: "Long-form note" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Long note" })).toHaveCount(0);
   // The other columns work normally.
   await chooseColumnTab(page, 0, "Home");
   await expectColumn(page, 0, "Home", HOME);
@@ -918,9 +918,9 @@ test("a new note deleted by Cancel clears another editor's Parent pill that name
   await showTags(page, 1);
   await page.getByRole("button", { name: "Show all tags" }).click();
   await column(page, 2).locator(".side-column-header").click();
-  await page.locator(".new-note").getByRole("button", { name: "Create long-form note" }).click();
-  await columnEditor(page, 2).getByRole("textbox", { name: "Long-form note title" }).fill("Temporary");
-  await columnEditor(page, 2).getByRole("textbox", { name: "Long-form note title" }).press("Enter");
+  await page.locator(".new-note").getByRole("button", { name: "Create long note" }).click();
+  await columnEditor(page, 2).getByRole("textbox", { name: "Long note title" }).fill("Temporary");
+  await columnEditor(page, 2).getByRole("textbox", { name: "Long note title" }).press("Enter");
   await expect(parentButton(page, 2)).toHaveAttribute("aria-pressed", "true");
   // Work plan goes inside it.
   await columnEditor(page, 1).getByRole("button", { name: /^Parent: / }).click();
@@ -945,7 +945,7 @@ test("a note open in one column has every button greyed out on its copies in the
   await expect(copy.locator(".note-date-button")).toBeDisabled();
 });
 
-test("the selected parent's Long Form pill is red in every column showing it", async ({ page }) => {
+test("the selected parent's Long pill is red in every column showing it", async ({ page }) => {
   await turnOn(page, true);
   const pill = (index: number) => column(page, index).locator("li[data-note-id]").filter({ hasText: /^Holiday plans/ }).locator("li.special.long-form");
   await expect(pill(0)).not.toHaveClass(/selected/);
@@ -956,14 +956,14 @@ test("the selected parent's Long Form pill is red in every column showing it", a
   await expect(pill(0)).not.toHaveClass(/selected/);
 });
 
-test("Convert to long-form note opens the note in the Active column, as the selected parent", async ({ page }) => {
+test("Convert to long note opens the note in the Active column, as the selected parent", async ({ page }) => {
   await turnOn(page);
   await chooseColumnTab(page, 0, "Home");
   await column(page, 0).locator(".side-column-header").click();
   await column(page, 0).locator("li[data-note-id]").filter({ hasText: "Buy milk" }).getByRole("button", { name: "Edit note" }).click();
   await page.getByRole("button", { name: "Show all tags" }).click();
-  await page.getByRole("button", { name: "Convert to long-form note" }).click();
-  await expect(columnEditor(page, 0).getByRole("textbox", { name: "Long-form note title" })).toHaveValue("Buy milk");
+  await page.getByRole("button", { name: "Convert to long note" }).click();
+  await expect(columnEditor(page, 0).getByRole("textbox", { name: "Long note title" })).toHaveValue("Buy milk");
   await expect(parentButton(page, 0)).toHaveAttribute("aria-pressed", "true");
   await expect(columnEditor(page, 1)).toHaveCount(0);
 });
@@ -973,10 +973,10 @@ test("Reorder notes is greyed out while any editor is open, and turned off when 
   await moreButton(page).click();
   await moreMenu(page).getByRole("menuitemcheckbox", { name: "Reorder notes" }).click();
   await expect(column(page, 0).getByTitle("Drag to reorder").first()).toBeVisible();
-  // A new long-form note turns it off as it opens (in the Active column: the first, so the "…" menu stays free).
+  // A new long note turns it off as it opens (in the Active column: the first, so the "…" menu stays free).
   await column(page, 0).locator(".side-column-header").click();
   await page.getByRole("button", { name: "Show all tags" }).click();
-  await page.locator(".new-note").getByRole("button", { name: "Create long-form note" }).click();
+  await page.locator(".new-note").getByRole("button", { name: "Create long note" }).click();
   await expect(columnEditor(page, 0)).toBeVisible();
   await expect(column(page, 1).getByTitle("Drag to reorder")).toHaveCount(0);
   await moreButton(page).click();
@@ -995,12 +995,12 @@ test("opening, finishing and moving between editors leave the address and Histor
   await page.goto("/?tab=1&note=7");
   await expect(page.locator(".side-column")).toHaveCount(2);
   await expect(page).not.toHaveURL(/note=/);
-  await expect(page.getByRole("dialog", { name: "Long-form note" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Long note" })).toHaveCount(0);
   // A reload doesn't bring back an open editor.
   await openEditor(page, 0, "Holiday plans");
   await page.reload();
   await expect(page.locator(".side-column")).toHaveCount(2);
-  await expect(page.getByRole("dialog", { name: "Long-form note" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Long note" })).toHaveCount(0);
 });
 
 test("in stylus mode, finger touches outside the Active column are ignored while an editor is open", async ({ page, isMobile }) => {

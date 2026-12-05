@@ -28,8 +28,8 @@ export interface Note {
   /** Ids of the note's tags. Tag ids are unique across all categories. */
   tagIds: number[];
   /**
-   * Long-form notes have exactly one of detailsText (at most 10,000 characters) or detailsImage
-   * (a PNG data URL); having one is what makes a note long-form. Both start empty ("").
+   * Long notes have exactly one of detailsText (at most 10,000 characters) or detailsImage
+   * (a PNG data URL); having one is what makes a note long. Both start empty ("").
    */
   detailsText?: string;
   /** Handwritten details: the first page. Any further pages are in detailsMorePages. */
@@ -40,8 +40,8 @@ export interface Note {
    */
   detailsMorePages?: string[];
   /**
-   * For a child note: its parent's id, a long-form note in the same notebook. Any note can have one,
-   * long-form notes included, so long-form notes can form a tree (never a loop).
+   * For a child note: its parent's id, a long note in the same notebook. Any note can have one,
+   * long notes included, so long notes can form a tree (never a loop).
    */
   parentId?: number;
   /**
@@ -49,7 +49,7 @@ export interface Note {
    * the owner's notebook. Set by the server; missing on notes added before it was recorded.
    */
   createdByUserId?: number;
-  /** ISO 8601, UTC: when the note is due. Regular and long-form notes. */
+  /** ISO 8601, UTC: when the note is due. Regular and long notes. */
   dueDateTime?: string;
   /** The note has a due date but no reminder ("Remind me?" unticked): no push reminder, and no alert on its Google Calendar event. */
   noReminder?: true;
@@ -305,14 +305,14 @@ export interface Tab {
   /** Show in hierarchy: child notes are listed under their parents, indented. Only true is stored; missing: off. */
   hierarchy?: boolean;
   /**
-   * A "pseudo-tab": this long-form note, pinned to the tab bar. Selecting the tab opens the note's editor
+   * A "pseudo-tab": this long note, pinned to the tab bar. Selecting the tab opens the note's editor
    * (with no Finish button) where the list would be, instead of listing notes. Its `categories` are empty,
    * and it has no spoken name, sort, properties or hierarchy.
    */
   noteId?: number;
 }
 
-/** True if the tab is a pseudo-tab: a long-form note pinned to the tab bar (see `Tab.noteId`). */
+/** True if the tab is a pseudo-tab: a long note pinned to the tab bar (see `Tab.noteId`). */
 export function isNoteTab(tab: Pick<Tab, "noteId">): boolean {
   return tab.noteId !== undefined;
 }
@@ -321,7 +321,7 @@ export function isNoteTab(tab: Pick<Tab, "noteId">): boolean {
 export interface NoteOrderRequest {
   noteOrder: number[];
   /**
-   * Edit-order mode with Show in hierarchy: the note dragged, and its new parent (a long-form note's id,
+   * Edit-order mode with Show in hierarchy: the note dragged, and its new parent (a long note's id,
    * or null for the top level), saved in the same change as the order.
    */
   parent?: { noteId: number; parentId: number | null };
@@ -387,7 +387,7 @@ export interface TabRequest {
   /** Show in hierarchy (child notes listed under their parents); missing or false means off. */
   hierarchy?: boolean;
   /**
-   * Pins this long-form note to the tab bar (a pseudo-tab, see `Tab.noteId`). Then only `name` and
+   * Pins this long note to the tab bar (a pseudo-tab, see `Tab.noteId`). Then only `name` and
    * `placement` are used besides this: send `categories: []`.
    */
   noteId?: number;
@@ -443,14 +443,14 @@ export function mergeNoteOrders(orders: number[][]): number[] {
 /** A new note's title: typed text or a handwritten image. */
 export type NoteTitle = { titleText: string; titleImage?: never } | { titleImage: string; titleText?: never };
 
-/** A long-form note's details: typed text or a drawing (either may be empty). */
+/** A long note's details: typed text or a drawing (either may be empty). */
 export type NoteDetails =
   | { detailsText: string; detailsImage?: never; detailsMorePages?: never }
   | { detailsImage: string; detailsMorePages?: string[]; detailsText?: never };
 
 /**
- * Body of POST /api/notes and PUT /api/notes/:id. Details make it a long-form note;
- * parentId makes it a child of a long-form note (in the same notebook). On a PUT, null takes it out of
+ * Body of POST /api/notes and PUT /api/notes/:id. Details make it a long note;
+ * parentId makes it a child of a long note (in the same notebook). On a PUT, null takes it out of
  * its parent and leaving it out keeps the parent it has. Also POST only: clientId (see
  * Note), and createdDateTime for a note created offline (used if it's valid and not in the future).
  * Both: tagsChangedDateTime, when the tags were changed offline (used the same way), and
@@ -496,7 +496,7 @@ export interface TabMoveRequest {
    * (as `PUT /api/notes/order` takes it), saved in the same change as the tags.
    */
   noteOrder?: number[];
-  /** With Show in hierarchy: its new parent (a long-form note's id, or null for the top level). Left out, it keeps its parent. */
+  /** With Show in hierarchy: its new parent (a long note's id, or null for the top level). Left out, it keeps its parent. */
   parentId?: number | null;
 }
 
@@ -755,7 +755,7 @@ export function stylusNoteLimitOf(noteLimit: number): number {
   return Math.max(1, Math.floor(noteLimit * STYLUS_NOTE_SHARE));
 }
 
-/** A stylus note: a handwritten title, or a long-form note with handwritten details (even while they're still empty). */
+/** A stylus note: a handwritten title, or a long note with handwritten details (even while they're still empty). */
 export function isStylusNote(note: Pick<Note, "titleImage" | "detailsImage">): boolean {
   return note.titleImage !== undefined || note.detailsImage !== undefined;
 }
@@ -868,7 +868,7 @@ export const NOTE_CHANGED_STATUS = 412;
 export const NOTE_CHANGED_ELSEWHERE = "This note was changed somewhere else (in another tab, or on another device) since you started editing it.";
 
 /**
- * What a page says about the long-form note editors it has open, sent up the live-updates WebSocket and
+ * What a page says about the long note editors it has open, sent up the live-updates WebSocket and
  * relayed by the server to all of that user's pages, the sender too (see Specs/long-form.md, "One editor
  * per note across windows"). `claim` is the page id of the page that made the claim being answered.
  */
@@ -972,7 +972,7 @@ const PNG_BASE64_START = "iVBORw0KGgo";
 /** Maximum length of a handwritten title's data URL, in characters. */
 export const TITLE_IMAGE_MAX_LENGTH = 200 * 1024;
 
-/** Maximum length of a long-form note's details drawing (data URL), in characters. */
+/** Maximum length of a long note's details drawing (data URL), in characters. */
 export const DETAILS_IMAGE_MAX_LENGTH = 2 * 1024 * 1024;
 /** The most pages handwritten details can have. Each page is one image, of up to DETAILS_IMAGE_MAX_LENGTH. */
 export const MAX_DETAILS_PAGES = 10;
@@ -995,14 +995,14 @@ export function validateTitleImage(raw: unknown, maxLength = TITLE_IMAGE_MAX_LEN
 }
 
 /**
- * Checks a long-form note's details, if any: exactly one of detailsText or detailsImage, either of
+ * Checks a long note's details, if any: exactly one of detailsText or detailsImage, either of
  * which may be empty. Handwritten details may also have detailsMorePages (more pages, each an image or
  * empty). Returns undefined details for a regular note.
  */
 export function validateNoteDetails(body: unknown): { ok: true; details?: NoteDetails } | { ok: false; error: string } {
   const { detailsText, detailsImage, detailsMorePages } = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
   if (detailsText !== undefined && detailsImage !== undefined) {
-    return { ok: false, error: "A long-form note has typed or handwritten details, not both." };
+    return { ok: false, error: "A long note has typed or handwritten details, not both." };
   }
   if (detailsMorePages !== undefined && detailsImage === undefined) {
     return { ok: false, error: "Only handwritten details can have more than one page." };
@@ -1373,8 +1373,8 @@ export function validateTab(
 }
 
 /**
- * Checks a pseudo-tab being added (`existing` undefined) or edited: a long-form note pinned to the tab bar.
- * `longFormNoteIds`: the long-form notes the user can see (their own and those shared with them). A note can
+ * Checks a pseudo-tab being added (`existing` undefined) or edited: a long note pinned to the tab bar.
+ * `longFormNoteIds`: the long notes the user can see (their own and those shared with them). A note can
  * be pinned once, and a pseudo-tab counts towards the limit on tabs. Returns the cleaned request.
  */
 export function validateNoteTab(
@@ -1411,7 +1411,7 @@ export function validateNoteTab(
     return { ok: false, error: '"noteId" must be a note id.' };
   }
   if (!longFormNoteIds.has(noteId)) {
-    return { ok: false, error: `Note ${noteId} isn't a long-form note you can see, so it can't be pinned to a tab.` };
+    return { ok: false, error: `Note ${noteId} isn't a long note you can see, so it can't be pinned to a tab.` };
   }
   const pinned = others.find((other) => other.noteId === noteId);
   if (pinned) {
@@ -1538,9 +1538,9 @@ export interface HistoryPage {
   more: boolean;
 }
 
-// ---- Tickboxes (long-form details only) ------------------------------------
+// ---- Tickboxes (long details only) ------------------------------------
 
-/** A tickbox at the start of a line of long-form details: "[ ]", "[]", "[x]" or "[X]", after any indent. */
+/** A tickbox at the start of a line of long details: "[ ]", "[]", "[x]" or "[X]", after any indent. */
 export interface Tickbox {
   /** The spaces or tabs before it. */
   indent: string;
@@ -1550,7 +1550,7 @@ export interface Tickbox {
 }
 
 /**
- * How the long-form text box holds a ticked box: "[x]" with a no-break space for the "x". It's exactly
+ * How the long text box holds a ticked box: "[x]" with a no-break space for the "x". It's exactly
  * as wide as the space in "[ ]", so ticking and unticking there don't move the text after the box. It's
  * only ever in the text box: the details are saved (and shown everywhere else) with "[x]".
  */
@@ -1579,7 +1579,7 @@ function swapTickboxInsides(text: string, from: RegExp, to: string): string {
     .join("\n");
 }
 
-/** Long-form details as the text box holds them: ticked boxes with TICKED_IN_TEXT_BOX inside. Same length. */
+/** Long details as the text box holds them: ticked boxes with TICKED_IN_TEXT_BOX inside. Same length. */
 export function detailsForTextBox(text: string): string {
   return swapTickboxInsides(text, /^[xX]$/, TICKED_IN_TEXT_BOX);
 }

@@ -12,9 +12,9 @@ import type { IconDefinition } from "@fortawesome/free-solid-svg-icons";
 import { SharingIcons } from "./sharingIcons";
 
 /**
- * A pill after a note's tags that isn't a tag, each kind in its own colour: "Long Form" (amber), a
- * child note's parent (purple), a long-form note's child count (purple, after an icon), and a tab's
- * Properties rule in the settings list (amber, like "Long Form").
+ * A pill after a note's tags that isn't a tag, each kind in its own colour: "Long" (amber), a
+ * child note's parent (purple), a long note's child count (purple, after an icon), and a tab's
+ * Properties rule in the settings list (amber, like "Long").
  */
 export interface ExtraPill {
   kind: "long-form" | "parent" | "children" | "property";
@@ -27,7 +27,7 @@ export interface ExtraPill {
   disabled?: boolean;
   /** Its accessible name, when the text alone doesn't say enough (e.g. a bare count). */
   label?: string;
-  /** Shown as chosen (red): a "Long Form" pill whose note is the parent new notes go inside. */
+  /** Shown as chosen (red): a "Long" pill whose note is the parent new notes go inside. */
   selected?: boolean;
 }
 
@@ -39,7 +39,7 @@ interface Props {
   categories: Category[];
   /** Show every Lifetime tag, as tab filters do. Notes only show New. */
   allLifetime?: boolean;
-  /** Extra pills after the tags, in their own colours ("Long Form", a child note's parent, a long-form note's children). */
+  /** Extra pills after the tags, in their own colours ("Long", a child note's parent, a long note's children). */
   extra?: ExtraPill[];
   /** Tags that aren't shown (e.g. a tag the selected tab filters on alone in its category). */
   hideTagIds?: number[];

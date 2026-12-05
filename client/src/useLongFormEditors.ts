@@ -1,5 +1,5 @@
 /*
- * The notes page's long-form editors (Specs/long-form.md): at most one in one-tab mode, covering the list
+ * The notes page's long editors (Specs/long-form.md): at most one in one-tab mode, covering the list
  * and following the address (Back and Forward); side by side, one in each column, the selected one being the
  * parent of new notes. Opening, finishing (as Finish does) and going straight on to the next note, columns
  * that go (held or finished), and the add area's dropdowns while an editor is open.
@@ -11,7 +11,7 @@ import type { Page } from "./route";
 import { useOrientationLock, usePalmGuard, useScreenTurned } from "./screenGuards";
 import { constraintsFor, selectedTagIds, type TagSelection } from "./TagPickers";
 
-/** A long-form editor that's open: one-tab mode has at most one; side by side, there can be one in each column. */
+/** A long editor that's open: one-tab mode has at most one; side by side, there can be one in each column. */
 export interface OpenEditor {
   /** A fresh editor for each note opened. */
   key: number;
@@ -23,9 +23,9 @@ export interface OpenEditor {
   side: boolean;
   /** Side by side: the column it fills. */
   column: number;
-  /** The note has just become long-form (its details get the focus). */
+  /** The note has just become long (its details get the focus). */
   converted?: boolean;
-  /** A new note started from another long-form note: it goes inside that one (undefined: it wasn't saved, so the usual parent). */
+  /** A new note started from another long note: it goes inside that one (undefined: it wasn't saved, so the usual parent). */
   parentId?: number;
 }
 
@@ -60,7 +60,7 @@ export interface LongFormEditorsInput {
   /** The add area's dropdowns, which follow the open editor. */
   tagSelection: TagSelection;
   onTagSelectionChange: (selection: TagSelection) => void;
-  /** The long-form note the address says is open, and changing it (see NotesPage's props). */
+  /** The long note the address says is open, and changing it (see NotesPage's props). */
   openNote: number | "new" | undefined;
   onOpenNoteChange: (note: number | "new" | undefined, options?: { replace?: boolean; newEntry?: boolean }) => void;
   historySkip: RefObject<((page: Page) => boolean) | undefined>;
@@ -88,9 +88,9 @@ export function useLongFormEditors({
   setOrdering,
   setNotice,
 }: LongFormEditorsInput) {
-  /** Side by side (see Specs/long-form.md, "Long-form notes side by side"): a column per tab, each of which can have its own editor open. */
+  /** Side by side (see Specs/long-form.md, "Long notes side by side"): a column per tab, each of which can have its own editor open. */
   const sideBySideOn = sideBySide !== undefined;
-  /** The open long-form editors: at most one in one-tab mode, side by side one per column. */
+  /** The open long editors: at most one in one-tab mode, side by side one per column. */
   const [editors, setEditors] = useState<OpenEditor[]>([]);
   const editorsRef = useRef(editors);
   editorsRef.current = editors;
@@ -102,16 +102,16 @@ export function useLongFormEditors({
   const parentEditor = sideBySideOn ? editors.find((editor) => editor.key === selectedEditor) : oneTabEditor;
   /** The note new regular notes go inside, once its title has been accepted. */
   const longFormId = parentEditor?.id;
-  /** One-tab mode, before a new long-form note's title is first accepted: regular notes can't be added. */
+  /** One-tab mode, before a new long note's title is first accepted: regular notes can't be added. */
   const addBlocked = oneTabEditor !== undefined && oneTabEditor.id === undefined;
 
-  /** The new-note dropdowns as they were when the long-form editor opened (and on which tab), to put back when it closes. */
+  /** The new-note dropdowns as they were when the long editor opened (and on which tab), to put back when it closes. */
   const selectionBeforeLongForm = useRef<{ tabId: number | undefined; selection: TagSelection }>(undefined);
 
   /**
-   * Opens the long-form editor for `note` (or a new one): one-tab mode, as a new history entry; side by
+   * Opens the long editor for `note` (or a new one): one-tab mode, as a new history entry; side by
    * side, in `column` (the Active one by default), where it fills the column. `converted` when the note
-   * has just become long-form (its details get the focus).
+   * has just become long (its details get the focus).
    */
   function openLongForm(note: Note | undefined, options: { converted?: boolean; column?: number } = {}) {
     if (sideBySide) {
@@ -138,7 +138,7 @@ export function useLongFormEditors({
   }
 
   /**
-   * Shows the one-tab long-form editor for `note` (or a new one, inside `parentId`), from the add area as
+   * Shows the one-tab long editor for `note` (or a new one, inside `parentId`), from the add area as
    * it is or, when one was already open, as it was before that.
    */
   function showLongForm(note: Note | undefined, options: { converted?: boolean; parentId?: number } = {}) {
@@ -169,14 +169,14 @@ export function useLongFormEditors({
     return finisher;
   }
   /**
-   * Set while an open long-form note is being finished for something else, by the editor's key: then a new
+   * Set while an open long note is being finished for something else, by the editor's key: then a new
    * one opens inside `parentId` (the finished note, if it was saved), or `note` opens (Back or Forward to
    * it, or Convert).
    */
   const nextEditor = useRef(new Map<number, NextEditor>());
-  /** Set while the one-tab long-form note is being finished because Back or Forward left it: the address has already changed. */
+  /** Set while the one-tab long note is being finished because Back or Forward left it: the address has already changed. */
   const leftByHistory = useRef(false);
-  /** Long-form notes deleted by Cancel: Back and Forward pass over them. */
+  /** Long notes deleted by Cancel: Back and Forward pass over them. */
   const cancelledNotes = useRef(new Set<number>());
   /** What the one-tab editor shows, as the address puts it. */
   const editorNote: number | "new" | undefined = oneTabEditor ? (oneTabEditor.id ?? "new") : undefined;
@@ -187,7 +187,7 @@ export function useLongFormEditors({
     ((typeof page.note === "number" && cancelledNotes.current.has(page.note)) || (page.note === "new" && editorNoteRef.current !== "new"));
 
   /**
-   * Finishes the open long-form note `key` (as Finish does) for something else, set up in `nextEditor` and
+   * Finishes the open long note `key` (as Finish does) for something else, set up in `nextEditor` and
    * `leftByHistory`. If it can't be finished (a refused save) it stays open, nothing else happens, and the
    * address goes back to it.
    */
@@ -215,7 +215,7 @@ export function useLongFormEditors({
   }
 
   /**
-   * "Create long-form note": one-tab mode, with one open it's finished (as Finish does), then a new one opens,
+   * "Create long note": one-tab mode, with one open it's finished (as Finish does), then a new one opens,
    * inside it. Side by side, the new note opens in the Active column, finishing that column's editor first
    * (the others are left alone). If it can't be finished (a refused save), it stays open and nothing new starts.
    */
@@ -230,7 +230,7 @@ export function useLongFormEditors({
     else showSideEditor(sideBySide.active, undefined, {});
   }
 
-  /** The long-form editor `key` closed: back to the add area, or straight on to the next long-form note. */
+  /** The long editor `key` closed: back to the add area, or straight on to the next long note. */
   function longFormFinished(key: number, deleted: boolean | undefined) {
     const editor = editorsRef.current.find((other) => other.key === key);
     if (!editor) return;
@@ -280,7 +280,7 @@ export function useLongFormEditors({
     else if (!editor?.side) onOpenNoteChange(note.id, { replace: true });
   }
 
-  // ---- Side by side: which editor is the parent of new notes (Specs/long-form.md, "Long-form notes side by side") ----
+  // ---- Side by side: which editor is the parent of new notes (Specs/long-form.md, "Long notes side by side") ----
 
   /** Makes the editor the parent of new regular notes (unselecting any other), and its column the Active one. */
   function selectEditor(key: number, column: number) {
@@ -326,7 +326,7 @@ export function useLongFormEditors({
   }, [activeColumn]);
 
   // When an editor becomes the parent, the add area's dropdowns are reset to its column's tab's tags and
-  // unlocked, as when a long-form note opens in one-tab mode (again each time it moves to another column's
+  // unlocked, as when a long note opens in one-tab mode (again each time it moves to another column's
   // editor). With none selected, they're back to normal: the Active tab's tags, locked.
   const parentKey = parentEditor?.key;
   const hadParent = useRef(false);
@@ -352,7 +352,7 @@ export function useLongFormEditors({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [parentKey, selectedTab?.id, sideBySideOn]);
 
-  // ---- Side by side: editors whose column goes, and the screen turning (Specs/long-form.md, "Long-form notes side by side") ----
+  // ---- Side by side: editors whose column goes, and the screen turning (Specs/long-form.md, "Long notes side by side") ----
 
   /** How many columns show (none in one-tab mode). */
   const shownColumns = sideBySide?.columns.length ?? 0;
@@ -470,7 +470,7 @@ export function useLongFormEditors({
   usePalmGuard(stylusMode && sideBySideOn && editors.some((editor) => editor.side), sideBySide?.active);
 
   /**
-   * Back, Forward, a reload or a link changed which long-form note the address says is open: the editor
+   * Back, Forward, a reload or a link changed which long note the address says is open: the editor
    * follows, finishing the open one first (as Finish does). A note that's gone, or in the Bin, can't open:
    * it's left out of the address, with a notice. Side by side the address doesn't name editors.
    */

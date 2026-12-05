@@ -17,7 +17,7 @@ Your notes that are due in the future appear in it straight away. Ones that are 
 A note appears as a 15-minute event at its due time, while it's New, Active or Waiting. Archiving it, putting it in the Bin or clearing its due date removes the event. Bringing the note back puts the event back.
 
 - **The title** is the note's title. A handwritten note shows as "Handwritten note".
-- **The description** starts with the note's Tags as hashtags, such as `#Home #Shopping`. A long-form note's details come after them. If the details are handwritten, it says "Handwritten description available in nwsnotes".
+- **The description** starts with the note's Tags as hashtags, such as `#Home #Shopping`. A long note's details come after them. If the details are handwritten, it says "Handwritten description available in nwsnotes".
 - **The alert** comes from Google Calendar, at the due time, instead of nwsnotes' own reminder.
 
 Changes reach Google within a few seconds.
@@ -27,7 +27,7 @@ Changes reach Google within a few seconds.
 Add an event to the **nwsnotes** calendar, on your phone or computer, and it becomes a New note, due when the event starts.
 
 - **Tags:** put hashtags on the first line of the description, or anywhere in the title, such as `Oat milk #Shopping`. Use an underscore for a space: `#Garden_ideas` for the Tag "Garden ideas". Upper or lower case doesn't matter. Hashtags in the title are moved to the description.
-- **Details:** anything else in the description makes it a long-form note, with that text as its details. Bold, links and other formatting are left out.
+- **Details:** anything else in the description makes it a long note, with that text as its details. Bold, links and other formatting are left out.
 - **All-day events** are due at 20:00 on their day (the first day, if they last longer), and show as "all day" in your notes. They stay all-day in Google unless you give the note a different time.
 - **Repeating events** become a note with no due date.
 
@@ -38,7 +38,7 @@ Changes usually reach nwsnotes within a few seconds, and at most about five minu
 - Renaming an event renames its note (but a handwritten note keeps its handwriting).
 - Moving an event changes the note's due date.
 - Adding or removing hashtags adds or removes the note's Tags. A hashtag that doesn't match a Tag, such as a typo, is left as it is and does nothing.
-- Writing a description for an ordinary note makes it a long-form note.
+- Writing a description for an ordinary note makes it a long note.
 - **Deleting an event puts its note in the Bin**, so you can still get it back.
 
 Each change from Google shows in your [History](history.md), marked "from Google Calendar", and can be undone like any other.

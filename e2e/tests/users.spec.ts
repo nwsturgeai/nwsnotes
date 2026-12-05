@@ -565,7 +565,7 @@ test("stylus notes are limited to 5% of the note limit", async ({ page, browser 
 
   const sam = await loggedIn(browser, "sam@example.com", password);
   const add = (data: object) => sam.request.post("/api/notes", { data: { tagIds: [], ...data } });
-  // A handwritten note, and a long-form note with handwritten details (still empty): the 2 allowed.
+  // A handwritten note, and a long note with handwritten details (still empty): the 2 allowed.
   expect((await add({ titleImage: INK })).status()).toBe(201);
   const longForm = await add({ titleText: "Long", detailsImage: "" });
   expect(longForm.status()).toBe(201);
@@ -578,8 +578,8 @@ test("stylus notes are limited to 5% of the note limit", async ({ page, browser 
   expect((await add({ titleText: "Long 2", detailsImage: "" })).status()).toBe(409);
   const typed = await add({ titleText: "Typed" });
   expect(typed.status()).toBe(201);
-  expect((await add({ titleText: "Typed long-form", detailsText: "" })).status()).toBe(201);
-  // Converting a typed note to handwritten long-form is refused too; to typed long-form it isn't.
+  expect((await add({ titleText: "Typed long", detailsText: "" })).status()).toBe(201);
+  // Converting a typed note to handwritten long is refused too; to typed long it isn't.
   const typedId = ((await typed.json()) as { id: number }).id;
   expect((await sam.request.put(`/api/notes/${typedId}`, { data: { titleText: "Typed", tagIds: [], detailsImage: "" } })).status()).toBe(409);
   expect((await sam.request.put(`/api/notes/${typedId}`, { data: { titleText: "Typed", tagIds: [], detailsText: "" } })).status()).toBe(200);

@@ -1,13 +1,13 @@
-# Long-form notes
+# Long notes
 
-Most notes are a single line. A **long-form note** also has a page of details, for anything longer: plans, minutes of a meeting, a recipe.
+Most notes are a single line. A **long note** also has a page of details, for anything longer: plans, minutes of a meeting, a recipe.
 
 ## Creating one
 
-With the area at the bottom expanded, tap the **page** button (under the + button). The long-form editor opens over your notes:
+With the area at the bottom expanded, tap the **page** button (under the + button). The long editor opens over your notes:
 
 1. Type a title and tap the **tick** next to it (or press Enter).
-2. Choose its Tags in the band below the title. A new long-form note starts with the current tab's Tags already chosen. The small **tags** button just right of the title's button shows or hides that band: it starts shown when the screen is taller than it's wide, and hidden when it's wider.
+2. Choose its Tags in the band below the title. A new long note starts with the current tab's Tags already chosen. The small **tags** button just right of the title's button shows or hides that band: it starts shown when the screen is taller than it's wide, and hidden when it's wider.
 3. Write the details in the big box below.
 4. To give it a [due date](due-dates.md), tap the **alarm clock** at the bottom, next to Finish.
 5. Tap **Finish** (the tick at the bottom right) when you're done, or press Ctrl+Enter.
@@ -18,15 +18,15 @@ The details can use the same formatting as titles: `*bold*`, `_underline_` and `
 
 ## Opening it again
 
-In the list, a long-form note shows its title and an amber "Long Form" pill. Tap its pen to open it again.
+In the list, a long note shows its title and an amber "Long" pill. Tap its pen to open it again.
 
-Opening a long-form note is like opening a new page. The browser's **Back** button (or your phone's back button) saves and closes it, as Finish does, and **Forward** opens it again. Reloading the page keeps it open. If the note has since been deleted or put in the Bin, it doesn't open: you'll see "That note has been deleted" instead. A new note you deleted with Cancel is simply skipped.
+Opening a long note is like opening a new page. The browser's **Back** button (or your phone's back button) saves and closes it, as Finish does, and **Forward** opens it again. Reloading the page keeps it open. If the note has since been deleted or put in the Bin, it doesn't open: you'll see "That note has been deleted" instead. A new note you deleted with Cancel is simply skipped.
 
 ## Editing the same note in two windows
 
-Only one window at a time can edit a long-form note, so two windows (or two devices) can't overwrite each other's changes.
+Only one window at a time can edit a long note, so two windows (or two devices) can't overwrite each other's changes.
 
-- **Opening a long-form note takes it.** If another of your windows has the same note open, it saves what you'd written there, locks, and your new window shows the note as saved. You can start typing a moment later.
+- **Opening a long note takes it.** If another of your windows has the same note open, it saves what you'd written there, locks, and your new window shows the note as saved. You can start typing a moment later.
 - **A locked window** shows the note but can't change it. A **padlock** (closed) sits just left of Finish; tap it to edit the note in that window instead. The window that had it then saves and locks. Finish still closes a locked window, without saving anything.
 - **It keeps up.** A locked window shows each save of the window that's editing, as they happen (at most every 30 seconds), staying scrolled where you left it. Beside the due-date button a small line says "Editing in another window · updated 12 seconds ago", with a green dot while it's connected.
 - **The window that has the note** shows an **open padlock** while another window has the note open too. It's only a sign.
@@ -35,25 +35,25 @@ Only one window at a time can edit a long-form note, so two windows (or two devi
 
 ## Notes that belong to it
 
-Any note can belong to a long-form note, its **parent**, and that includes other long-form notes, so you can build a tree: "Holiday plans", with "Flight options" inside it, and notes inside that.
+Any note can belong to a long note, its **parent**, and that includes other long notes, so you can build a tree: "Holiday plans", with "Flight options" inside it, and notes inside that.
 
-- A note that belongs to a long-form note has a purple pill with the parent's title.
-- A long-form note with notes inside it has a purple pill showing a small diagram and how many. If the tab you're on hides some of them, it says so, for example "2 of 3". Tap it to list just that note and everything inside it.
+- A note that belongs to a long note has a purple pill with the parent's title.
+- A long note with notes inside it has a purple pill showing a small diagram and how many. If the tab you're on hides some of them, it says so, for example "2 of 3". Tap it to list just that note and everything inside it.
 
-There are four ways to put a note inside a long-form note:
+There are four ways to put a note inside a long note:
 
-- **While a long-form note is open**, any notes you add in the area at the bottom belong to it. It's a handy way to jot down the actions from a meeting while writing up the minutes.
-- **To start a long-form note inside the one that's open**, tap the long-form note button in the area at the bottom. The open note is saved and closed, as if you'd tapped Finish, and the new one opens, inside it.
+- **While a long note is open**, any notes you add in the area at the bottom belong to it. It's a handy way to jot down the actions from a meeting while writing up the minutes.
+- **To start a long note inside the one that's open**, tap the long note button in the area at the bottom. The open note is saved and closed, as if you'd tapped Finish, and the new one opens, inside it.
 - **The Parent line:** with the area at the bottom expanded, the last line under the Tags is **Parent**. Tap its pill to choose a parent for the note you're adding or editing, or to take it out of one. Notes you add keep the same parent until you change it.
-- **In the long-form editor,** the band of Tags has the same **Parent** pill, for the long-form note itself (tap the **tags** button beside the title if the band is hidden).
+- **In the long editor,** the band of Tags has the same **Parent** pill, for the long note itself (tap the **tags** button beside the title if the band is hidden).
 
-The pop-up lists every long-form note that isn't in the Bin, each with the long-form notes inside it indented below. The buttons at the top sort them in **Note order** (as in your list) or **Alphabetical**; notes inside another stay under it either way. Tap the small triangle left of a note to hide the notes inside it, and again to show them. Long-form notes that are Waiting or Archived say so in a small grey pill after their title. To find one quickly, open **Filter by tag** and pick Tags, with pills or dropdowns as in the area at the bottom. Only long-form notes with those Tags can be ticked; the notes they're inside are shown greyed, so you can see where they are. Tick one, or none, and tap **Set Parent**. A note can't go inside itself or inside a note that's inside it, and a note can only go inside a long-form note belonging to the same person.
+The pop-up lists every long note that isn't in the Bin, each with the long notes inside it indented below. The buttons at the top sort them in **Note order** (as in your list) or **Alphabetical**; notes inside another stay under it either way. Tap the small triangle left of a note to hide the notes inside it, and again to show them. Long notes that are Waiting or Archived say so in a small grey pill after their title. To find one quickly, open **Filter by tag** and pick Tags, with pills or dropdowns as in the area at the bottom. Only long notes with those Tags can be ticked; the notes they're inside are shown greyed, so you can see where they are. Tick one, or none, and tap **Set Parent**. A note can't go inside itself or inside a note that's inside it, and a note can only go inside a long note belonging to the same person.
 
 If a parent note is deleted by emptying the Bin, the notes that were inside it no longer have a parent. Going back to before that in the History puts them back inside it.
 
-## Turning a note into a long-form note
+## Turning a note into a long note
 
-While editing an ordinary typed note with the area expanded, tap the **expand** button (four arrows pointing outwards) to give it a page of details. A note that belongs to a long-form note keeps its parent.
+While editing an ordinary typed note with the area expanded, tap the **expand** button (four arrows pointing outwards) to give it a page of details. A note that belongs to a long note keeps its parent.
 
 ## Handwritten details
 

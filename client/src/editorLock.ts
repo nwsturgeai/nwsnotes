@@ -1,7 +1,7 @@
 /*
- * One editor per long-form note across windows (Specs/long-form.md, "One editor per note across windows").
+ * One editor per long note across windows (Specs/long-form.md, "One editor per note across windows").
  *
- * Only one page (browser tab, window or installed app) of a user may change a long-form note at a time: the
+ * Only one page (browser tab, window or installed app) of a user may change a long note at a time: the
  * one that "holds" it. The others' editors are locked. The server only relays the pages' messages, to all of
  * the user's pages and the sender too, in one order, so every page sees the same sequence of claims and
  * agrees who came last; this module is each page's side of that.

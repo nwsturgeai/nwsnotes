@@ -87,7 +87,7 @@ export function NewNoteTitleDialog({
 }
 
 /**
- * The handwritten long-form notes a page could be added to: not the note itself, nothing in the Bin,
+ * The handwritten long notes a page could be added to: not the note itself, nothing in the Bin,
  * nothing with all the pages it can have, and nothing the user can't edit.
  */
 export function pageTargets(notes: Note[], noteOrder: number[], excludeId: number | undefined): Note[] {
@@ -129,7 +129,7 @@ export function PageTargetDialog({ targets, onChoose, onCancel }: { targets: Not
         Add this page to
       </p>
       {targets.length === 0 ? (
-        <p className="parent-dialog-empty">There are no other handwritten long-form notes with fewer than {MAX_DETAILS_PAGES} pages.</p>
+        <p className="parent-dialog-empty">There are no other handwritten long notes with fewer than {MAX_DETAILS_PAGES} pages.</p>
       ) : (
         <div className="parent-dialog-list" role="radiogroup" aria-label="Notes to add the page to">
           {targets.map((note) => (

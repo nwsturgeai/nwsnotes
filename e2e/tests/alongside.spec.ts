@@ -2,13 +2,13 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, noteRow, openNotes, selectTab, test } from "./fixtures";
 
 /*
- * "Open tab alongside" (Specs/long-form.md, "Opening a tab alongside"): from a one-tab long-form editor
+ * "Open tab alongside" (Specs/long-form.md, "Opening a tab alongside"): from a one-tab long editor
  * (opened from a list, or a pseudo-tab's), side by side with the editor on the left and a chosen tab on
- * the right. The seed has "All", "Work" (1), "Home" (2) and "On hold" (3), and the long-form note 7,
+ * the right. The seed has "All", "Work" (1), "Home" (2) and "On hold" (3), and the long note 7,
  * "Holiday plans" (Home), with typed details.
  */
 
-const editor = (page: Page) => page.getByRole("dialog", { name: "Long-form note" });
+const editor = (page: Page) => page.getByRole("dialog", { name: "Long note" });
 const alongsideButton = (page: Page) => editor(page).getByRole("button", { name: "Open a tab alongside" });
 const alongsideDialog = (page: Page) => page.getByRole("dialog", { name: "Open a tab alongside" });
 
@@ -80,11 +80,11 @@ test("the button isn't shown with fewer than two tabs besides All, nor in an edi
 
 test("a new note's button is greyed out until its title is accepted", async ({ page }) => {
   await page.getByRole("button", { name: "Show all tags" }).click();
-  await page.getByRole("button", { name: "Create long-form note" }).click();
+  await page.getByRole("button", { name: "Create long note" }).click();
   await expect(alongsideButton(page)).toBeDisabled();
   await expect(alongsideButton(page)).toHaveAttribute("title", "Accept the title first");
-  await editor(page).getByRole("textbox", { name: "Long-form note title" }).fill("Trip to Rome");
-  await editor(page).getByRole("textbox", { name: "Long-form note title" }).press("Enter");
+  await editor(page).getByRole("textbox", { name: "Long note title" }).fill("Trip to Rome");
+  await editor(page).getByRole("textbox", { name: "Long note title" }).press("Enter");
   await expect(alongsideButton(page)).toBeEnabled();
 });
 
@@ -113,7 +113,7 @@ test("Open tab alongside moves the editor as it is into the first column, with t
   await markEditor(page);
   await openAlongside(page, "Work");
   await expect(columnTab(page, 1)).toHaveAccessibleName("Tab: Work");
-  const moved = page.locator('[role="dialog"][aria-label="Long-form note"][data-column="0"]');
+  const moved = page.locator('[role="dialog"][aria-label="Long note"][data-column="0"]');
   await expect(moved).toHaveAttribute("data-marked", "yes");
   await expect(moved.getByRole("textbox", { name: "Details" })).toHaveValue("Flights\nHotel\nVisa");
   // The first column is the tab it was opened on (Home), Active, with the editor selected as the parent.
@@ -143,15 +143,15 @@ test("Back goes back to one tab with the editor as it is, and Forward side by si
   await page.goForward();
   await expect(page.locator(".side-column")).toHaveCount(2);
   await expect(columnTab(page, 1)).toHaveAccessibleName("Tab: Work");
-  await expect(page.locator('[role="dialog"][aria-label="Long-form note"][data-column="0"]')).toHaveAttribute("data-marked", "yes");
+  await expect(page.locator('[role="dialog"][aria-label="Long note"][data-column="0"]')).toHaveAttribute("data-marked", "yes");
 
   // Finishing it there, Back opens the note again in one tab.
-  await page.locator('[role="dialog"][aria-label="Long-form note"][data-column="0"]').getByRole("button", { name: "Finish" }).click();
+  await page.locator('[role="dialog"][aria-label="Long note"][data-column="0"]').getByRole("button", { name: "Finish" }).click();
   await expect(editor(page)).toHaveCount(0);
   await expect.poll(() => savedDetails(page, "Holiday plans")).toBe("Flights\nHotel\nVisa");
   await page.goBack();
   await expect(page.locator(".side-column")).toHaveCount(0);
-  await expect(editor(page).getByRole("textbox", { name: "Long-form note title" })).toHaveValue("Holiday plans");
+  await expect(editor(page).getByRole("textbox", { name: "Long note title" })).toHaveValue("Holiday plans");
 });
 
 test("Back finishes the other columns' editors first", async ({ page }) => {
@@ -161,12 +161,12 @@ test("Back finishes the other columns' editors first", async ({ page }) => {
   await openHoliday(page);
   await openAlongside(page, "Work");
   await column(page, 1).locator("li[data-note-id]").filter({ hasText: "Work plan" }).getByRole("button", { name: "Edit note" }).click();
-  const other = page.locator('[role="dialog"][aria-label="Long-form note"][data-column="1"]');
+  const other = page.locator('[role="dialog"][aria-label="Long note"][data-column="1"]');
   await other.getByRole("textbox", { name: "Details" }).fill("Agenda");
   await page.goBack();
   await expect(page.locator(".side-column")).toHaveCount(0);
   await expect(editor(page)).toHaveCount(1);
-  await expect(editor(page).getByRole("textbox", { name: "Long-form note title" })).toHaveValue("Holiday plans");
+  await expect(editor(page).getByRole("textbox", { name: "Long note title" })).toHaveValue("Holiday plans");
   await expect.poll(() => savedDetails(page, "Work plan")).toBe("Agenda");
 });
 
@@ -183,7 +183,7 @@ test("from a pseudo-tab, its own tab is greyed out and the one before it chosen;
   await expect(page.locator(".side-column")).toHaveCount(2);
   await expect(columnTab(page, 0)).toHaveAccessibleName("Tab: Holiday");
   await expect(columnTab(page, 1)).toHaveAccessibleName("Tab: On hold");
-  await expect(column(page, 0).getByRole("dialog", { name: "Long-form note" })).toHaveAttribute("data-marked", "yes");
+  await expect(column(page, 0).getByRole("dialog", { name: "Long note" })).toHaveAttribute("data-marked", "yes");
   // Back: one tab, on the pseudo-tab, the same editor.
   await page.goBack();
   await expect(page.locator(".side-column")).toHaveCount(0);

@@ -171,10 +171,10 @@ Archived tags should have background using the selected hue and: Value 55%, Satu
 ### When a note's tags last changed
 - **Stored on the note:** `tagsChangedDateTime` (ISO 8601, UTC), next to `createdDateTime` and `lastModifiedDateTime`. It's in the API's notes and in the save-files. Nothing in the app shows it yet.
 - **When it's set:** when a note is created (its tags are first set then), and whenever its tags really change:
-  - saving an edited note, including converting it to long-form;
+  - saving an edited note, including converting it to a long note;
   - a bulk tag update in multi-select, for each note it changes;
   - Lifetime changes, since Lifetime is stored as a tag: Waiting, Archive, Reinstate and Bin on a note, and the "Reset New" and "Archived to Bin" buttons.
-- **Only a real change counts:** the server compares the note's tags before and after, ignoring their order. A save that leaves them the same, such as a title-only edit or a long-form autosave, keeps the old time. So does a bulk update that doesn't alter a note.
+- **Only a real change counts:** the server compares the note's tags before and after, ignoring their order. A save that leaves them the same, such as a title-only edit or a long autosave, keeps the old time. So does a bulk update that doesn't alter a note.
 - **Not counted:** deleting a tag on the category page also takes it off notes, but that's tidying up, so their times stay.
 - **Existing notes:** a note loaded from a save-file without it gets its `createdDateTime`, stored with the next save. The save-file format stays version 2.
 - **Offline changes keep their own time:** a tag change made offline is sent with the time it was made, as `tagsChangedDateTime` in the body of `POST /api/notes`, `PUT /api/notes/:id` or `PUT /api/notes/:id/lifetime`. The server uses it if it's a valid time that isn't in the future; otherwise it uses its own time.
@@ -192,7 +192,7 @@ Archived tags should have background using the selected hue and: Value 55%, Satu
   - Like renaming and deleting, nothing changes until Save, and Cancel discards a new order.
   - After a move, the focus stays on the same arrow (now on the moved row), so pressing it again keeps moving the tag.
 - **Where the order is used:** everywhere tags are listed in a category's order:
-  - the new-note, editing and long-form dropdowns, and the filter row and tab editor check-lists;
+  - the new-note, editing and long dropdowns, and the filter row and tab editor check-lists;
   - the full-tag-list pills and multi-select pills;
   - the pills on notes, and the tag pills on the settings page's category and tab lists.
   - A note's own `tagIds`, and a tab's filter tags, are also saved in this order, though nothing depends on that.
@@ -212,8 +212,8 @@ Archived tags should have background using the selected hue and: Value 55%, Satu
 - After a note is added, the dropdowns keep their selections until the page is reloaded. A category added on another page appears as a new dropdown with no tag chosen.
 - If there are more dropdowns than fit, the new-note area scrolls inside itself (see New-note area in [notes.md](notes.md)).
 - The text in the new-note dropdowns (their buttons and the lists they open) can't be selected, so a drag or long press doesn't highlight it.
-- The buttons (Add/Update, Cancel, Clear, long-form) have their own column at the right of the area. The text box or canvas, any message, and the dropdowns (or the pills in full-tag-list mode) share the column to its left, so the dropdowns and pills start straight under the title rather than below the last button. The title text box is 40px high, the same as the Add button beside it.
-- **How the buttons stack:** in the collapsed area, two high (Clear under Add), with a third starting a second column. In the expanded area, up to five high in one column, as there's room for five (208px of about 230px). Five is the most there can be: stylus mode adds Clear to Add, long-form, list-check and due date, and editing a handwritten note shows Update, Cancel, Clear, Convert to long-form note and due date.
+- The buttons (Add/Update, Cancel, Clear, long) have their own column at the right of the area. The text box or canvas, any message, and the dropdowns (or the pills in full-tag-list mode) share the column to its left, so the dropdowns and pills start straight under the title rather than below the last button. The title text box is 40px high, the same as the Add button beside it.
+- **How the buttons stack:** in the collapsed area, two high (Clear under Add), with a third starting a second column. In the expanded area, up to five high in one column, as there's room for five (208px of about 230px). Five is the most there can be: stylus mode adds Clear to Add, long, list-check and due date, and editing a handwritten note shows Update, Cancel, Clear, Convert to long note and due date.
 - Changing tab resets every dropdown (see "Tabs on the notes page" in [tabs.md](tabs.md)); adding a note still keeps the selections.
 
 ### Pills or a dropdown, per category
@@ -225,13 +225,13 @@ Each category in the add/edit-note area can be toggled between pill mode (every 
 - **Starting state:** every category starts as pills, new categories too. What's stored is the categories shown as dropdowns.
 - **Remembered per tab on this device:** in local storage under `nwsnotes.collapsedCategories.<tab id>` ("all" for All), like the filter row's choices.
 - **The same for adding and editing a note, in both area heights.** Both modes share the same choices, so switching keeps the chosen tags. The tab's rules apply either way.
-- **Not changed:** multi-select still shows every category as pills (it needs the "some notes have it" state), the long-form editor's tags band keeps its dropdowns, and the Parent line stays the last line, shown only in the expanded area. In stylus mode, finger taps on the plus and minus buttons are ignored while the canvas is showing, like the other add/edit controls.
+- **Not changed:** multi-select still shows every category as pills (it needs the "some notes have it" state), the long editor's tags band keeps its dropdowns, and the Parent line stays the last line, shown only in the expanded area. In stylus mode, finger taps on the plus and minus buttons are ignored while the canvas is showing, like the other add/edit controls.
 
 ### Full-tag-list mode
-The expanded area. It no longer decides between pills and dropdowns (see above): it makes the area taller and adds its buttons (long-form, list-check, convert, due date) and the Parent line.
+The expanded area. It no longer decides between pills and dropdowns (see above): it makes the area taller and adds its buttons (long, list-check, convert, due date) and the Parent line.
 - **Toggle:** a 24px round button centred on the divider between the note list and the add/edit area, with a chevron pointing up (expand) or down (collapse). It responds to touch as normal. The mode is remembered on this device in local storage, like stylus mode. **Expanded by default:** a device that has never used the toggle shows the expanded area (the tag pills), so new users see their tags straight away; one that chose to collapse it stays collapsed.
 - **Size:** in full-tag-list mode the add/edit area is 250px high instead of 150px, and the list shrinks to match.
-- **Dragging the height:** the divider can be dragged up or down with a mouse or stylus (not a finger) to make the area any height, from 60px up to leaving the list 120px. Arrow keys on the focused divider change it 10px at a time. Let go within 8px of 150px or 250px, it snaps to that standard height. The height is remembered on this device (`nwsnotes.addAreaHeight`, empty at a standard height, which is still `nwsnotes.fullTagList`). It can't be dragged with a handwritten long-form note open or in multi-select, like the toggle.
+- **Dragging the height:** the divider can be dragged up or down with a mouse or stylus (not a finger) to make the area any height, from 60px up to leaving the list 120px. Arrow keys on the focused divider change it 10px at a time. Let go within 8px of 150px or 250px, it snaps to that standard height. The height is remembered on this device (`nwsnotes.addAreaHeight`, empty at a standard height, which is still `nwsnotes.fullTagList`). It can't be dragged with a handwritten long note open or in multi-select, like the toggle.
   - **Expanded from 180px:** at 180px or taller the area is in full-tag-list mode (its buttons, the Parent line, and only the pills scrolling); below that it's laid out like the collapsed area, whatever its height. At 180px the four buttons fit in one column; if more than fit, they wrap into another column.
   - **The chevrons:** at 150px, one up chevron ("Show all tags") goes to 250px; at 250px, one down chevron ("Show tag dropdowns") goes to 150px. Below 150px, one up chevron goes back to 150px; above 250px, one down chevron goes back to 250px. Between the two, an up and a down chevron side by side go to 250px and 150px.
 - **Scrolling:** the area itself never scrolls. The text box or canvas, any message under it, and the buttons stay put. If the pills don't fit, only the pills scroll up and down, in the space under the text box and beside the buttons.
@@ -245,10 +245,10 @@ The expanded area. It no longer decides between pills and dropdowns (see above):
 - **Stylus mode:** finger taps on the pills are ignored whenever the canvas is showing, like the other add/edit controls.
 
 ### Multi-select (bulk tag editing)
-- **The list-check button** (`fa-list-check`) appears only in full-tag-list mode. It's in the right-hand button column, below the long-form button. It's hidden while a note is being edited, where the "Convert to long-form note" button takes its place (see [long-form.md](long-form.md)).
-  - **When it can be turned on:** only while the new-note title box is empty or the canvas has no ink, no note or long-form note is being edited, and edit-order mode is off. Otherwise it's greyed out, with a hint saying why.
+- **The list-check button** (`fa-list-check`) appears only in full-tag-list mode. It's in the right-hand button column, below the long button. It's hidden while a note is being edited, where the "Convert to long note" button takes its place (see [long-form.md](long-form.md)).
+  - **When it can be turned on:** only while the new-note title box is empty or the canvas has no ink, no note or long note is being edited, and edit-order mode is off. Otherwise it's greyed out, with a hint saying why.
   - **Two modes never overlap:** while list-check is on, the Edit order button is greyed out too.
-  - **While it's on:** its colours are inverted (accent background, light icon) and it's marked as pressed. The title box or canvas, and the Add, Clear and long-form buttons, are hidden, so it's the only button in the column until Accept appears.
+  - **While it's on:** its colours are inverted (accent background, light icon) and it's marked as pressed. The title box or canvas, and the Add, Clear and long buttons, are hidden, so it's the only button in the column until Accept appears.
 - **Long press on the list-check button:** holding it for a second, then letting go, turns list-check on with every note in the list selected (the same as turning it on and tapping "All"). It looks and feels the same as the long press on Add (see "Adding a note at the top" in [notes.md](notes.md)): a ring fills round the button during the hold, then rings burst out from it with a short buzz, and the button turns dark. As there, it acts on letting go, so it works with a finger on an Android phone. A short click still turns it on with nothing selected. While list-check is on, the button only turns it off, short or long.
 - **Turning it off:** clicking it again, or pressing Escape, always turns it off with no changes. Note selections and pill clicks are discarded, and the next time starts with nothing selected. The normal new-note tag choices come back as they were.
 - **While it's on, the page is held still, as during an edit:** the tabs and the expand/collapse toggle are blocked. So selected notes can't disappear from the list, and the pills can't be collapsed away.
@@ -258,7 +258,7 @@ The expanded area. It no longer decides between pills and dropdowns (see above):
   - Turning list-check off brings the dropdowns back, with the same choices.
 - **Selecting notes:**
   - Every note in the list shows a circle at its left: `fa-circle` when unselected, `fa-circle-check` (accent colour) when selected.
-  - Tapping anywhere on a note row, or its circle, toggles it. Any listed note can be selected, long-form notes included.
+  - Tapping anywhere on a note row, or its circle, toggles it. Any listed note can be selected, long notes included.
   - The note buttons (edit, waiting, archive, reinstate, bin) stay in place but are greyed out and do nothing. The creation date still shows.
   - Once any pill has been clicked, selection is locked: the rows stop responding and the circles are dimmed.
 - **Pills:**

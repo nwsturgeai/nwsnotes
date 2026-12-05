@@ -1,15 +1,15 @@
 # Text formatting
 
 ## Text formatting
-Typed note titles and typed long-form note contents support a simple kind of markdown:
+Typed note titles and typed long note contents support a simple kind of markdown:
 *text* renders as bold, with the asterisks disappearing.
 _text_ renders as underline, with the underscores disappearing.
 /text/ renders as italic, with the slashes disappearing.
 -text- renders as strikethrough, with the dashes disappearing.
 #text# renders with a bright yellow background (highlighted), with the hashes disappearing.
 Formatting resets at the start of a new line.
-In long-form note details only (not titles), "[ ] " at the start of a line is a tickbox. "[x] " is a ticked one, and the rest of its line is struck through. Clicking or tapping a tickbox ticks or unticks it. Typing "[]" and then text spaces it out to "[ ] " once the text starts.
-In the long-form editor's text box, the formatting should show while typing (the markers can stay visible there).
+In long note details only (not titles), "[ ] " at the start of a line is a tickbox. "[x] " is a ticked one, and the rest of its line is struck through. Clicking or tapping a tickbox ticks or unticks it. Typing "[]" and then text spaces it out to "[ ] " once the text starts.
+In the long editor's text box, the formatting should show while typing (the markers can stay visible there).
 
 The whole app should use the font Atkinson Hyperlegible.
 
@@ -25,10 +25,10 @@ The whole app should use the font Atkinson Hyperlegible.
   - A marker without a partner on the same line just shows as typed. Formatting never carries onto the next line.
 - **Combining:** markers can be nested, e.g. `*_bold and underlined_*`.
 - **Where it shows formatted** (with the markers hidden):
-  - typed note titles in the notes list, long-form notes included.
+  - typed note titles in the notes list, long notes included.
   - Everywhere else a title is shown as plain text, the markers are removed: the child notes' parent pill, reminder notifications, and notices that name a note.
-- **Where the markers show as typed:** the new-note and edit title boxes, and the long-form editor's title box.
-- **The long-form editor's text box (typed details):** the formatting shows while typing, with the markers dimmed in grey.
+- **Where the markers show as typed:** the new-note and edit title boxes, and the long editor's title box.
+- **The long editor's text box (typed details):** the formatting shows while typing, with the markers dimmed in grey.
   - It uses two exactly overlapping layers: a display layer underneath with the formatted text, and the real text box on top with invisible text, so typing, the cursor, selection, autocorrect, copy and paste and undo all work as before.
   - Every letter must stay the same width in both layers, so nothing can drift. In the display layer, bold is drawn as the upright letters with a thin outline (`-webkit-text-stroke`) instead of a bolder weight, and italic is the slanted upright letters (the font has no italic version). Underline, strikethrough and the highlight don't change widths.
   - Both layers use the same font, size, line height, padding and wrapping, and scroll together.
@@ -38,7 +38,7 @@ The whole app should use the font Atkinson Hyperlegible.
 - **Handwritten titles and drawn details** aren't affected.
 
 ### Tickboxes
-- **Only in long-form details:** in the long-form editor's text box. Titles (in the list or anywhere else) show "[ ]" as typed.
+- **Only in long details:** in the long editor's text box. Titles (in the list or anywhere else) show "[ ]" as typed.
 - **What counts:** "[ ]", "[]", "[x]" or "[X]" at the start of a line, after any spaces or tabs (so indented sub-items work). Anywhere else in a line, e.g. "list[]", it's just text. "[x]" and "[X]" are ticked.
 - **Stored as typed,** like the other markers: ticking turns "[ ]" or "[]" into "[x]", and unticking turns "[x]" or "[X]" into "[ ]". Nothing else changes, so saving, syncing, the history and backups work as for any typing.
 - **How it looks:** a box drawn over the tickbox's characters, whose letters are hidden, so no width changes and the cursor still lines up.

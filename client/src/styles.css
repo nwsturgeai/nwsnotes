@@ -14,7 +14,7 @@
   --focus: #6fa594;
   --pill-bg: #e3ece8;
   --pill-text: #2f5d50;
-  /* Parent notes' pills: a soft purple, apart from the tags' green and "Long Form"'s amber. */
+  /* Parent notes' pills: a soft purple, apart from the tags' green and "Long"'s amber. */
   --parent-pill-bg: #e9e0f7;
   --parent-pill-text: #55308a;
   --paper: #fffdf7;
@@ -1416,7 +1416,7 @@ body:has(.note-list li.dragging) {
   position: absolute;
   bottom: calc(var(--add-area-height, 150px) + 0.75rem);
   left: 50%;
-  /* Above the long-form editor, which covers the list. */
+  /* Above the long editor, which covers the list. */
   z-index: 25;
   max-width: calc(100% - 2rem);
   padding: 0.5rem 1rem;
@@ -1507,7 +1507,7 @@ body:has(.note-list li.dragging) {
   height: 0;
 }
 
-/* While the long-form editor is open, the toggle is drawn above it, so the whole button shows. */
+/* While the long editor is open, the toggle is drawn above it, so the whole button shows. */
 .area-divider.over-editor {
   z-index: 21;
 }
@@ -1790,7 +1790,7 @@ body:has(.note-list li.dragging) {
   font-size: 0.85rem;
 }
 
-/* ---- Long-form note editor: covers everything above the add-note area -- */
+/* ---- Long note editor: covers everything above the add-note area -- */
 
 .long-form-editor {
   position: fixed;
@@ -1971,7 +1971,7 @@ body:has(.note-list li.dragging) {
 }
 
 /*
- * The long-form note's tags: a full-width tinted band (the header's colour), shown or hidden by the small
+ * The long note's tags: a full-width tinted band (the header's colour), shown or hidden by the small
  * tags toggle beside the title's button. Its dropdowns have a darker, thicker border, and an accent one once a tag is chosen.
  */
 .lf-tags {
@@ -2122,13 +2122,13 @@ body:has(.note-list li.dragging) {
   color: #000;
 }
 
-/* In the long-form text box bold mustn't change widths, so it's the normal letters with an outline. */
+/* In the long text box bold mustn't change widths, so it's the normal letters with an outline. */
 .lf-text-display .fmt-bold {
   font-weight: inherit;
   -webkit-text-stroke: 0.045em currentColor;
 }
 
-/* A tickbox starting a line of long-form details, drawn over its "[ ]" or "[x]" (whose letters are hidden). */
+/* A tickbox starting a line of long details, drawn over its "[ ]" or "[x]" (whose letters are hidden). */
 .fmt-tickbox {
   position: relative;
   color: transparent;
@@ -2172,7 +2172,7 @@ body:has(.note-list li.dragging) {
   text-decoration: line-through;
 }
 
-/* The markers themselves, shown (dimmed) only in the long-form text box. */
+/* The markers themselves, shown (dimmed) only in the long text box. */
 .fmt-marker {
   color: var(--muted);
   -webkit-text-stroke: 0;
@@ -2869,13 +2869,13 @@ body:has(.note-list li.dragging) {
   box-shadow: inset 0 0 0 1px var(--pill-text);
 }
 
-/* "Long Form" on long-form notes is amber. */
+/* "Long" on long notes is amber. */
 .pills li.special {
   background: #f6dfa4;
   color: #6b4a00;
 }
 
-/* A child note's parent, and a long-form note's child count, are purple (as is the Parent pill when adding or editing). */
+/* A child note's parent, and a long note's child count, are purple (as is the Parent pill when adding or editing). */
 .pills li.special.parent,
 .pills li.special.children,
 .parent-pill {
@@ -2891,7 +2891,7 @@ body:has(.note-list li.dragging) {
   box-shadow: inset 0 0 0 1px #6b4a00;
 }
 
-/* "Long Form" on the long-form note new notes go inside is red. */
+/* "Long" on the long note new notes go inside is red. */
 .pills li.special.long-form.selected {
   background: #c62828;
   color: #ffffff;
@@ -2911,7 +2911,7 @@ body:has(.note-list li.dragging) {
   border-color: var(--parent-pill-text);
 }
 
-/* In the long-form editor's tags band, after the dropdowns. */
+/* In the long editor's tags band, after the dropdowns. */
 .lf-parent {
   display: flex;
   flex: none;
@@ -2987,7 +2987,7 @@ body:has(.note-list li.dragging) {
 /*
  * The Parent pop-up: a fixed size, so it never grows, shrinks or moves when the tag filter opens or closes
  * or tags are ticked. The title, Sort line and tag filter sit at the top and Set Parent and Cancel at the
- * bottom, always in view; the long-form notes (a tree) fill the room between them and scroll.
+ * bottom, always in view; the long notes (a tree) fill the room between them and scroll.
  */
 .parent-dialog {
   width: min(28rem, calc(100vw - 2rem));
@@ -3204,7 +3204,7 @@ button.parent-dialog-caret:hover {
 /* Positioned on the window (left and top or bottom set by TagPickers.tsx). */
 .tag-dropdown-list {
   position: fixed;
-  /* Above the long-form editor too. */
+  /* Above the long editor too. */
   z-index: 30;
   display: flex;
   flex-direction: column;
@@ -4172,7 +4172,7 @@ button.ignored-tap,
   transition: none !important;
 }
 
-/* The Long-form filter's list: each option after a caret button that folds away the notes inside it (or a space). */
+/* The Long filter's list: each option after a caret button that folds away the notes inside it (or a space). */
 .tag-dropdown-tree-row {
   display: flex;
   align-items: center;
@@ -4234,7 +4234,7 @@ button.tag-dropdown-caret:hover {
 }
 
 .side-column {
-  /* The long-form editor, when one is open, fills the column over its header. */
+  /* The long editor, when one is open, fills the column over its header. */
   position: relative;
   display: flex;
   flex-direction: column;
@@ -4403,14 +4403,14 @@ button.note-caret:disabled {
   opacity: 0.5;
 }
 
-/* The Long-form filter's grey tick: a note whose notes are hidden in the list by its caret. */
+/* The Long filter's grey tick: a note whose notes are hidden in the list by its caret. */
 .tag-dropdown-list input.grey-tick {
   accent-color: #9e9e9e;
   filter: grayscale(1);
   opacity: 0.6;
 }
 
-/* While a long-form note's handwriting is shown smaller so it all fits (e.g. the tablet turned upright), how much smaller. */
+/* While a long note's handwriting is shown smaller so it all fits (e.g. the tablet turned upright), how much smaller. */
 .stylus-pad-scale {
   position: absolute;
   top: 6px;

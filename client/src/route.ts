@@ -3,8 +3,8 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 /** The website's pages, each with its own address so the back button works. */
 export type Page =
   /**
-   * The notes, on a tab (undefined for "All"), with the long-form note open in the editor, if any ("new"
-   * for one whose title hasn't been accepted yet). Each tab change, and each long-form note opened, is a
+   * The notes, on a tab (undefined for "All"), with the long note open in the editor, if any ("new"
+   * for one whose title hasn't been accepted yet). Each tab change, and each long note opened, is a
    * new history entry, so Back goes to the tab, or out of the note, before.
    */
   | { name: "notes"; tab?: number; note?: number | "new" }
@@ -24,7 +24,7 @@ export type Page =
   /** Adding (id "new") or editing a category. */
   | { name: "category"; id: number | "new" }
   /**
-   * Adding (id "new"), pinning a long-form note as a new tab (id "new-note") or editing a tab; "all" is the
+   * Adding (id "new"), pinning a long note as a new tab (id "new-note") or editing a tab; "all" is the
    * built-in tab, whose only setting is where it shows.
    */
   | { name: "tab"; id: number | "new" | "new-note" | "all" };
@@ -129,7 +129,7 @@ function historyState(): HistoryState {
 /**
  * The current page, and a function to go to another one. While `blocked` holds true (a note is being
  * edited, or notes are being selected, so the tabs can't be used), Back and Forward are undone: the page
- * stays as it is. Entries `skip` says are gone (a long-form note deleted by its Cancel) are passed over,
+ * stays as it is. Entries `skip` says are gone (a long note deleted by its Cancel) are passed over,
  * Back or Forward going on to the next; at the end of the history, the note is left out instead.
  */
 export function usePage(

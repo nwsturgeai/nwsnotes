@@ -32,7 +32,7 @@ export interface NoteListingInput {
   categories: Category[];
   /** The selected tab, or undefined for "All". */
   selectedTab: Tab | undefined;
-  /** The filter row's choices (tags, "(None)", Properties, Long-form ticks and collapsed notes). */
+  /** The filter row's choices (tags, "(None)", Properties, Long ticks and collapsed notes). */
   extraSelection: TagSelection;
   /** The shared order of the notes. */
   noteOrder: number[];
@@ -93,14 +93,14 @@ export function useNoteListing({
   );
 
   /**
-   * The "Long-form" dropdown's options: the long-form notes this tab shows when the filter row is clear,
-   * as a tree (each one's long-form child notes indented under it). With none, there's no dropdown.
+   * The "Long" dropdown's options: the long notes this tab shows when the filter row is clear,
+   * as a tree (each one's long child notes indented under it). With none, there's no dropdown.
    */
   const longFormOptions = useMemo(
     () => longFormTree(notes.filter((note) => isLongForm(note) && noteMatchesFilters(note, tabFilters) && inTabProperties(note)), noteOrder),
     [notes, tabFilters, inTabProperties, noteOrder],
   );
-  /** The ticked long-form notes (kept with the row's tag choices, under a made-up category id), if they're still options. */
+  /** The ticked long notes (kept with the row's tag choices, under a made-up category id), if they're still options. */
   const longFormTicks = useMemo(() => {
     const options = new Set(longFormOptions.map(({ note }) => note.id));
     return (extraSelection[LONG_FORM_FILTER_ID] ?? []).filter((id) => options.has(id));
@@ -117,7 +117,7 @@ export function useNoteListing({
   const hierarchyOn = showHierarchy(selectedTab);
   /**
    * With Show in hierarchy (and the filter row, so not side by side): the notes whose caret hides the notes
-   * under them (kept with the row's choices, under a made-up id), if they're still Long-form options.
+   * under them (kept with the row's choices, under a made-up id), if they're still Long options.
    */
   const collapsedIds = useMemo(() => {
     if (!hierarchyOn) return new Set<number>();
@@ -143,7 +143,7 @@ export function useNoteListing({
     // A collapsed note's caret hides the notes under it, all the way down.
     return collapseTree(hierarchyTree(sortByCategory(orderNotes(matching, noteOrder), sortCategory), notes, hierarchyOn), collapsedIds);
   }, [notes, allFilters, noneFilters, inTabProperties, properties, inLongFormTree, propertyContext, searchWords, noteOrder, hierarchyOn, sortCategory, collapsedIds]);
-  /** Collapsed notes that have notes under them in the list: their caret points right, and the Long-form filter shows them with a grey tick. */
+  /** Collapsed notes that have notes under them in the list: their caret points right, and the Long filter shows them with a grey tick. */
   const hidingChildren = useMemo(() => new Set([...collapsedIds].filter((id) => treeParents.has(id))), [collapsedIds, treeParents]);
   /** Whether a note is hidden by a collapsed note above it (its parent, or that note's parent, and so on). */
   function insideCollapsed(note: Note): boolean {
@@ -214,7 +214,7 @@ export function useNoteListing({
   /** The filter row's ticked tags, as filters (the reset button only shows while there are some). */
   const extraFilters = useMemo(() => selectionToFilters(extraCategories, extraSelection), [extraCategories, extraSelection]);
 
-  /** Whether the row narrows the list at all: a tag, "(None)", property or long-form note ticked (the reset button shows, and the row is yellow). */
+  /** Whether the row narrows the list at all: a tag, "(None)", property or long note ticked (the reset button shows, and the row is yellow). */
   const rowFiltering =
     extraFilters.length > 0 || noneFilters.length > 0 || properties.length > 0 || longFormTicks.length > 0 || hidingChildren.size > 0;
 
@@ -251,7 +251,7 @@ export function useNoteListing({
       byProperty.set(rule.id, tagged.filter((note) => noteMatchesProperties(note, [rule.id], propertyContext)).length);
       byProperty.set(-rule.id, tagged.filter((note) => noteMatchesProperties(note, [-rule.id], propertyContext)).length);
     }
-    // The Long-form dropdown's: the notes listed if that long-form note were the only one ticked.
+    // The Long dropdown's: the notes listed if that long note were the only one ticked.
     const byLongForm = new Map<number, number>();
     const others = searchedAnywhere.filter(
       (note) => noteMatchesFilters(note, allFilters) && hasNoTagIn(note, noneFilters) && noteMatchesProperties(note, properties, propertyContext),

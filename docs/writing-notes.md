@@ -12,7 +12,7 @@ Each Category shows its Tags either as **pills** you can tap, or as a **dropdown
 
 Each tab remembers its own choices on each device, so you can keep pills for the Categories you use most and dropdowns for the rest.
 
-The area at the bottom can also be **expanded** or **collapsed** with the small round arrow button on the line above it. Expanded (the usual), it's taller, with more buttons beside the box, such as creating a long-form note or setting a due date. Collapsed, it's smaller, leaving more room for your notes. The app remembers which you prefer on each device.
+The area at the bottom can also be **expanded** or **collapsed** with the small round arrow button on the line above it. Expanded (the usual), it's taller, with more buttons beside the box, such as creating a long note or setting a due date. Collapsed, it's smaller, leaving more room for your notes. The app remembers which you prefer on each device.
 
 ## Adding a note at the top
 

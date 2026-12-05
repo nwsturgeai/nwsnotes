@@ -172,7 +172,7 @@ const changeHeaders = () => ({ [CONNECTION_ID_HEADER]: connectionId });
 const PING_URL = "/api/notes/ping";
 
 /**
- * The server API. The note changes here always go to the server; the notes page and long-form editor
+ * The server API. The note changes here always go to the server; the notes page and long editor
  * make them through `offline.ts` instead, which queues them while offline.
  */
 export const api = {

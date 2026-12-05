@@ -108,7 +108,7 @@ export function createApp(
     });
   }
 
-  // Large enough for a long-form note's handwritten details: up to 10 pages of up to 2 MB each.
+  // Large enough for a long note's handwritten details: up to 10 pages of up to 2 MB each.
   app.use(express.json({ limit: "24mb" }));
 
   const cookieOptions = {
@@ -441,7 +441,7 @@ export function createApp(
       res.status(400).json({ error: !check.ok ? check.error : !details.ok ? details.error : !due.ok ? due.error : "" });
       return;
     }
-    // A long-form note's id makes it that note's child, null takes it out of its parent, and leaving it out keeps it.
+    // A long note's id makes it that note's child, null takes it out of its parent, and leaving it out keeps it.
     const parentId = req.body?.parentId;
     if (parentId !== undefined && parentId !== null && !Number.isInteger(parentId)) {
       res.status(400).json({ error: '"parentId" must be a note id or null.' });
@@ -460,7 +460,7 @@ export function createApp(
     },
   );
 
-  // Delete a note (used when cancelling a new long-form note).
+  // Delete a note (used when cancelling a new long note).
   notesRouter.delete("/:id", async (req: Request<{ id: string }>, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) {

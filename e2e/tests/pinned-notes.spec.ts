@@ -2,18 +2,18 @@ import type { Page } from "@playwright/test";
 import { expect, openNotes, selectTab, test } from "./fixtures";
 
 /*
- * Pinned notes ("pseudo-tabs", Specs/tabs.md): a long-form note pinned to the tab bar. The seed has the
- * long-form note 7, "Holiday plans", and the tabs "Work", "Home" and "On hold".
+ * Pinned notes ("pseudo-tabs", Specs/tabs.md): a long note pinned to the tab bar. The seed has the
+ * long note 7, "Holiday plans", and the tabs "Work", "Home" and "On hold".
  */
 
 const topTabs = (page: Page) => page.getByRole("tablist", { name: "Tabs", exact: true }).getByRole("tab");
-const editor = (page: Page) => page.getByRole("dialog", { name: "Long-form note" });
+const editor = (page: Page) => page.getByRole("dialog", { name: "Long note" });
 const tabsSection = (page: Page) => page.locator("section").filter({ has: page.getByRole("heading", { name: "Tabs", exact: true }) });
 
 /** Pins the note with this title from Settings, with the tab's default name, optionally on the left. */
 async function pinFromSettings(page: Page, title: string, left = false) {
   await page.getByRole("link", { name: "Settings" }).click();
-  await tabsSection(page).getByRole("link", { name: "Pin a long-form note" }).click();
+  await tabsSection(page).getByRole("link", { name: "Pin a long note" }).click();
   await page.getByRole("radio", { name: title }).check();
   if (left) await page.locator("label.switch").filter({ hasText: "Left" }).click();
   await page.getByRole("button", { name: "Save" }).click();
@@ -25,7 +25,7 @@ async function pin(page: Page, data: Record<string, unknown>) {
 }
 
 test.describe("the API", () => {
-  test("pins a long-form note as a tab that has no tags", async ({ page }) => {
+  test("pins a long note as a tab that has no tags", async ({ page }) => {
     const response = await pin(page, { name: "Holiday", noteId: 7 });
     expect(response.status()).toBe(201);
     expect(await response.json()).toMatchObject({ name: "Holiday", noteId: 7, categories: [] });
@@ -127,7 +127,7 @@ test.describe("on the notes page", () => {
     await page.getByRole("link", { name: "Settings" }).click();
     await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
     // The row says what it pins.
-    await expect(tabsSection(page).getByRole("link", { name: /Holiday plans.*Long-form note: Holiday plans/ })).toBeVisible();
+    await expect(tabsSection(page).getByRole("link", { name: /Holiday plans.*Long note: Holiday plans/ })).toBeVisible();
   });
 
   test("a pinned note that has gone says so, and its tab can be removed", async ({ page }) => {
@@ -157,11 +157,11 @@ test.describe("side by side", () => {
     await second.getByRole("button", { name: /^Tab: / }).click();
     await page.getByRole("menu", { name: "Tabs" }).getByRole("menuitemradio", { name: "Holiday plans", exact: true }).click();
     await expect(second.getByRole("button", { name: /^Tab: Holiday plans/ })).toBeVisible();
-    await expect(second.getByRole("dialog", { name: "Long-form note" })).toBeVisible();
+    await expect(second.getByRole("dialog", { name: "Long note" })).toBeVisible();
     await expect(second.getByRole("button", { name: "Finish" })).toHaveCount(0);
     // The dropdown isn't covered: the editor starts below the column's header.
     const header = (await second.locator(".side-column-header").boundingBox())!;
-    const box = (await second.getByRole("dialog", { name: "Long-form note" }).boundingBox())!;
+    const box = (await second.getByRole("dialog", { name: "Long note" }).boundingBox())!;
     expect(box.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
   });
 });

@@ -9,7 +9,7 @@ requirements first, then the "Agreed technical decisions" for that area.
 | [notes.md](notes.md) | Notes and the main screen, the new-note area, columns, editing, note ordering, adding at the top |
 | [tags.md](tags.md) | Categories and tags, tag order, colours, full-tag-list mode, multi-select |
 | [tabs.md](tabs.md) | Tabs (along the top or down the left), tab editing, additional tab filters, search |
-| [long-form.md](long-form.md) | Long-form notes and their child notes |
+| [long-form.md](long-form.md) | Long notes and their child notes |
 | [stylus.md](stylus.md) | Stylus mode, the eraser, pen thickness |
 | [formatting.md](formatting.md) | Text formatting (bold, underline, italic, strikethrough, highlight, tickboxes) |
 | [lifetime.md](lifetime.md) | Lifetime: New, Active, Waiting, Archived, Bin |

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
  * Settings remembered on this device in local storage (each device has its own), such as stylus mode.
  * Storage can be unavailable (e.g. blocked site data); a setting then lasts until the page is reloaded.
  * Every place using a setting sees a change made in another straight away (e.g. the pen thickness,
- * chosen in the long-form editor while its canvas is drawing).
+ * chosen in the long editor while its canvas is drawing).
  */
 
 /** Sent on the window when a device setting changes: its key and new stored value. */
@@ -145,7 +145,7 @@ export function usePenWidth(): [number, (width: number) => void] {
 /** The pen's usual colour. */
 export const BLACK_PEN = "#000000";
 
-/** The other pen colours to choose from (for long-form notes' handwriting): each dark enough to read on white. */
+/** The other pen colours to choose from (for long notes' handwriting): each dark enough to read on white. */
 export const PEN_COLOURS = [
   { name: "Blue", value: "#1f5fd1" },
   { name: "Red", value: "#d0312d" },
@@ -158,7 +158,7 @@ export const PEN_COLOURS = [
 ] as const;
 
 /**
- * The colour long-form notes' handwriting is drawn in, remembered on this device (default black; an
+ * The colour long notes' handwriting is drawn in, remembered on this device (default black; an
  * unknown saved value counts as black). Regular notes' handwritten titles are always black.
  */
 export function usePenColour(): [string, (colour: string) => void] {
@@ -190,7 +190,7 @@ export function useHighlighterColour(): [string, (colour: string) => void] {
   );
 }
 
-/** How the Parent pop-up lists the long-form notes: in the notes' own order, or by title. */
+/** How the Parent pop-up lists the long notes: in the notes' own order, or by title. */
 export type ParentSort = "order" | "alphabetical";
 
 const asStored = (sort: ParentSort) => sort;

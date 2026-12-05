@@ -282,7 +282,7 @@ test("a recipient stops viewing a tag shared with them, and its owner is emailed
   await sam.dispose();
 });
 
-test("editing a shared long-form note keeps the owner's due date, which only the owner can change", async ({ page, baseURL }) => {
+test("editing a shared long note keeps the owner's due date, which only the owner can change", async ({ page, baseURL }) => {
   const admin = page.request;
   const due = "2030-03-01T18:00:00.000Z";
   const made = await admin.post("/api/notes", { data: { titleText: "Party plans", tagIds: [SHOPPING], detailsText: "Cake", dueDateTime: due } });

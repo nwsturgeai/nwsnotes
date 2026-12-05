@@ -10,12 +10,12 @@ Just above your notes is a row of dropdowns, one for each Category. Tick Tags in
 - Each Tag shows how many notes it would list, in brackets.
 - While anything is ticked, the row turns **yellow**, so you can see the list is narrowed. The **reset** button (a curved arrow) clears it.
 
-If the tab has any long-form notes, the next dropdown is **Long-form**. It lists them, each with the long-form notes inside it indented below. Tick one to see just that note and every note inside it, all the way down. Ticking a note also ticks the long-form notes inside it (they can't be unticked on their own), and unticking it unticks them again. While exactly one is ticked, notes you add go inside it, so they stay in the list.
+If the tab has any long notes, the next dropdown is **Long**. It lists them, each with the long notes inside it indented below. Tick one to see just that note and every note inside it, all the way down. Ticking a note also ticks the long notes inside it (they can't be unticked on their own), and unticking it unticks them again. While exactly one is ticked, notes you add go inside it, so they stay in the list.
 
 Then comes a **Properties** dropdown, for narrowing the list by the notes themselves:
 
-- **Long-form**: only long-form notes.
-- **Has a parent note**: notes added inside a long-form note.
+- **Long**: only long notes.
+- **Has a parent note**: notes added inside a long note.
 - **Has any child notes**: notes with at least one note inside them.
 - **Due date set**: notes with a due date.
 - **Due today**: notes due before midnight tonight, including overdue ones.
@@ -23,7 +23,7 @@ Then comes a **Properties** dropdown, for narrowing the list by the notes themse
 
 As with the Tags, ticking several shows notes that match any of them, and each shows its count in brackets.
 
-Click a box once to tick it, a second time to change the tick to a red cross, and a third time to clear it. A cross does the opposite: crossing **Long-form** shows only notes that aren't long-form. A crossed rule leaves its notes out whatever else is ticked, so ticking **Due today** and crossing **Long-form** shows the notes due today that aren't long-form. The count next to a crossed rule is of the notes without it.
+Click a box once to tick it, a second time to change the tick to a red cross, and a third time to clear it. A cross does the opposite: crossing **Long** shows only notes that aren't long. A crossed rule leaves its notes out whatever else is ticked, so ticking **Due today** and crossing **Long** shows the notes due today that aren't long. The count next to a crossed rule is of the notes without it.
 
 Your ticks are remembered for each tab on each device.
 
@@ -31,7 +31,7 @@ While the list is filtered, new notes you add automatically get the Tags that ke
 
 ## Search
 
-Tap the **magnifying glass** in the same row, and type. The list shows only notes whose title (or long-form text) contains every word you type, in any order. Tap the magnifying glass again, or press Escape, to close the search.
+Tap the **magnifying glass** in the same row, and type. The list shows only notes whose title (or long text) contains every word you type, in any order. Tap the magnifying glass again, or press Escape, to close the search.
 
 ## Tabs
 

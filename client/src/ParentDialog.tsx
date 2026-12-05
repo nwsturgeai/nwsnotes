@@ -54,7 +54,7 @@ interface Props {
   notes: Note[];
   /** The user's categories (not Lifetime), for filtering the list by tag. */
   categories: Category[];
-  /** The shared note order, for listing the long-form notes in the same order as the list. */
+  /** The shared note order, for listing the long notes in the same order as the list. */
   noteOrder: number[];
   /** The note's parent now. */
   parentId: number | undefined;
@@ -71,8 +71,8 @@ interface Props {
 }
 
 /**
- * The app's own pop-up for setting, changing or removing a note's parent: every long-form note that isn't
- * in the Bin, as a tree (each one's long-form child notes indented under it), with at most one ticked.
+ * The app's own pop-up for setting, changing or removing a note's parent: every long note that isn't
+ * in the Bin, as a tree (each one's long child notes indented under it), with at most one ticked.
  */
 export function ParentDialog({ notes, categories, noteOrder, parentId, childId, owner, onSet, onCancel }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -102,7 +102,7 @@ export function ParentDialog({ notes, categories, noteOrder, parentId, childId, 
   /** How many tags are ticked. */
   const ticked = filters.reduce((total, filter) => total + filter.tagIds.length, 0);
   /**
-   * With tags ticked: the long-form notes that match (any ticked tag in a category, every category), plus
+   * With tags ticked: the long notes that match (any ticked tag in a category, every category), plus
    * the notes they're inside (greyed, so each match is in its place in the tree), and the chosen parent
    * (so it can always be unticked). Undefined when no tag is ticked: every one is listed.
    */
@@ -233,10 +233,10 @@ export function ParentDialog({ notes, categories, noteOrder, parentId, childId, 
       )}
       {tree.length === 0 ? (
         <p className="parent-dialog-empty">
-          {filters.length > 0 ? "No long-form notes have the ticked tags." : "There are no long-form notes to choose from."}
+          {filters.length > 0 ? "No long notes have the ticked tags." : "There are no long notes to choose from."}
         </p>
       ) : (
-        <div className="parent-dialog-list" role="group" aria-label="Long-form notes">
+        <div className="parent-dialog-list" role="group" aria-label="Long notes">
           {rows.map(({ note, depth, hasChildren }) => {
             const why = unavailable(note);
             const title = withoutMarkers(note.titleText ?? "");

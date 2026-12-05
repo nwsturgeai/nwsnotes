@@ -24,7 +24,7 @@ export const ALL_DAY_ALERT_HOUR = 9;
 /** The event title of a note with a handwritten title. */
 export const HANDWRITTEN_EVENT_TITLE = "Handwritten note";
 
-/** The event description's body for a long-form note with handwritten details. */
+/** The event description's body for a long note with handwritten details. */
 export const HANDWRITTEN_EVENT_DESCRIPTION = "Handwritten description available in nwsnotes";
 
 /** The note title for an event with no title. */

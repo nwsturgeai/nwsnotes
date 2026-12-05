@@ -25,7 +25,7 @@ interface Props {
 }
 
 /**
- * A pseudo-tab's content: its long-form note's editor, in the place of the list of notes (see Specs/tabs.md,
+ * A pseudo-tab's content: its long note's editor, in the place of the list of notes (see Specs/tabs.md,
  * "Pinned notes"). It has no Finish button: it stays until another tab is chosen or Settings opened, which
  * unmounts it, and the editor saves what's unsaved as it goes.
  */

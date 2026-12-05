@@ -22,7 +22,7 @@ export interface UndoOffer {
   at: number;
   /** Whose notes: the button only shows for that user. */
   userId: number;
-  /** Set for a long-form note's add and autosaves: cancelling that new note takes the offer away. */
+  /** Set for a long note's add and autosaves: cancelling that new note takes the offer away. */
   longFormNoteId?: number;
 }
 
@@ -83,7 +83,7 @@ export function extendUndo(first: unknown, then: unknown) {
   write({ ...offer, changes: [...offer.changes, ...more] });
 }
 
-/** A new long-form note was cancelled (and deleted): an offer to undo its add or edits goes. */
+/** A new long note was cancelled (and deleted): an offer to undo its add or edits goes. */
 export function forgetUndoFor(longFormNoteId: number) {
   if (read()?.longFormNoteId === longFormNoteId) write(undefined);
 }

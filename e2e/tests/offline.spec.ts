@@ -124,12 +124,12 @@ test.describe(() => {
 });
 
 /*
- * A long-form note edited offline whose note changed (or was deleted) elsewhere meanwhile isn't replaced, nor
+ * A long note edited offline whose note changed (or was deleted) elsewhere meanwhile isn't replaced, nor
  * are the offline changes thrown away: they're saved as a new "(offline copy)" note (Specs/long-form.md,
- * "Changes queued offline"). The seed's long-form note 7, "Holiday plans", has the details "Flights\nHotel".
+ * "Changes queued offline"). The seed's long note 7, "Holiday plans", has the details "Flights\nHotel".
  */
 
-const longFormEditor = (page: Page) => page.getByRole("dialog", { name: "Long-form note" });
+const longFormEditor = (page: Page) => page.getByRole("dialog", { name: "Long note" });
 
 /** The server's copy of a note by id. */
 async function savedById(page: Page, id: number) {
@@ -137,7 +137,7 @@ async function savedById(page: Page, id: number) {
   return data.notes.find((note) => note.id === id);
 }
 
-/** Opens the long-form note's editor, goes offline, and writes `text` in its details, finishing so the change is queued. */
+/** Opens the long note's editor, goes offline, and writes `text` in its details, finishing so the change is queued. */
 async function writeOffline(page: Page, context: import("@playwright/test").BrowserContext, text: string) {
   await noteRow(page, /^Holiday plans/).getByRole("button", { name: "Edit note" }).click();
   await expect(longFormEditor(page)).toBeVisible();
@@ -148,7 +148,7 @@ async function writeOffline(page: Page, context: import("@playwright/test").Brow
   await expect(offlineIcon(page)).toBeVisible();
 }
 
-test("offline changes to a long-form note that changed elsewhere meanwhile are saved as a copy", async ({ page, context }) => {
+test("offline changes to a long note that changed elsewhere meanwhile are saved as a copy", async ({ page, context }) => {
   test.setTimeout(90_000);
   await openNotes(page);
   await writeOffline(page, context, "Flights\nHotel\nWritten offline");
@@ -157,7 +157,7 @@ test("offline changes to a long-form note that changed elsewhere meanwhile are s
   await context.setOffline(false);
   await expect(offlineIcon(page)).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByText(`Your offline changes to "Holiday plans" clashed with changes made elsewhere, so they were saved as a new note: "Holiday plans (offline copy)".`)).toBeVisible({ timeout: 20_000 });
-  // The note keeps the change made elsewhere; the offline version is a new long-form note.
+  // The note keeps the change made elsewhere; the offline version is a new long note.
   expect((await savedById(page, 7))?.detailsText).toBe("Changed elsewhere");
   const copy = await savedNote(page, "Holiday plans (offline copy)");
   expect(copy).toBeDefined();
@@ -165,7 +165,7 @@ test("offline changes to a long-form note that changed elsewhere meanwhile are s
   await expect(noteRow(page, /^Holiday plans \(offline copy\)/)).toBeVisible();
 });
 
-test("offline changes to a long-form note deleted elsewhere meanwhile are saved as a copy", async ({ page, context }) => {
+test("offline changes to a long note deleted elsewhere meanwhile are saved as a copy", async ({ page, context }) => {
   test.setTimeout(90_000);
   await openNotes(page);
   await writeOffline(page, context, "Flights\nHotel\nWritten offline");
@@ -179,7 +179,7 @@ test("offline changes to a long-form note deleted elsewhere meanwhile are saved 
   expect((await savedById(page, copy!.id))?.detailsText).toBe("Flights\nHotel\nWritten offline");
 });
 
-test("offline changes to a long-form note nobody else changed are saved as usual", async ({ page, context }) => {
+test("offline changes to a long note nobody else changed are saved as usual", async ({ page, context }) => {
   test.setTimeout(90_000);
   await openNotes(page);
   await writeOffline(page, context, "Flights\nHotel\nWritten offline");

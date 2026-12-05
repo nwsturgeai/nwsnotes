@@ -4,8 +4,8 @@ import { formatLine, tickboxOf, type FormattedRun } from "@nwsnotes/shared";
 /**
  * Text with its *bold*, _underline_, /italic/, -strikethrough- and #highlight# markers applied (see
  * formatLine). The markers are hidden, or with `showMarkers` kept (dimmed), so the text matches what was
- * typed character for character (the long-form text box's display layer relies on that). With
- * `tickboxes` (long-form details only), a "[ ]" or "[x]" starting a line is drawn as a tickbox over its
+ * typed character for character (the long text box's display layer relies on that). With
+ * `tickboxes` (long details only), a "[ ]" or "[x]" starting a line is drawn as a tickbox over its
  * characters, and the rest of a ticked line is struck through.
  */
 export function FormattedText({ text, showMarkers = false, tickboxes = false }: { text: string; showMarkers?: boolean; tickboxes?: boolean }) {
@@ -54,7 +54,7 @@ function runClass(run: FormattedRun): string | undefined {
 }
 
 /**
- * The long-form text box's tickboxes as things to click, for a layer above the text box: the text is
+ * The long text box's tickboxes as things to click, for a layer above the text box: the text is
  * plain and invisible (plain letters are the same widths as the formatted ones), so each tickbox lands
  * exactly over the one drawn underneath. Only the tickboxes take clicks; everything else reaches the text box.
  */

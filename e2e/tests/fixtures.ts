@@ -180,11 +180,11 @@ export async function fingerHoldWithoutClick(page: Page, button: Locator) {
 }
 
 /**
- * Shows the long-form editor's tags band (its dropdowns and Parent pill), if it's hidden: it starts hidden
+ * Shows the long editor's tags band (its dropdowns and Parent pill), if it's hidden: it starts hidden
  * in landscape (the desktop project) and shown in portrait (the tablet project).
  */
 export async function showLongFormTags(page: Page) {
-  const toggle = page.getByRole("dialog", { name: "Long-form note" }).getByRole("button", { name: "Show tags" });
+  const toggle = page.getByRole("dialog", { name: "Long note" }).getByRole("button", { name: "Show tags" });
   if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
 }

@@ -273,10 +273,10 @@ test("a filter dropdown near the window's right edge opens further left, as wide
   expect(Math.abs((await (await openFilter(page, "Places")).boundingBox())!.x - wide.x)).toBeLessThan(1);
 });
 
-test("with the long-form editor open, the whole chevron shows above it", async ({ page }) => {
+test("with the long editor open, the whole chevron shows above it", async ({ page }) => {
   await page.getByRole("button", { name: "Show all tags" }).click();
-  await addArea(page).getByRole("button", { name: "Create long-form note" }).click();
-  await expect(page.getByRole("dialog", { name: "Long-form note" })).toBeVisible();
+  await addArea(page).getByRole("button", { name: "Create long note" }).click();
+  await expect(page.getByRole("dialog", { name: "Long note" })).toBeVisible();
   const toggle = page.getByRole("button", { name: "Show tag dropdowns" });
   const box = (await toggle.boundingBox())!;
   // The top half of the round button, which is over the editor, is the button itself.

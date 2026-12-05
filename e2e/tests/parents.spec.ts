@@ -2,8 +2,8 @@ import { request as newRequest, type APIRequestContext, type Page } from "@playw
 import { addArea, expect, noteRow, noteTitles, openNotes, pills, selectTab, shareTag, showLongFormTags, test } from "./fixtures";
 
 /*
- * Parent notes: any note, long-form ones included, can go inside a long-form note, making a tree. The
- * seed's "Holiday plans" (note 7, Home) is long-form, with "Book flights" (8, Home) inside it.
+ * Parent notes: any note, long ones included, can go inside a long note, making a tree. The
+ * seed's "Holiday plans" (note 7, Home) is long, with "Book flights" (8, Home) inside it.
  */
 
 const HOLIDAY_PLANS = 7;
@@ -19,9 +19,9 @@ interface ApiNote {
   detailsText?: string;
 }
 
-const editor = (page: Page) => page.getByRole("dialog", { name: "Long-form note" });
+const editor = (page: Page) => page.getByRole("dialog", { name: "Long note" });
 const parentDialog = (page: Page) => page.getByRole("dialog", { name: "Parent note" });
-const longFormFilter = (page: Page) => page.getByRole("group", { name: "Long-form", exact: true });
+const longFormFilter = (page: Page) => page.getByRole("group", { name: "Long", exact: true });
 
 async function notesOf(request: APIRequestContext): Promise<ApiNote[]> {
   return ((await (await request.get("/api/notes")).json()) as { notes: ApiNote[] }).notes;
@@ -31,7 +31,7 @@ async function savedNote(request: APIRequestContext, title: string): Promise<Api
   return (await notesOf(request)).find((note) => note.titleText === title);
 }
 
-/** Adds a note through the API: long-form with `long`, inside `parentId` if given. */
+/** Adds a note through the API: long with `long`, inside `parentId` if given. */
 async function addNote(request: APIRequestContext, title: string, options: { long?: boolean; parentId?: number; tagIds?: number[] } = {}) {
   const response = await request.post("/api/notes", {
     data: { titleText: title, tagIds: options.tagIds ?? [HOME], ...(options.long && { detailsText: "" }), ...(options.parentId && { parentId: options.parentId }) },
@@ -57,7 +57,7 @@ async function chooseParent(page: Page, title: string | undefined) {
   await expect(dialog).toHaveCount(0);
 }
 
-test("a long-form note can go inside another, and long-form notes show how many notes are inside them", async ({ page }) => {
+test("a long note can go inside another, and long notes show how many notes are inside them", async ({ page }) => {
   const flights = await addNote(page.request, "Flight options", { long: true, parentId: HOLIDAY_PLANS });
   await addNote(page.request, "Compare prices", { parentId: flights.id });
   // In the Bin: not counted.
@@ -67,37 +67,37 @@ test("a long-form note can go inside another, and long-form notes show how many 
   await addNote(page.request, "Ask for leave", { parentId: HOLIDAY_PLANS, tagIds: [WORK] });
   await openNotes(page);
 
-  // "Long Form", then the parent, then the child count (direct children only).
-  await expect(pills(noteRow(page, /^Holiday plans/))).toHaveText(["Home", "Long Form", "3"]);
-  await expect(pills(noteRow(page, /^Flight options/))).toHaveText(["Home", "New", "Long Form", "Holiday plans", "1"]);
+  // "Long", then the parent, then the child count (direct children only).
+  await expect(pills(noteRow(page, /^Holiday plans/))).toHaveText(["Home", "Long", "3"]);
+  await expect(pills(noteRow(page, /^Flight options/))).toHaveText(["Home", "New", "Long", "Holiday plans", "1"]);
   await expect(pills(noteRow(page, "Compare prices"))).toHaveText(["Home", "New", "Flight options"]);
-  // The parent's pill isn't the colour of "Long Form".
+  // The parent's pill isn't the colour of "Long".
   const colour = (text: string) => pills(noteRow(page, /^Flight options/)).filter({ hasText: text }).evaluate((li) => getComputedStyle(li).backgroundColor);
-  expect(await colour("Holiday plans")).not.toBe(await colour("Long Form"));
+  expect(await colour("Holiday plans")).not.toBe(await colour("Long"));
   await expect(noteRow(page, /^Holiday plans/).locator("li.children svg")).toHaveCount(1);
 
   // In a tab that doesn't show all of them: how many it shows, of how many.
   await selectTab(page, "Home");
-  await expect(pills(noteRow(page, /^Holiday plans/))).toHaveText(["Long Form", "2 of 3"]);
+  await expect(pills(noteRow(page, /^Holiday plans/))).toHaveText(["Long", "2 of 3"]);
 });
 
-test("the Long-form filter lists the tab's long-form notes as a tree, and shows a ticked note with everything inside it", async ({ page }) => {
+test("the Long filter lists the tab's long notes as a tree, and shows a ticked note with everything inside it", async ({ page }) => {
   const flights = await addNote(page.request, "Flight options", { long: true, parentId: HOLIDAY_PLANS });
   await addNote(page.request, "Compare prices", { parentId: flights.id });
   await openNotes(page);
 
   // Just before Properties.
   const buttons = await page.locator(".filter-row .tag-dropdown-button").allTextContents();
-  expect(buttons.indexOf("Long-form")).toBe(buttons.indexOf("Properties") - 1);
+  expect(buttons.indexOf("Long")).toBe(buttons.indexOf("Properties") - 1);
 
-  await page.getByRole("button", { name: /^Long-form: / }).click();
+  await page.getByRole("button", { name: /^Long: / }).click();
   const list = longFormFilter(page);
   await expect(list.locator("label")).toHaveText(["Holiday plans(4)", "Flight options(2)"]);
   // The child is indented under its parent.
   const indent = async (name: string) => (await list.getByRole("checkbox", { name: new RegExp(`^${name}`) }).boundingBox())!.x;
   expect(await indent("Flight options")).toBeGreaterThan(await indent("Holiday plans"));
 
-  // Ticking the parent ticks (and locks) the long-form note inside it, and lists the whole tree.
+  // Ticking the parent ticks (and locks) the long note inside it, and lists the whole tree.
   await list.getByRole("checkbox", { name: /^Holiday plans/ }).check();
   await expect(list.getByRole("checkbox", { name: /^Flight options/ })).toBeChecked();
   await expect(list.getByRole("checkbox", { name: /^Flight options/ })).toBeDisabled();
@@ -134,16 +134,16 @@ test("the Long-form filter lists the tab's long-form notes as a tree, and shows 
   await page.getByRole("button", { name: "Reset filters" }).click();
   await expect(noteRow(page, "Buy milk")).toBeVisible();
 
-  // A tab with no long-form notes has no Long-form dropdown.
+  // A tab with no long notes has no Long dropdown.
   await selectTab(page, "Work");
-  await expect(page.getByRole("button", { name: /^Long-form: / })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Long: / })).toHaveCount(0);
 });
 
-test("the Long-form filter's caret buttons fold away and show the notes inside a note, at every depth", async ({ page }) => {
+test("the Long filter's caret buttons fold away and show the notes inside a note, at every depth", async ({ page }) => {
   const flights = await addNote(page.request, "Flight options", { long: true, parentId: HOLIDAY_PLANS });
   await addNote(page.request, "Airlines", { long: true, parentId: flights.id });
   await openNotes(page);
-  await page.getByRole("button", { name: /^Long-form: / }).click();
+  await page.getByRole("button", { name: /^Long: / }).click();
   const list = longFormFilter(page);
   await expect(list.locator("label")).toHaveText([/^Holiday plans/, /^Flight options/, /^Airlines/]);
   // Notes without notes inside them have no caret, but their tick boxes line up with those that do.
@@ -167,23 +167,23 @@ test("the Long-form filter's caret buttons fold away and show the notes inside a
   // Ticks are unchanged by folding; reopening the list shows every note again.
   await list.getByRole("checkbox", { name: /^Flight options/ }).check();
   expect(await noteTitles(page)).toEqual(["Flight options", "Airlines"]);
-  await page.getByRole("button", { name: /^Long-form: / }).click();
-  await page.getByRole("button", { name: /^Long-form: / }).click();
+  await page.getByRole("button", { name: /^Long: / }).click();
+  await page.getByRole("button", { name: /^Long: / }).click();
   await expect(longFormFilter(page).locator("label")).toHaveText([/^Holiday plans/, /^Flight options/, /^Airlines/]);
 });
 
-test("tapping a long-form note's child count shows only it with the notes inside it", async ({ page }) => {
+test("tapping a long note's child count shows only it with the notes inside it", async ({ page }) => {
   await addNote(page.request, "Reading list", { long: true });
   await openNotes(page);
   // Another note ticked beforehand is unticked by the tap.
-  await page.getByRole("button", { name: /^Long-form: / }).click();
+  await page.getByRole("button", { name: /^Long: / }).click();
   await longFormFilter(page).getByRole("checkbox", { name: /^Reading list/ }).check();
   await longFormFilter(page).getByRole("checkbox", { name: /^Holiday plans/ }).check();
-  await page.getByRole("button", { name: /^Long-form: / }).click();
+  await page.getByRole("button", { name: /^Long: / }).click();
   await noteRow(page, /^Holiday plans/).locator("li.children").getByRole("button").click();
   expect(await noteTitles(page)).toEqual(["Holiday plans", "Book flights"]);
-  await expect(page.getByRole("button", { name: /^Long-form: Holiday plans/ })).toBeVisible();
-  await page.getByRole("button", { name: /^Long-form: / }).click();
+  await expect(page.getByRole("button", { name: /^Long: Holiday plans/ })).toBeVisible();
+  await page.getByRole("button", { name: /^Long: / }).click();
   await expect(longFormFilter(page).getByRole("checkbox", { name: /^Reading list/ })).not.toBeChecked();
 });
 
@@ -223,9 +223,9 @@ test("the Parent line sets, changes and clears the parent of notes being added a
   expect(changes.map((change) => change.summary)).toContain('Took "Garden ideas" out of "Holiday plans"');
 });
 
-test("with one long-form note ticked in the filter, new notes start inside it", async ({ page }) => {
+test("with one long note ticked in the filter, new notes start inside it", async ({ page }) => {
   await openNotes(page);
-  await page.getByRole("button", { name: /^Long-form: / }).click();
+  await page.getByRole("button", { name: /^Long: / }).click();
   await longFormFilter(page).getByRole("checkbox", { name: /^Holiday plans/ }).check();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Show all tags" }).click();
@@ -238,11 +238,11 @@ test("with one long-form note ticked in the filter, new notes start inside it", 
   expect((await savedNote(page.request, "Buy sun cream"))?.parentId).toBe(HOLIDAY_PLANS);
 });
 
-test("tapping a note's Long Form pill makes it the parent of new notes, and that pill is red", async ({ page }) => {
+test("tapping a note's Long pill makes it the parent of new notes, and that pill is red", async ({ page }) => {
   await addNote(page.request, "Garden plans", { long: true });
   await openNotes(page);
   await page.getByRole("button", { name: "Show all tags" }).click();
-  const longFormPill = (title: RegExp) => noteRow(page, title).getByRole("button", { name: "Long Form" });
+  const longFormPill = (title: RegExp) => noteRow(page, title).getByRole("button", { name: "Long" });
   const background = (title: RegExp) => noteRow(page, title).locator("li.long-form").evaluate((li) => getComputedStyle(li).backgroundColor);
   const amber = await background(/^Holiday plans/);
   await expect(longFormPill(/^Holiday plans/)).toHaveAttribute("aria-pressed", "false");
@@ -273,7 +273,7 @@ test("tapping a note's Long Form pill makes it the parent of new notes, and that
   expect(await background(/^Holiday plans/)).toBe("rgb(198, 40, 40)");
 });
 
-test("the Parent pop-up can't make a loop, and a long-form note's parent is set in its editor", async ({ page }) => {
+test("the Parent pop-up can't make a loop, and a long note's parent is set in its editor", async ({ page }) => {
   const flights = await addNote(page.request, "Flight options", { long: true, parentId: HOLIDAY_PLANS });
   await openNotes(page);
 
@@ -286,16 +286,16 @@ test("the Parent pop-up can't make a loop, and a long-form note's parent is set 
   await parentDialog(page).getByRole("button", { name: "Cancel" }).click();
   await editor(page).getByRole("button", { name: "Finish" }).click();
 
-  // A new long-form note, put inside Flight options before its title is accepted.
+  // A new long note, put inside Flight options before its title is accepted.
   await page.getByRole("button", { name: "Show all tags" }).click();
-  await addArea(page).getByRole("button", { name: "Create long-form note" }).click();
+  await addArea(page).getByRole("button", { name: "Create long note" }).click();
   await showLongFormTags(page);
   await editor(page).getByRole("button", { name: /^Parent: / }).click();
   await parentDialog(page).getByRole("checkbox", { name: "Flight options" }).check();
   await parentDialog(page).getByRole("button", { name: "Set Parent" }).click();
   await expect(editor(page).getByRole("button", { name: /^Parent: / })).toHaveText("Flight options");
-  await editor(page).getByRole("textbox", { name: "Long-form note title" }).fill("Airlines");
-  await editor(page).getByRole("textbox", { name: "Long-form note title" }).press("Enter");
+  await editor(page).getByRole("textbox", { name: "Long note title" }).fill("Airlines");
+  await editor(page).getByRole("textbox", { name: "Long note title" }).press("Enter");
   await editor(page).getByRole("button", { name: "Finish" }).click();
   expect((await savedNote(page.request, "Airlines"))?.parentId).toBe(flights.id);
 
@@ -310,13 +310,13 @@ test("the Parent pop-up can't make a loop, and a long-form note's parent is set 
   await expect.poll(async () => (await savedNote(page.request, "Airlines"))?.parentId).toBeUndefined();
 });
 
-test("a child note can become a long-form note, keeping its parent", async ({ page }) => {
+test("a child note can become a long note, keeping its parent", async ({ page }) => {
   await openNotes(page);
   await page.getByRole("button", { name: "Show all tags" }).click();
   await noteRow(page, "Book flights").getByRole("button", { name: "Edit note" }).click();
-  await addArea(page).getByRole("button", { name: "Convert to long-form note" }).click();
+  await addArea(page).getByRole("button", { name: "Convert to long note" }).click();
   await editor(page).getByRole("button", { name: "Finish" }).click();
-  await expect(pills(noteRow(page, "Book flights"))).toHaveText(["Home", "Long Form", "Holiday plans"]);
+  await expect(pills(noteRow(page, "Book flights"))).toHaveText(["Home", "Long", "Holiday plans"]);
   expect((await savedNote(page.request, "Book flights"))?.parentId).toBe(HOLIDAY_PLANS);
 });
 
@@ -327,7 +327,7 @@ test("the server refuses loops, and a parent in someone else's notebook", async 
   // Not inside itself, nor inside a note that's inside it.
   expect((await editNote(admin, holiday, { parentId: HOLIDAY_PLANS })).status()).toBe(400);
   expect((await editNote(admin, holiday, { parentId: flights.id })).status()).toBe(400);
-  // Only a long-form note can be a parent.
+  // Only a long note can be a parent.
   expect((await editNote(admin, flights, { parentId: BOOK_FLIGHTS })).status()).toBe(400);
   // Left out, the parent stays; null takes it out.
   expect((await editNote(admin, flights, { titleText: "Flights" })).ok()).toBe(true);
@@ -396,7 +396,7 @@ test("the Parent pop-up filters by tag in a section that folds away, keeping mat
   const toggle = dialog.getByRole("button", { name: /^Filter by tag/ });
   const topic = dialog.getByRole("group", { name: "Topic", exact: true });
 
-  // Folded at first, with every long-form note listed.
+  // Folded at first, with every long note listed.
   await addArea(page).getByRole("button", { name: /^Parent: / }).click();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(topic).toHaveCount(0);
@@ -443,7 +443,7 @@ test("the Parent pop-up filters by tag in a section that folds away, keeping mat
 
 test("the Parent pop-up keeps its size as the tag filter opens and tags are ticked, with its buttons always in view", async ({ page }) => {
   await addNote(page.request, "Team offsite", { long: true, tagIds: [WORK] });
-  for (let i = 1; i <= 30; i++) await addNote(page.request, `Long-form ${i}`, { long: true });
+  for (let i = 1; i <= 30; i++) await addNote(page.request, `Long ${i}`, { long: true });
   await openNotes(page);
   await page.getByRole("button", { name: "Show all tags" }).click();
   await addArea(page).getByRole("button", { name: /^Parent: / }).click();
@@ -470,7 +470,7 @@ test("the Parent pop-up keeps its size as the tag filter opens and tags are tick
   await expect(dialog.locator(".parent-dialog-list label")).toHaveText(["Team offsite"]);
   await sameSize();
   await dialog.getByRole("group", { name: "Topic", exact: true }).getByRole("button", { name: "Reading", exact: true }).click();
-  await expect(dialog.getByText("No long-form notes have the ticked tags.")).toBeVisible();
+  await expect(dialog.getByText("No long notes have the ticked tags.")).toBeVisible();
   await sameSize();
   await buttonsInView();
   await toggle.click();
@@ -480,7 +480,7 @@ test("the Parent pop-up keeps its size as the tag filter opens and tags are tick
   await buttonsInView();
 });
 
-test("the Parent pop-up marks Waiting and Archived long-form notes", async ({ page }) => {
+test("the Parent pop-up marks Waiting and Archived long notes", async ({ page }) => {
   const waiting = await addNote(page.request, "On hold plans", { long: true });
   const archived = await addNote(page.request, "Old project", { long: true });
   await page.request.put(`/api/notes/${waiting.id}/lifetime`, { data: { lifetime: "Waiting" } });
@@ -498,7 +498,7 @@ test("the Parent pop-up marks Waiting and Archived long-form notes", async ({ pa
 });
 
 test("the Parent pop-up cuts long titles to 50 characters, with the full title on hover", async ({ page }) => {
-  const long = "A very long long-form note title that goes on and on past fifty characters";
+  const long = "A very long long note title that goes on and on past fifty characters";
   await addNote(page.request, long, { long: true });
   await openNotes(page);
   await page.getByRole("button", { name: "Show all tags" }).click();
@@ -510,7 +510,7 @@ test("the Parent pop-up cuts long titles to 50 characters, with the full title o
   await expect(parentDialog(page).locator(".parent-dialog-title").filter({ hasText: /^Holiday plans$/ })).toHaveCount(1);
 });
 
-test("the Parent pop-up folds away the notes inside a long-form note, at every depth", async ({ page }) => {
+test("the Parent pop-up folds away the notes inside a long note, at every depth", async ({ page }) => {
   const flights = await addNote(page.request, "Flight options", { long: true, parentId: HOLIDAY_PLANS });
   await addNote(page.request, "Airlines", { long: true, parentId: flights.id });
   await addNote(page.request, "Garden plan", { long: true });

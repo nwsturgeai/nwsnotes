@@ -11,9 +11,9 @@ lastModifiedDateTime
 timestamps should be set by the server.  Dates should be stored in ISO 8601 format, UTC timezone.
 Tags - can have multiple.  More details below.  The note should reference/store the ids of the tags it is tagged with.
 detailsText (string, max length 10000 character)
-detailsImage - a string containing base64 image data.  Exactly One of detailsText or detailsImage will be populated for long-form notes
-parentId - an integer, nullable.  When this note is a child of a long-form note, then parentId gives the id of that associated long-form note.  Any note can have one, long-form notes included (see [long-form.md](long-form.md#parent-notes)).
-dueDateTime - an optional date-time value for when this note is due to be resolved.  May only be populated for regular notes, not long-form notes.
+detailsImage - a string containing base64 image data.  Exactly One of detailsText or detailsImage will be populated for long notes
+parentId - an integer, nullable.  When this note is a child of a long note, then parentId gives the id of that associated long note.  Any note can have one, long notes included (see [long-form.md](long-form.md#parent-notes)).
+dueDateTime - an optional date-time value for when this note is due to be resolved.  May only be populated for regular notes, not long notes.
 
 The main app screen will show:
 A list of all notes occupying most of the page.  Notes should appear in created-date order with the most recently created at the bottom of the list, apart from notes put in order (see "Setting the order of notes").  Each row should show the note title.  Rows should be separated by a thin horizontal line, dark enough to show clearly between notes of any colour.
@@ -86,7 +86,7 @@ Tag selections for a note can be updated in edit mode to have any new tag values
   - `GET /api/notes` includes it as `noteOrder`. It's set with `PUT /api/notes/order` and `{ noteOrder: number[] }`; the server keeps only ids of existing notes, drops duplicates, saves, and tells other pages to reload. If two browsers reorder at the same time, the last save wins.
   - Changing it is one change in the History ("Changed the order of the notes"), with a "before" copy (a `setting` item, id 2), so going back undoes it.
 - **List order:** every tab, "All" included, lists notes in `noteOrder` first, in that order. Notes that aren't in it (such as new ones) follow in creation order, so a normal add still appears at the bottom. Notes in `noteOrder` that a tab or its filters don't show are simply not listed there.
-- **Deleted notes:** when notes are deleted (Empty Bin, or cancelling a new long-form note), the server removes their ids from `noteOrder` in the same save.
+- **Deleted notes:** when notes are deleted (Empty Bin, or cancelling a new long note), the server removes their ids from `noteOrder` in the same save.
 - **Switching from per-tab orders (once):** tabs used to keep their own `noteOrder`. When the server loads data with no shared order (the database the first time, or an older save-file), it makes one from the tabs' orders, then drops the tabs' own:
   - Tabs are taken in their Settings order. Each tab's notes are placed in its order wherever that doesn't conflict with a tab above it; where two tabs disagree, the higher tab wins. In practice: each of the tab's notes not yet placed goes straight after the nearest note before it in that tab's order that is already placed (or before the first placed one, if none is).
   - Notes in no tab's order aren't in the shared order, so they follow, oldest first.
@@ -96,7 +96,7 @@ Tag selections for a note can be updated in edit mode to have any new tag values
 - **Edit-order mode:**
   - It isn't remembered: it's off when the app opens.
   - It stays on when switching tabs, "All" included.
-  - It can't be turned on while a note or long-form note is being edited. The button is greyed out, with the hint "Finish or cancel the edit first".
+  - It can't be turned on while a note or long note is being edited. The button is greyed out, with the hint "Finish or cancel the edit first".
   - The note buttons (edit, Waiting or Reinstate, Archive or Move to bin) are hidden while it's on. In their place each note has two buttons of the same size: `fa-angles-up` ("Move to top") and `fa-angles-down` ("Move to bottom"), which move the note to the top or bottom of the list as shown (the same as dragging it there, so the rules under "Under extra filters" apply) and save the order. "Move to top" is greyed out on the first note and "Move to bottom" on the last, and both are while a note is being dragged.
   - **Lifetime buttons:** while it's on, the filter row's dropdowns, reset and search buttons are hidden (the filters and any search still apply). In their place, small text buttons change the Lifetime of the notes listed on this tab (only those, with the tab, the hidden filters and the search as they are):
     - "Waiting → Archive (N)", shown only if any listed notes are Waiting (N of them): they all become Archived.
@@ -125,7 +125,7 @@ In edit-order mode, a note can be dragged onto another tab's header and let go t
 - **Not allowed:** a note shared with you ("You can't change the tags of Pat's notes."), and a tab that filters on "Shared with me" tags (your notes can't go into someone else's notebook). The reason shows as a notice. If nothing would change, a notice says "Already in that tab." and there's no dialog.
 - **Dialog:** "Move the note to "Home"? Its tags will change:" with one line per category that changes, e.g. "Area: Work → Home", "Lifetime: Archived → Waiting", "(none)" for no tag. Buttons "OK (3)" (counting down) and "Cancel". After 3 seconds it closes as if OK had been clicked; hovering or touching it doesn't stop the countdown. Escape or clicking outside it is Cancel.
   - **Auto-accept:** a tickbox in small text, "Auto-accept note-to-tab drags in this window for the next 5 minutes?". Ticked when the dialog closes with OK (or by itself), later drops in this browser tab skip the dialog for 5 minutes, and a notice says what changed instead, e.g. 'Moved to "Home": Area: Work → Home'. Kept in `sessionStorage` (`nwsnotes.autoAcceptTabMovesUntil`), so other browser tabs still ask.
-- **After the move:** the page stays on the same tab, in edit-order mode; the note leaves the list if it no longer matches. Its place in the shared order doesn't change. Only the dragged note moves (a long-form note's children keep their tags).
+- **After the move:** the page stays on the same tab, in edit-order mode; the note leaves the list if it no longer matches. Its place in the shared order doesn't change. Only the dragged note moves (a long note's children keep their tags).
 - **Server:** `PUT /api/notes/:id/tab-move` with `{ toTabId, fromTabId?, baseModifiedDateTime }`. It works the tags out again from the note as it is (refused with 412 if it changed since the drop, 400 with the reason if the move isn't allowed or changes nothing), and saves them, Lifetime included, as one History change: 'Moved "Old invoice" to tab "Home"'.
 - **Tests:** `tab-move.spec.ts`.
 
@@ -144,7 +144,7 @@ In side-by-side mode (see [tabs.md](tabs.md)), notes can be dragged from one col
   - **No dialog:** every drop between columns is accepted straight away (the auto-accept tickbox isn't involved), and a notice says what changed, e.g. 'Moved to "Home": Area: Work → Home'.
   - It's shown at once. It then leaves the column it came from if that tab no longer shows it; if that tab still does (e.g. "All"), it moves there to its new place in the shared order. It always shows in the column it was dropped in (with no filter row, nothing can hide it).
 - **Saving:** one request, one History entry and one undo step. `PUT /api/notes/:id/tab-move` takes an optional `noteOrder` (the whole new order, as `PUT /api/notes/order` takes it), saved in the same change as the tags; the History entry is as before ('Moved "Old invoice" to tab "Home"'). When only the order changes, it's saved as for a drop within a tab. If the save fails, the tags and the order go back as they were, and the error shows as a notice.
-- **Long-form notes:** only the dragged note moves; its children keep their tags, as for a drop onto a tab.
+- **Long notes:** only the dragged note moves; its children keep their tags, as for a drop onto a tab.
 - **Columns with Show in hierarchy:** dragging sideways sets the note's parent as well (see [tabs.md](tabs.md), Show in hierarchy, "Edit-order mode"), saved in the same change as the tags and the order.
 - **Live updates** from another device mid-drag wait until the drop, as now.
 - **Tests:** `side-by-side.spec.ts`.
@@ -166,7 +166,7 @@ In side-by-side mode (see [tabs.md](tabs.md)), notes can be dragged from one col
 - **Where it applies:** only when adding a new note, while online, on any tab, "All" included. Otherwise Ctrl+Enter and a long press do a normal add, and a long press shows no change on the button:
   - Offline, note ordering isn't available. The note is added at the bottom, with the notice "Added at the bottom: adding at the top isn't available offline."
   - While a note is being edited, the button is "Update", and Ctrl+Enter or a long press just saves.
-  - While a long-form note is open, its new child notes can be added at the top too.
+  - While a long note is open, its new child notes can be added at the top too.
 - **Shown at once:** the note appears at the top straight away, and the list scrolls to the top so it can be seen. If saving the order fails, the note stays added, moves to the bottom, and a notice says "The note was added at the bottom: <error>".
 
 ### Editing notes

@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { addArea, expect, noteRow, openNotes, pills, selectTab, showLongFormTags, test } from "./fixtures";
 
-const editor = (page: Page) => page.getByRole("dialog", { name: "Long-form note" });
+const editor = (page: Page) => page.getByRole("dialog", { name: "Long note" });
 
 /** The note with this title, as the server has it. */
 async function savedNote(page: Page, title: string) {
@@ -16,14 +16,14 @@ async function waitForSavedNote(page: Page, title: string) {
   return (await savedNote(page, title))!;
 }
 
-/** Opens a new long-form note (its button is in the expanded add area) and accepts a title. */
+/** Opens a new long note (its button is in the expanded add area) and accepts a title. */
 async function startLongForm(page: Page, title: string) {
   await page.getByRole("button", { name: "Show all tags" }).click();
-  await addArea(page).getByRole("button", { name: "Create long-form note" }).click();
+  await addArea(page).getByRole("button", { name: "Create long note" }).click();
   await expect(editor(page)).toBeVisible();
   await expect(editor(page).getByRole("textbox", { name: "Details" })).toBeDisabled();
-  await editor(page).getByRole("textbox", { name: "Long-form note title" }).fill(title);
-  await editor(page).getByRole("textbox", { name: "Long-form note title" }).press("Enter");
+  await editor(page).getByRole("textbox", { name: "Long note title" }).fill(title);
+  await editor(page).getByRole("textbox", { name: "Long note title" }).press("Enter");
   await expect(editor(page).getByRole("textbox", { name: "Details" })).toBeFocused();
 }
 
@@ -32,7 +32,7 @@ test.describe("with the page loaded", () => {
     await openNotes(page);
   });
 
-  test("the browser tab is titled with the open long-form note, and goes back to the tab's name when it closes", async ({ page }) => {
+  test("the browser tab is titled with the open long note, and goes back to the tab's name when it closes", async ({ page }) => {
     await expect(page).toHaveTitle("All - nwsnotes");
     await startLongForm(page, "Trip to Rome");
     await expect(page).toHaveTitle("Trip to Rome - nwsnotes");
@@ -43,23 +43,23 @@ test.describe("with the page loaded", () => {
   test("the empty details box lists the formatting, and until the title is accepted says to accept it", async ({ page }) => {
     const formatting = "\n\nFormatting:\n*text* for bold\n_text_ for underline\n/text/ for italic\n-text- for strikethrough\n#text# for a yellow highlight\n[ ] or [] at the start of a line for a tickbox";
     await page.getByRole("button", { name: "Show all tags" }).click();
-    await addArea(page).getByRole("button", { name: "Create long-form note" }).click();
+    await addArea(page).getByRole("button", { name: "Create long note" }).click();
     const details = editor(page).getByRole("textbox", { name: "Details" });
     await expect(details).toHaveAttribute(
       "placeholder",
       `Accept the title to write the details${formatting}`,
     );
-    await editor(page).getByRole("textbox", { name: "Long-form note title" }).fill("Trip to Rome");
-    await editor(page).getByRole("textbox", { name: "Long-form note title" }).press("Enter");
+    await editor(page).getByRole("textbox", { name: "Long note title" }).fill("Trip to Rome");
+    await editor(page).getByRole("textbox", { name: "Long note title" }).press("Enter");
     await expect(details).toHaveAttribute("placeholder", `Details${formatting}`);
   });
 
   test("Tab types a tab character in the details instead of moving the focus", async ({ page }) => {
     await page.getByRole("button", { name: "Show all tags" }).click();
-    await addArea(page).getByRole("button", { name: "Create long-form note" }).click();
+    await addArea(page).getByRole("button", { name: "Create long note" }).click();
     const details = editor(page).getByRole("textbox", { name: "Details" });
-    await editor(page).getByRole("textbox", { name: "Long-form note title" }).fill("Tabs");
-    await editor(page).getByRole("textbox", { name: "Long-form note title" }).press("Enter");
+    await editor(page).getByRole("textbox", { name: "Long note title" }).fill("Tabs");
+    await editor(page).getByRole("textbox", { name: "Long note title" }).press("Enter");
     await expect(details).toBeFocused();
     await page.keyboard.type("a");
     await page.keyboard.press("Tab");
@@ -71,7 +71,7 @@ test.describe("with the page loaded", () => {
     await expect(details).not.toBeFocused();
   });
 
-  test("a new long-form note is saved with its title, tags and details", async ({ page }) => {
+  test("a new long note is saved with its title, tags and details", async ({ page }) => {
     await startLongForm(page, "Trip to Rome");
     await showLongFormTags(page);
     await editor(page).getByRole("button", { name: /^Area: / }).click();
@@ -80,24 +80,24 @@ test.describe("with the page loaded", () => {
     await editor(page).getByRole("button", { name: "Finish" }).click();
     await expect(editor(page)).toHaveCount(0);
 
-    await expect(pills(noteRow(page, "Trip to Rome"))).toHaveText(["Home", "New", "Long Form"]);
+    await expect(pills(noteRow(page, "Trip to Rome"))).toHaveText(["Home", "New", "Long"]);
     expect((await savedNote(page, "Trip to Rome"))?.detailsText).toBe("Pack\nBook the hotel");
 
     // Opening it again shows the details, and the title is locked until Edit title.
     await noteRow(page, "Trip to Rome").getByRole("button", { name: "Edit note" }).click();
     await expect(editor(page).getByRole("textbox", { name: "Details" })).toHaveValue("Pack\nBook the hotel");
-    await expect(editor(page).getByRole("textbox", { name: "Long-form note title" })).toHaveAttribute("readonly", "");
+    await expect(editor(page).getByRole("textbox", { name: "Long note title" })).toHaveAttribute("readonly", "");
     await editor(page).getByRole("button", { name: "Edit title" }).click();
-    await editor(page).getByRole("textbox", { name: "Long-form note title" }).fill("Trip to Florence");
+    await editor(page).getByRole("textbox", { name: "Long note title" }).fill("Trip to Florence");
     // Ctrl+Enter finishes, saving the title too.
-    await editor(page).getByRole("textbox", { name: "Long-form note title" }).press("Control+Enter");
+    await editor(page).getByRole("textbox", { name: "Long note title" }).press("Control+Enter");
     await expect(editor(page)).toHaveCount(0);
     await expect(noteRow(page, "Trip to Florence")).toBeVisible();
   });
 
-  test("Create long-form note while one is open finishes it, and the new one goes inside it", async ({ page }) => {
-    const create = addArea(page).getByRole("button", { name: "Create long-form note" });
-    const titleBox = editor(page).getByRole("textbox", { name: "Long-form note title" });
+  test("Create long note while one is open finishes it, and the new one goes inside it", async ({ page }) => {
+    const create = addArea(page).getByRole("button", { name: "Create long note" });
+    const titleBox = editor(page).getByRole("textbox", { name: "Long note title" });
     const startTitle = async (title: string) => {
       await expect(titleBox).toHaveValue("");
       await titleBox.fill(title);
@@ -130,8 +130,8 @@ test.describe("with the page loaded", () => {
     await expect.poll(async () => (await savedNote(page, "Packing list"))?.parentId).toBe(summer?.id);
   });
 
-  test("opening a long-form note is a page in the browser's history: Back saves and closes it, Forward and reloading open it again", async ({ page }) => {
-    const titleBox = editor(page).getByRole("textbox", { name: "Long-form note title" });
+  test("opening a long note is a page in the browser's history: Back saves and closes it, Forward and reloading open it again", async ({ page }) => {
+    const titleBox = editor(page).getByRole("textbox", { name: "Long note title" });
     const details = editor(page).getByRole("textbox", { name: "Details" });
     await noteRow(page, /^Holiday plans/).getByRole("button", { name: "Edit note" }).click();
     await expect(page).toHaveURL(/[?&]note=7$/);
@@ -146,10 +146,10 @@ test.describe("with the page loaded", () => {
     await page.reload();
     await expect(details).toHaveValue("Flights\nHotel\nVisa");
 
-    // A long-form note started from it is a page too: its address gets the note's id once it has a title,
+    // A long note started from it is a page too: its address gets the note's id once it has a title,
     // and Back goes to the one it was started from.
     await page.getByRole("button", { name: "Show all tags" }).click();
-    await addArea(page).getByRole("button", { name: "Create long-form note" }).click();
+    await addArea(page).getByRole("button", { name: "Create long note" }).click();
     await expect(titleBox).toHaveValue("");
     await expect(page).toHaveURL(/[?&]note=new$/);
     await titleBox.fill("Visa forms");
@@ -166,7 +166,7 @@ test.describe("with the page loaded", () => {
     await expect(page).not.toHaveURL(/note=/);
   });
 
-  test("Back or Forward to a long-form note that's been deleted, or is in the Bin, says so; one deleted by Cancel is passed over", async ({ page }) => {
+  test("Back or Forward to a long note that's been deleted, or is in the Bin, says so; one deleted by Cancel is passed over", async ({ page }) => {
     await noteRow(page, /^Holiday plans/).getByRole("button", { name: "Edit note" }).click();
     await editor(page).getByRole("button", { name: "Finish" }).click();
     await expect(editor(page)).toHaveCount(0);
@@ -215,7 +215,7 @@ test.describe("with the page loaded", () => {
     expect(await savedNote(page, "Some details")).toBeUndefined();
   });
 
-  test("notes added while a long-form note is open are its children", async ({ page }) => {
+  test("notes added while a long note is open are its children", async ({ page }) => {
     await noteRow(page, /^Holiday plans/).getByRole("button", { name: "Edit note" }).click();
     await expect(editor(page).getByRole("textbox", { name: "Details" })).toHaveValue("Flights\nHotel");
     const title = page.getByRole("textbox", { name: "New note" });
@@ -231,29 +231,29 @@ test.describe("with the page loaded", () => {
     expect((await savedNote(page, "Book the hotel"))?.parentId).toBe(parent?.id);
   });
 
-  test("a typed note can be converted to a long-form note", async ({ page }) => {
+  test("a typed note can be converted to a long note", async ({ page }) => {
     await noteRow(page, "Garden ideas").getByRole("button", { name: "Edit note" }).click();
     await page.getByRole("button", { name: "Show all tags" }).click();
-    await addArea(page).getByRole("button", { name: "Convert to long-form note" }).click();
+    await addArea(page).getByRole("button", { name: "Convert to long note" }).click();
     // It opens with the title accepted, ready for the details.
-    await expect(editor(page).getByRole("textbox", { name: "Long-form note title" })).toHaveValue("Garden ideas");
+    await expect(editor(page).getByRole("textbox", { name: "Long note title" })).toHaveValue("Garden ideas");
     await expect(editor(page).getByRole("textbox", { name: "Details" })).toBeFocused();
     await page.keyboard.type("Plant tulips");
     await editor(page).getByRole("button", { name: "Finish" }).click();
     // It closes once the details are saved.
     await expect(editor(page)).toHaveCount(0);
 
-    await expect(pills(noteRow(page, "Garden ideas"))).toHaveText(["Home", "Ideas", "Long Form"]);
+    await expect(pills(noteRow(page, "Garden ideas"))).toHaveText(["Home", "Ideas", "Long"]);
     expect((await savedNote(page, "Garden ideas"))?.detailsText).toBe("Plant tulips");
   });
 
   test("a handwritten note can't be converted (a child note can: see parents.spec.ts)", async ({ page }) => {
     await page.getByRole("button", { name: "Show all tags" }).click();
     await page.locator(".note-list li[data-note-id]").filter({ has: page.getByRole("img", { name: "Handwritten note" }) }).getByRole("button", { name: "Edit note" }).click();
-    await expect(addArea(page).getByRole("button", { name: "Convert to long-form note" })).toBeDisabled();
+    await expect(addArea(page).getByRole("button", { name: "Convert to long note" })).toBeDisabled();
   });
 
-  test("a new long-form note starts with the tags its tab fixes", async ({ page }) => {
+  test("a new long note starts with the tags its tab fixes", async ({ page }) => {
     // Under "All", nothing is chosen.
     await startLongForm(page, "Unmatched");
     await showLongFormTags(page);
@@ -297,7 +297,7 @@ test.describe("with the page loaded", () => {
 
     // Portrait (taller than wide): shown to start with.
     await page.setViewportSize({ width: 768, height: 1024 });
-    await addArea(page).getByRole("button", { name: "Create long-form note" }).click();
+    await addArea(page).getByRole("button", { name: "Create long note" }).click();
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
     await expect(tagsBand).toBeVisible();
     await toggle.click();
@@ -398,7 +398,7 @@ test.describe("with the page loaded", () => {
     expect(copied).toBe("[x] Bread");
 
     // Ticked without the text box having the focus: it stays without it (no keyboard popping up on a phone).
-    await editor(page).getByRole("textbox", { name: "Long-form note title" }).focus();
+    await editor(page).getByRole("textbox", { name: "Long note title" }).focus();
     await targets.nth(1).click();
     await expect(details).toHaveValue(`[${T}] Bread\nNot a tickbox [ ]\n[${T}] *Milk*\n[] Eggs`);
     await expect(details).not.toBeFocused();
@@ -458,7 +458,7 @@ test.describe("with the page loaded", () => {
   });
 });
 
-test("with a typed long-form note open, the add area can still be collapsed and expanded", async ({ page }) => {
+test("with a typed long note open, the add area can still be collapsed and expanded", async ({ page }) => {
   await openNotes(page);
   await startLongForm(page, "Toggle while open");
   const toggle = page.getByRole("button", { name: "Show tag dropdowns" });
@@ -484,7 +484,7 @@ test("details are saved by themselves after 30 seconds", async ({ page }) => {
   await expect(editor(page)).toBeVisible();
 });
 
-test("the screen is locked to its orientation while a long-form note is open, and unlocked when it closes", async ({ page }) => {
+test("the screen is locked to its orientation while a long note is open, and unlocked when it closes", async ({ page }) => {
   await openNotes(page);
   await page.evaluate(() => {
     const w = window as unknown as { __locks: string[]; __unlocks: number };

@@ -4,7 +4,7 @@ import { expect, filterRow, noteRow, noteTitles, openNotes, selectTab, test } fr
 /*
  * Show in hierarchy (each tab's own setting, "All" included, on the tab's Settings page and saved with the tab, so
  * every device shows it): each note's child notes are listed straight under it, indented one more level. The
- * seed's "Holiday plans" (7, Home) is long-form, with "Book flights" (8, Home) inside it; "Garden ideas" (Home)
+ * seed's "Holiday plans" (7, Home) is long, with "Book flights" (8, Home) inside it; "Garden ideas" (Home)
  * comes after them.
  */
 
@@ -163,10 +163,10 @@ test("show in hierarchy puts a note under its nearest ancestor the tab lists", a
 });
 
 const noteList = (page: Page) => page.locator(".note-list");
-const longFormFilter = (page: Page) => page.getByRole("group", { name: "Long-form", exact: true });
-const longFormButton = (page: Page) => page.getByRole("button", { name: /^Long-form: / });
+const longFormFilter = (page: Page) => page.getByRole("group", { name: "Long", exact: true });
+const longFormButton = (page: Page) => page.getByRole("button", { name: /^Long: / });
 
-test("show in hierarchy: a note's caret hides the notes inside it, shown with a grey tick in the Long-form filter", async ({ page }) => {
+test("show in hierarchy: a note's caret hides the notes inside it, shown with a grey tick in the Long filter", async ({ page }) => {
   const hotels = await addNote(page.request, "Hotels", { long: true, parentId: HOLIDAY_PLANS });
   await addNote(page.request, "Pick a hotel", { parentId: hotels.id });
   await openNotes(page);
@@ -193,7 +193,7 @@ test("show in hierarchy: a note's caret hides the notes inside it, shown with a 
   await expect(showCaret.locator("svg")).toHaveClass(/fa-caret-right/);
   await expect(page.getByRole("button", { name: "Reset filters" })).toBeVisible();
 
-  // The Long-form filter shows it with a grey tick, folded there too.
+  // The Long filter shows it with a grey tick, folded there too.
   await longFormButton(page).click();
   const list = longFormFilter(page);
   const holidayBox = list.getByRole("checkbox", { name: /^Holiday plans/ });
@@ -265,8 +265,8 @@ test("show in hierarchy: expanding or collapsing a note keeps it where it was in
   await expect(noteRow(page, "Step 8")).toHaveCount(0);
   expect(Math.abs((await rowTop()) - before)).toBeLessThan(3);
 
-  // The same from the Long-form filter's grey tick.
-  await page.getByRole("button", { name: /^Long-form: / }).click();
+  // The same from the Long filter's grey tick.
+  await page.getByRole("button", { name: /^Long: / }).click();
   await longFormFilter(page).getByRole("checkbox", { name: /^Big project/ }).click();
   await expect(noteRow(page, "Step 8")).toBeAttached();
   expect(Math.abs((await rowTop()) - before)).toBeLessThan(3);
@@ -322,7 +322,7 @@ test.describe("edit-order mode with show in hierarchy", () => {
     await expect(gapBox(page)).toHaveText('Inside "Holiday plans"');
     await sideways(85);
     await expect(gapBox(page)).toHaveText('Inside "Hotels"');
-    // No deeper: Pick a hotel isn't a long-form note.
+    // No deeper: Pick a hotel isn't a long note.
     await sideways(200);
     await expect(gapBox(page)).toHaveText('Inside "Hotels"');
     await expect(page.locator(".tree-gap")).toHaveAttribute("data-level", "2");

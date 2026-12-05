@@ -9,7 +9,7 @@
 7. [Lifetime: New, Active, Waiting, Archived and Bin](lifetime.md)
 8. [Putting notes in order](ordering.md)
 9. [Due dates and reminders](due-dates.md)
-10. [Long-form notes](long-form.md)
+10. [Long notes](long-form.md)
 11. [Handwriting with a stylus](handwriting.md)
 12. [Changing the Tags of several notes at once](multi-select.md)
 13. [Settings](settings.md)

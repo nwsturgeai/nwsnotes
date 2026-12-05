@@ -121,7 +121,7 @@ test("going back can itself be undone", async ({ page }) => {
   await expect(noteRow(page, "Keep me")).toBeVisible();
 });
 
-test("a long-form note's autosaves are one change", async ({ page }) => {
+test("a long note's autosaves are one change", async ({ page }) => {
   const created = await page.request.post("/api/notes", { data: { titleText: "Diary", tagIds: [], detailsText: "" } });
   const { id } = (await created.json()) as { id: number };
   for (const text of ["Monday", "Monday, Tuesday", "Monday, Tuesday, Wednesday"]) {
@@ -131,12 +131,12 @@ test("a long-form note's autosaves are one change", async ({ page }) => {
   await page.reload();
   await openHistory(page);
   await expect(historyLines(page).locator(".history-summary")).toHaveText([
-    'Edited long-form note "Diary"',
-    'Added long-form note "Diary"',
+    'Edited long note "Diary"',
+    'Added long note "Diary"',
     "Imported the test data",
   ]);
   // Going back to just after it was added empties its details again.
-  await goBackTo(page, 'Added long-form note "Diary"', 1);
+  await goBackTo(page, 'Added long note "Diary"', 1);
   const response = await page.request.get("/api/notes");
   const data = (await response.json()) as { notes: { id: number; detailsText?: string }[] };
   expect(data.notes.find((note) => note.id === id)?.detailsText).toBe("");

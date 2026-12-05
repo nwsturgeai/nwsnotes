@@ -50,6 +50,6 @@ Data for this app is stored in a database (Supabase).  However, for extra safety
 
 I hope you like the app!
 
-More advanced features include Tabs, Ordering your notes, Colours, Handwriting, Long-form notes, and more. 
+More advanced features include Tabs, Ordering your notes, Colours, Handwriting, Long notes, and more. 
 
 To find out more, look at: [all help pages](contents.md).

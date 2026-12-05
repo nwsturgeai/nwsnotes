@@ -34,11 +34,11 @@ A note is due
 - **Who added it:** every note records `createdByUserId`, the id of the user who added it: the notebook's owner, or someone a tag is shared with who added it in the owner's notebook. Set by the server when the note is added (`POST /api/notes`, or by text message) and kept by every later change. Notes added before it existed have none. It's used by "Due" texts (see "Setting a due date" in [text-messages.md](text-messages.md)).
 - **Set by text message:** "Due tomorrow 3pm" sets the due date of the note the person added in the last 5 minutes (see [text-messages.md](text-messages.md)).
 - **Stored on the note:** optional `dueDateTime` (ISO 8601, UTC). It's sent in the body of `POST /api/notes` and `PUT /api/notes/:id`. Since a PUT replaces the note, leaving it out clears it.
-  - The server checks it's a valid date-time. Regular and long-form notes can both have one.
-  - Converting a note to long-form keeps its due date.
+  - The server checks it's a valid date-time. Regular and long notes can both have one.
+  - Converting a note to a long note keeps its due date.
   - Lifetime changes and bulk tag updates keep it. It doesn't count as a tag change.
   - It works offline like the rest of the note.
-- **The due-date button:** `fa-alarm-clock`, the outline ("regular") version, in the expanded new-note area, below the other buttons. It's there when adding a new regular note and when editing one, child notes included. It isn't shown in multi-select. Long-form notes have their own button in their editor (see "Long-form notes" below).
+- **The due-date button:** `fa-alarm-clock`, the outline ("regular") version, in the expanded new-note area, below the other buttons. It's there when adding a new regular note and when editing one, child notes included. It isn't shown in multi-select. Long notes have their own button in their editor (see "Long notes" below).
   - While the note being added or edited has a due date, the button is filled in green, like an active button. Its tooltip then says e.g. "Due 12/11 20:00"; otherwise "Set due date".
 - **The dialog:** the app's own pop-up (named "Due date" for screen readers, with no title line), a fixed size so it never grows, shrinks or moves: as tall as `min(50rem, 90vh)` and `min(28rem, 100vw - 1rem)` wide, with an 8px edge and smaller buttons than other pop-ups, to leave as much room as possible.
   - **Tabs:** most of the pop-up is a tab control with two tabs, "Planner" (first, shown when it opens; see below) and "Picker", which has a date box with a time box under it (the device's own pickers), 3rem apart, together in the middle of the tab. The tabs fill the room above the tickboxes and buttons, which stay at the bottom, and scroll if their content is taller. Left and right arrows move between the tabs.
@@ -51,10 +51,10 @@ A note is due
     - With a mouse or pen hovering over a column, a dashed grey line shows the time a tap would pick, with the time on it.
   - With no due date yet, it starts at 20:00 today, or tomorrow if it's already 20:00 or later.
   - Below the tabs, a "Remind me?" tickbox: ticked for a new due date, otherwise as the note has it. Unticked, the note has a due date but no reminder (see "No reminder" below).
-    - For a note being added, a new due date's tickbox starts as it was last set for a note being added on this device (kept in the browser's storage as `nwsnotes.newNoteRemind`, "off" while unticked). Notes already added, and long-form notes, aren't affected and don't change it.
+    - For a note being added, a new due date's tickbox starts as it was last set for a note being added on this device (kept in the browser's storage as `nwsnotes.newNoteRemind`, "off" while unticked). Notes already added, and long notes, aren't affected and don't change it.
   - Below it, a "Note returns from 'Waiting' when due?" tickbox: ticked for a new due date, otherwise as the note has it (see "Returning from Waiting" below).
   - Buttons: "Set Date" (the green main button), "Set & Save" (see below), "Clear Date" (only if the note has a due date) and "Cancel". Escape counts as Cancel. Each label stays on one line; the four fit in one row on a phone.
-  - **Set & Save:** only for a regular note being added or edited, when the pop-up is opened from the add area's due-date button. It sets the due date and saves the note straight away, as Add or Update would (so the add area is cleared, or the edit finished). It's greyed out ("Give the note a title first") until the note has a title (typed, or written in stylus mode). It isn't shown when the pop-up is opened by tapping a date in the list, including the date of the note being edited, or in the long-form editor.
+  - **Set & Save:** only for a regular note being added or edited, when the pop-up is opened from the add area's due-date button. It sets the due date and saves the note straight away, as Add or Update would (so the add area is cleared, or the edit finished). It's greyed out ("Give the note a title first") until the note has a title (typed, or written in stylus mode). It isn't shown when the pop-up is opened by tapping a date in the list, including the date of the note being edited, or in the long editor.
 - **Saved with the note:** the chosen date is only saved when Add or Update is tapped. Cancelling an edit drops it.
   - Unlike the tags, it doesn't carry over: after a note is added, the next new note starts with no due date.
 - **In the list:** a note with a due date shows "Due 12/11 20:00" under its buttons, in place of "Cr. …". Hovering shows "Due" or "Created" with the full date.
@@ -64,7 +64,7 @@ A note is due
 
 ### No reminder
 - **Stored on the note:** `noReminder: true`, only while it has a due date and "Remind me?" was unticked. Left out, the note has a reminder, so notes from before it existed have one. It's sent with `dueDateTime` in `POST /api/notes` and `PUT /api/notes/:id`; since a PUT replaces the note, leaving it out turns the reminder on, and clearing the due date clears it too. Anything but true or false is refused.
-  - Every save sends it with the due date, as it is: editing the note, tapping its date in the list, the long-form editor's saves, and changes made offline.
+  - Every save sends it with the due date, as it is: editing the note, tapping its date in the list, the long editor's saves, and changes made offline.
 - **No reminder is sent** for it (see "Sending" below). Turning the reminder back on after the due time has passed doesn't send one late; turning it on before then gives the usual reminder at the due time.
 - **In the list:** a crossed-out bell (`fa-bell-slash`, outline) before "Due …", and " (no reminder)" at the end of the date's tooltip. The due-date button's tooltip (e.g. "Due 12/11 20:00 (no reminder)") and the date's accessible label say so too.
 - **Shared notes:** only the owner turns it on or off. Someone a tag is shared with who edits the note keeps the owner's choice; sending a different one is refused, as for the due date ("Only <owner> can change the due dates of their notes.").
@@ -86,15 +86,15 @@ A note is due
 - **Shared notes:** only the owner turns it on or off, as for the due date.
 - **By text message or Alexa:** "Due <when>" sets a due date without it (turning it off if it was on). Due dates from Google Calendar don't have it, and changes made in Google keep it as it is.
 
-### Long-form notes
-- **The button:** in the long-form editor's bottom row, an `fa-alarm-clock` button (outline, 40px like the row's other buttons), just after Export (4px) for handwritten details, or in Export's place for typed ones, then the usual 24px gap before Cancel and Finish. Its accessible label is "Set the long-form note's due date", or "Change the long-form note's due date" while it has one. Like the regular button, it's filled in green while the note has a due date, with the tooltip e.g. "Due 12/11 20:00", otherwise "Set due date". It opens the same "Due date" pop-up.
+### Long notes
+- **The button:** in the long editor's bottom row, an `fa-alarm-clock` button (outline, 40px like the row's other buttons), just after Export (4px) for handwritten details, or in Export's place for typed ones, then the usual 24px gap before Cancel and Finish. Its accessible label is "Set the long note's due date", or "Change the long note's due date" while it has one. Like the regular button, it's filled in green while the note has a due date, with the tooltip e.g. "Due 12/11 20:00", otherwise "Set due date". It opens the same "Due date" pop-up.
   - **Greyed out** until the title is first accepted (the note doesn't exist yet), with the tooltip "Accept the title first", and while a save is under way.
-  - **Only the owner** sets it: it isn't shown on a note shared with you. Someone a tag is shared with who edits a long-form note keeps the owner's due date; sending a different one, or none, is refused ("Only <owner> can change the due dates of their notes.").
+  - **Only the owner** sets it: it isn't shown on a note shared with you. Someone a tag is shared with who edits a long note keeps the owner's due date; sending a different one, or none, is refused ("Only <owner> can change the due dates of their notes.").
   - In stylus mode, finger taps on it work (it only opens the pop-up).
 - **Saved straight away** when "Set Date" or "Clear Date" is chosen, with any pending details and tag changes, rather than at the end of the 30-second window. Every later save of the note sends it too, since leaving it out would clear it.
-- **In the list,** a long-form note's date can be tapped to set it, as for a regular note; the note is saved with its details unchanged.
-- **By text message,** "Due <when>" counts a long-form note just added, like any other.
-- **Child notes** keep their own due dates; a long-form note doesn't show anything about its children's.
+- **In the list,** a long note's date can be tapped to set it, as for a regular note; the note is saved with its details unchanged.
+- **By text message,** "Due <when>" counts a long note just added, like any other.
+- **Child notes** keep their own due dates; a long note doesn't show anything about its children's.
 
 ### Reminders (push notifications)
 - **Web Push:** reminders reach a device even when the app is closed, using the browser's push service (Google's on Android Chrome). The notification is encrypted, so the push service can't read it. The server uses the `web-push` package.

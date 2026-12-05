@@ -31,7 +31,7 @@ export interface AreaHeight {
 
 /**
  * The add/edit area's height: dragged to (remembered on this device), or one of the two standard heights.
- * While a long-form note with handwritten details is open (`handwrittenLongForm`), the area is collapsed
+ * While a long note with handwritten details is open (`handwrittenLongForm`), the area is collapsed
  * (more room for the canvas) and can't be expanded; the remembered setting isn't changed, so it comes back
  * afterwards. `pageRef`: the page, measured to keep the list some room when the area is dragged taller.
  */
@@ -51,7 +51,7 @@ export function useAreaHeight({
   const [dragAreaHeight, setDragAreaHeight] = useState<number>();
   /** The height chosen for the add/edit area: dragged to, or one of the two standard heights. */
   const chosenAreaHeight = dragAreaHeight ?? customAreaHeight ?? (fullTagListSetting ? TALL_AREA_HEIGHT : SHORT_AREA_HEIGHT);
-  /** The add/edit area's height just now (the short height, unless it's already lower, while a handwritten long-form note is open). */
+  /** The add/edit area's height just now (the short height, unless it's already lower, while a handwritten long note is open). */
   const areaHeight = handwrittenLongForm ? Math.min(SHORT_AREA_HEIGHT, chosenAreaHeight) : chosenAreaHeight;
   const fullTagList = !handwrittenLongForm && areaHeight >= EXPANDED_AREA_HEIGHT;
 
@@ -123,7 +123,7 @@ export function useAreaHeight({
 }
 
 /**
- * The divider between the list and the add/edit area. `overEditor`: a one-tab long-form editor is open
+ * The divider between the list and the add/edit area. `overEditor`: a one-tab long editor is open
  * above it.
  */
 export function AreaDivider({ area, overEditor }: { area: AreaHeight; overEditor: boolean }) {
@@ -141,8 +141,8 @@ export function AreaDivider({ area, overEditor }: { area: AreaHeight; overEditor
       aria-pressed={pressed}
       aria-label={label}
       title={label}
-      // Not with a handwritten long-form note open (the area stays short for its canvas), nor in
-      // multi-select, which needs the pills. With a typed long-form note it can be changed.
+      // Not with a handwritten long note open (the area stays short for its canvas), nor in
+      // multi-select, which needs the pills. With a typed long note it can be changed.
       disabled={resizeDisabled}
       onClick={() => area.save(target)}
     >
