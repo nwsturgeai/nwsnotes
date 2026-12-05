@@ -1518,6 +1518,46 @@ export function formatLine(line: string): FormattedRun[] {
   return runs;
 }
 
+/** A piece of text, with the web address it links to when it's a link. */
+export interface LinkPart {
+  text: string;
+  href?: string;
+}
+
+/** Where a web address starts: "http://", "https://" or "www.", at the start of a word. */
+const LINK_START = /(?<![\w@.\/-])(?:https?:\/\/|www\.)[^\s<>"]+/gi;
+/** Punctuation that usually ends the sentence rather than the address, e.g. "see https://a.com." */
+const LINK_TRAILING = /[.,;:!?'"*_#-]+$/;
+
+/**
+ * Text split into plain parts and web addresses ("https://...", "http://..." or "www..."), whose parts
+ * carry the address to open ("www." ones get "https://"). Punctuation ending the sentence is left out
+ * of the link, and so is a closing bracket without its opening one, as in "(see https://a.com)".
+ * The parts' text adds up to the text.
+ */
+export function linkParts(text: string): LinkPart[] {
+  const parts: LinkPart[] = [];
+  let plainFrom = 0;
+  for (const match of text.matchAll(LINK_START)) {
+    let link = match[0];
+    for (;;) {
+      const trimmed = link.replace(LINK_TRAILING, "");
+      const last = trimmed.at(-1);
+      const open = { ")": "(", "]": "[", "}": "{" }[last ?? ""];
+      if (open && trimmed.split(open).length <= trimmed.split(last!).length - 1) link = trimmed.slice(0, -1);
+      else if (trimmed !== link) link = trimmed;
+      else break;
+    }
+    if (!/^(?:https?:\/\/|www\.)[^/?#]*\w/i.test(link)) continue;
+    const at = match.index;
+    if (at > plainFrom) parts.push({ text: text.slice(plainFrom, at) });
+    parts.push({ text: link, href: /^www\./i.test(link) ? `https://${link}` : link });
+    plainFrom = at + link.length;
+  }
+  if (plainFrom < text.length) parts.push({ text: text.slice(plainFrom) });
+  return parts;
+}
+
 /** Text with the formatting markers taken out, for places that show it plain (notifications, pills). */
 export function withoutMarkers(text: string): string {
   return text

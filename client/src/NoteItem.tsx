@@ -242,7 +242,12 @@ export function NoteItem({ note, list, ctx }: { note: Note; list: NoteListView; 
             <span className="note-caret" aria-hidden />
           ))}
         <div className="note-tree-content">
-        {note.titleImage !== undefined ? <HandwrittenTitle image={note.titleImage} /> : <FormattedText text={note.titleText ?? ""} />}
+        {note.titleImage !== undefined ? (
+          <HandwrittenTitle image={note.titleImage} />
+        ) : (
+          // In multi-select a tap on a link selects the note, like a tap anywhere else on the row.
+          <FormattedText text={note.titleText ?? ""} links={!bulk} />
+        )}
         <TagPills
           tagIds={note.tagIds}
           categories={categories}

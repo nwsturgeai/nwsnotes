@@ -1,19 +1,30 @@
 import { Fragment, type ReactNode } from "react";
-import { formatLine, tickboxOf, type FormattedRun } from "@nwsnotes/shared";
+import { formatLine, linkParts, tickboxOf, type FormattedRun } from "@nwsnotes/shared";
 
 /**
  * Text with its *bold*, _underline_, /italic/, -strikethrough- and #highlight# markers applied (see
  * formatLine). The markers are hidden, or with `showMarkers` kept (dimmed), so the text matches what was
  * typed character for character (the long text box's display layer relies on that). With
  * `tickboxes` (long details only), a "[ ]" or "[x]" starting a line is drawn as a tickbox over its
- * characters, and the rest of a ticked line is struck through.
+ * characters, and the rest of a ticked line is struck through. With `links` (note titles), web
+ * addresses are links that open in a new tab.
  */
-export function FormattedText({ text, showMarkers = false, tickboxes = false }: { text: string; showMarkers?: boolean; tickboxes?: boolean }) {
+export function FormattedText({
+  text,
+  showMarkers = false,
+  tickboxes = false,
+  links = false,
+}: {
+  text: string;
+  showMarkers?: boolean;
+  tickboxes?: boolean;
+  links?: boolean;
+}) {
   const runs = (line: string) =>
     formatLine(line).map((run, runIndex) =>
       run.marker && !showMarkers ? null : (
         <span key={runIndex} className={runClass(run)}>
-          {run.text}
+          {links && !run.marker ? withLinks(run.text) : run.text}
         </span>
       ),
     );
@@ -45,6 +56,28 @@ export function FormattedText({ text, showMarkers = false, tickboxes = false }: 
         );
       })}
     </>
+  );
+}
+
+function withLinks(text: string): ReactNode {
+  const parts = linkParts(text);
+  if (!parts.some((part) => part.href)) return text;
+  return parts.map((part, index) =>
+    part.href ? (
+      <a
+        key={index}
+        className="title-link"
+        href={part.href}
+        target="_blank"
+        rel="noopener noreferrer"
+        // Only the link opens: the click isn't also a click on the note.
+        onClick={(event) => event.stopPropagation()}
+      >
+        {part.text}
+      </a>
+    ) : (
+      part.text
+    ),
   );
 }
 

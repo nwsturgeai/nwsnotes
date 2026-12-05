@@ -2122,6 +2122,17 @@ body:has(.note-list li.dragging) {
   color: #000;
 }
 
+/* A web address in a note's title: opens in a new tab. Long ones wrap rather than widen the row. */
+.title-link {
+  color: var(--accent);
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+.fmt-highlight .title-link {
+  color: inherit;
+}
+
 /* In the long text box bold mustn't change widths, so it's the normal letters with an outline. */
 .lf-text-display .fmt-bold {
   font-weight: inherit;

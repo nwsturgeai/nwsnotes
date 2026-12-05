@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, noteRow, noteTitles, openNotes, test } from "./fixtures";
+import { addArea, expect, noteRow, noteTitles, openNotes, test } from "./fixtures";
 
 async function addNote(page: Page, title: string) {
   const box = page.getByRole("textbox", { name: "New note" });
@@ -56,4 +56,40 @@ test("tickboxes are only for long details: a title starting [ ] or [x] shows as 
   const row = noteRow(page, "[x] Not a tickbox");
   await expect(row).toBeVisible();
   await expect(row.locator(".fmt-tickbox, .fmt-ticked")).toHaveCount(0);
+});
+
+test("web addresses in a title are links that open in a new tab", async ({ page, context }) => {
+  // Opened pages don't go out to the internet.
+  await context.route("https://example.com/**", (route) => route.fulfill({ body: "<title>Example</title>" }));
+  await addNote(page, "Read *https://example.com/a?b=1* and www.example.com/c.");
+  const row = noteRow(page, "Read https://example.com/a?b=1");
+  await expect(row).toBeVisible();
+  const links = row.getByRole("link");
+  await expect(links).toHaveCount(2);
+  const first = row.getByRole("link", { name: "https://example.com/a?b=1" });
+  await expect(first).toHaveAttribute("href", "https://example.com/a?b=1");
+  await expect(first).toHaveAttribute("target", "_blank");
+  await expect(first).toHaveAttribute("rel", "noopener noreferrer");
+  // Formatting still applies to a link.
+  await expect(row.locator(".fmt-bold .title-link")).toHaveCount(1);
+  // "www." gets https://, and the full stop ending the sentence isn't part of the link.
+  await expect(row.getByRole("link", { name: "www.example.com/c" })).toHaveAttribute("href", "https://www.example.com/c");
+
+  const opened = context.waitForEvent("page");
+  await first.click();
+  const tab = await opened;
+  await expect(tab).toHaveURL("https://example.com/a?b=1");
+  // The app stays where it was.
+  await expect(page.getByRole("textbox", { name: "New note" })).toBeVisible();
+});
+
+test("in multi-select a title's links don't open: tapping selects the note", async ({ page }) => {
+  await addNote(page, "Selectable https://example.com/x");
+  const row = noteRow(page, "Selectable https://example.com/x");
+  await expect(row.getByRole("link")).toHaveCount(1);
+  await page.getByRole("button", { name: "Show all tags" }).click();
+  await addArea(page).getByRole("button", { name: "Select notes to change their tags" }).click();
+  await expect(row.getByRole("link")).toHaveCount(0);
+  await row.getByText("https://example.com/x").click();
+  await expect(row).toHaveAttribute("aria-selected", "true");
 });

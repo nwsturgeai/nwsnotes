@@ -33,6 +33,10 @@ Note titles can have a little formatting:
 
 The markers disappear in the list. They only count around whole words, so things like "and/or" or a date like 12/11/2026 are left alone.
 
+## Links
+
+A web address in a title (starting `https://`, `http://` or `www.`) is a link: tap it to open the page in a new tab. In the Android app it opens in a browser screen over nwsnotes; close it to come back. In multi-select, tapping a link selects the note instead.
+
 ## Editing a note
 
 Tap the **pen** button on a note. It opens in the area at the bottom, where you can change its title and Tags. Tap the **tick** button to save, or the **X** (or press Escape) to cancel.
