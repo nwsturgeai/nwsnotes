@@ -5,7 +5,7 @@ import { expect, noteRow, openNotes, test } from "./fixtures";
  * Google Calendar (Specs/google-calendar.md), against the fake Google in the test server (see
  * server/src/fakeGoogle.ts). The seed's categories: Area (single-select: Work 1, Home 2) and Topic
  * (Ideas 3, Shopping 4, Reading 5). Note 2 is "Buy milk" (Home, Shopping); note 6 is handwritten; note 7,
- * "Holiday plans", is long-form with typed details.
+ * "Holiday plans", is long with typed details.
  */
 test.beforeEach(() => {
   // The page tests ("In the app: ...") run at both sizes.
@@ -179,7 +179,7 @@ test("changes in nwsnotes follow to Google: title, due date (keeping the event's
     end: { dateTime: "2030-01-03T09:30:00.000Z" },
   });
 
-  // A long-form note's typed details are the description, after the tags line.
+  // A long note's typed details are the description, after the tags line.
   await edit(request, 7, { dueDateTime: DUE });
   await sync(request);
   expect((await eventOf(request, 7))?.description).toBe("#Home\n\nFlights\nHotel");
@@ -219,7 +219,7 @@ test("clearing the due date, archiving or binning deletes the event; reinstating
   expect(await eventOf(request, 1)).toBeUndefined();
 });
 
-test("an event added in Google becomes a New note, its hashtags its tags, its description long-form details", async ({ page }) => {
+test("an event added in Google becomes a New note, its hashtags its tags, its description long details", async ({ page }) => {
   const request = page.request;
   await connect(request);
 
@@ -237,7 +237,7 @@ test("an event added in Google becomes a New note, its hashtags its tags, its de
     end: { dateTime: "2030-01-02T10:30:00.000Z" },
   });
 
-  // A description makes it long-form; the tags line gives tags, with an underscore for a space, and unknown hashtags kept as typed.
+  // A description makes it long; the tags line gives tags, with an underscore for a space, and unknown hashtags kept as typed.
   await addEvent(request, {
     summary: "Kitchen plan",
     description: "#Ideas #Shoping\n\nNew <b>cupboards</b><br>Paint",
@@ -258,7 +258,7 @@ test("an event added in Google becomes a New note, its hashtags its tags, its de
   // In the History, as from Google Calendar.
   const history = (await (await request.get("/api/history")).json()) as { changes: { summary: string }[] };
   expect(history.changes.map((change) => change.summary)).toEqual(
-    expect.arrayContaining(['Added "Oat milk #1" from Google Calendar', 'Added long-form note "Kitchen plan" from Google Calendar']),
+    expect.arrayContaining(['Added "Oat milk #1" from Google Calendar', 'Added long note "Kitchen plan" from Google Calendar']),
   );
 });
 
@@ -309,7 +309,7 @@ test("changes in Google follow to the note: title, time, tags, details; and dele
   expect(userTags(bread)).toEqual([WORK]);
   expect(bread.detailsText).toBeUndefined();
 
-  // A description added to a regular note makes it long-form; removing it later leaves it long-form.
+  // A description added to a regular note makes it long; removing it later leaves it long.
   await changeEvent(request, event.id, { description: "#Work\n\nWholemeal" });
   await sync(request);
   expect((await note(request, 2)).detailsText).toBe("Wholemeal");

@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import { nearestLevel, treeDropAnchor, treeDropLevels, type TreeDropRow } from "../src/index";
 
 /*
- * Holiday plans (1, long-form)
- *   Hotels (2, long-form)
+ * Holiday plans (1, long)
+ *   Hotels (2, long)
  *     Pick a hotel (3)
  * Garden ideas (4)
- * Shopping (5, long-form)
+ * Shopping (5, long)
  */
 const rows: TreeDropRow[] = [
   { id: 1, depth: 0, canHoldChildren: true },
@@ -17,7 +17,7 @@ const rows: TreeDropRow[] = [
 ];
 
 describe("treeDropLevels", () => {
-  it("offers every level from the row below's to the row above's (one deeper inside a long-form note)", () => {
+  it("offers every level from the row below's to the row above's (one deeper inside a long note)", () => {
     // Between "Pick a hotel" and "Garden ideas": the top level, inside Holiday plans, or inside Hotels.
     expect(treeDropLevels(rows, 3)).toEqual([
       { depth: 0, parentId: undefined },

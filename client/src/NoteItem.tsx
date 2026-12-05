@@ -59,7 +59,7 @@ export interface NoteListView {
   drag?: { noteId: number; top: number; left: number; width: number; height: number };
   /** Whether any note is being dragged (the move buttons are greyed out meanwhile). */
   dragActive: boolean;
-  /** Side by side: the column, which a long-form note's edit button opens its editor in. */
+  /** Side by side: the column, which a long note's edit button opens its editor in. */
   column?: number;
   /** With Show in hierarchy: how far each listed note is indented (how many of its ancestors are listed above it). */
   depths?: Map<number, number>;
@@ -80,7 +80,7 @@ export interface NoteItemContext {
   bulk: { noteIds: number[]; changes: BulkTagChanges } | undefined;
   /** The note being edited in the add area, if any. */
   editingNote: Note | undefined;
-  /** Notes open in a long-form editor: a note can only be open in one column at a time. */
+  /** Notes open in a long editor: a note can only be open in one column at a time. */
   openNoteIds: ReadonlySet<number>;
   /** An edit can't be saved just now (no title, or saving): other notes' buttons are greyed out. */
   blocked: boolean;
@@ -105,9 +105,9 @@ export interface NoteItemContext {
   atEndOfGroup: (note: Note, end: "top" | "bottom", list: NoteListView) => boolean;
   /** Edit-order mode's buttons: moves a note to the top or bottom of the listed notes (of its group). */
   moveToEnd: (noteId: number, end: "top" | "bottom", listed: Note[], category: Category | undefined) => void;
-  /** The address of a long-form note's editor, so its Edit button can be opened in a new tab. */
+  /** The address of a long note's editor, so its Edit button can be opened in a new tab. */
   longFormHref: (note: Note) => string;
-  /** Opens a long-form note's editor (side by side, in `column`). */
+  /** Opens a long note's editor (side by side, in `column`). */
   openLongForm: (note: Note, options: { column?: number }) => void;
   /** Starts editing a regular note in the add area. */
   startEdit: (note: Note) => void;

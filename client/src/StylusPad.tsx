@@ -41,7 +41,7 @@ interface Props {
   /** A handwritten note's image (PNG data URL) to start from, when editing it. */
   initialImage?: string;
   /**
-   * Fill the height of its box (a long-form note's details) instead of the usual 80px. The writing is
+   * Fill the height of its box (a long note's details) instead of the usual 80px. The writing is
    * then kept on a page behind the canvas that never shrinks, so a size change (rotating the device, a
    * narrower window) never cuts any of it off: when the box is too small for it all, the canvas shows
    * the page scaled down to fit (see `fit`).
@@ -99,7 +99,7 @@ export function StylusPad({
   function reportInk() {
     inkChanged.current?.(bounds.current !== undefined);
   }
-  /** The Pen thickness setting, for new strokes (changed in Settings, or by the long-form editor's pen buttons). */
+  /** The Pen thickness setting, for new strokes (changed in Settings, or by the long editor's pen buttons). */
   const [settingWidth] = usePenWidth();
   /** How wide new strokes are: the highlighter's width, or the Pen thickness setting. */
   const penWidth = highlighter ? HIGHLIGHTER_WIDTH : settingWidth;

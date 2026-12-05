@@ -24,7 +24,7 @@ interface Props {
   tabCounts?: Map<number | "all", number>;
   /** The selected tab's id, or undefined for the built-in "All" tab. */
   selectedTabId: number | undefined;
-  /** Where "← Notes" goes: the notes as they were left (the tab, and any long-form note open). */
+  /** Where "← Notes" goes: the notes as they were left (the tab, and any long note open). */
   notesPage?: Page;
   onSelectTab: (id: number | undefined) => void;
   /**
@@ -60,7 +60,7 @@ interface Props {
   showUpdateNotice: boolean;
   /** Admins only: account requests waiting to be confirmed. Above 0, a warning icon links to the users page. */
   accountsWaiting?: number;
-  /** The Undo button is greyed out: a note (or long-form note) is being edited, or notes are being selected. */
+  /** The Undo button is greyed out: a note (or long note) is being edited, or notes are being selected. */
   undoBlocked: boolean;
   /** After Undo or Redo: the notes have changed, so reload them. */
   onUndone: () => void;

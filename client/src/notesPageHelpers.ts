@@ -31,7 +31,7 @@ export function selectionFor(note: Note, categories: Category[]): TagSelection {
 }
 
 /**
- * Search: whether every word appears (ignoring case) in the note's typed title or typed long-form
+ * Search: whether every word appears (ignoring case) in the note's typed title or typed long
  * details. With words to find, a handwritten title never matches. No words: every note matches.
  */
 export function matchesSearch(note: Note, words: string[]): boolean {

@@ -12,7 +12,7 @@ const PING_INTERVAL_MS = 30_000;
  * the notes, every other page of the same user is told to reload them. Each connection belongs to the user
  * whose cookie opened it.
  *
- * The pages also use the connection to say which long-form notes they have open, and who may edit them
+ * The pages also use the connection to say which long notes they have open, and who may edit them
  * (Specs/long-form.md, "One editor per note across windows"). The server only relays those messages, with the
  * sender's connection id, to all the user's pages (the sender too), and says when a page's connection is gone.
  * It keeps no record of what's open.

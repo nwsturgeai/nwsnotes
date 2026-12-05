@@ -78,7 +78,7 @@ interface Props {
 /** What a pinned-note tab's row says about its note, or that the note has gone (deleted, binned or no longer shared). */
 function pinnedNoteText(notes: Note[], noteId: number): string {
   const note = notes.find((other) => other.id === noteId);
-  return note && lifetimeOf(note) !== LIFETIME_BIN ? `Long-form note: ${note.titleText ?? ""}` : "Note no longer available (remove this tab)";
+  return note && lifetimeOf(note) !== LIFETIME_BIN ? `Long note: ${note.titleText ?? ""}` : "Note no longer available (remove this tab)";
 }
 
 export type SettingsSection = "categories" | "tabs";
@@ -642,7 +642,7 @@ export function SettingsPage({
 
       <section ref={tabsRef}>
         <h2>Tabs</h2>
-        <p>A tab shows only the notes with the tags it lists. A pinned long-form note opens its editor instead. Click a tab to change or delete it.</p>
+        <p>A tab shows only the notes with the tags it lists. A pinned long note opens its editor instead. Click a tab to change or delete it.</p>
         <ul className="category-list" ref={tabListRef}>
           <li>
             {/* "All" is always the first tab, so it can't be moved. */}
@@ -725,7 +725,7 @@ export function SettingsPage({
               href={pathFor({ name: "tab", id: "new-note" })}
               onClick={(event) => go(event, { name: "tab", id: "new-note" })}
             >
-              Pin a long-form note
+              Pin a long note
             </a>
           </div>
         )}

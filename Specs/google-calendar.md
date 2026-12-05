@@ -32,7 +32,7 @@ Nothing is built or installed on Google's side; it's a registration that gives t
 - **Disconnecting:** from Settings, or from the Google account's third-party connections page. The "nwsnotes" calendar is left in Google; the user can delete it there.
 
 ### Which notes are synced
-- **A user's own notes** with a due date, regular and long-form, that are New, Active or Waiting.
+- **A user's own notes** with a due date, regular and long, that are New, Active or Waiting.
 - **Shared notes** are synced only with their owner's calendar, never with the calendars of people a tag is shared with.
 - **Archiving or binning a note** deletes its event. Reinstating it (or restoring it from the Bin) puts the event back.
 - **Clearing a note's due date** deletes its event; the note stays as it is.
@@ -51,8 +51,8 @@ Kept as named constants in one place, as they may later become per-user settings
 - **The description:**
   - **Line 1 is the tags line:** the note's tags as hashtags (see "Tags" below), then a blank line, then the body. With no tags there's no tags line.
   - **A regular note** has no body, so its description is only the tags line (or empty).
-  - **A long-form note with typed details:** the body is the details, as they are (formatting markers included).
-  - **A long-form note with handwritten details:** the body is "Handwritten description available in nwsnotes".
+  - **A long note with typed details:** the body is the details, as they are (formatting markers included).
+  - **A long note with handwritten details:** the body is "Handwritten description available in nwsnotes".
   - If a note has no tags and its typed details start with a line made only of hashtags, nwsnotes puts a blank line first, so the details aren't read back as tags.
 - **Alerts:** each event nwsnotes makes has one pop-up alert at its start time (all-day events: at 09:00 on the day), instead of nwsnotes' own reminder (see "Reminders" below). Events added in Google keep the alerts they were given there.
   - **No reminder:** a note with "Remind me?" unticked (see "No reminder" in [due-dates.md](due-dates.md)) has an event with no alerts. Turning the reminder off or on in nwsnotes removes or restores the alert, on events added in Google too. It's only ever changed in nwsnotes: changing an event's alerts in Google doesn't change the note, and other changes made in Google keep the note without a reminder. The link records `noAlert` while nwsnotes last sent the event without one.
@@ -62,7 +62,7 @@ Kept as named constants in one place, as they may later become per-user settings
 - **An event added** to the "nwsnotes" calendar becomes a New note in the user's own notebook, due at the event's start.
   - **Its tags** come from its hashtags (see "Tags" below). With none, it has no tags, so it shows in All.
   - **An event with no title** becomes a note titled "(No title)".
-  - **A description** (beyond the tags line) makes it a long-form note with typed details.
+  - **A description** (beyond the tags line) makes it a long note with typed details.
 - **All-day events:** due at `ALL_DAY_DUE_TIME` on that day, and the note is flagged as all-day (see "From nwsnotes to Google").
 - **Events longer than a day:** due at the start of the first day. A timed one (e.g. Monday 3pm to Wednesday 10am) is due at its start time, Monday 15:00. An all-day one is due at 20:00 on its first day, flagged as all-day.
 - **Recurring events:** a series becomes one note with no due date. It stays linked to the series: changes to the series' title, description and hashtags are synced, and deleting the series moves the note to the Bin. Giving that note a due date in nwsnotes doesn't create an event: it stays unsynced.
@@ -70,11 +70,11 @@ Kept as named constants in one place, as they may later become per-user settings
 - **Renaming an event** renames the note, except a handwritten note's event, whose title edits are ignored (apart from hashtags, which still change the tags).
 - **Editing the description:**
   - **Formatting is ignored:** Google stores descriptions edited on the web as HTML, so nwsnotes takes the plain text (with line breaks) before reading it.
-  - **A typed long-form note:** the body replaces the details.
-  - **A regular note given a body:** it becomes a long-form note with typed details. Only text beyond the tags line counts; adding hashtags just changes the tags.
-  - **A handwritten regular note:** a body is ignored (long-form notes need a typed title). The tags line still applies.
-  - **A handwritten long-form note:** edits to the body are ignored. The tags line still applies.
-  - **The body removed:** a long-form note stays long-form, keeping its details (for now).
+  - **A typed long note:** the body replaces the details.
+  - **A regular note given a body:** it becomes a long note with typed details. Only text beyond the tags line counts; adding hashtags just changes the tags.
+  - **A handwritten regular note:** a body is ignored (long notes need a typed title). The tags line still applies.
+  - **A handwritten long note:** edits to the body are ignored. The tags line still applies.
+  - **The body removed:** a long note stays long, keeping its details (for now).
 - **Deleting an event** moves its note to the Bin.
 - **Too long:** a title longer than nwsnotes allows, or a body over 10,000 characters, is cut short.
 - **A full notebook:** an event that would go over the user's note limit isn't added, and the user gets a notification saying so.

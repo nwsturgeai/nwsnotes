@@ -450,7 +450,7 @@ test('"Email tab <name>" emails a summary of the notes that tab shows, with no t
   );
 });
 
-test("the tab email follows the notes page: its order, Bin hidden, handwritten and long-form notes, due dates, UK time", async ({ page }) => {
+test("the tab email follows the notes page: its order, Bin hidden, handwritten and long notes, due dates, UK time", async ({ page }) => {
   await linkPhone(page.request);
   // Put "Garden ideas" first, and give "Buy milk" a due date.
   const all = ((await (await page.request.get("/api/notes")).json()) as { notes: { id: number }[] }).notes.map((note) => note.id);
@@ -465,7 +465,7 @@ test("the tab email follows the notes page: its order, Bin hidden, handwritten a
     "- Garden ideas",
     "- Buy milk (due Tue, 5 Mar 2030, 14:30)",
     "- [Handwritten note]",
-    "- Holiday plans (long-form note)",
+    "- Holiday plans (long note)",
     "- Book flights (in Holiday plans)",
   ]);
 
@@ -614,7 +614,7 @@ test('"Due" gets a text back when it can\'t be set, and sets nothing', async ({ 
   );
 });
 
-test('"Due" sets the due date of a long-form note just added, keeping its details', async ({ page }) => {
+test('"Due" sets the due date of a long note just added, keeping its details', async ({ page }) => {
   await linkPhone(page.request);
   const note = (await (await page.request.post("/api/notes", { data: { titleText: "Trip plans", tagIds: [], detailsText: "Book ferry" } })).json()) as DueNote;
   expect(reply((await text(page.request, "Due tomorrow 6pm")).body)).toBeUndefined();

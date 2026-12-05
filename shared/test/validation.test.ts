@@ -198,7 +198,7 @@ describe("validateNoteTab", () => {
   const pinnable = new Set([7, 8, 9]);
   const check = (raw: unknown, existing?: Tab, list: Tab[] = tabs) => validateNoteTab(raw, list, pinnable, existing);
 
-  it("accepts a long-form note, keeping only its name, note and the Left placement", () => {
+  it("accepts a long note, keeping only its name, note and the Left placement", () => {
     expect(check({ name: " Trip ", categories: [], noteId: 8, placement: "top", spokenName: "journey" })).toEqual({
       ok: true,
       tab: { name: "Trip", categories: [], noteId: 8 },
@@ -209,8 +209,8 @@ describe("validateNoteTab", () => {
     });
   });
 
-  it("refuses a note that isn't a long-form note the user can see, and one that's already pinned", () => {
-    expect(check({ name: "Trip", noteId: 2 })).toMatchObject({ ok: false, error: expect.stringContaining("isn't a long-form note") });
+  it("refuses a note that isn't a long note the user can see, and one that's already pinned", () => {
+    expect(check({ name: "Trip", noteId: 2 })).toMatchObject({ ok: false, error: expect.stringContaining("isn't a long note") });
     expect(check({ name: "Trip", noteId: "8" })).toMatchObject({ ok: false });
     expect(check({ name: "Trip" })).toMatchObject({ ok: false });
     expect(check({ name: "Trip", noteId: 7 })).toMatchObject({ ok: false, error: expect.stringContaining('"Plans"') });

@@ -68,7 +68,7 @@ import { selectedTagIds, TagPickers, type TagSelection } from "./TagPickers";
 const SAVE_DELAY_MS = 30_000;
 
 interface Props {
-  /** The long-form note being edited, or undefined when creating a new one. */
+  /** The long note being edited, or undefined when creating a new one. */
   note: Note | undefined;
   /** Every note the user can see, for the Parent pill and pop-up. */
   notes: Note[];
@@ -120,7 +120,7 @@ interface Props {
    * forgotten); deleting one that's already on the server has to wait for the connection.
    */
   offline: boolean;
-  /** Typed details take the focus when the editor opens (a note just converted to long-form). */
+  /** Typed details take the focus when the editor opens (a note just converted to a long note). */
   startInDetails?: boolean;
   /**
    * The tags the selected tab (and its additional filters) fix to one value: category id -> tag id.
@@ -129,7 +129,7 @@ interface Props {
   tabTags: ReadonlyMap<number, number>;
   onSessionExpired: () => void;
   /**
-   * Set to the editor's Finish, for finishing it from outside (starting another long-form note). It
+   * Set to the editor's Finish, for finishing it from outside (starting another long note). It
    * resolves to whether the editor closed: it stays open after a refused save, for the user to choose.
    */
   finishRef?: RefObject<((close?: boolean) => Promise<boolean>) | undefined>;
@@ -198,7 +198,7 @@ const DETAILS_PLACEHOLDER = `Details\n${FORMATTING_HELP}`;
 const LOCKED_DETAILS_PLACEHOLDER = `Accept the title to write the details\n${FORMATTING_HELP}`;
 
 /**
- * Creating or editing a long-form note: a title, tags, and details (typed, or handwritten in stylus
+ * Creating or editing a long note: a title, tags, and details (typed, or handwritten in stylus
  * mode). The title and the details are never editable at the same time: accepting the title (which
  * creates the note the first time) unlocks the details; "edit title" locks them again. Details and tag
  * changes are saved at most every 30 seconds, and straight away on Finish or when the app is hidden.
@@ -288,7 +288,7 @@ export function LongFormEditor({
   const [erasing, setErasing] = useState(false);
   /** The device's pen thickness, also chosen with the buttons beside the eraser. */
   const [penWidth, setPenWidth] = usePenWidth();
-  /** The device's pen colour for long-form notes, chosen from the pen menu. */
+  /** The device's pen colour for long notes, chosen from the pen menu. */
   const [penColour, setPenColour] = usePenColour();
   const [choosingPenColour, setChoosingPenColour] = useState(false);
   /** The highlighter's colour (remembered on this device), and whether it's in use instead of the pen. */
@@ -1205,7 +1205,7 @@ export function LongFormEditor({
       data-column={column}
       style={pinned ? undefined : inColumn ? (column === undefined ? undefined : { gridColumn: column + 1 }) : { bottom }}
       role="dialog"
-      aria-label="Long-form note"
+      aria-label="Long note"
       // Capture, so it's handled before the title box's own Enter (accept title).
       onKeyDownCapture={onEditorKeyDown}
       onPointerDownCapture={onInteract}
@@ -1215,7 +1215,7 @@ export function LongFormEditor({
         <input
           ref={titleRef}
           type="text"
-          aria-label="Long-form note title"
+          aria-label="Long note title"
           placeholder="Title"
           value={title}
           maxLength={TITLE_MAX_LENGTH}
@@ -1280,7 +1280,7 @@ export function LongFormEditor({
           disabled={busy || locked || note?.shared !== undefined}
           showSharing
         />
-        {/* After the dropdowns: the note's parent, when there's a long-form note it could go inside. */}
+        {/* After the dropdowns: the note's parent, when there's a long note it could go inside. */}
         {possibleParents(notes).some((other) => other.id !== noteId) && (
           <div className="lf-parent" role="group" aria-label="Parent">
             <span className="tag-pill-category">Parent</span>
@@ -1353,7 +1353,7 @@ export function LongFormEditor({
                 }}
                 fill
                 shown={index === pageIndex}
-                label="Details of the long-form note"
+                label="Details of the long note"
                 disabled={!detailsEditable || index !== pageIndex}
                 colour={penColour}
                 highlighter={highlighting ? highlighterColour : undefined}
@@ -1639,7 +1639,7 @@ export function LongFormEditor({
           <button
             type="button"
             className={dueDate ? "icon-button primary lf-due" : "icon-button lf-due"}
-            aria-label={dueDate ? "Change the long-form note's due date" : "Set the long-form note's due date"}
+            aria-label={dueDate ? "Change the long note's due date" : "Set the long note's due date"}
             title={noteId === undefined ? "Accept the title first" : dueDate ? dueTitle(dueDate) : "Set due date"}
             disabled={busy || locked || noteId === undefined}
             onClick={() => setChoosingDueDate(true)}

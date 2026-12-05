@@ -264,7 +264,7 @@ export class Sharing {
     };
   }
 
-  /** The ids of other users' notes the user can see (with `longFormOnly`, only the long-form ones not in the Bin). */
+  /** The ids of other users' notes the user can see (with `longFormOnly`, only the long ones not in the Bin). */
   async sharedNoteIds(userId: number, longFormOnly = false): Promise<Set<number>> {
     const { notebooks } = await this.sharedWith(userId);
     const ids = new Set<number>();
@@ -338,11 +338,11 @@ export class Sharing {
     const tagIds = Array.isArray(rawTagIds) ? rawTagIds.filter((id) => typeof id !== "number" || !isLifetimeTag(id)) : [];
     const chosen = sharedTags.filter((tag) => tagIds.includes(tag.id));
     if (chosen.length === 0) {
-      // A child note in a shared long-form note must have one of its owner's shared tags too.
+      // A child note in a shared long note must have one of its owner's shared tags too.
       if (rawParentId !== undefined && rawParentId !== null && Number.isInteger(rawParentId)) {
         const parent = await this.resolve(user.id, rawParentId as number).catch(() => undefined);
         if (parent?.kind === "shared") {
-          throw new RequestError(400, `A note added to ${parent.owner.displayName}'s long-form note needs one of the tags they've shared with you.`);
+          throw new RequestError(400, `A note added to ${parent.owner.displayName}'s long note needs one of the tags they've shared with you.`);
         }
       }
       const store = await this.notebooks.for(user.id);
@@ -370,7 +370,7 @@ export class Sharing {
     if (rawParentId !== undefined && rawParentId !== null) {
       const parent = Number.isInteger(rawParentId) ? await this.resolve(user.id, rawParentId as number).catch(() => undefined) : undefined;
       if (!parent || parent.kind !== "shared" || parent.owner.id !== owner.id) {
-        throw new RequestError(400, `Note ${String(rawParentId)} isn't one of ${owner.displayName}'s long-form notes shared with you.`);
+        throw new RequestError(400, `Note ${String(rawParentId)} isn't one of ${owner.displayName}'s long notes shared with you.`);
       }
       this.require(parent, "edit");
       parentId = parent.note.id;
@@ -407,7 +407,7 @@ export class Sharing {
       newParent === undefined || newParent === resolved.note.parentId ? undefined : await this.resolve(user.id, newParent).catch(() => undefined);
     if (resolved.kind === "own") {
       if (parent?.kind === "shared") {
-        throw new RequestError(400, `Your note can't go inside ${parent.owner.displayName}'s long-form note: a note's parent must belong to the same person.`);
+        throw new RequestError(400, `Your note can't go inside ${parent.owner.displayName}'s long note: a note's parent must belong to the same person.`);
       }
       return resolved.store.updateNote(id, title, rawTagIds, details, { ...options, stylusNoteLimit: stylusNoteLimitOf(noteLimitOf(user)) });
     }
@@ -415,7 +415,7 @@ export class Sharing {
     const owner = resolved.owner;
     if (newParent !== undefined && newParent !== resolved.note.parentId) {
       if (!parent || parent.kind !== "shared" || parent.owner.id !== owner.id) {
-        throw new RequestError(400, `${owner.displayName}'s note can only go inside one of their own long-form notes shared with you.`);
+        throw new RequestError(400, `${owner.displayName}'s note can only go inside one of their own long notes shared with you.`);
       }
       this.require(parent, "edit");
     }
@@ -432,7 +432,7 @@ export class Sharing {
       throw new RequestError(400, `Only ${owner.displayName} can change the due dates of their notes.`);
     }
     const note = await resolved.store.updateNote(id, title, withoutLifetime(resolved.note.tagIds), details, {
-      // It keeps the owner's due date and its options, long-form notes included.
+      // It keeps the owner's due date and its options, long notes included.
       dueDateTime: resolved.note.dueDateTime,
       noReminder: resolved.note.noReminder === true,
       returnWhenDue: resolved.note.returnWhenDue === true,
@@ -446,7 +446,7 @@ export class Sharing {
   }
 
   /**
-   * Deletes a note: only used when a new long-form note is cancelled. A shared one can only be deleted
+   * Deletes a note: only used when a new long note is cancelled. A shared one can only be deleted
    * that way, while its details are still empty, with edit permission (nobody else can delete an owner's notes).
    */
   async deleteNote(user: User, id: number): Promise<void> {
@@ -520,7 +520,7 @@ export class Sharing {
     if (!Number.isInteger(parentId)) return;
     const parent = await this.resolve(user.id, parentId as number).catch(() => undefined);
     if (parent?.kind === "shared") {
-      throw new RequestError(400, `Your note can't go inside ${parent.owner.displayName}'s long-form note: a note's parent must belong to the same person.`);
+      throw new RequestError(400, `Your note can't go inside ${parent.owner.displayName}'s long note: a note's parent must belong to the same person.`);
     }
   }
 
@@ -541,7 +541,7 @@ export class Sharing {
     if (parent && Number.isInteger(parent.noteId)) {
       const resolved = await this.resolve(user.id, parent.noteId as number);
       if (resolved.kind === "shared") {
-        throw new RequestError(400, `Only ${resolved.owner.displayName} can move their notes into or out of long-form notes.`);
+        throw new RequestError(400, `Only ${resolved.owner.displayName} can move their notes into or out of long notes.`);
       }
       await this.checkOwnParent(user, parent.parentId);
     }

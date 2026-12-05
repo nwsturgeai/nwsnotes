@@ -66,7 +66,7 @@ interface ColumnProps {
   cornerRef?: (element: HTMLElement | null) => void;
   /** The last column: a "…" menu in place of the expand button. */
   menu?: ColumnMenu;
-  /** The column has a long-form editor open over it (covering the header and the notes): they can't be used meanwhile. */
+  /** The column has a long editor open over it (covering the header and the notes): they can't be used meanwhile. */
   covered?: boolean;
   /** A press on the column's notes makes it Active (not while a note is being edited). */
   onPressList?: () => void;

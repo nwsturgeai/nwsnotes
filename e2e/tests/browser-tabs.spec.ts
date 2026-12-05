@@ -13,7 +13,7 @@ async function savedNote(page: Page, title: string) {
   return data.notes.find((note) => note.titleText === title);
 }
 
-const editor = (page: Page) => page.getByRole("dialog", { name: "Long-form note" });
+const editor = (page: Page) => page.getByRole("dialog", { name: "Long note" });
 const changedElsewhere = /changed somewhere else/;
 
 async function addNote(page: Page, title: string) {
@@ -96,12 +96,12 @@ test("saving an edit of a note changed in another tab asks first", async ({ page
   await expect(noteRow(other, "Buy oat milk")).toBeVisible({ timeout: 10_000 });
 });
 
-test("a long-form note changed elsewhere asks which version to keep", async ({ page }) => {
+test("a long note changed elsewhere asks which version to keep", async ({ page }) => {
   await openNotes(page);
   await page.getByRole("button", { name: "Show all tags" }).click();
-  await page.locator(".new-note").getByRole("button", { name: "Create long-form note" }).click();
-  await editor(page).getByRole("textbox", { name: "Long-form note title" }).fill("Trip to Rome");
-  await editor(page).getByRole("textbox", { name: "Long-form note title" }).press("Enter");
+  await page.locator(".new-note").getByRole("button", { name: "Create long note" }).click();
+  await editor(page).getByRole("textbox", { name: "Long note title" }).fill("Trip to Rome");
+  await editor(page).getByRole("textbox", { name: "Long note title" }).press("Enter");
   await expect(editor(page).getByRole("textbox", { name: "Details" })).toBeFocused();
   await editor(page).getByRole("textbox", { name: "Details" }).fill("Mine");
   const id = (await savedNote(page, "Trip to Rome"))!.id;

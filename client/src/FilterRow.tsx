@@ -148,7 +148,7 @@ export function ListLifetimeButtons({
   );
 }
 
-/** The filter row's usual controls: the tag, Long-form and Properties dropdowns, reset, and search. */
+/** The filter row's usual controls: the tag, Long and Properties dropdowns, reset, and search. */
 export function FilterControls({
   extraCategories,
   extraSelection,
@@ -186,7 +186,7 @@ export function FilterControls({
     byLongForm: ReadonlyMap<number, number>;
     total: number;
   };
-  /** The Long-form dropdown: its options (a tree), the ticked ones, every note they show, and ticking one. */
+  /** The Long dropdown: its options (a tree), the ticked ones, every note they show, and ticking one. */
   longFormOptions: TreeEntry[];
   longFormTicks: number[];
   longFormShown: ReadonlySet<number> | undefined;
@@ -220,7 +220,7 @@ export function FilterControls({
           noneOption
         />
       )}
-      {/* The tab's long-form notes, each with the notes inside it; only when the tab has some. */}
+      {/* The tab's long notes, each with the notes inside it; only when the tab has some. */}
       {longFormOptions.length > 0 && (
         <TagPickers
           categories={[longFormCategory(longFormOptions)]}
@@ -259,7 +259,7 @@ export function FilterControls({
           })}
         />
       )}
-      {/* Rules about the notes themselves (long-form, due dates), after the category dropdowns: each box ticks, then crosses (notes without it), then clears. */}
+      {/* Rules about the notes themselves (long, due dates), after the category dropdowns: each box ticks, then crosses (notes without it), then clears. */}
       <TagPickers
         categories={[PROPERTIES_CATEGORY]}
         selection={{ [PROPERTIES_CATEGORY_ID]: properties }}
@@ -290,7 +290,7 @@ export function FilterControls({
           className="filter-search"
           type="search"
           aria-label="Search notes"
-          placeholder="Search titles and long-form text"
+          placeholder="Search titles and long text"
           autoComplete="off"
           autoFocus
           value={searchText}

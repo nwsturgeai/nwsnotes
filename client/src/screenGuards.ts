@@ -1,5 +1,5 @@
 /*
- * The notes page's long-form editors and the screen (Specs/long-form.md, "Long-form notes side by side"):
+ * The notes page's long editors and the screen (Specs/long-form.md, "Long notes side by side"):
  * telling a turned tablet from a narrower window, locking the orientation while an editor is open, and
  * ignoring palm touches outside the Active column.
  */

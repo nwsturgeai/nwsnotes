@@ -12,7 +12,7 @@ import {
   type RefObject,
 } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faAlarmClock, faFileLines } from "@fortawesome/free-regular-svg-icons";
+import { faAlarmClock, faFile, faFileLines } from "@fortawesome/free-regular-svg-icons";
 import {
   faArrowDownWideShort,
   faChartDiagram,
@@ -29,6 +29,7 @@ import { faFinishOrdering } from "./icons";
 import {
   allows,
   isLongForm,
+  longNoteSize,
   lifetimeOf,
   LIFETIME_ARCHIVED,
   LIFETIME_BIN,
@@ -83,7 +84,7 @@ import { movingWith, treeDropChoice, treeDropOrder, TreeGap, withParent, type Tr
 import { extendUndo, offerUndo } from "./undo";
 import { useLeftTabsHidden, type ColumnsChoice } from "./stylusMode";
 
-const LONG_FORM_TITLE_FIRST = "Set the long-form note's title first";
+const LONG_FORM_TITLE_FIRST = "Set the long note's title first";
 import { StylusPad, type StylusPadHandle } from "./StylusPad";
 import {
   BulkTagPicker,
@@ -143,7 +144,7 @@ interface Props {
   onNoteUpdated: (note: Note) => void;
   /** Several notes changed at once (resetting the New tags); reload them. */
   onNotesChanged: () => void;
-  /** Reloads the notes, resolving when that's done: for taking a long-form note over from another window. */
+  /** Reloads the notes, resolving when that's done: for taking a long note over from another window. */
   reloadNotes: () => Promise<void>;
   /** The shared order of the notes, for every tab ("All" included). */
   noteOrder: number[];
@@ -151,9 +152,9 @@ interface Props {
   onNoteOrderChanged: (noteOrder: number[]) => void;
   /** Multi-select mode started or ended; the app blocks the tabs and Settings while it's on, as during an edit. */
   onBulkChange: (active: boolean) => void;
-  /** Whether there's unsaved work on the page (an edit, a long-form note, a title being written), which hides "Reload". */
+  /** Whether there's unsaved work on the page (an edit, a long note, a title being written), which hides "Reload". */
   onUnsavedChange: (unsaved: boolean) => void;
-  /** Whether the header's Undo button is greyed out: while a note or long-form note is open, or in multi-select. */
+  /** Whether the header's Undo button is greyed out: while a note or long note is open, or in multi-select. */
   onUndoBlockedChange: (blocked: boolean) => void;
   /** Whether the note being edited can't be saved by using another control (no title, or saving). */
   onEditLockChange: (locked: boolean) => void;
@@ -164,19 +165,19 @@ interface Props {
   /** A message from syncing offline changes, shown like the page's own notices. */
   syncNotice?: { text: string; error?: boolean; key: number };
   onSessionExpired: () => void;
-  /** The long-form note the address says is open ("new" for one with no accepted title yet), or none. */
+  /** The long note the address says is open ("new" for one with no accepted title yet), or none. */
   openNote: number | "new" | undefined;
   /**
-   * Changes the open long-form note in the address: `newEntry` when one is opened (so Back leaves it),
+   * Changes the open long note in the address: `newEntry` when one is opened (so Back leaves it),
    * `replace` when a new one gets its id; otherwise as a page left (back to where it was opened from).
    */
   onOpenNoteChange: (note: number | "new" | undefined, options?: { replace?: boolean; newEntry?: boolean }) => void;
-  /** Set here to say which history entries Back and Forward pass over: long-form notes Cancel deleted. */
+  /** Set here to say which history entries Back and Forward pass over: long notes Cancel deleted. */
   historySkip: RefObject<((page: Page) => boolean) | undefined>;
   /** Side-by-side tabs, when they're showing. */
   sideBySide?: SideBySideView;
   /**
-   * One-tab mode, when side by side would fit: the long-form editor's "Open tab alongside" (see
+   * One-tab mode, when side by side would fit: the long editor's "Open tab alongside" (see
    * Specs/long-form.md), listing `tabEntries` ("All" first) and opening the chosen one alongside the editor.
    */
   alongside?: { tabEntries: TabEntry[]; onOpen: (tabId: number | undefined) => void };
@@ -184,7 +185,7 @@ interface Props {
   layoutControl?: RefObject<LayoutControl | undefined>;
 }
 
-/** What the long-form editors do when Back or Forward goes over "Open tab alongside" (see useLongFormEditors). */
+/** What the long editors do when Back or Forward goes over "Open tab alongside" (see useLongFormEditors). */
 export interface LayoutControl {
   /** Back to one tab: every editor but note `noteId`'s is finished, that one goes back to one tab, then `leave` turns side by side off. */
   toOneTab: (noteId: number | undefined, leave: () => void) => Promise<void>;
@@ -286,14 +287,14 @@ export function NotesPage({
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
   /** The note whose archive / reinstate / bin button is being handled. */
   const [busyNoteId, setBusyNoteId] = useState<number>();
-  /** Side by side (see Specs/long-form.md, "Long-form notes side by side"): a column per tab, each of which can have its own editor open. */
+  /** Side by side (see Specs/long-form.md, "Long notes side by side"): a column per tab, each of which can have its own editor open. */
   const sideBySideOn = sideBySide !== undefined;
   /** Edit-order mode: notes get grips for dragging. Not remembered; never on "All". */
   const [ordering, setOrdering] = useState(false);
 
   /**
    * Multi-select (list-check) mode, for bulk tag editing: the selected notes and the pills clicked so
-   * far. Undefined when it's off. It never overlaps editing, a long-form note or edit-order mode.
+   * far. Undefined when it's off. It never overlaps editing, a long note or edit-order mode.
    */
   const [bulk, setBulk] = useState<{ noteIds: number[]; changes: BulkTagChanges }>();
   const bulkActive = bulk !== undefined;
@@ -306,7 +307,7 @@ export function NotesPage({
   // Leaving the page ends it, so the tabs aren't left blocked.
   useEffect(() => () => onBulkChangeRef.current(false), []);
 
-  /** What the long-form editors need from further down the page, read when they act (not while drawing). */
+  /** What the long editors need from further down the page, read when they act (not while drawing). */
   const editorTagRules = useRef<EditorTagRules>({ constraints: new Map(), userCategories: [] });
   const {
     editors,
@@ -370,7 +371,7 @@ export function NotesPage({
     };
   }
 
-  /** The long-form note pinned as the selected tab (a pseudo-tab), one-tab mode; its editor is open while the tab is selected. */
+  /** The long note pinned as the selected tab (a pseudo-tab), one-tab mode; its editor is open while the tab is selected. */
   const pinnedNoteId = sideBySide ? undefined : selectedTab?.noteId;
   /** Where each pinned note's editor shows: one-tab mode's place, or the first column showing its tab (another column showing it has its own). */
   const pinnedPlaces = new Map<number, number | "one-tab">();
@@ -417,7 +418,7 @@ export function NotesPage({
   /** The left strip is hidden by the eye button above it (in the header). */
   const [leftTabsHidden] = useLeftTabsHidden();
   /**
-   * While a long-form note with handwritten details is open, the area is collapsed (more room for the
+   * While a long note with handwritten details is open, the area is collapsed (more room for the
    * canvas) and can't be expanded; the remembered setting isn't changed, so it comes back afterwards.
    */
   const handwrittenLongForm = editors.some((editor) => (editor.note ? editor.note.detailsImage !== undefined : stylusMode));
@@ -426,7 +427,7 @@ export function NotesPage({
   /** The add/edit area's height: dragged with the divider, or one of the standard heights. */
   const area = useAreaHeight({
     handwrittenLongForm,
-    // Not with a handwritten long-form note open, nor in multi-select.
+    // Not with a handwritten long note open, nor in multi-select.
     resizeDisabled: handwrittenLongForm || bulkActive,
     pageRef: notesPageRef,
   });
@@ -518,15 +519,15 @@ export function NotesPage({
     searchWords,
     now,
   });
-  /** Ticks or unticks a long-form note in the filter (ticking it ticks the notes under it too). */
+  /** Ticks or unticks a long note in the filter (ticking it ticks the notes under it too). */
   function tickLongForm(noteId: number, tick: boolean) {
     setExtraSelection({ ...extraSelection, [LONG_FORM_FILTER_ID]: toggleLongFormTick(notes, longFormTicks, noteId, tick) });
   }
-  /** Ticks only this long-form note in the filter, unticking any others (the child-count pill). */
+  /** Ticks only this long note in the filter, unticking any others (the child-count pill). */
   function tickOnlyLongForm(noteId: number) {
     setExtraSelection({ ...extraSelection, [LONG_FORM_FILTER_ID]: [noteId] });
   }
-  /** Hides the notes under this one in the list (a caret, or the Long-form filter's grey tick), or shows them again. */
+  /** Hides the notes under this one in the list (a caret, or the Long filter's grey tick), or shows them again. */
   function toggleCollapsed(noteId: number) {
     // The note stays where it is in the window while the notes under it come and go (see the list's scrolling below).
     const list = listRef.current;
@@ -537,10 +538,11 @@ export function NotesPage({
     setExtraSelection({ ...extraSelection, [LONG_FORM_COLLAPSED_ID]: [...next] });
   }
 
-  /** The extra pills after a note's tags: "Long Form", its parent's title, and a long-form note's child count. */
+  /** The extra pills after a note's tags: "Long (12)", its parent's title, and a long note's child count. */
   function specialPills(note: Note, tabFilters: Tab["categories"], tabProperties: number[]): ExtraPill[] {
     const pills: ExtraPill[] = [];
-    if (isLongForm(note)) {
+    const size = longNoteSize(note);
+    if (size) {
       // Red while it's the parent new notes go inside; tapping it makes it that parent (again to make it none).
       // Not in multi-select, which needs the row's taps, nor side by side, which adds no notes.
       // Side by side it's the selected editor's note, red in every column showing it (set with its parent button).
@@ -548,7 +550,11 @@ export function NotesPage({
       const canChoose = !sideBySide && !bulk && lifetimeOf(note) !== LIFETIME_BIN;
       pills.push({
         kind: "long-form",
-        text: "Long Form",
+        // How long it is: typed lines, or handwritten pages with a page icon.
+        ...(size.unit === "pages"
+          ? { text: `Long (${size.count}`, endIcon: faFile, endText: ")" }
+          : { text: `Long (${size.count})` }),
+        label: `Long (${size.count} ${size.count === 1 ? size.unit.slice(0, -1) : size.unit})`,
         selected,
         ...(canChoose && {
           title: selected ? "New notes go inside this note: tap to stop" : "Tap to put new notes inside this note",
@@ -569,7 +575,7 @@ export function NotesPage({
         const shown = children.filter((child) => noteMatchesTab(child, { categories: tabFilters, properties: tabProperties }, propertyContext)).length;
         const text = shown === children.length ? `${children.length}` : `${shown} of ${children.length}`;
         const label = `${text} child ${children.length === 1 ? "note" : "notes"}`;
-        // Tapping it ticks just this note in the Long-form filter (unticking any others), listing it and everything under it.
+        // Tapping it ticks just this note in the Long filter (unticking any others), listing it and everything under it.
         // Not side by side, with no filter row.
         const canTick = !sideBySide && longFormOptions.some((option) => option.note.id === note.id) && !bulk && !ordering;
         pills.push({
@@ -977,9 +983,9 @@ export function NotesPage({
   /** What the filters require of new notes, so they always match and stay visible. */
   const constraints = useMemo(() => constraintsFor(allFilters), [allFilters]);
   editorTagRules.current = { constraints, userCategories };
-  /** While a long-form note is open, its child notes can have any tags, so nothing is locked. */
+  /** While a long note is open, its child notes can have any tags, so nothing is locked. */
   const newNoteConstraints = useMemo(() => (parentEditor ? new Map<number, number[]>() : constraints), [parentEditor, constraints]);
-  /** The tags the filters fix to one value (category id -> tag id), which a new long-form note starts with. */
+  /** The tags the filters fix to one value (category id -> tag id), which a new long note starts with. */
   const tabTags = useMemo(
     () =>
       new Map(
@@ -1086,9 +1092,9 @@ export function NotesPage({
   }, [saveAfterDue]);
 
   /**
-   * The parent chosen for new notes in the Parent pop-up: a long-form note's id, null for none, or undefined
-   * when none has been chosen on this tab. Then, while exactly one long-form note is ticked in the
-   * Long-form filter, new notes go inside it, so they stay in the list. Kept for the next note, like the tags.
+   * The parent chosen for new notes in the Parent pop-up: a long note's id, null for none, or undefined
+   * when none has been chosen on this tab. Then, while exactly one long note is ticked in the
+   * Long filter, new notes go inside it, so they stay in the list. Kept for the next note, like the tags.
    */
   const [newParentChoice, setNewParentChoice] = useState<number | null>();
   const newParent =
@@ -1099,7 +1105,7 @@ export function NotesPage({
   const [editParent, setEditParent] = useState<number>();
   /** The Parent pop-up is open (for the note being added or edited). */
   const [choosingParent, setChoosingParent] = useState(false);
-  /** Whether there are long-form notes a note could go inside: the Parent line is only shown then. */
+  /** Whether there are long notes a note could go inside: the Parent line is only shown then. */
   const hasPossibleParents = useMemo(() => possibleParents(notes).length > 0, [notes]);
 
   /**
@@ -1262,7 +1268,7 @@ export function NotesPage({
     try {
       const noteTitle: NoteTitle = note.titleImage !== undefined ? { titleImage: note.titleImage } : { titleText: note.titleText ?? "" };
       const base = isWaiting(note.id) ? undefined : note.lastModifiedDateTime;
-      // A long-form note is updated with its details, as they are.
+      // A long note is updated with its details, as they are.
       const details: NoteDetails | undefined =
         note.detailsImage !== undefined
           ? { detailsImage: note.detailsImage, ...(note.detailsMorePages && { detailsMorePages: note.detailsMorePages }) }
@@ -1309,13 +1315,13 @@ export function NotesPage({
     return check.ok ? { titleText: check.title } : undefined;
   }
 
-  /** Why the note being edited can't become a long-form note, if it can't (as one couldn't be created that way). */
-  const convertHint = editingNote?.titleImage !== undefined ? "Only typed notes can become long-form notes" : undefined;
-  const convertTitle = convertHint ?? "Convert to long-form note";
+  /** Why the note being edited can't become a long note, if it can't (as one couldn't be created that way). */
+  const convertHint = editingNote?.titleImage !== undefined ? "Only typed notes can become long notes" : undefined;
+  const convertTitle = convertHint ?? "Convert to long note";
 
   /**
-   * Turns the note being edited into a long-form note: saved with its title and tags as they are now,
-   * and empty details (handwritten in stylus mode, typed otherwise), then opened in the long-form
+   * Turns the note being edited into a long note: saved with its title and tags as they are now,
+   * and empty details (handwritten in stylus mode, typed otherwise), then opened in the long
    * editor with its title accepted, ready for the details.
    */
   async function convertToLongForm() {
@@ -1419,7 +1425,7 @@ export function NotesPage({
       {
         // The dropdowns keep their selections, so the next note gets the same tags unless they're changed.
         const tagIds = selectedTagIds(userCategories, tagSelection, newNoteConstraints);
-        // While a long-form note is open, new notes are its children; otherwise they go in the chosen parent, if any.
+        // While a long note is open, new notes are its children; otherwise they go in the chosen parent, if any.
         const parentId = longFormId ?? newParent;
         const note = await offlineApi.addNote({
           ...noteTitle,
@@ -1451,7 +1457,7 @@ export function NotesPage({
         } else if (!noteMatchesProperties(note, properties, { ...propertyContext, now: Date.now() })) {
           setNotice({ text: "Note added, but it doesn't match the Properties filter." });
         } else if (longFormTicks.length > 0 && !(note.parentId !== undefined && treeNoteIds(notes, longFormTicks).has(note.parentId))) {
-          setNotice({ text: "Note added, but it doesn't match the Long-form filter." });
+          setNotice({ text: "Note added, but it doesn't match the Long filter." });
         } else if (!matchesSearch(note, searchWords)) {
           setNotice({ text: "Note added, but it doesn't match the search." });
         } else if (insideCollapsed(note)) {
@@ -1624,8 +1630,8 @@ export function NotesPage({
   });
 
   /**
-   * In the expanded area, the last line after the categories: the note's parent. Not while a long-form note
-   * is open (whose new notes go inside it), nor in multi-select, and only when there's a long-form note to choose.
+   * In the expanded area, the last line after the categories: the note's parent. Not while a long note
+   * is open (whose new notes go inside it), nor in multi-select, and only when there's a long note to choose.
    */
   const parentRow =
     fullTagList && !parentEditor && hasPossibleParents ? (
@@ -1749,7 +1755,7 @@ export function NotesPage({
     toggleBulkNote,
   };
 
-  /** A long-form editor: covering everything above the add area (one-tab mode), or filling its column. */
+  /** A long editor: covering everything above the add area (one-tab mode), or filling its column. */
   function longFormEditor(editor: OpenEditor, inColumn: boolean) {
     return (
       <LongFormEditor
@@ -1758,7 +1764,7 @@ export function NotesPage({
         note={editor.note}
         notes={notes}
         noteOrder={noteOrder}
-        // A new long-form note starts in the parent new notes would get, or in the long-form note it was started from.
+        // A new long note starts in the parent new notes would get, or in the long note it was started from.
         initialParentId={editor.note ? editor.note.parentId : (editor.parentId ?? newParent)}
         startInDetails={editor.converted}
         tabTags={tabTags}
@@ -1895,7 +1901,7 @@ export function NotesPage({
                   index === sideBySide.columns.length - 1
                     ? {
                         ordering,
-                        orderBlocked: offline ? OFFLINE_HINT : editBlocked ? rowHint : editors.length > 0 ? "Finish the long-form notes first" : undefined,
+                        orderBlocked: offline ? OFFLINE_HINT : editBlocked ? rowHint : editors.length > 0 ? "Finish the long notes first" : undefined,
                         onToggleOrder: () => setOrdering(!ordering),
                         onShowThird: sideBySide.onShowThird,
                         settingsBlocked: sideBySide.settingsBlocked,
@@ -2005,7 +2011,7 @@ export function NotesPage({
                   : properties.length > 0
                     ? "No notes match the Properties filter."
                     : longFormTicks.length > 0
-                      ? "No notes match the Long-form filter."
+                      ? "No notes match the Long filter."
                       : allFilters.length > 0 || noneFilters.length > 0
                       ? "No notes in this tab yet."
                       : "No notes yet. Add your first one below."}
@@ -2284,18 +2290,18 @@ export function NotesPage({
                   <FontAwesomeIcon icon={faDeleteLeft} />
                 </button>
               )}
-              {/* In the expanded area: start a long-form note. With one open, it's finished first and the new one goes inside it. */}
+              {/* In the expanded area: start a long note. With one open, it's finished first and the new one goes inside it. */}
               {fullTagList && !editingNote && !bulk && (
                 <button
                   type="button"
                   className="icon-button"
-                  aria-label="Create long-form note"
+                  aria-label="Create long note"
                   title={
                     sideBySide
-                      ? "Create long-form note (in the Active column)"
+                      ? "Create long note (in the Active column)"
                       : oneTabEditor
-                        ? "Create long-form note (finishes this one, and the new one goes inside it)"
-                        : "Create long-form note"
+                        ? "Create long note (finishes this one, and the new one goes inside it)"
+                        : "Create long note"
                   }
                   disabled={saving}
                   onClick={createLongForm}
@@ -2303,12 +2309,12 @@ export function NotesPage({
                   <FontAwesomeIcon icon={faFileLines} />
                 </button>
               )}
-              {/* In the expanded area while editing: turn the note into a long-form note. */}
+              {/* In the expanded area while editing: turn the note into a long note. */}
               {fullTagList && editingNote && (
                 <button
                   type="button"
                   className="icon-button"
-                  aria-label="Convert to long-form note"
+                  aria-label="Convert to long note"
                   title={convertTitle}
                   disabled={saving || convertHint !== undefined}
                   onClick={() => void convertToLongForm()}

@@ -442,7 +442,7 @@ test("tapping the date of the note being edited changes the due date saved with 
   await expect(row.locator("time")).toHaveText(`Due ${due.shown} 08:30`);
 });
 
-const longFormEditor = (page: Page) => page.getByRole("dialog", { name: "Long-form note" });
+const longFormEditor = (page: Page) => page.getByRole("dialog", { name: "Long note" });
 
 /** The note with this title, as the server has it. */
 async function savedNote(page: Page, title: string) {
@@ -462,18 +462,18 @@ async function chooseDue(page: Page, day: string, time: string) {
   await expect(dialog).toHaveCount(0);
 }
 
-test("a long-form note's due date is set in its editor, saved straight away, and kept by later saves", async ({ page }) => {
+test("a long note's due date is set in its editor, saved straight away, and kept by later saves", async ({ page }) => {
   await openNotes(page);
   await page.getByRole("button", { name: "Show all tags" }).click();
-  await addArea(page).getByRole("button", { name: "Create long-form note" }).click();
+  await addArea(page).getByRole("button", { name: "Create long note" }).click();
   const editor = longFormEditor(page);
-  const setDue = editor.getByRole("button", { name: "Set the long-form note's due date" });
-  const changeDue = editor.getByRole("button", { name: "Change the long-form note's due date" });
+  const setDue = editor.getByRole("button", { name: "Set the long note's due date" });
+  const changeDue = editor.getByRole("button", { name: "Change the long note's due date" });
   // Greyed out until the title is accepted (the note doesn't exist yet).
   await expect(setDue).toBeDisabled();
   await expect(setDue).toHaveAttribute("title", "Accept the title first");
-  await editor.getByRole("textbox", { name: "Long-form note title" }).fill("Garden plan");
-  await editor.getByRole("textbox", { name: "Long-form note title" }).press("Enter");
+  await editor.getByRole("textbox", { name: "Long note title" }).fill("Garden plan");
+  await editor.getByRole("textbox", { name: "Long note title" }).press("Enter");
   await expect(setDue).toBeEnabled();
   await expect(setDue).toHaveAttribute("title", "Set due date");
 
@@ -485,7 +485,7 @@ test("a long-form note's due date is set in its editor, saved straight away, and
   // Saved as soon as it's set, without waiting for the 30-second window or Finish.
   const due = dayFromNow(9);
   await setDue.click();
-  // Long-form notes save their due date anyway, so there's no "Set & Save".
+  // Long notes save their due date anyway, so there's no "Set & Save".
   await expect(page.getByRole("dialog", { name: "Due date" }).getByRole("button", { name: "Set & Save" })).toHaveCount(0);
   await chooseDue(page, due.input, "19:15");
   await expect(changeDue).toHaveAttribute("title", `Due ${due.shown} 19:15`);
@@ -513,7 +513,7 @@ test("a long-form note's due date is set in its editor, saved straight away, and
   await expect(row.locator("time")).toHaveText(/^Cr\. /);
 });
 
-test("tapping a long-form note's date in the list sets its due date, keeping its details", async ({ page }) => {
+test("tapping a long note's date in the list sets its due date, keeping its details", async ({ page }) => {
   await openNotes(page);
   const row = noteRow(page, /^Holiday plans/);
   await row.getByText("Cr.").click();
@@ -525,17 +525,17 @@ test("tapping a long-form note's date in the list sets its due date, keeping its
   expect((await savedNote(page, "Holiday plans"))?.detailsText).toBe("Flights\nHotel");
 });
 
-test("converting a note with a due date to long-form keeps the due date", async ({ page }) => {
+test("converting a note with a due date to long keeps the due date", async ({ page }) => {
   await openNotes(page);
   await page.getByRole("button", { name: "Show all tags" }).click();
   await noteRow(page, "Buy milk").getByRole("button", { name: "Edit note" }).click();
   const due = dayFromNow(4);
   await setDueDate(page, due.input, "12:00");
-  const convert = addArea(page).getByRole("button", { name: "Convert to long-form note" });
-  await expect(convert).toHaveAttribute("title", "Convert to long-form note");
+  const convert = addArea(page).getByRole("button", { name: "Convert to long note" });
+  await expect(convert).toHaveAttribute("title", "Convert to long note");
   await convert.click();
   const editor = longFormEditor(page);
-  await expect(editor.getByRole("button", { name: "Change the long-form note's due date" })).toHaveAttribute("title", `Due ${due.shown} 12:00`);
+  await expect(editor.getByRole("button", { name: "Change the long note's due date" })).toHaveAttribute("title", `Due ${due.shown} 12:00`);
   await editor.getByRole("textbox", { name: "Details" }).fill("Semi-skimmed");
   await editor.getByRole("button", { name: "Finish" }).click();
   await expect(noteRow(page, "Buy milk").locator("time")).toHaveText(`Due ${due.shown} 12:00`);

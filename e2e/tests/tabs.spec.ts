@@ -193,7 +193,7 @@ test("ticking Bin shows the notes in the bin", async ({ page }) => {
   await expect(noteRow(page, "Broken lamp").getByRole("button", { name: "Reinstate" })).toBeVisible();
 });
 
-test("search narrows the list by title and long-form text", async ({ page }) => {
+test("search narrows the list by title and long text", async ({ page }) => {
   await filterRow(page).getByRole("button", { name: "Search" }).click();
   const search = page.getByRole("searchbox", { name: "Search notes" });
   await expect(search).toBeFocused();
@@ -203,7 +203,7 @@ test("search narrows the list by title and long-form text", async ({ page }) => 
   await search.fill("MILK");
   await expectTitles(page, ["Buy milk"]);
   await expect(filterRow(page)).toHaveClass(/\bfiltered\b/);
-  // Long-form notes' text is searched too, and every word must match.
+  // Long notes' text is searched too, and every word must match.
   await search.fill("hotel");
   await expectTitles(page, ["Holiday plans"]);
   await search.fill("plan team");
@@ -300,7 +300,7 @@ test("each tab change is a page in the browser's history: Back and Forward go be
   await expect(page).toHaveURL(/\/$/);
 });
 
-test('the filter row\'s "Properties" dropdown filters by long-form, parent and child notes and due dates, with counts', async ({ page }) => {
+test('the filter row\'s "Properties" dropdown filters by long, parent and child notes and due dates, with counts', async ({ page }) => {
   // A fixed time (midday in London), and the seed with three due dates: one passed, one later today, one tomorrow.
   await page.clock.install({ time: new Date("2026-11-23T12:00:00Z") });
   const data = structuredClone(seed) as { notes: { id: number; dueDateTime?: string }[] };
@@ -310,7 +310,7 @@ test('the filter row\'s "Properties" dropdown filters by long-form, parent and c
   await openNotes(page);
 
   const properties = await openFilter(page, "Properties");
-  for (const [rule, count] of [["Long-form", 1], ["Has a parent note", 1], ["Has any child notes", 1], ["Due date set", 3], ["Due today", 2], ["Overdue", 1]] as const) {
+  for (const [rule, count] of [["Long", 1], ["Has a parent note", 1], ["Has any child notes", 1], ["Due date set", 3], ["Due today", 2], ["Overdue", 1]] as const) {
     await expect(properties.getByRole("checkbox", { name: new RegExp(`^${rule}`) }).locator("..")).toContainText(`(${count})`);
   }
   await expect(properties).toContainText("TOTAL: 8");
@@ -322,15 +322,15 @@ test('the filter row\'s "Properties" dropdown filters by long-form, parent and c
   await expectTitles(page, ["Plan the team meeting", "Buy milk"]);
   await expect(filterRow(page)).toHaveClass(/\bfiltered\b/);
   // Like the tag dropdowns, any ticked rule will do.
-  await properties.getByRole("checkbox", { name: /^Long-form/ }).check();
+  await properties.getByRole("checkbox", { name: /^Long/ }).check();
   await expectTitles(page, ["Plan the team meeting", "Buy milk", "Holiday plans"]);
-  // A second click crosses the box: notes without it, here those due today that aren't long-form. Its
+  // A second click crosses the box: notes without it, here those due today that aren't long. Its
   // count is of the notes without it.
-  await tap(properties, "Long-form");
-  await expect(properties.getByRole("checkbox", { name: /^Not Long-form/ })).toBeChecked();
+  await tap(properties, "Long");
+  await expect(properties.getByRole("checkbox", { name: /^Not Long/ })).toBeChecked();
   await expect(properties.locator(".tri-state-box")).toHaveCount(1);
-  await expect(properties.getByRole("checkbox", { name: /^Not Long-form/ }).locator("../..")).toContainText("(7)");
-  await expect(button).toHaveText("not Long-form, Due today");
+  await expect(properties.getByRole("checkbox", { name: /^Not Long/ }).locator("../..")).toContainText("(7)");
+  await expect(button).toHaveText("not Long, Due today");
   await expectTitles(page, ["Plan the team meeting", "Buy milk"]);
   // Crossed rules leave out every note either matches.
   await tap(properties, "Due today");
@@ -339,15 +339,15 @@ test('the filter row\'s "Properties" dropdown filters by long-form, parent and c
   await tap(properties, "Due today");
   await expect(properties.getByRole("checkbox", { name: /^Due today/ })).not.toBeChecked();
   await expectTitles(page, ALL.filter((title) => title !== "Holiday plans"));
-  await tap(properties, "Long-form");
-  await expect(properties.getByRole("checkbox", { name: /^Long-form/ })).not.toBeChecked();
+  await tap(properties, "Long");
+  await expect(properties.getByRole("checkbox", { name: /^Long/ })).not.toBeChecked();
   await expect(properties.locator(".tri-state-box")).toHaveCount(0);
   await expectTitles(page, ALL);
   await expect(filterRow(page)).not.toHaveClass(/\bfiltered\b/);
   await tap(properties, "Due today");
-  // "Has a parent note" lists child notes, and comes just after "Long-form".
+  // "Has a parent note" lists child notes, and comes just after "Long".
   const rules = await properties.getByRole("checkbox").evaluateAll((boxes) => boxes.map((box) => box.getAttribute("aria-label") ?? box.parentElement?.textContent ?? ""));
-  expect(rules.findIndex((rule) => rule.startsWith("Has a parent note"))).toBe(rules.findIndex((rule) => rule.startsWith("Long-form")) + 1);
+  expect(rules.findIndex((rule) => rule.startsWith("Has a parent note"))).toBe(rules.findIndex((rule) => rule.startsWith("Long")) + 1);
   await properties.getByRole("checkbox", { name: /^Has a parent note/ }).check();
   await expectTitles(page, ["Plan the team meeting", "Buy milk", "Book flights"]);
   await tap(properties, "Has a parent note");
@@ -386,12 +386,12 @@ test('the filter row\'s "Properties" dropdown filters by long-form, parent and c
 
   // Remembered with the tab's other filters, crossed boxes too, and cleared by Reset filters.
   const garden = await openFilter(page, "Properties");
-  await tap(garden, "Long-form");
-  await tap(garden, "Long-form");
+  await tap(garden, "Long");
+  await tap(garden, "Long");
   await page.keyboard.press("Escape");
   await page.reload();
   await expectTitles(page, ["Buy milk", "Garden ideas"]);
-  await expect(button).toHaveText("not Long-form, Due today");
+  await expect(button).toHaveText("not Long, Due today");
   await filterRow(page).getByRole("button", { name: "Reset filters" }).click();
   await expectTitles(page, ALL);
   await expect(filterRow(page)).not.toHaveClass(/\bfiltered\b/);
@@ -434,19 +434,19 @@ test("a tab's own definition can use the Properties rules, ticked or crossed", a
   await page.getByLabel("Name", { exact: true }).fill("Short");
   await page.getByRole("button", { name: /^Properties: / }).click();
   const rules = page.getByRole("group", { name: "Properties" });
-  await rules.locator("label").filter({ hasText: /^Long-form/ }).locator("input").click();
-  await rules.locator("label").filter({ hasText: /^Long-form/ }).locator("input").click();
-  await expect(page.getByRole("button", { name: /^Properties: / })).toHaveText("not Long-form");
+  await rules.locator("label").filter({ hasText: /^Long/ }).locator("input").click();
+  await rules.locator("label").filter({ hasText: /^Long/ }).locator("input").click();
+  await expect(page.getByRole("button", { name: /^Properties: / })).toHaveText("not Long");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(tabs.getByRole("link", { name: /^Short/ }).locator(".pills li")).toHaveText(["not Long-form"]);
+  await expect(tabs.getByRole("link", { name: /^Short/ }).locator(".pills li")).toHaveText(["not Long"]);
   await page.getByRole("link", { name: "← Notes" }).click();
   await selectTab(page, "Short");
   await expectTitles(page, ALL.filter((title) => title !== "Holiday plans"));
   // Remembered when the editor is opened again.
   await page.getByRole("link", { name: "Settings" }).click();
   await tabs.getByRole("link", { name: /^Short/ }).click();
-  await expect(page.getByRole("button", { name: /^Properties: / })).toHaveText("not Long-form");
+  await expect(page.getByRole("button", { name: /^Properties: / })).toHaveText("not Long");
 
   // Checked by the server: rules must exist, and a tab needs a tag or a property.
   const bad = await page.request.post("/api/tabs", { data: { name: "Bad", categories: [], properties: [99] } });

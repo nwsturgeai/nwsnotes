@@ -20,7 +20,7 @@ export const PROPERTIES_CATEGORY: Category = {
   name: "Properties",
   multiSelect: true,
   tags: [
-    { id: PROPERTY_LONG_FORM, name: "Long-form" },
+    { id: PROPERTY_LONG_FORM, name: "Long" },
     { id: PROPERTY_HAS_PARENT, name: "Has a parent note" },
     { id: PROPERTY_HAS_CHILDREN, name: "Has any child notes" },
     { id: PROPERTY_DUE_SET, name: "Due date set" },
@@ -67,7 +67,7 @@ export function noteHasProperty(note: Note, property: number, { now, parentIds }
 
 /**
  * Each rule's box goes empty, ticked, crossed, then empty again. A ticked rule's id is stored as it is,
- * a crossed one's as its negative (-1 for "not long-form").
+ * a crossed one's as its negative (-1 for "not long").
  *
  * With nothing ticked every note passes; otherwise any ticked rule will do, like the tag dropdowns. A
  * crossed rule then leaves out every note it matches.

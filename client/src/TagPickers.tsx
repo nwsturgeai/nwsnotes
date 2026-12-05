@@ -124,12 +124,12 @@ interface Props {
   showSharing?: boolean;
   /** The filter row: each check-list (but Lifetime's) ends with "(None)", for notes with none of its tags. */
   noneOption?: boolean;
-  /** Check-lists: how far each option is indented (option id -> level, 0 for none), e.g. long-form notes under their parents. */
+  /** Check-lists: how far each option is indented (option id -> level, 0 for none), e.g. long notes under their parents. */
   indents?: ReadonlyMap<number, number>;
   /** Check-lists: options ticked because of another one (a ticked note's child notes), which can't be unticked themselves. */
   implied?: { ids: ReadonlySet<number>; hint: string };
   /**
-   * Check-lists: options shown with a grey tick (a long-form note whose children are hidden in the list),
+   * Check-lists: options shown with a grey tick (a long note whose children are hidden in the list),
    * whatever their own tick. Clicking the box calls `onClick` instead of ticking; with `foldable`, the
    * options under them start folded each time the list opens. "clear selection" calls `onClear` instead
    * of choosing nothing, so it can clear the grey ticks too.

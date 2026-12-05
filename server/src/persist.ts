@@ -364,7 +364,7 @@ function diff<T extends { id: number }>(kind: Kind, before: T[], after: T[], pos
 /**
  * Writes the change from `before` to `after` in one transaction: only the rows that differ, and (with a
  * `record`) a history entry holding each changed item's "before" copy. With `joinChangeId`, it joins that
- * earlier change instead (a long-form note's autosave): the change's time is updated, and nothing more is
+ * earlier change instead (a long note's autosave): the change's time is updated, and nothing more is
  * kept, since that change already has the note's earlier copy. Returns the change's id, if there is one.
  */
 export async function writeChange(

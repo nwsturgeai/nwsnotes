@@ -34,8 +34,8 @@ interface Line {
 
 function lineOf(note: Note, notes: Note[], now: Date): Line {
   const extras: string[] = [];
-  if (isLongForm(note)) extras.push("long-form note");
-  // A note added inside a long-form note says which, as its pill does on the notes page.
+  if (isLongForm(note)) extras.push("long note");
+  // A note added inside a long note says which, as its pill does on the notes page.
   const parent = note.parentId === undefined ? undefined : notes.find((other) => other.id === note.parentId);
   if (parent?.titleText !== undefined) extras.push(`in ${withoutMarkers(parent.titleText)}`);
   if (note.dueDateTime) extras.push(`${new Date(note.dueDateTime) < now ? "was due" : "due"} ${formatDue(note.dueDateTime)}`);

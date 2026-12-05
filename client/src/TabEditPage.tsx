@@ -22,12 +22,12 @@ import { TagPickers, type TagSelection } from "./TagPickers";
 
 interface Props {
   /**
-   * "new" to add a tab; "new-note" to pin a long-form note as a tab; "all" for the built-in tab, whose
+   * "new" to add a tab; "new-note" to pin a long note as a tab; "all" for the built-in tab, whose
    * only setting is where it shows.
    */
   id: number | "new" | "new-note" | "all";
   tabs: Tab[];
-  /** Every note the user can see, for choosing the long-form note to pin. */
+  /** Every note the user can see, for choosing the long note to pin. */
   notes: Note[];
   /** Where the built-in "All" tab shows. */
   allTabPlacement: TabPlacement;
@@ -251,7 +251,7 @@ function tabNameFor(title: string): string {
 }
 
 /**
- * Pinning a long-form note to the tab bar (a pseudo-tab), or editing or removing one: the note (chosen from
+ * Pinning a long note to the tab bar (a pseudo-tab), or editing or removing one: the note (chosen from
  * a searchable list, and not changeable afterwards), the tab's name and where it shows.
  */
 function NoteTabForm({
@@ -305,7 +305,7 @@ function NoteTabForm({
     event.preventDefault();
     if (busy) return;
     if (noteId === undefined) {
-      setError("Choose the long-form note to pin.");
+      setError("Choose the long note to pin.");
       return;
     }
     const request: TabRequest = { name, categories: [], noteId, ...(placement === "left" && { placement }) };
@@ -330,7 +330,7 @@ function NoteTabForm({
 
   return (
     <main className="settings-page">
-      <h1>{existing ? "Edit pinned note" : "Pin a long-form note"}</h1>
+      <h1>{existing ? "Edit pinned note" : "Pin a long note"}</h1>
       <form className="category-form" onSubmit={save}>
         {existing ? (
           <>
@@ -343,8 +343,8 @@ function NoteTabForm({
             <p className="hint">Clicking the tab opens this note's editor in place of the list of notes.</p>
             <input
               type="search"
-              aria-label="Search long-form notes"
-              placeholder="Search long-form notes"
+              aria-label="Search long notes"
+              placeholder="Search long notes"
               value={search}
               autoComplete="off"
               autoFocus
@@ -352,11 +352,11 @@ function NoteTabForm({
               onChange={(event) => setSearch(event.target.value)}
             />
             {pinnable.length === 0 ? (
-              <p className="hint">There are no long-form notes to pin yet.</p>
+              <p className="hint">There are no long notes to pin yet.</p>
             ) : listed.length === 0 ? (
-              <p className="hint">No long-form notes match.</p>
+              <p className="hint">No long notes match.</p>
             ) : (
-              <ul className="pin-note-list" role="radiogroup" aria-label="Long-form note">
+              <ul className="pin-note-list" role="radiogroup" aria-label="Long note">
                 {listed.map((note) => {
                   const taken = pinnedBy(note.id);
                   return (

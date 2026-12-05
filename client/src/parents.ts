@@ -1,9 +1,9 @@
 import { descendantIds, isLongForm, lifetimeOf, LIFETIME_BIN, orderNotes, withoutMarkers, type Category, type Note } from "@nwsnotes/shared";
 
 /**
- * The filter row's "Long-form" dropdown: one option per long-form note in the tab, each child long-form
+ * The filter row's "Long" dropdown: one option per long note in the tab, each child long
  * note indented under its parent. It's shown with the tag dropdowns' own component, as a made-up category
- * whose "tags" are the long-form notes (their ids as tag ids). Its ticks are kept with the row's other
+ * whose "tags" are the long notes (their ids as tag ids). Its ticks are kept with the row's other
  * choices under this id, which is never a real category's (user categories start at 1, Lifetime is -1,
  * Properties is -1000).
  */
@@ -11,7 +11,7 @@ export const LONG_FORM_FILTER_ID = -1001;
 
 /**
  * With Show in hierarchy: the notes whose children are hidden by their caret in the list (shown with a
- * grey tick in the Long-form filter). Kept with the row's other choices, under this made-up id.
+ * grey tick in the Long filter). Kept with the row's other choices, under this made-up id.
  */
 export const LONG_FORM_COLLAPSED_ID = -1002;
 
@@ -21,14 +21,14 @@ export function shortTitle(note: Note, max: number): string {
   return title.length > max ? `${title.slice(0, max - 1)}…` : title;
 }
 
-/** A long-form note in a tree: how many parents above it are in the same list. */
+/** A long note in a tree: how many parents above it are in the same list. */
 export interface TreeEntry {
   note: Note;
   depth: number;
 }
 
 /**
- * Long-form notes as a tree, in the notes' shared order: each note followed by the long-form notes under
+ * Long notes as a tree, in the notes' shared order: each note followed by the long notes under
  * it (indented one more level). A note whose parent isn't among `longForms` is at the top level.
  */
 export function longFormTree(longForms: Note[], noteOrder: number[]): TreeEntry[] {
@@ -111,11 +111,11 @@ export function collapseTree(tree: TreeEntry[], collapsed: ReadonlySet<number>):
   return { tree: shown, parents };
 }
 
-/** The made-up category the Long-form dropdown shows: its "tags" are the tree's notes. Other people's notes say whose. */
+/** The made-up category the Long dropdown shows: its "tags" are the tree's notes. Other people's notes say whose. */
 export function longFormCategory(tree: TreeEntry[]): Category {
   return {
     id: LONG_FORM_FILTER_ID,
-    name: "Long-form",
+    name: "Long",
     multiSelect: true,
     tags: tree.map(({ note }) => ({
       id: note.id,
@@ -126,8 +126,8 @@ export function longFormCategory(tree: TreeEntry[]): Category {
 }
 
 /**
- * The Long-form filter's ticks after one option is ticked or unticked. Ticking a note also ticks every
- * long-form note under it (shown ticked and locked, not stored), so a note under it is never stored
+ * The Long filter's ticks after one option is ticked or unticked. Ticking a note also ticks every
+ * long note under it (shown ticked and locked, not stored), so a note under it is never stored
  * as ticked itself; unticking a note unticks them all.
  */
 export function toggleLongFormTick(notes: Note[], ticked: number[], noteId: number, tick: boolean): number[] {
@@ -136,7 +136,7 @@ export function toggleLongFormTick(notes: Note[], ticked: number[], noteId: numb
   return [...ticked.filter((id) => !below.has(id)), noteId];
 }
 
-/** Every note shown while these long-form notes are ticked: them, and everything under them (all the way down). */
+/** Every note shown while these long notes are ticked: them, and everything under them (all the way down). */
 export function treeNoteIds(notes: Note[], ticked: number[]): Set<number> {
   const ids = new Set<number>();
   for (const id of ticked) {
@@ -146,12 +146,12 @@ export function treeNoteIds(notes: Note[], ticked: number[]): Set<number> {
   return ids;
 }
 
-/** A long-form note's direct child notes, leaving out those in the Bin. */
+/** A long note's direct child notes, leaving out those in the Bin. */
 export function childNotes(notes: Note[], parentId: number): Note[] {
   return notes.filter((note) => note.parentId === parentId && lifetimeOf(note) !== LIFETIME_BIN);
 }
 
-/** Long-form notes that can be parents: every one not in the Bin. */
+/** Long notes that can be parents: every one not in the Bin. */
 export function possibleParents(notes: Note[]): Note[] {
   return notes.filter((note) => isLongForm(note) && lifetimeOf(note) !== LIFETIME_BIN);
 }

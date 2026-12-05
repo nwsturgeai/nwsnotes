@@ -1,7 +1,7 @@
 /*
  * Edit-order mode with Show in hierarchy (Specs/tabs.md): where a dragged note can go in a list drawn as a
  * tree. A gap between two rows can offer several levels: as deep as one inside the row above (if that's a
- * long-form note, which can have notes inside it), and as shallow as the row below (anything shallower
+ * long note, which can have notes inside it), and as shallow as the row below (anything shallower
  * would split the tree). Each level puts the note inside the nearest row above it at the level above.
  */
 
@@ -10,7 +10,7 @@ export interface TreeDropRow {
   id: number;
   /** How many shown notes it's inside. */
   depth: number;
-  /** Whether notes can go inside it (a long-form note). */
+  /** Whether notes can go inside it (a long note). */
   canHoldChildren: boolean;
 }
 

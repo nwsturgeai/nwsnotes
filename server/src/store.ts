@@ -180,7 +180,7 @@ const sourceSuffix = (source: ChangeSource | undefined) => (source ? SOURCE_SUFF
 /** What a change from Google Calendar does to a note (see calendarUpdate). */
 export interface CalendarChange {
   titleText?: string;
-  /** Typed details: a regular note given them becomes a long-form note. */
+  /** Typed details: a regular note given them becomes a long note. */
   detailsText?: string;
   /** A new due date, or null to clear it. */
   dueDateTime?: string | null;
@@ -295,7 +295,7 @@ function tagIdsOf(categories: Category[]): number[] {
 interface SaveOptions {
   /** How the change is described in the history; without it, the change isn't in the history. */
   record?: ChangeRecord;
-  /** Set when this is an update of that long-form note: repeated autosaves join one change (see save()). */
+  /** Set when this is an update of that long note: repeated autosaves join one change (see save()). */
   longFormUpdateId?: number;
 }
 
@@ -318,7 +318,7 @@ export class NoteStore {
   /** False until the data has been loaded from the database; until then the API answers 503. */
   private ready = false;
   /**
-   * Set when the latest change was an update of this long-form note: the next autosave of the same note
+   * Set when the latest change was an update of this long note: the next autosave of the same note
    * joins that change. Anything else (creating it, other changes, a restart) clears it.
    */
   private lastLongFormUpdate: { noteId: number; changeId: number; userId: number } | undefined;
@@ -561,8 +561,8 @@ export class NoteStore {
 
   /**
    * Adds a note (title and details already validated) and saves. Resolves once it is on disk.
-   * With details it's a long-form note; with a parent id it's a child of that long-form note (one in this
-   * notebook; long-form notes can be children too).
+   * With details it's a long note; with a parent id it's a child of that long note (one in this
+   * notebook; long notes can be children too).
    * `created` says whether it was new: an add with a `clientId` the store already has returns that
    * note unchanged (a retried add whose reply was lost). A valid `createdDateTime` that isn't in the
    * future (a note written offline) is kept as its created time, and likewise `tagsChangedDateTime`
@@ -616,7 +616,7 @@ export class NoteStore {
       const tagIds = validateTagIds(await this.withoutDeletedTags(withoutLifetime(rawTagIds)), this.categories);
       if (!tagIds.ok) throw new RequestError(400, tagIds.error);
       if (details && title.titleText === undefined) {
-        throw new RequestError(400, "A long-form note's title must be typed text.");
+        throw new RequestError(400, "A long note's title must be typed text.");
       }
       const parentId = rawParentId === undefined || rawParentId === null ? undefined : this.parentFor(rawParentId);
 
@@ -638,7 +638,7 @@ export class NoteStore {
         ...(clientId !== undefined && { clientId }),
       };
       await this.save(now, { notes: [...this.notes, note] }, {
-        record: { summary: `Added ${details ? "long-form note " : ""}${label(note)}${sourceSuffix(options.source)}` },
+        record: { summary: `Added ${details ? "long note " : ""}${label(note)}${sourceSuffix(options.source)}` },
       });
       return { note, created: true };
     });
@@ -661,7 +661,7 @@ export class NoteStore {
   /**
    * Replaces a note's title (already validated) and tags, then saves. The note keeps its id, its
    * created time (so its place in the list) and its type: typed notes stay typed, handwritten stay handwritten.
-   * Sending details for a regular note converts it to a long-form note ("Convert to long-form note").
+   * Sending details for a regular note converts it to a long note ("Convert to long note").
    * If the tags really change, `tagsChangedDateTime` (an offline change's time) or now becomes their
    * changed time. `dueDateTime` (already validated) replaces the note's, so
    * leaving it out clears it; likewise `noReminder` and `returnWhenDue`, so leaving them out turns the reminder
@@ -681,7 +681,7 @@ export class NoteStore {
       baseModifiedDateTime?: unknown;
       stylusNoteLimit?: number;
       ownerName?: string;
-      /** A long-form note to make it a child of, or null to take it out of its parent. Left out, it keeps its parent. */
+      /** A long note to make it a child of, or null to take it out of its parent. Left out, it keeps its parent. */
       parentId?: unknown;
     } = {},
   ): Promise<Note> {
@@ -703,15 +703,15 @@ export class NoteStore {
             : "This note is typed, so it must be updated with new text, not an image.",
         );
       }
-      // A long-form note stays long-form, with the same kind of details. A regular note sent with
-      // details becomes long-form, if it could have been created as one: a typed title. A child note
+      // A long note stays long, with the same kind of details. A regular note sent with
+      // details becomes long, if it could have been created as one: a typed title. A child note
       // keeps its parent when it does.
       const longForm = isLongForm(existing);
       if (longForm && details === undefined) {
-        throw new RequestError(400, "This is a long-form note, so it must be updated with its details.");
+        throw new RequestError(400, "This is a long note, so it must be updated with its details.");
       }
       if (!longForm && details !== undefined && title.titleText === undefined) {
-        throw new RequestError(400, "A long-form note's title must be typed text.");
+        throw new RequestError(400, "A long note's title must be typed text.");
       }
       // Left out, the parent stays (even one that's gone); otherwise it's checked if it changes.
       const rawParent = options.parentId;
@@ -733,7 +733,7 @@ export class NoteStore {
       }
       const tagIds = validateTagIds(await this.withoutDeletedTags(withoutLifetime(rawTagIds)), this.categories);
       if (!tagIds.ok) throw new RequestError(400, tagIds.error);
-      // A typed note converted to a long-form note with handwritten details becomes a stylus note.
+      // A typed note converted to a long note with handwritten details becomes a stylus note.
       if (!isStylusNote(existing) && isStylusNote({ ...title, ...details })) this.checkStylusNoteLimit(options.stylusNoteLimit, options.ownerName);
 
       const now = this.nextSaveTime();
@@ -751,11 +751,11 @@ export class NoteStore {
         tagsChangedDateTime: this.tagsChangedTime(existing, newTagIds, now, options.tagsChangedDateTime),
         tagIds: newTagIds,
       };
-      // Repeated saves of a long-form note being edited replace each other (see save()).
+      // Repeated saves of a long note being edited replace each other (see save()).
       const edited = longForm
-        ? `Edited long-form note ${label(note)}`
+        ? `Edited long note ${label(note)}`
         : details
-          ? `Made ${label(note)} a long-form note`
+          ? `Made ${label(note)} a long note`
           : `Edited ${label(note)}`;
       const sameContent =
         note.titleText === existing.titleText &&
@@ -822,7 +822,7 @@ export class NoteStore {
 
   /**
    * A change made to a note's event in Google Calendar: any of its title, typed details (a regular
-   * typed note becomes long-form), due date, tags, or moving it to the Bin. In the History, as from
+   * typed note becomes long), due date, tags, or moving it to the Bin. In the History, as from
    * Google Calendar. Returns the note, or undefined if it's gone or nothing changed.
    */
   calendarUpdate(id: number, change: CalendarChange): Promise<Note | undefined> {
@@ -855,7 +855,7 @@ export class NoteStore {
       const what = change.toBin
         ? `Moved ${label(note)} to the Bin`
         : !isLongForm(existing) && isLongForm(note)
-          ? `Made ${label(note)} a long-form note`
+          ? `Made ${label(note)} a long note`
           : change.titleText !== undefined && change.titleText !== existing.titleText
             ? `Renamed ${label(existing)} to ${label(note)}`
             : `Changed ${label(note)}`;
@@ -1039,7 +1039,7 @@ export class NoteStore {
     });
   }
 
-  /** Deletes one note (cancelling a new long-form note), then saves. Its child notes lose their parent. */
+  /** Deletes one note (cancelling a new long note), then saves. Its child notes lose their parent. */
   deleteNote(id: number): Promise<void> {
     return this.enqueue(async () => {
       const existing = this.notes.find((n) => n.id === id);
@@ -1151,13 +1151,13 @@ export class NoteStore {
   }
 
   /**
-   * The parent a note is being given, checked: a long-form note in this notebook, and (for an existing
+   * The parent a note is being given, checked: a long note in this notebook, and (for an existing
    * note, `childId`) not the note itself or one of its own descendants, which would make a loop.
    */
   private parentFor(rawParentId: unknown, childId?: number): number {
     const parent = Number.isInteger(rawParentId) ? this.notes.find((n) => n.id === rawParentId) : undefined;
     if (!parent || !isLongForm(parent)) {
-      throw new RequestError(400, `Note ${String(rawParentId)} isn't a long-form note in this notebook, so it can't be a parent.`);
+      throw new RequestError(400, `Note ${String(rawParentId)} isn't a long note in this notebook, so it can't be a parent.`);
     }
     if (childId !== undefined && (parent.id === childId || isAncestor(this.notes, childId, parent.id))) {
       throw new RequestError(400, "A note can't be put inside itself or one of its own child notes.");
@@ -1338,7 +1338,7 @@ export class NoteStore {
   }
 
   /**
-   * The ids of the long-form notes (not in the Bin) a tab can pin: this notebook's, and `shared` (the ones
+   * The ids of the long notes (not in the Bin) a tab can pin: this notebook's, and `shared` (the ones
    * other users have shared with this user, which `Sharing` finds).
    */
   private pinnableNoteIds(shared: ReadonlySet<number>): Set<number> {
@@ -1355,7 +1355,7 @@ export class NoteStore {
 
   /**
    * Checks and adds a new tab, then saves. `shared`: the user's "Shared with me" category, if they have one.
-   * `sharedLongForm`: the ids of the long-form notes shared with them, which a pseudo-tab can pin.
+   * `sharedLongForm`: the ids of the long notes shared with them, which a pseudo-tab can pin.
    */
   addTab(raw: unknown, shared: Category[] = [], sharedLongForm: ReadonlySet<number> = new Set()): Promise<Tab> {
     return this.enqueue(async () => {
@@ -1527,7 +1527,7 @@ export class NoteStore {
   /**
    * Saves the current data with `change` applied (only the parts given are replaced): the rows that
    * differ, and the history entry (`options.record`), in one transaction. Memory is only updated once
-   * that succeeded. Repeated autosaves of a long-form note being edited (`longFormUpdateId`) join the
+   * that succeeded. Repeated autosaves of a long note being edited (`longFormUpdateId`) join the
    * previous change if it was an update of the same note, so a long editing session is one change.
    */
   private async save(now: Date, change: Partial<Snapshot>, options: SaveOptions = {}): Promise<void> {

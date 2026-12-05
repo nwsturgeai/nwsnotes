@@ -807,7 +807,7 @@ export class GoogleCalendar {
     );
     if (tagIds.length !== userTags.length || tagIds.some((id) => !userTags.includes(id))) change.tagIds = tagIds;
 
-    // The body: a typed note's details (a regular one becomes long-form). Removing it changes nothing.
+    // The body: a typed note's details (a regular one becomes long). Removing it changes nothing.
     if (now.body !== before.body && now.body !== "" && note.titleText !== undefined && note.detailsImage === undefined) {
       const details = now.body.slice(0, DETAILS_TEXT_MAX_LENGTH);
       if (details !== note.detailsText) change.detailsText = details;

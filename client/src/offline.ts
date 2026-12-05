@@ -18,7 +18,7 @@ import { ApiError, api, setPageUser } from "./api";
 import { idbAvailable, idbDelete, idbGet, idbSet } from "./offlineStore";
 
 /*
- * Offline use. The notes page and the long-form editor add, edit, archive (etc.) and delete notes
+ * Offline use. The notes page and the long editor add, edit, archive (etc.) and delete notes
  * through the functions here rather than `api` directly. Online, they go straight to the server.
  * Offline (the server couldn't be reached), or while earlier offline changes are still waiting,
  * they go into an outbox kept in IndexedDB and are applied to the local copy straight away. When the
@@ -42,7 +42,7 @@ import { idbAvailable, idbDelete, idbGet, idbSet } from "./offlineStore";
 type OutboxEntry = { seq: number; sending?: boolean } & (
   | { kind: "add"; tempId: number; body: NewNoteRequest }
   /**
-   * `longForm`: the note is a long-form note, so if the server finds it changed since `startedFrom` (the version
+   * `longForm`: the note is a long note, so if the server finds it changed since `startedFrom` (the version
    * the edit started from; several edits merged into one keep the earliest), or gone, the edit is saved as a
    * new "(offline copy)" note rather than replacing it or being dropped. Other notes are sent without a check.
    */
@@ -119,7 +119,7 @@ export function isOffline(): boolean {
 interface Handlers {
   /**
    * The outbox was sent: `saved` changes reached the server; `lost` names notes whose change was rejected;
-   * `copies` are long-form notes whose offline changes clashed with others (or the note was deleted), saved as new notes.
+   * `copies` are long notes whose offline changes clashed with others (or the note was deleted), saved as new notes.
    */
   onSynced: (saved: number, lost: string[], copies: OfflineCopy[]) => void;
   /** A note created offline now has its real id (and the server's version of it). */
@@ -132,7 +132,7 @@ interface Handlers {
   onLoggedOut: () => void;
 }
 
-/** A long-form note's offline changes that were saved as a new note, because the note changed (or was deleted) meanwhile. */
+/** A long note's offline changes that were saved as a new note, because the note changed (or was deleted) meanwhile. */
 export interface OfflineCopy {
   title: string;
   copyTitle: string;
@@ -140,7 +140,7 @@ export interface OfflineCopy {
   deleted: boolean;
 }
 
-/** What the title of a long-form note's offline copy ends with. */
+/** What the title of a long note's offline copy ends with. */
 export const OFFLINE_COPY_SUFFIX = " (offline copy)";
 
 /** The offline copy's title: the title and " (offline copy)", the title shortened if that would be too long. */
@@ -152,7 +152,7 @@ let handlers: Partial<Handlers> = {};
 
 const copiedListeners = new Set<(noteId: number) => void>();
 
-/** Calls `listener` with the id of each long-form note whose offline changes were saved as a copy: an editor open on it closes (its changes are in the copy). */
+/** Calls `listener` with the id of each long note whose offline changes were saved as a copy: an editor open on it closes (its changes are in the copy). */
 export function onOfflineCopied(listener: (noteId: number) => void): () => void {
   copiedListeners.add(listener);
   return () => copiedListeners.delete(listener);
@@ -308,7 +308,7 @@ export function savedData(): Promise<NotesData | undefined> {
 /**
  * Data from the server (or what's shown) with the changes still waiting laid over it, so they don't
  * vanish on a reload. A note with a temporary id whose add was sent gets its real id; one that's no longer
- * waiting otherwise was forgotten (a long-form note cancelled offline) or refused by the server, so it goes.
+ * waiting otherwise was forgotten (a long note cancelled offline) or refused by the server, so it goes.
  */
 export function withPending(server: NotesData): NotesData {
   const latest = pending.latest;
@@ -401,7 +401,7 @@ export function isWaiting(id: number): boolean {
 /** An entry the sync isn't sending right now, so a newer change can be merged into it. */
 const mergeable = (entry: OutboxEntry) => !entry.sending;
 
-/** An edit with its parent's temporary id (a long-form note created offline) replaced by the real one once known. */
+/** An edit with its parent's temporary id (a long note created offline) replaced by the real one once known. */
 function withParentResolved(body: NewNoteRequest): NewNoteRequest {
   return typeof body.parentId === "number" ? { ...body, parentId: resolve(body.parentId) } : body;
 }
@@ -438,7 +438,7 @@ export async function addNote(body: NewNoteRequest): Promise<Note> {
 
 /**
  * Edits a note. `startedFrom`: its lastModifiedDateTime when the edit started; online, the edit is refused
- * (ApiError.isNoteChanged) if the note has changed since. A queued edit of a long-form note keeps it, and is
+ * (ApiError.isNoteChanged) if the note has changed since. A queued edit of a long note keeps it, and is
  * checked when it's sent: if the note has changed meanwhile, the edit is saved as a new "(offline copy)" note
  * rather than replacing the change (see `saveAsCopy`). A queued edit of any other note is sent without it:
  * it replaces any change made elsewhere meanwhile.
@@ -479,7 +479,7 @@ export async function updateNote(id: number, body: NewNoteRequest, startedFrom?:
       const { parentId: _parent, ...fields } = body;
       add.body = { ...fields, ...tagsTime(add.body), clientId, createdDateTime, ...(parentId !== undefined && { parentId }) };
     } else if (update?.kind === "update") {
-      // Only the latest version needs sending (e.g. long-form autosaves), with a parent change it made kept.
+      // Only the latest version needs sending (e.g. long autosaves), with a parent change it made kept.
       const keptParent = body.parentId === undefined && update.body.parentId !== undefined ? { parentId: update.body.parentId } : {};
       update.body = { ...body, ...keptParent, ...tagsTime(update.body) };
       // The earliest version it started from is the one to check.
@@ -522,7 +522,7 @@ export async function setLifetime(id: number, lifetime: LifetimeChange): Promise
   return note;
 }
 
-/** Deletes a note (cancelling a new long-form note). One created offline and not sent yet is just forgotten. */
+/** Deletes a note (cancelling a new long note). One created offline and not sent yet is just forgotten. */
 export async function deleteNote(id: number): Promise<{ ok: true }> {
   await reloadPending();
   const noteId = resolve(id);
@@ -675,7 +675,7 @@ export async function flush(): Promise<void> {
             handlers.onSessionExpired?.();
             outcome = "stop";
           } else if (entry.kind === "update" && entry.longForm && error instanceof ApiError && (error.isNoteChanged || error.status === 404)) {
-            // A long-form note that changed (or went) while this was waiting: what was written isn't thrown away, nor does it replace that.
+            // A long note that changed (or went) while this was waiting: what was written isn't thrown away, nor does it replace that.
             const copy = await saveAsCopy(entry, error.status === 404);
             if (copy === "stop") outcome = "stop";
             else if (copy === "failed") {
@@ -730,8 +730,8 @@ export async function flush(): Promise<void> {
 }
 
 /**
- * A long-form note's queued edit the server refused (the note changed meanwhile) or couldn't apply (it's gone):
- * saves what was written as a new long-form note titled "<title> (offline copy)", with the same details, tags and
+ * A long note's queued edit the server refused (the note changed meanwhile) or couldn't apply (it's gone):
+ * saves what was written as a new long note titled "<title> (offline copy)", with the same details, tags and
  * parent but no due date (a reminder shouldn't go off twice). The note itself is left as the server has it.
  */
 async function saveAsCopy(entry: OutboxEntry & { kind: "update" }, deleted: boolean): Promise<OfflineCopy | "stop" | "failed"> {

@@ -54,7 +54,7 @@ export function App() {
   const [state, setState] = useState<State>({ screen: "loading" });
   /** Back and Forward do nothing while a note is being edited or notes selected (set below, once that's known). */
   const historyBlocked = useRef<boolean>(false);
-  /** History entries to pass over (set by the notes page: long-form notes its Cancel deleted). */
+  /** History entries to pass over (set by the notes page: long notes its Cancel deleted). */
   const historySkip = useRef<(page: Page) => boolean>(undefined);
   /** Back or Forward to an entry either side of "Open tab alongside" (set below, once side by side is known). */
   const historyLayout = useRef<(layout: EntryLayout, page: Page) => void>(undefined);
@@ -87,7 +87,7 @@ export function App() {
   const [bulkActive, setBulkActive] = useState(false);
   /** The notes page has unsaved work, so the "new version" notice (whose Reload would lose it) is hidden. */
   const [notesUnsaved, setNotesUnsaved] = useState(false);
-  /** A note or long-form note is open, or notes are being selected: the Undo button is greyed out. */
+  /** A note or long note is open, or notes are being selected: the Undo button is greyed out. */
   const [undoBlocked, setUndoBlocked] = useState(false);
   /** The note being edited has no title (or is being saved), so nothing else can be used until it's finished. */
   const [editLocked, setEditLocked] = useState(false);
@@ -304,7 +304,7 @@ export function App() {
    */
   const selectTab = useCallback(
     (id: number | undefined, replace = false) => {
-      // An open long-form note stays open.
+      // An open long note stays open.
       if (id !== selectedTabId) navigate({ name: "notes", tab: id, note: lastNotes.current.note }, replace ? { replace: true } : { newEntry: true });
     },
     [selectedTabId, navigate],
@@ -347,7 +347,7 @@ export function App() {
   const sideBySideHint = sideBySideAvailable ? undefined : "Needs a wider window";
   /** Side by side just now: turned on, with room for two columns, and not while multi-select is on (it waits until that ends). */
   const sideBySide = state.screen === "notes" && sideSetting.on && sideBySideAvailable && !bulkActive;
-  // The browser tab's title: the open long-form note, else side by side, else the selected tab; Settings and History have their own.
+  // The browser tab's title: the open long note, else side by side, else the selected tab; Settings and History have their own.
   const openNote = page.name === "notes" && typeof page.note === "number" ? notes?.find((note) => note.id === page.note) : undefined;
   const pageTitle =
     state.screen !== "notes"
@@ -402,7 +402,7 @@ export function App() {
         }
       }
     }
-    // Side by side the address doesn't name an open long-form note: one in a link, or left by a reload, is
+    // Side by side the address doesn't name an open long note: one in a link, or left by a reload, is
     // ignored and dropped (in place). Not while Back is going back to one tab from "Open tab alongside".
     if (leavingSide.current) return;
     if (page.note !== undefined) {
@@ -412,9 +412,9 @@ export function App() {
     const remembered = [...shownColumns, ...laterTabs(shownColumns)];
     if (remembered.join() !== sideSetting.tabs.join() || activeColumn !== sideSetting.active) rememberColumns(true, shownColumns, activeColumn);
   });
-  // ---- "Open tab alongside" (see Specs/long-form.md): from a one-tab long-form editor to side by side, and Back ----
+  // ---- "Open tab alongside" (see Specs/long-form.md): from a one-tab long editor to side by side, and Back ----
 
-  /** What the long-form editors do as Back or Forward goes over "Open tab alongside" (set by the notes page). */
+  /** What the long editors do as Back or Forward goes over "Open tab alongside" (set by the notes page). */
   const layoutControl = useRef<LayoutControl>(undefined);
   /** Set while Back goes back to one tab from "Open tab alongside" (finishing the other editors first). */
   const leavingSide = useRef(false);
