@@ -39,6 +39,7 @@ import {
   MAX_DETAILS_PAGES,
   NOTE_CHANGED_ELSEWHERE,
   TITLE_MAX_LENGTH,
+  withoutMarkers,
   validateTitle,
   type Category,
   type Note,
@@ -52,9 +53,10 @@ import {
   tickboxToggle,
 } from "@nwsnotes/shared";
 import { AlongsideDialog, type AlongsideChoice } from "./AlongsideDialog";
-import { ApiError } from "./api";
+import { ApiError, api } from "./api";
+import { isLiveConnected } from "./live";
 import { useEditorLock } from "./editorLock";
-import { isWaiting, offlineApi, onOfflineCopied } from "./offline";
+import { checkServer, flush as sendOutbox, goOffline, isOffline, isWaiting, lastOnlineAt, offlineApi, onOfflineCopied, onWoken, useOfflineState } from "./offline";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DueDateDialog, dueOf, dueRequest, dueTitle, sameDue, type Due } from "./DueDateDialog";
 import { ParentDialog, ParentPill } from "./ParentDialog";
@@ -123,6 +125,13 @@ interface Props {
    * forgotten); deleting one that's already on the server has to wait for the connection.
    */
   offline: boolean;
+  /**
+   * The note can only be read here, not changed (see Specs/long-form.md, "Opening a long note"): the app is
+   * offline ("offline"), or the note's offline changes haven't been sent yet ("waiting"), or the server's
+   * version couldn't be fetched (`error`). Like an editor locked by another window, but it doesn't claim the
+   * note, and says why instead of offering to take it over.
+   */
+  readOnly?: ReadOnly;
   /** Typed details take the focus when the editor opens (a note just converted to a long note). */
   startInDetails?: boolean;
   /**
@@ -148,6 +157,17 @@ interface Props {
    */
   alongside?: { choices: AlongsideChoice[]; initial: number | undefined; hint?: string; onOpen: (tabId: number | undefined) => void };
 }
+
+/** Why an editor can only be read: see the `readOnly` prop. */
+export type ReadOnly = { reason: "offline" } | { reason: "waiting" } | { reason: "error"; error: string };
+
+/**
+ * An editor of a note already on the server closes by itself after this long offline, if nothing has been
+ * written in it since the connection went (see Specs/long-form.md, "Offline for 5 minutes").
+ */
+export const OFFLINE_CLOSE_MS = 5 * 60_000;
+/** How often an open editor checks whether it has been offline for that long. */
+const OFFLINE_CHECK_MS = 15_000;
 
 /** The tags band starts shown only when the editor is at least this wide (px), and the window is taller than it's wide. */
 const TAGS_BAND_MIN_WIDTH = 500;
@@ -205,13 +225,127 @@ const DETAILS_PLACEHOLDER = `Details\n${FORMATTING_HELP}`;
 /** While the text box is locked, it says what to do first. */
 const LOCKED_DETAILS_PLACEHOLDER = `Accept the title to write the details\n${FORMATTING_HELP}`;
 
+/** What opening an existing long note found: the version to show, and whether it can only be read. */
+type Opened = { note: Note; readOnly?: ReadOnly } | "deleted" | "expired";
+
+/**
+ * Gets an existing long note ready to open (Specs/long-form.md, "Opening a long note"): the server's latest
+ * version, fetched now, never this device's copy, which may be out of date. Offline, or while its offline
+ * changes are still waiting to be sent, or if it can't be fetched, it's this device's copy, read only.
+ */
+async function openFresh(note: Note): Promise<Opened> {
+  if (isOffline()) return { note, readOnly: { reason: "offline" } };
+  if (isWaiting(note.id)) {
+    // Its changes are sent first, so the server's version has them.
+    await sendOutbox();
+    if (isWaiting(note.id)) return { note, readOnly: { reason: isOffline() ? "offline" : "waiting" } };
+  }
+  try {
+    const fresh = await api.getNote(note.id);
+    return lifetimeOf(fresh) === LIFETIME_BIN ? "deleted" : { note: fresh };
+  } catch (err) {
+    if (err instanceof ApiError && err.isUnauthorized) return "expired";
+    if (err instanceof ApiError && err.status === 404) return "deleted";
+    if (err instanceof ApiError && err.isNetworkError) {
+      goOffline();
+      return { note, readOnly: { reason: "offline" } };
+    }
+    return { note, readOnly: { reason: "error", error: `it couldn't be fetched from the server (${err instanceof Error ? err.message : String(err)})` } };
+  }
+}
+
+/**
+ * Creating or editing a long note. An existing note is first fetched from the server (see `openFresh`), with
+ * "Opening…" shown meanwhile, and the editor opens on that version. One that can only be read (offline, say)
+ * is fetched again, and opens for editing, once what stopped it has passed: back online, its changes sent.
+ * New notes, and notes created offline (not on the server yet), open straight away as they are.
+ */
+export function LongFormEditor(props: Props) {
+  const { note, offline, pinned, inColumn, held, column, bottom, onFinish, onNotice, onSessionExpired, finishRef } = props;
+  /** Nothing to fetch: a new note, or one created offline. */
+  const local = note === undefined || note.id < 0;
+  const [opened, setOpened] = useState<{ note: Note | undefined; readOnly?: ReadOnly; key: number } | "deleted" | undefined>(() =>
+    local ? { note, key: 0 } : undefined,
+  );
+  const { pendingIds } = useOfflineState();
+  const readOnly = opened !== undefined && opened !== "deleted" ? opened.readOnly : undefined;
+  /** It's being fetched: when the editor opens, and again once a read-only one could be edited. */
+  const fetching =
+    !local &&
+    (opened === undefined ||
+      (readOnly !== undefined && readOnly.reason !== "error" && !offline && !pendingIds.has(note.id)));
+  const latestNote = useRef(note);
+  latestNote.current = note;
+  const callbacks = useRef({ onFinish, onNotice, onSessionExpired });
+  callbacks.current = { onFinish, onNotice, onSessionExpired };
+
+  useEffect(() => {
+    const current = latestNote.current;
+    if (!fetching || !current) return;
+    let gone = false;
+    void openFresh(current).then((result) => {
+      if (gone) return;
+      if (result === "expired") {
+        callbacks.current.onSessionExpired();
+      } else if (result === "deleted") {
+        callbacks.current.onNotice("That note has been deleted.");
+        // A pinned note's editor opens again when it closes, so it says the note is gone instead.
+        if (pinned) setOpened("deleted");
+        else callbacks.current.onFinish();
+      } else {
+        setOpened((was) => ({ ...result, key: (was !== undefined && was !== "deleted" ? was.key : 0) + 1 }));
+      }
+    });
+    return () => {
+      gone = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetching]);
+
+  if (opened === "deleted") {
+    return (
+      <p className="pinned-note-missing" role="status">
+        This note is no longer available. Remove its tab in Settings.
+      </p>
+    );
+  }
+  if (opened === undefined) {
+    // Nothing to save yet: finishing it (Back, another note, Expand...) just closes it.
+    if (finishRef) finishRef.current = async (close = true) => {
+      if (close) onFinish();
+      return true;
+    };
+    return (
+      <div
+        className={["long-form-editor", "lf-opening", inColumn && "in-column", pinned && "pinned", held && "held"].filter(Boolean).join(" ")}
+        aria-hidden={held || undefined}
+        data-column={column}
+        style={pinned ? undefined : inColumn ? (column === undefined ? undefined : { gridColumn: column + 1 }) : { bottom }}
+        role="status"
+      >
+        Opening the note…
+      </div>
+    );
+  }
+  return (
+    <LongFormEditorBody
+      key={opened.key}
+      {...props}
+      note={opened.note}
+      // An existing note starts in its own parent, as the server has it.
+      initialParentId={opened.note ? opened.note.parentId : props.initialParentId}
+      readOnly={opened.readOnly}
+    />
+  );
+}
+
 /**
  * Creating or editing a long note: a title, tags, and details (typed, or handwritten in stylus
  * mode). The title and the details are never editable at the same time: accepting the title (which
  * creates the note the first time) unlocks the details; "edit title" locks them again. Details and tag
  * changes are saved at most every 30 seconds, and straight away on Finish or when the app is hidden.
  */
-export function LongFormEditor({
+function LongFormEditorBody({
   note,
   notes,
   noteOrder,
@@ -232,6 +366,7 @@ export function LongFormEditor({
   onOtherNoteSaved,
   onFinish,
   offline,
+  readOnly,
   startInDetails,
   tabTags,
   tabName,
@@ -355,6 +490,8 @@ export function LongFormEditor({
   const latest = useRef({ selection, detailsText, parentId, dueDate });
   latest.current = { selection, detailsText, parentId, dueDate };
   const dirty = useRef(false);
+  /** When something was last changed here (or the editor opened): see "Offline for 5 minutes" below. */
+  const lastEdit = useRef(Date.now());
   const timer = useRef<number>(undefined);
   const saving = useRef<Promise<void>>(Promise.resolve());
   /**
@@ -465,9 +602,14 @@ export function LongFormEditor({
     }
   }
 
-  const lock = useEditorLock(noteId, { handOver, catchUp, version: () => shownVersion.current, notice: onNotice });
-  /** Another window has the note (or this one is waiting to take it): nothing can be changed here. */
-  const locked = lock.status !== "holding";
+  // A read-only editor doesn't claim the note: it isn't editing it.
+  const lock = useEditorLock(readOnly ? undefined : noteId, { handOver, catchUp, version: () => shownVersion.current, notice: onNotice });
+  /** A page of handwriting couldn't be loaded: the note can't be changed here, so nothing of it is lost. */
+  const [loadFailed, setLoadFailed] = useState(false);
+  /** Why the note can only be read here (not another window: that's `lock`). */
+  const readOnlyNow: ReadOnly | undefined = readOnly ?? (loadFailed ? { reason: "error", error: "Part of this note's handwriting couldn't be loaded" } : undefined);
+  /** Another window has the note (or this one is waiting to take it), or it can only be read here: nothing can be changed. */
+  const locked = readOnlyNow !== undefined || lock.status !== "holding";
   const lockedRef = useRef(locked);
   lockedRef.current = locked;
   /** The title has been accepted, so there are details to show. */
@@ -481,9 +623,31 @@ export function LongFormEditor({
     return pagesRef.current.map((page) => pads.current.get(page.key));
   }
 
+  /** Pages (by key) already reported as having been kept rather than saved blank, so it's said only once. */
+  const keptPages = useRef(new Set<number>());
+
+  /**
+   * A page's image to save. While its canvas is unchanged, the image it was saved with (even if it hasn't
+   * finished loading); otherwise what's on the canvas. A page that had writing is never saved blank unless
+   * it was erased or cleared: if that ever seems to happen, its writing is kept, and the user told.
+   */
+  function pageImage(page: DetailsPage, index: number): string {
+    const pad = pads.current.get(page.key);
+    if (!pad || !pad.changed()) return page.image ?? "";
+    if (pad.hasInk()) return pad.toImage();
+    if (page.image && !pad.erased()) {
+      if (!keptPages.current.has(page.key)) {
+        keptPages.current.add(page.key);
+        onNotice(`Page ${index + 1} looked blank although it had writing, so its writing was kept.`);
+      }
+      return page.image;
+    }
+    return "";
+  }
+
   function currentDetails(): NoteDetails {
     if (kind === "text") return { detailsText: detailsFromTextBox(latest.current.detailsText) };
-    const [first = "", ...more] = pagePads().map((pad) => (pad?.hasInk() ? pad.toImage() : ""));
+    const [first = "", ...more] = pagesRef.current.map(pageImage);
     return { detailsImage: first, detailsMorePages: more };
   }
 
@@ -543,6 +707,7 @@ export function LongFormEditor({
     if (sameDue(value, latest.current.dueDate)) return;
     setDueDate(value);
     latest.current.dueDate = value;
+    lastEdit.current = Date.now();
     dirty.current = true;
     void flush();
   }
@@ -550,6 +715,7 @@ export function LongFormEditor({
   /** A details or tag change: save it once the 30-second window ends. */
   function schedule() {
     if (lockedRef.current && !handingOver.current) return;
+    if (!handingOver.current) lastEdit.current = Date.now();
     dirty.current = true;
     if (conflictRef.current) return;
     if (timer.current === undefined) timer.current = window.setTimeout(() => void flush(), SAVE_DELAY_MS);
@@ -937,8 +1103,7 @@ export function LongFormEditor({
 
   /** The current page's image, or "" when it's blank. */
   function currentPageImage(): string {
-    const pad = pads.current.get(pagesRef.current[pageIndex]!.key);
-    return pad?.hasInk() ? pad.toImage() : "";
+    return pageImage(pagesRef.current[pageIndex]!, pageIndex);
   }
 
   /**
@@ -1263,6 +1428,56 @@ export function LongFormEditor({
     onFinish(noteId !== undefined);
   }
 
+  // ---- Offline for 5 minutes (Specs/long-form.md, "Offline for 5 minutes") ----
+
+  /** A question, menu or pop-up is open: the editor isn't closed by itself under it. */
+  const askingSomething =
+    confirmingCancel ||
+    confirmingDeletePage ||
+    choosingParent ||
+    choosingDueDate ||
+    choosingAlongside ||
+    choosingPenColour ||
+    choosingHighlighter ||
+    parentForExtracted !== undefined ||
+    extracting !== undefined ||
+    movingSelection !== undefined ||
+    pageMenu !== undefined ||
+    penMenu !== undefined ||
+    selectionMenu !== undefined;
+
+  /**
+   * An editor of a note that's on the server closes by itself once the app has been offline for 5 minutes,
+   * counted from when it was last known to be online (before the device slept, if it did) or from the last
+   * change here, whichever is later, and only if nothing was changed here since the connection went and
+   * everything is on the server. Anything else keeps it open: what's written offline waits in the outbox.
+   * Not in the middle of a stroke, the title, a question or a menu: it's checked again shortly.
+   */
+  function closeIfOfflineTooLong() {
+    if (readOnly || noteId === undefined || noteId <= 0) return;
+    // The app only notices it's offline when something fails to reach the server, and an editor left alone
+    // sends nothing: with the live-updates connection gone, it asks.
+    if (!isOffline() && !isLiveConnected()) void checkServer();
+    if (!isOffline()) return;
+    const online = lastOnlineAt();
+    if (lastEdit.current > online || dirty.current || timer.current !== undefined || isWaiting(noteId)) return;
+    if (Date.now() - Math.max(lastEdit.current, online) < OFFLINE_CLOSE_MS) return;
+    if (busyNow.current || conflictRef.current || !titleLocked || askingSomething || pagePads().some((pad) => pad?.drawing())) return;
+    onNotice(`"${withoutMarkers(savedTitle.current)}" was closed after 5 minutes offline. It can be read while offline, and edited once you're back online.`);
+    void finish();
+  }
+  const closeCheck = useRef(closeIfOfflineTooLong);
+  closeCheck.current = closeIfOfflineTooLong;
+  useEffect(() => {
+    const id = window.setInterval(() => closeCheck.current(), OFFLINE_CHECK_MS);
+    // Woken up: checked as soon as the app knows whether it's online.
+    const stop = onWoken(() => closeCheck.current());
+    return () => {
+      window.clearInterval(id);
+      stop();
+    };
+  }, []);
+
   // Locked by another window: it keeps up with that window's saves (each one reloads the notes), and closes if the note is gone.
   useEffect(() => {
     if (!locked || handingOver.current || noteId === undefined) return;
@@ -1315,6 +1530,13 @@ export function LongFormEditor({
     setTitleLocked(false);
     requestAnimationFrame(() => titleRef.current?.focus());
   }
+
+  /** Why nothing can be changed, in the bottom row: read only here, or another window editing the note. */
+  const statusLine = readOnlyNow ? (
+    <ReadOnlyLine readOnly={readOnlyNow} />
+  ) : (
+    locked && <UpdatedLine taking={lock.status === "taking"} connected={lock.connected} since={updatedAt} updates={updateCount} />
+  );
 
   /** "Open tab alongside": next to Export (or where Export would be, for typed details). In stylus mode, finger taps are ignored. */
   const alongsideButton = alongside && (
@@ -1494,6 +1716,10 @@ export function LongFormEditor({
                 highlighter={highlighting ? highlighterColour : undefined}
                 erasing={erasing}
                 initialImage={page.image}
+                onLoadError={() => {
+                  setLoadFailed(true);
+                  setError(`Page ${index + 1}'s handwriting couldn't be loaded, so this note can't be changed here. Close it and open it again.`);
+                }}
                 onInk={schedule}
                 onInkChange={(inked) =>
                   setInkedPages((was) => {
@@ -1728,7 +1954,9 @@ export function LongFormEditor({
                     type="button"
                     role="menuitem"
                     className="tag-option"
-                    disabled={locked}
+                    // It changes another note already on the server, from this device's copy of it: not offline.
+                    disabled={locked || offline}
+                    title={offline ? "Not available offline" : undefined}
                     onClick={menuAction(() => {
                       setPageMenu(undefined);
                       setExtracting("existing");
@@ -1752,7 +1980,7 @@ export function LongFormEditor({
               )}
             </div>
           </div>
-          {locked && <UpdatedLine taking={lock.status === "taking"} connected={lock.connected} since={updatedAt} updates={updateCount} />}
+          {statusLine}
           {alongsideButton}
           <button
             type="button"
@@ -1790,10 +2018,25 @@ export function LongFormEditor({
                 <button type="button" role="menuitem" className="tag-option" disabled={!detailsEditable} onClick={menuAction(() => chooseSelectionAction(true, "new"))}>
                   Cut selection into new note
                 </button>
-                <button type="button" role="menuitem" className="tag-option" onClick={menuAction(() => chooseSelectionAction(false, "existing"))}>
+                {/* These change another note already on the server, from this device's copy of it: not offline. */}
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="tag-option"
+                  disabled={offline}
+                  title={offline ? "Not available offline" : undefined}
+                  onClick={menuAction(() => chooseSelectionAction(false, "existing"))}
+                >
                   Copy selection and append to existing
                 </button>
-                <button type="button" role="menuitem" className="tag-option" disabled={!detailsEditable} onClick={menuAction(() => chooseSelectionAction(true, "existing"))}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="tag-option"
+                  disabled={!detailsEditable || offline}
+                  title={offline ? "Not available offline" : undefined}
+                  onClick={menuAction(() => chooseSelectionAction(true, "existing"))}
+                >
                   Cut selection and append to existing
                 </button>
               </div>
@@ -1801,7 +2044,7 @@ export function LongFormEditor({
           </div>
         )}
         {/* Typed details: the "updated" line goes before the due date (handwriting has it before Export). */}
-        {locked && kind === "text" && <UpdatedLine taking={lock.status === "taking"} connected={lock.connected} since={updatedAt} updates={updateCount} />}
+        {kind === "text" && statusLine}
         {kind === "text" && alongsideButton}
         {/* The note's due date: after Export (or in its place, for typed details). Only its owner sets it. */}
         {!note?.shared && (
@@ -1852,7 +2095,18 @@ export function LongFormEditor({
           edit here; a spinner while this window waits for that one), and open as a sign when this window is
           editing a note that another window has open too.
         */}
-        {locked ? (
+        {readOnlyNow ? (
+          <button
+            type="button"
+            className="icon-button lf-padlock lf-padlock-sign"
+            aria-label="Read only"
+            aria-disabled
+            title={readOnlyText(readOnlyNow)}
+            tabIndex={-1}
+          >
+            <FontAwesomeIcon icon={faLock} />
+          </button>
+        ) : locked ? (
           <button
             type="button"
             className="icon-button lf-padlock"
@@ -2073,6 +2327,30 @@ function UpdatedLine({ taking, connected, since, updates }: { taking: boolean; c
       {!taking && <span key={updates} className={updates > 0 ? "lf-live-dot ring" : "lf-live-dot"} aria-hidden />}
       <span className="lf-live-long">{full}</span>
       <span className="lf-live-medium">{medium}</span>
+    </span>
+  );
+}
+
+/** What a read-only editor says about why it is, in full (its tooltip, and the line when there's room). */
+function readOnlyText(readOnly: ReadOnly): string {
+  switch (readOnly.reason) {
+    case "offline":
+      return "Offline: read only. It can be edited once you're back online.";
+    case "waiting":
+      return "Read only until its offline changes have been sent.";
+    case "error":
+      return `Read only: ${readOnly.error}.`;
+  }
+}
+
+/** A read-only editor's line in the bottom row, in place of the "updated" line of one locked by another window. */
+function ReadOnlyLine({ readOnly }: { readOnly: ReadOnly }) {
+  const full = readOnlyText(readOnly);
+  return (
+    <span className="lf-live offline lf-read-only" role="status" title={full}>
+      <span className="lf-live-dot" aria-hidden />
+      <span className="lf-live-long">{full}</span>
+      <span className="lf-live-medium">Read only</span>
     </span>
   );
 }

@@ -59,6 +59,30 @@ For a note with typed details, the number is its number of lines; for one with h
 Within the notes list, when the Edit button is clicked on a long note:
 The main page area should switch into long note editing mode.  The current title and details of the note should be populated into the appropriate controls.  The title is initially locked so that the details can be edited.  The button "edit title" is shown (i.e. not "accept title").
 
+### Long notes and going offline
+These rules stop a long note being edited from an out-of-date copy, which can lose writing.
+
+- **Opening a long note always fetches it from the server first,** so the editor starts from the latest version, never from the copy kept on this device. "Opening the note…" shows meanwhile.
+- **Offline, an existing long note opens read only,** from the copy on this device. Nothing in it can be changed, a padlock and the line "Offline: read only" say why, and Finish closes it. Once the app is back online, the editor fetches the note again and can then be edited (the view starts again from the top). The same happens while the note's own offline changes are still waiting to be sent ("Read only until its offline changes have been sent"). If the server answers but the note can't be fetched, it opens read only, saying why, and stays so until it's opened again. A note deleted meanwhile doesn't open: "That note has been deleted."
+- **New long notes can still be created offline,** and a long note created offline can be opened and edited again while still offline: it's only on this device, so there's nothing to clash with.
+- **Offline, nothing can change another long note already on the server:** "Convert to long note", "Extract this page to another note" and "Copy / Cut selection and append to existing" are greyed out, with the hint "Not available offline". (Extract to a new note, and copy to a new note, still work.)
+- **This applies however the editor opens:** the pen on a note, Back and Forward, the app reopening on a note's address, side by side, and pinned notes. It covers typed and handwritten notes alike.
+
+### Offline for 5 minutes
+An editor open on a note that's on the server closes by itself when the app has been offline for 5 minutes and nothing has been changed in it since the connection went. A notice says: `"Garden plan" was closed after 5 minutes offline. It can be read while offline, and edited once you're back online.` A pinned note's editor isn't closed: it opens again, read only.
+
+- **The 5 minutes** count from when the app was last known to be online, or from the last change in the editor, whichever is later. When the device sleeps, the app can't tell, so it counts from when it went to sleep.
+- **After the device wakes up** (or the app comes back from the background after a while), the app first asks the server. If it answers, the app is online and nothing closes. If not, the editor closes straight away when the 5 minutes have passed.
+- **It stays open** if anything was changed in it after the connection went, or anything changed before isn't on the server yet (still waiting for the 30-second autosave, or in the outbox). Such changes are sent when the connection is back, as before (see "Changes queued offline").
+- **Not mid-way through something:** it doesn't close while a stroke is being drawn, the title is being edited, a save is under way, or a question, menu or pop-up is open; it checks again every 15 seconds.
+- A new note whose title hasn't been accepted, and a note created offline, aren't closed: they're not on the server, so nothing can clash. Side by side, each editor follows the rule on its own.
+
+### Handwriting that doesn't load
+- **Nothing can be written on a page until its saved handwriting has loaded.** Before, a stroke made too soon threw the loaded writing away, and the next save replaced the page with only the new stroke.
+- **A page that can't be loaded** (e.g. a damaged image) makes the note read only in that editor, with the error "Page 2's handwriting couldn't be loaded, so this note can't be changed here. Close it and open it again."
+- **A page that hasn't been touched is saved exactly as it was loaded,** whether or not it has finished loading or been shown.
+- **A page that had writing is never saved blank** unless it was erased or cleared ("Delete this page" on the only page). If that ever seems to happen, its writing is kept instead, with the notice "Page 2 looked blank although it had writing, so its writing was kept." Typed details aren't checked like this: deleting their text is always deliberate.
+
 ### Converting a regular note to a long note
 When editing a regular note with the new-note area expanded, the "go into select mode" (list-check) button should be hidden instead of just being greyed out.
 In its place there should be a new "Convert to long note" button, icon fa-maximize.  Clicking this causes the note to open into the long note editor with the title accepted.
@@ -132,7 +156,7 @@ Changing the parent isn't offered when bulk-editing tags.
   - The note keeps its id, created time, Lifetime and place in the list.
   - The server allows a regular note to gain details only if it has a typed title. Otherwise the button is greyed out, with the hint "Only typed notes can become long notes". A child note keeps its parent.
   - A long note can't be turned back into a regular one.
-  - Offline, it's queued like any other edit.
+  - Offline, it's greyed out with the hint "Not available offline" (see "Long notes and going offline"), unless the note was created offline.
 - **Opening the editor:** the "create long note" button (`fa-file-lines`, the outline ("regular") version, 40px like Add) appears under Add (or under Clear in stylus mode) only while the bottom area is at 250px. The pen on a long note in the list opens the same editor with the title locked and the details editable. While the editor is open:
   - **Typed details:** the bottom area's chevron works as usual, and changing it changes the remembered setting, as anywhere else.
   - **Handwritten details:** the bottom area collapses to 150px when the editor opens, giving the canvas more height, and its chevron is disabled. This doesn't change the remembered setting: when the editor closes, the area goes back to how it was before. If the area was already dragged lower than 150px, it keeps the height it has.
@@ -340,6 +364,7 @@ The lock can't protect a page that's offline: it doesn't hear that another page 
   - Notice: `Your offline changes to "Garden plan for spring" clashed with changes made elsewhere, so they were saved as a new note: "Garden plan for spring (offline copy)".`
 - **The note deleted elsewhere** (the server answers 404): the same, with the notice `"Garden plan for spring" was deleted elsewhere, so your offline changes were saved as a new note: "Garden plan for spring (offline copy)".`
 - **An editor still open on the note** when this happens: it's closed, as after "Discard my changes", since what it shows is now the copy's content and the note it's editing has changed. The notice says where the changes went.
+- **Fewer such clashes:** since an existing long note can't be opened offline for editing, and closes after 5 minutes offline (see "Long notes and going offline"), queued long saves come only from an editor that was open when the connection went and was written in after that.
 - **Code:** `client/src/offline.ts`: `updateNote` stores `startedFrom` in queued long updates, and `send` passes it on and makes the copy on a refusal. Its comment at `updateNote` ("A queued edit is sent without it") changes to match. See also [offline-and-updates.md](offline-and-updates.md).
 
 #### The padlock button
@@ -395,6 +420,15 @@ In a new `e2e/tests/two-windows.spec.ts`, with two pages logged in as the same u
 
 #### Later, perhaps
 - **Faster following:** it's at most 30 seconds behind. Later, the holder could send its unsaved text through the relay (a `draft` message) about half a second after typing stops, with handwriting sent as a page image when each stroke ends.
+
+### Long notes and going offline
+- **API:** `GET /api/notes/:id` returns one note as `GET /api/notes` has it (the user's own, or one shared with them; 404 otherwise), with `Cache-Control: no-store`. The client gives it 30 seconds (a note can be several pages of handwriting) before the server counts as unreachable.
+- **Opening:** `LongFormEditor` is a wrapper: for an existing note (a positive id) it calls `openFresh`, which returns the note read only (`readOnly: { reason: "offline" | "waiting" | "error" }`) when offline, when the note is still in the outbox after trying to send it, or when the fetch fails; otherwise the server's version. The editor proper (`LongFormEditorBody`) then mounts with it. A read-only editor doesn't claim the note (see "One editor per note across windows"); it's `locked` in every other way, with a disabled padlock and its own line in place of the "updated" line. When it's back online and the note isn't in the outbox, the wrapper fetches it again and mounts a fresh editor on it.
+- **Last known online:** `offline.ts` notes the time every 10 seconds while online (`lastOnlineAt`). A tick more than 30 seconds late means the device slept (or the page was frozen): the time isn't moved on, and the server is pinged (`checkServer`), which makes the app online or offline; then the editors are told (`onWoken`) and check at once. Showing the page again after such a gap does the same.
+- **Auto-close:** each editor checks every 15 seconds (and on waking): offline, a note with a positive id, `lastEdit` (the last change, or opening) not after `lastOnlineAt`, nothing dirty or scheduled, not in the outbox, and at least `OFFLINE_CLOSE_MS` (5 minutes) since the later of the two. It then shows the notice and finishes, as Finish does.
+- **Canvas loading:** `StylusPad` ignores strokes until `initialImage` has loaded, calls `onLoadError` if it can't be, and reports `changed()`, `erased()` and `drawing()`. The editor saves an unchanged page's original image (`pageImage`).
+- **Storage:** `idbSet` resolves to whether the write worked. A failed write of the offline copy or the outbox sets `storageFailed` in the offline state, and the notes page says: "This device couldn't save its offline copy of your notes (its storage may be full). Notes opened offline may be out of date." The app asks the browser to keep its storage (`navigator.storage.persist()`), so it isn't cleared when space runs low.
+- **Tests** (`e2e/tests/offline.spec.ts`): an existing long note opens read only offline, typed and handwritten, and becomes editable once back online; a long note created offline opens editable offline; Convert, extract to another note and append to existing are greyed out offline; opening fetches the server's version even when the list is out of date; an editor closes after 5 minutes offline with no changes (the clock run on), stays open with changes made offline, and closes on waking after more than 5 minutes asleep (the clock jumped); strokes before a page has loaded draw nothing; a page that can't load makes the note read only.
 
 ### Parent notes
 - **Pill order** after a note's tags: "Long", then the parent's pill, then the child-count pill.

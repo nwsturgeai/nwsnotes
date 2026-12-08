@@ -1402,7 +1402,9 @@ export function NotesPage({
   }
 
   /** Why the note being edited can't become a long note, if it can't (as one couldn't be created that way). */
-  const convertHint = editingNote?.titleImage !== undefined ? "Only typed notes can become long notes" : undefined;
+  // Converting changes a note already on the server, and opens it in the long editor: not offline (see Specs/long-form.md, "Opening a long note").
+  const convertHint =
+    editingNote?.titleImage !== undefined ? "Only typed notes can become long notes" : offline && editingNote && editingNote.id > 0 ? OFFLINE_HINT : undefined;
   const convertTitle = convertHint ?? "Convert to long note";
 
   /**

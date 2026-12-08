@@ -378,6 +378,18 @@ export function createApp(
     res.json({ ok: true });
   });
 
+  // One note, as GET /api/notes has it: a long note is always opened from the server's latest version
+  // (Specs/long-form.md, "Opening a long note"). After "/ping", which would match it.
+  notesRouter.get("/:id", async (req: Request<{ id: string }>, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(404).json({ error: `There is no note with id ${req.params.id}.` });
+      return;
+    }
+    res.set("Cache-Control", "no-store");
+    res.json(await sharing.noteFor(userOf(res).id, id));
+  });
+
   notesRouter.post(
     "/",
     async (

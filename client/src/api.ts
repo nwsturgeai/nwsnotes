@@ -86,6 +86,8 @@ export class ApiError extends Error {
 
 /** A change, or a ping, with no reply in this long counts as the server being unreachable. */
 const CHANGE_TIMEOUT_MS = 10_000;
+/** A single note can be several pages of handwriting, so it's given longer before the server counts as unreachable. */
+const NOTE_TIMEOUT_MS = 30_000;
 
 /** Who this page is showing, once it knows: sent with every request (see USER_ID_HEADER). */
 let pageUserId: number | undefined;
@@ -115,10 +117,10 @@ async function request<T>(method: string, url: string, body?: unknown, extraHead
   const headers: Record<string, string> = { ...extraHeaders };
   if (pageUserId !== undefined) headers[USER_ID_HEADER] = String(pageUserId);
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  // Loading every note can take a while on a slow connection, so only changes and pings time out.
-  const timesOut = method !== "GET" || url === PING_URL;
+  // Loading every note can take a while on a slow connection, so only changes, pings and single notes time out.
+  const timesOut = method !== "GET" || url === PING_URL || NOTE_URL.test(url);
   const controller = new AbortController();
-  const timer = timesOut ? window.setTimeout(() => controller.abort(), CHANGE_TIMEOUT_MS) : undefined;
+  const timer = timesOut ? window.setTimeout(() => controller.abort(), NOTE_URL.test(url) ? NOTE_TIMEOUT_MS : CHANGE_TIMEOUT_MS) : undefined;
   let response: Response;
   try {
     response = await fetch(url, {
@@ -170,6 +172,8 @@ async function request<T>(method: string, url: string, body?: unknown, extraHead
 const changeHeaders = () => ({ [CONNECTION_ID_HEADER]: connectionId });
 
 const PING_URL = "/api/notes/ping";
+/** One note (GET /api/notes/:id): opening a long note waits for it, so it times out (see CHANGE_TIMEOUT_MS). */
+const NOTE_URL = /^\/api\/notes\/\d+$/;
 
 /**
  * The server API. The note changes here always go to the server; the notes page and long editor
@@ -179,6 +183,8 @@ export const api = {
   getNotes: () => request<NotesData>("GET", "/api/notes"),
   /** Whether the server can be reached (and the session is still valid), without loading every note. */
   ping: () => request<{ ok: true }>("GET", PING_URL),
+  /** One note, as the server has it now (a long note is always opened from this). */
+  getNote: (id: number) => request<Note>("GET", `/api/notes/${id}`),
   addNote: (body: NewNoteRequest) => request<Note>("POST", "/api/notes", body, changeHeaders()),
   /** `base`: the note's lastModifiedDateTime when the edit started; refused (isNoteChanged) if it has changed since. */
   updateNote: (id: number, body: NewNoteRequest, base?: string) =>

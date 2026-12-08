@@ -80,13 +80,18 @@ let data: NotesData | undefined;
 
 export interface OfflineState {
   offline: boolean;
+  /**
+   * Saving on this device failed (the offline copy of the data, or the waiting changes), e.g. because its
+   * storage is full: notes opened offline may be out of date. Cleared once a save works again.
+   */
+  storageFailed: boolean;
   /** How many changes are waiting to be sent. */
   pendingCount: number;
   /** Notes with changes still waiting to be sent (temporary ids included). */
   pendingIds: ReadonlySet<number>;
 }
 
-let state: OfflineState = { offline: false, pendingCount: 0, pendingIds: new Set() };
+let state: OfflineState = { offline: false, storageFailed: false, pendingCount: 0, pendingIds: new Set() };
 const listeners = new Set<() => void>();
 let probeTimer: number | undefined;
 
@@ -225,10 +230,27 @@ async function changePending(change: (p: Pending) => void): Promise<void> {
     // Notes no change refers to any more drop out of `latest`; the reloaded data is right for them.
     const referenced = new Set(pending.outbox.map((entry) => resolve(entry.kind === "add" ? entry.tempId : entry.noteId)));
     for (const id of Object.keys(pending.latest).map(Number)) if (!referenced.has(id)) delete pending.latest[id];
-    await idbSet(pendingKey(id), pending);
+    stored(await idbSet(pendingKey(id), pending));
   });
   tellOtherTabs({ type: "pending-changed", userId: id });
   publish();
+}
+
+/** Whether a save on this device worked: a failure is shown (see `storageFailed`) until one works again. */
+function stored(ok: boolean) {
+  if (ok !== !state.storageFailed) publish({ storageFailed: !ok });
+}
+
+/**
+ * Asks the browser to keep this site's storage rather than clear it when the device runs low on space, so
+ * the offline copy and the waiting changes survive. Browsers may grant it without asking, or not at all.
+ */
+function keepStorage() {
+  try {
+    void navigator.storage?.persist?.().catch(() => undefined);
+  } catch {
+    // Not supported: the storage is kept as the browser sees fit.
+  }
 }
 
 /** Who is logged in (when the app starts, or after logging in): loads their waiting changes. */
@@ -240,6 +262,7 @@ export async function setOfflineUser(me: Me): Promise<void> {
     data = undefined;
   }
   setPageUser(me.id);
+  keepStorage();
   try {
     localStorage.setItem(USER_KEY, JSON.stringify(me));
   } catch {
@@ -297,7 +320,7 @@ export function rememberData(next: NotesData) {
   if (id === undefined) return;
   data = next;
   window.clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(() => void idbSet(dataKey(id), next), 500);
+  saveTimer = window.setTimeout(() => void idbSet(dataKey(id), next).then((ok) => userId === id && stored(ok)), 500);
 }
 
 /** The data saved on this device for the user, for opening the app while offline. */
@@ -575,6 +598,7 @@ export function goOffline() {
 
 /** The server answered: send anything waiting. */
 export function markOnline() {
+  lastOnline = Date.now();
   if (state.offline) {
     window.clearInterval(probeTimer);
     probeTimer = undefined;
@@ -600,10 +624,78 @@ export async function probe(): Promise<void> {
   }
 }
 
+/**
+ * Asks the server now, whatever the app thinks: true if it answered (the app is then online), false if it
+ * couldn't be reached (the app is then offline). Used after the device wakes up, when the app can't yet know.
+ */
+export async function checkServer(): Promise<boolean> {
+  try {
+    await api.ping();
+    markOnline();
+    return true;
+  } catch (error) {
+    if (error instanceof ApiError && error.isUnauthorized) {
+      // Reachable, but logged out.
+      if (state.offline) void probe();
+      else handlers.onSessionExpired?.();
+      return true;
+    }
+    if (error instanceof ApiError && error.isNetworkError) goOffline();
+    return !(error instanceof ApiError && error.isNetworkError);
+  }
+}
+
+// ---- When the app was last known to be online ------------------------------
+
+/** How often the app notes that it's still online, while it is. */
+const ONLINE_TICK_MS = 10_000;
+/** A tick this much later than due means the device slept (or the page was frozen) in between. */
+const SLEPT_MS = 30_000;
+let lastOnline = Date.now();
+let lastTick = Date.now();
+/** Listeners told once the app has checked the server after the device woke up (see `onWoken`). */
+const wokenListeners = new Set<() => void>();
+
+/**
+ * The last time the app knew it could reach the server: kept up to date while it's online and awake, and
+ * left as it was when it goes offline, or when the device sleeps (timers don't run then). So after waking,
+ * it says when the connection was last known to be there, not when the device woke.
+ */
+export function lastOnlineAt(): number {
+  return lastOnline;
+}
+
+/** Calls `listener` each time the device has woken up (or the page come back) and the server has been checked. */
+export function onWoken(listener: () => void): () => void {
+  wokenListeners.add(listener);
+  return () => wokenListeners.delete(listener);
+}
+
+/** A gap since the last tick (the device slept): until the server has been asked, `lastOnline` stays as it was. */
+async function afterGap() {
+  // Nobody logged in (the login page): there's nothing to check for.
+  if (userId === undefined) return;
+  await checkServer();
+  for (const listener of wokenListeners) listener();
+}
+
+function tick() {
+  const now = Date.now();
+  const slept = now - lastTick > SLEPT_MS;
+  lastTick = now;
+  if (slept) void afterGap();
+  else if (!state.offline) lastOnline = now;
+}
+
+window.setInterval(tick, ONLINE_TICK_MS);
+
 // The browser's own signals only prompt a check; the check decides.
 window.addEventListener("online", () => void probe());
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") void probe();
+  if (document.visibilityState !== "visible") return;
+  // Woken up (or back from the background) after a while: the server is asked before anything else counts it as online.
+  if (Date.now() - lastTick > SLEPT_MS) tick();
+  else void probe();
 });
 
 // ---- Syncing ---------------------------------------------------------------
