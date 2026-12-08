@@ -37,7 +37,10 @@ import {
   noteMatchesFilters,
   noteMatchesProperties,
   noteMatchesTab,
+  noteUnderParents,
   orderNotes,
+  parentForTabMove,
+  propertyContextOf,
   sortGroupOf,
   tagsForTabMove,
   validateTitle,
@@ -509,6 +512,7 @@ export function NotesPage({
     properties,
     propertyContext,
     tabProperties,
+    tabParents,
     longFormOptions,
     longFormTicks,
     longFormShown,
@@ -558,7 +562,7 @@ export function NotesPage({
   }
 
   /** The extra pills after a note's tags: "Long (12)", its parent's title, and a long note's child count. */
-  function specialPills(note: Note, tabFilters: Tab["categories"], tabProperties: number[]): ExtraPill[] {
+  function specialPills(note: Note, tabFilters: Tab["categories"], tabProperties: number[], tabParents: number[]): ExtraPill[] {
     const pills: ExtraPill[] = [];
     const size = longNoteSize(note);
     if (size) {
@@ -577,7 +581,8 @@ export function NotesPage({
         selected,
         ...(canChoose && {
           title: selected ? "New notes go inside this note: tap to stop" : "Tap to put new notes inside this note",
-          onClick: () => setNewParentChoice(selected ? null : note.id),
+          // On a tab with parent notes, a new note needs one, so tapping again goes back to the tab's.
+          onClick: () => setNewParentChoice(selected ? (tabParentTree ? undefined : null) : note.id),
           disabled: rowBlocked,
         }),
       });
@@ -591,7 +596,7 @@ export function NotesPage({
       // Direct children only (not in the Bin): how many this tab shows (ignoring the filter row), of how many.
       const children = childNotes(notes, note.id);
       if (children.length > 0) {
-        const shown = children.filter((child) => noteMatchesTab(child, { categories: tabFilters, properties: tabProperties }, propertyContext)).length;
+        const shown = children.filter((child) => noteMatchesTab(child, { categories: tabFilters, properties: tabProperties, parents: tabParents }, propertyContext)).length;
         const text = shown === children.length ? `${children.length}` : `${shown} of ${children.length}`;
         const label = `${text} child ${children.length === 1 ? "note" : "notes"}`;
         // Tapping it ticks just this note in the Long filter (unticking any others), listing it and everything under it.
@@ -647,6 +652,7 @@ export function NotesPage({
     sortCategory,
     tabFilters,
     tabProperties,
+    tabParents,
     hideTagIds: filteredAloneTagIds,
     depths: visibleDepths,
     ...(hierarchyOn && !sideBySide && { collapse: { parents: treeParents, collapsed: hidingChildren, toggle: toggleCollapsed } }),
@@ -799,7 +805,25 @@ export function NotesPage({
     }
   }
   /** A note dragged onto another tab, waiting for OK in the dialog: the tag changes it would get. */
-  const [tabMove, setTabMove] = useState<{ note: Note; to: Tab; changes: TabMoveChange[] }>();
+  const [tabMove, setTabMove] = useState<{ note: Note; to: Tab; changes: TabMoveChange[]; parentId: number | undefined }>();
+
+  /**
+   * The parent a note of your own moved to tab `to` must get, to show there (see `parentForTabMove`):
+   * the tab's first parent note in your notebook, unless it's already under one. `parentId`: the parent
+   * the drop itself gives it (with Show in hierarchy), if not its own.
+   */
+  function tabMoveParent(note: Note, to: Tab, parentId = note.parentId): number | undefined {
+    return parentForTabMove({ ...note, parentId }, to, notes.filter((other) => !other.shared));
+  }
+
+  /** A line saying a moved note's parent changes, e.g. 'Parent: (none) → Holiday plans'. */
+  function describeParentChange(from: number | undefined, to: number): string {
+    const title = (id: number | undefined) => {
+      const parent = id === undefined ? undefined : notes.find((other) => other.id === id);
+      return parent ? shortTitle(parent, 40) : "(none)";
+    };
+    return `Parent: ${title(from)} → ${title(to)}`;
+  }
 
   /**
    * Edit-order mode: a note let go over another tab gets the tags that put it in that tab (and take it
@@ -822,22 +846,30 @@ export function NotesPage({
       setNotice({ text: move.error, error: true });
       return;
     }
-    if (move.changes.length === 0) {
+    const parentId = tabMoveParent(note, to);
+    if (move.changes.length === 0 && parentId === undefined) {
       setNotice({ text: "Already in that tab." });
       return;
     }
-    if (autoAcceptingTabMoves()) void moveNoteToTab(note, to, move.changes, true);
-    else setTabMove({ note, to, changes: move.changes });
+    if (autoAcceptingTabMoves()) void moveNoteToTab(note, to, move.changes, parentId, true);
+    else setTabMove({ note, to, changes: move.changes, parentId });
   }
 
-  async function moveNoteToTab(note: Note, to: Tab, changes: TabMoveChange[], auto: boolean) {
+  /** `parentId`: the tab's parent note it goes inside, if it needs one (the server works it out again). */
+  async function moveNoteToTab(note: Note, to: Tab, changes: TabMoveChange[], parentId: number | undefined, auto: boolean) {
     setBusyNoteId(note.id);
     try {
       const moved = await api.moveNoteToTab(note.id, { toTabId: to.id, fromTabId: selectedTab?.id, baseModifiedDateTime: note.lastModifiedDateTime });
       offerUndo(moved);
       onNoteUpdated(moved);
       // Without the dialog, a notice says what changed.
-      if (auto) setNotice({ text: `Moved to "${to.name}": ${changes.map((change) => describeTabMoveChange(change, categories)).join("; ")}` });
+      if (auto) {
+        const lines = [
+          ...changes.map((change) => describeTabMoveChange(change, categories)),
+          ...(parentId === undefined ? [] : [describeParentChange(note.parentId, parentId)]),
+        ];
+        setNotice({ text: `Moved to "${to.name}": ${lines.join("; ")}` });
+      }
     } catch (error) {
       if (error instanceof ApiError && error.isUnauthorized) {
         onSessionExpired();
@@ -908,7 +940,7 @@ export function NotesPage({
     if (!note || !toTab) return undefined;
     const move = tagsForTabMove(note, categories, toTab, columnTab(from));
     if (!move.ok) return move.error;
-    if (move.changes.length === 0) return undefined;
+    if (move.changes.length === 0 && (note.shared || tabMoveParent(note, toTab) === undefined)) return undefined;
     if (note.shared) return `You can't change the tags of ${note.shared.ownerName}'s notes.`;
     return undefined;
   }
@@ -928,7 +960,12 @@ export function NotesPage({
     const tree = columnCollapse?.[to]?.on === true ? treeChoiceAt(noteId, listed, columnDepths?.[to], target, columnDragDepth.current + shift) : undefined;
     // Not a note added: the notes inside it, left out while dragging, coming back don't jump the column to its bottom.
     holdColumnScroll.current = true;
-    if (!note || !toTab || !move?.ok || move.changes.length === 0) {
+    // A tab limited to parent notes puts the note inside the first of them, unless the drop puts it under one.
+    const tabParent =
+      note && toTab && from !== to && !note.shared
+        ? tabMoveParent(note, toTab, tree?.choice.chosen ? tree.choice.parentId : note.parentId)
+        : undefined;
+    if (!note || !toTab || !move?.ok || (move.changes.length === 0 && tabParent === undefined)) {
       dragList.current = undefined;
       if (tree) void saveTreeDrop(tree);
       else void dropNote(noteId, target, listed, sortCategoryOf(columnTab(to)));
@@ -941,11 +978,12 @@ export function NotesPage({
     const newOrder = tree?.choice.chosen
       ? treeDropOrder(note, tree.others, tree.depths, target, tree.choice.chosen.depth, notes, noteOrder)
       : orderWith(noteId, target, listed, sortCategoryOf(columnTab(to)), move.tagIds);
-    const parentChanged = tree !== undefined && tree.choice.parentId !== note.parentId;
+    const newParentId = tabParent ?? (tree ? tree.choice.parentId : note.parentId);
+    const parentChanged = newParentId !== note.parentId;
     // Shown at once: the new place, and the new tags (it isn't a note added, so the column doesn't jump to its bottom).
     holdColumnScroll.current = true;
     onNoteOrderChanged(newOrder);
-    onNoteUpdated({ ...(parentChanged ? withParent(note, tree.choice.parentId) : note), tagIds: move.tagIds });
+    onNoteUpdated({ ...(parentChanged ? withParent(note, newParentId) : note), tagIds: move.tagIds });
     setBusyNoteId(note.id);
     try {
       const moved = await api.moveNoteToTab(note.id, {
@@ -953,11 +991,15 @@ export function NotesPage({
         fromTabId: columnTab(from)?.id,
         baseModifiedDateTime: note.lastModifiedDateTime,
         noteOrder: newOrder,
-        ...(parentChanged && { parentId: tree.choice.parentId ?? null }),
+        ...(parentChanged && { parentId: newParentId ?? null }),
       });
       offerUndo(moved);
       onNoteUpdated(moved);
-      setNotice({ text: `Moved to "${toTab.name}": ${move.changes.map((change) => describeTabMoveChange(change, categories)).join("; ")}` });
+      const lines = [
+        ...move.changes.map((change) => describeTabMoveChange(change, categories)),
+        ...(tabParent === undefined ? [] : [describeParentChange(note.parentId, tabParent)]),
+      ];
+      setNotice({ text: `Moved to "${toTab.name}": ${lines.join("; ")}` });
     } catch (error) {
       if (error instanceof ApiError && error.isUnauthorized) {
         onSessionExpired();
@@ -1116,8 +1158,26 @@ export function NotesPage({
    * Long filter, new notes go inside it, so they stay in the list. Kept for the next note, like the tags.
    */
   const [newParentChoice, setNewParentChoice] = useState<number | null>();
-  const newParent =
-    newParentChoice === null ? undefined : (newParentChoice ?? (longFormTicks.length === 1 ? longFormTicks[0] : undefined));
+  /**
+   * The tab's parent notes that new notes can go inside (long notes that still exist), and the long notes
+   * a new note's parent must be among: them and those under them. Undefined when the tab has none.
+   */
+  const tabParentNotes = useMemo(() => tabParents.filter((id) => notes.some((note) => note.id === id && isLongForm(note))), [tabParents, notes]);
+  const tabParentTree = useMemo(() => (tabParentNotes.length > 0 ? treeNoteIds(notes, tabParentNotes) : undefined), [notes, tabParentNotes]);
+  /**
+   * The parent new notes start with: the one long note ticked in the Long filter, or else the tab's first
+   * parent note (the first in the notebook the new note's tags put it in, if any is: a parent must be in
+   * the same notebook).
+   */
+  const tagOwnerId = tagsOwner(selectedTagIds(userCategories, tagSelection, newNoteConstraints), userCategories)?.id;
+  const defaultNewParent =
+    longFormTicks.length === 1
+      ? longFormTicks[0]
+      : (tabParentNotes.find((id) => notes.find((note) => note.id === id)?.shared?.ownerId === tagOwnerId) ?? tabParentNotes[0]);
+  /** On a tab with parent notes, a choice outside them (or none) isn't kept: new notes must show in the tab. */
+  const newParentAllowed =
+    newParentChoice === undefined || tabParentTree === undefined || (newParentChoice !== null && tabParentTree.has(newParentChoice));
+  const newParent = !newParentAllowed ? defaultNewParent : newParentChoice === null ? undefined : (newParentChoice ?? defaultNewParent);
   // Changing tab goes back to following the filter, as the tags go back to the tab's.
   useEffect(() => setNewParentChoice(undefined), [selectedTab?.id]);
   /** The parent of the note being edited, as chosen in the Parent pop-up (saved with the edit). */
@@ -1478,6 +1538,8 @@ export function NotesPage({
           });
         } else if (!noteMatchesProperties(note, tabProperties, { ...propertyContext, now: Date.now() })) {
           setNotice({ text: "Note added, but it doesn't match this tab's properties, so it isn't shown here." });
+        } else if (!noteUnderParents(note, tabParents, propertyContextOf([...notes, note]))) {
+          setNotice({ text: "Note added, but it isn't inside this tab's parent notes, so it isn't shown here." });
         } else if (!hasNoTagIn(note, noneFilters)) {
           setNotice({ text: "Note added, but it has a tag that a \"(None)\" filter hides." });
         } else if (!noteMatchesProperties(note, properties, { ...propertyContext, now: Date.now() })) {
@@ -1773,7 +1835,7 @@ export function NotesPage({
     resettingNew,
     now,
     pendingIds,
-    pillsFor: (note, list) => specialPills(note, list.tabFilters, list.tabProperties),
+    pillsFor: (note, list) => specialPills(note, list.tabFilters, list.tabProperties, list.tabParents),
     atEndOfGroup,
     moveToEnd,
     openLongForm,
@@ -1872,6 +1934,7 @@ export function NotesPage({
               sortCategory: sortCategoryOf(column.tab),
               tabFilters: filters,
               tabProperties: column.tab?.properties ?? [],
+              tabParents: column.tab?.parents ?? [],
               hideTagIds: aloneTagIds(filters),
               depths: columnDepths?.[index],
               ...(columnCollapse?.[index] && {
@@ -2075,10 +2138,11 @@ export function NotesPage({
         <TabMoveDialog
           tabName={tabMove.to.name}
           changes={tabMove.changes}
+          {...(tabMove.parentId !== undefined && { parentChange: describeParentChange(tabMove.note.parentId, tabMove.parentId) })}
           categories={categories}
           onConfirm={() => {
             setTabMove(undefined);
-            void moveNoteToTab(tabMove.note, tabMove.to, tabMove.changes, false);
+            void moveNoteToTab(tabMove.note, tabMove.to, tabMove.changes, tabMove.parentId, false);
           }}
           onCancel={() => setTabMove(undefined)}
         />
@@ -2131,6 +2195,8 @@ export function NotesPage({
           parentId={editingNote ? editParent : newParent}
           childId={editingNote?.id}
           owner={editingNote ? noteOwner(editingNote) : tagsOwner(selectedTagIds(userCategories, tagSelection, newNoteConstraints), userCategories)}
+          // A new note on a tab with parent notes must go inside one of them, so it shows in the tab.
+          within={editingNote || parentEditor ? undefined : tabParentTree}
           onSet={(parentId) => {
             if (editingNote) setEditParent(parentId);
             else setNewParentChoice(parentId ?? null);

@@ -50,9 +50,10 @@ export interface NoteListView {
   listed: Note[];
   /** What its tab is sorted by, if it's sorted ("Move to top" and "Move to bottom" stay within the note's group). */
   sortCategory: Category | undefined;
-  /** Its tab's own filters and Properties rules (for the child-note counts). */
+  /** Its tab's own filters, Properties rules and parent notes (for the child-note counts). */
   tabFilters: Tab["categories"];
   tabProperties: number[];
+  tabParents: number[];
   /** Tags left off its notes' pills: those its tab filters on alone in their category. */
   hideTagIds: number[];
   /** The note being dragged in this list, following the pointer. */

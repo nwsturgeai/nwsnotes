@@ -4674,3 +4674,33 @@ button.note-caret:disabled {
 .lf-details.elsewhere .lf-text textarea {
   cursor: default;
 }
+
+/* The tab editor's parent notes: purple pills, each with a remove button, then "Add parent note". */
+.tab-parents {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
+}
+
+.tab-parents-heading {
+  font-weight: 600;
+  margin-right: 0.25rem;
+}
+
+.tag-pill.tab-parent-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  cursor: default;
+}
+
+.tab-parent-remove {
+  padding: 0 0.15rem;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}

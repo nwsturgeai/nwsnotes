@@ -65,6 +65,16 @@ interface Props {
    * shared tags. Undefined for your own. A parent must be in the same notebook.
    */
   owner: { id: number; name: string } | undefined;
+  /**
+   * A new note on a tab limited to parent notes: only these can be chosen (the tab's parent notes and the
+   * notes under them), and one must be, so the note shows in the tab.
+   */
+  within?: ReadonlySet<number>;
+  /**
+   * Adding one of a tab's parent notes (in the tab's settings) rather than setting a note's parent: any
+   * long note can be chosen, whoever's it is, except those the tab already has (`already`).
+   */
+  forTab?: { already: ReadonlySet<number> };
   /** The chosen parent, or undefined for none. */
   onSet: (parentId: number | undefined) => void;
   onCancel: () => void;
@@ -74,7 +84,7 @@ interface Props {
  * The app's own pop-up for setting, changing or removing a note's parent: every long note that isn't
  * in the Bin, as a tree (each one's long child notes indented under it), with at most one ticked.
  */
-export function ParentDialog({ notes, categories, noteOrder, parentId, childId, owner, onSet, onCancel }: Props) {
+export function ParentDialog({ notes, categories, noteOrder, parentId, childId, owner, within, forTab, onSet, onCancel }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const [chosen, setChosen] = useState(parentId);
   /**
@@ -153,6 +163,8 @@ export function ParentDialog({ notes, categories, noteOrder, parentId, childId, 
   function unavailable(note: Note): string | undefined {
     if (matching && !matching.has(note.id) && note.id !== chosen) return "Doesn't have the ticked tags: shown because a note inside it has them";
     if (inside.has(note.id)) return note.id === childId ? "A note can't be its own parent" : "This note is inside the note being changed";
+    if (within && !within.has(note.id)) return "Not inside this tab's parent notes: a new note here must go inside one of them";
+    if (forTab) return forTab.already.has(note.id) ? "Already one of this tab's parent notes" : undefined;
     const noteOwner = note.shared?.ownerId;
     if (noteOwner !== owner?.id) {
       return note.shared
@@ -181,7 +193,7 @@ export function ParentDialog({ notes, categories, noteOrder, parentId, childId, 
       }}
     >
       <p id="parent-dialog-title" className="due-date-title">
-        Parent note
+        {forTab ? "Add a parent note" : "Parent note"}
       </p>
       {/* How the list is sorted; child notes are always under their parent, sorted the same way among themselves. */}
       <div className="parent-dialog-sort" role="radiogroup" aria-label="Sort">
@@ -278,8 +290,15 @@ export function ParentDialog({ notes, categories, noteOrder, parentId, childId, 
         </div>
       )}
       <div className="form-buttons">
-        <button type="button" className="button primary" onClick={() => onSet(chosen)} autoFocus>
-          Set Parent
+        <button
+          type="button"
+          className="button primary"
+          disabled={(within !== undefined || forTab !== undefined) && chosen === undefined}
+          title={within !== undefined && chosen === undefined ? "This tab shows only notes inside its parent notes: choose one" : undefined}
+          onClick={() => onSet(chosen)}
+          autoFocus
+        >
+          {forTab ? "Add" : "Set Parent"}
         </button>
         <button type="button" className="button" onClick={onCancel}>
           Cancel

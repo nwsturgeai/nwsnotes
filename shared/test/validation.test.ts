@@ -281,8 +281,30 @@ describe("validateTab", () => {
     expect(check({ name: "Reds", categories: [{ categoryId: 1, tagIds: [10] }], spokenName: "scarlet" }, tabs[0])).toMatchObject({ ok: true });
   });
 
+  it("keeps parent notes in the order given, and allows a tab with only parent notes", () => {
+    const longNotes = new Set([7, 8]);
+    expect(validateTab({ name: "Trips", categories: [], parents: [8, 7] }, tabs, categories, undefined, longNotes)).toEqual({
+      ok: true,
+      tab: { name: "Trips", categories: [], parents: [8, 7] },
+    });
+    expect(validateTab({ name: "Trips", categories: [], parents: [] }, tabs, categories, undefined, longNotes)).toMatchObject({ ok: false });
+  });
+
+  it("refuses parent notes that aren't long notes the user can see, or appear twice", () => {
+    const longNotes = new Set([7]);
+    expect(validateTab({ name: "T", categories: [], parents: [9] }, tabs, categories, undefined, longNotes)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("isn't a long note you can see"),
+    });
+    expect(validateTab({ name: "T", categories: [], parents: [7, 7] }, tabs, categories, undefined, longNotes)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("twice"),
+    });
+    expect(validateTab({ name: "T", categories: [], parents: 7 }, tabs, categories, undefined, longNotes)).toMatchObject({ ok: false });
+  });
+
   it("refuses bad filters, properties and sorting", () => {
-    expect(check({ name: "T", categories: [] })).toMatchObject({ ok: false, error: expect.stringContaining("at least one tag or property") });
+    expect(check({ name: "T", categories: [] })).toMatchObject({ ok: false, error: expect.stringContaining("at least one tag, property or parent note") });
     expect(check({ name: "T", categories: [{ categoryId: 9, tagIds: [1] }] })).toEqual({ ok: false, error: "Category 9 doesn't exist." });
     expect(check({ name: "T", categories: [{ categoryId: 1, tagIds: [] }] })).toMatchObject({ ok: false });
     expect(check({ name: "T", categories: [{ categoryId: 1, tagIds: [20] }] })).toEqual({ ok: false, error: 'Tag 20 isn\'t in the category "Colour".' });

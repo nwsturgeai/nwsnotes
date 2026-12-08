@@ -1,5 +1,5 @@
 import { nameClashesWithSpokenName, spokenNameError } from "./sms";
-import { noteMatchesProperties, PROPERTIES_CATEGORY, type PropertyContext } from "./properties";
+import { noteMatchesProperties, noteUnderParents, PROPERTIES_CATEGORY, type PropertyContext } from "./properties";
 
 export * from "./sms";
 export * from "./spokenDue";
@@ -303,6 +303,12 @@ export interface Tab {
    * stores them: a ticked rule's id, or a crossed one's negative. Missing: none.
    */
   properties?: number[];
+  /**
+   * Parent notes: long notes (the user's own, or shared with them) whose trees the tab is limited to. A
+   * note is shown if it's one of them or under one, at any depth (see `noteUnderParents`). The first is
+   * the parent new notes get. Ids of notes since deleted are ignored. Missing: none.
+   */
+  parents?: number[];
   /** Show in hierarchy: child notes are listed under their parents, indented. Only true is stored; missing: off. */
   hierarchy?: boolean;
   /**
@@ -385,6 +391,8 @@ export interface TabRequest {
   sortCategoryId?: number;
   /** Ticked (id) and crossed (negative id) Properties rules; missing or empty means none. */
   properties?: number[];
+  /** Parent notes the tab is limited to (long notes' ids, in order: the first is new notes' parent); missing or empty means none. */
+  parents?: number[];
   /** Show in hierarchy (child notes listed under their parents); missing or false means off. */
   hierarchy?: boolean;
   /**
@@ -1262,11 +1270,32 @@ export function noteMatchesFilters(note: Note, filters: TabFilter[], includeBin 
 }
 
 /**
- * True if a tab (the built-in "All" when undefined) shows a note: it matches the tab's tag filters and
- * its Properties rules (see `noteMatchesProperties`).
+ * True if a tab (the built-in "All" when undefined) shows a note: it matches the tab's tag filters, its
+ * Properties rules (see `noteMatchesProperties`) and its parent notes (see `noteUnderParents`).
  */
-export function noteMatchesTab(note: Note, tab: Pick<Tab, "categories" | "properties"> | undefined, context: PropertyContext): boolean {
-  return noteMatchesFilters(note, tab?.categories ?? []) && noteMatchesProperties(note, tab?.properties ?? [], context);
+export function noteMatchesTab(note: Note, tab: Pick<Tab, "categories" | "properties" | "parents"> | undefined, context: PropertyContext): boolean {
+  return (
+    noteMatchesFilters(note, tab?.categories ?? []) &&
+    noteMatchesProperties(note, tab?.properties ?? [], context) &&
+    noteUnderParents(note, tab?.parents, context)
+  );
+}
+
+/**
+ * The parent a note dragged onto tab `to` needs, to be shown there: undefined if it's already one of the
+ * tab's parent notes or under one (or the tab has none in its notebook); otherwise the first of them in
+ * its notebook that isn't inside the note itself (undefined if there's none). `notebook`: the notes in
+ * the same notebook as the note (a parent must be in it); `note` as it will be (e.g. with the parent a
+ * drop gave it).
+ */
+export function parentForTabMove(note: Note, to: Pick<Tab, "parents">, notebook: readonly Note[]): number | undefined {
+  const inNotebook = (to.parents ?? []).filter((id) => notebook.some((other) => other.id === id && isLongForm(other)));
+  if (inNotebook.length === 0) return undefined;
+  const parentOf = new Map(notebook.map((other) => [other.id, other.parentId]));
+  parentOf.set(note.id, note.parentId);
+  if (noteUnderParents(note, inNotebook, { now: 0, parentIds: new Set(), parentOf })) return undefined;
+  // A note can't go inside one of its own child notes, which would make a loop.
+  return inNotebook.find((id) => !isAncestor(notebook, note.id, id));
 }
 
 /**
@@ -1278,6 +1307,8 @@ export function validateTab(
   tabs: Tab[],
   categories: Category[],
   existing?: Tab,
+  /** The long notes that can be a tab's parent notes: the user's own and those shared with them. */
+  longNoteIds: ReadonlySet<number> = new Set(),
 ): { ok: true; tab: TabRequest } | { ok: false; error: string } {
   if (typeof raw !== "object" || raw === null) {
     return { ok: false, error: "The tab is missing." };
@@ -1359,10 +1390,22 @@ export function validateTab(
     rawProperties.includes(rule.id) ? [rule.id] : rawProperties.includes(-rule.id) ? [-rule.id] : [],
   );
 
-  if (filters.length === 0 && properties.length === 0) {
+  if (input.parents !== undefined && input.parents !== null && !Array.isArray(input.parents)) {
+    return { ok: false, error: "The tab's parent notes must be a list." };
+  }
+  const parents = (input.parents ?? []) as unknown[];
+  for (const [index, id] of parents.entries()) {
+    // One the tab already has stays allowed (e.g. a shared note now in its owner's Bin).
+    if (typeof id !== "number" || !(longNoteIds.has(id) || existing?.parents?.includes(id))) {
+      return { ok: false, error: `Note ${String(id)} isn't a long note you can see, so it can't be a parent note of the tab.` };
+    }
+    if (parents.indexOf(id) !== index) return { ok: false, error: `Note ${id} is a parent note of the tab twice.` };
+  }
+
+  if (filters.length === 0 && properties.length === 0 && parents.length === 0) {
     return {
       ok: false,
-      error: `A tab needs at least one tag or property; otherwise it would show the same notes as "${ALL_TAB_NAME}".`,
+      error: `A tab needs at least one tag, property or parent note; otherwise it would show the same notes as "${ALL_TAB_NAME}".`,
     };
   }
 
@@ -1391,6 +1434,7 @@ export function validateTab(
       ...(spokenName !== "" && { spokenName }),
       ...(sortCategoryId !== undefined && { sortCategoryId }),
       ...(properties.length > 0 && { properties }),
+      ...(parents.length > 0 && { parents: parents as number[] }),
       ...(input.hierarchy === true && { hierarchy: true }),
     },
   };

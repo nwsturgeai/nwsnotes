@@ -43,6 +43,10 @@ Layout: the top tab strip stays at the top. The left tab strip runs down the sid
 The left tab strip is narrow: 40 pixels wide, the same as the height of the top tabs bar. While the left strip is visible, the first tab in the top bar starts further right, so that a selected top tab's white background lines up with the note list beside the strip.
 The names of tabs on the left strip are in vertical text, reading from bottom to top: the same as regular text rotated 90 degrees to the left. Long tab names are truncated (on one line) rather than wrapping to a second line.
 
+### Tabs limited to parent notes
+
+A tab can be limited to the children, grandchildren (and so on) of one or more chosen parent notes. When editing a tab, the existing Parent pop-up is used to choose them: any long note, the user's own or one shared with them. The parent notes themselves are shown in the tab too. With several, a note under any of them is shown. The tab's tags and properties still apply on top. New notes added on the tab go inside its first parent note.
+
 ### Additional Tab filters
 
 Underneath the main "Tabs" header, a second header area is shown within the tab but above the list of notes.  This second header area should not scroll with the notes.
@@ -64,12 +68,12 @@ If any text is typed into the search box, the list of notes shown in the main ar
 ## Agreed technical decisions
 
 ### Tabs
-- Shared type: `Tab { id, name, categories: { categoryId, tagIds }[], properties? }`, checked by a shared function used by both the website and the server, like categories.
+- Shared type: `Tab { id, name, categories: { categoryId, tagIds }[], properties?, parents? }`, checked by a shared function used by both the website and the server, like categories.
 - **"All" is built in:** it isn't stored, always comes first, has no filters, and can't be edited or deleted. No other tab can be called "All".
 - **Ids:** a new tab gets the highest existing tab id + 1, starting at 1, like categories. Ids are only for the app's own use.
 - **Names:** trimmed, can't be empty, at most 20 characters, and unique ignoring upper/lower case.
 - **Spoken names:** each tab can also have an optional `spokenName`, an easier name to say when adding notes by text message. Its rules, and the extra check it adds to names, are in "Spoken names" in [text-messages.md](text-messages.md).
-- **Filters:** each entry names an existing category and one or more of that category's tags, and no category can appear twice. A tab needs at least one tag or property in total; otherwise it would just repeat "All".
+- **Filters:** each entry names an existing category and one or more of that category's tags, and no category can appear twice. A tab needs at least one tag, property or parent note in total; otherwise it would just repeat "All".
 - **Properties:** a tab can also use the filter row's Properties rules (Long, Has a parent note, Has any child notes, Due date set, Due today, Overdue), stored as `properties`: a ticked rule's id, or a crossed one's negative, in the dropdown's order. Missing when none are used. Unknown rules, or a rule given twice, are refused.
 - **Matching:** a note is shown when, for every category the tab lists, it has at least one of that entry's tags. So categories combine with "and", and tags within one category combine with "or". If the tab uses Properties, the note must also match them as the filter row's dropdown does: one of the ticked rules (if any), and none of the crossed ones. The filter row's own Properties then narrow the tab's notes further. Tab counts, side-by-side columns, child-note counts and the tab summary email all follow the tab's properties.
 - **Order:** "All" first, then tabs in the order they were created. No reordering for now.
@@ -134,6 +138,17 @@ If any text is typed into the search box, the list of notes shown in the main ar
   - "Add" with a required tag missing shows "Choose a <category> tag: this tab only shows notes with one."
   - Categories the tab doesn't list work as before.
 - Changing tab resets every dropdown: to no tag, or to the locked tag for one-tag filters.
+
+### Parent notes on tabs
+- **Stored** as `parents`: long notes' ids, in the order they were added (the first is new notes' parent). Missing when none. `validateTab` refuses an id that isn't a long note the user can see (their own, Bin included, or one shared with them that isn't in the Bin), or one given twice; one the tab already has stays allowed. Parent notes count as a rule, so a tab can have only parent notes.
+- **Matching:** `noteUnderParents` in `shared/src/properties.ts`: a note is shown if it's one of the parent notes or under one at any depth (followed through notes the tab doesn't show too). This is part of `noteMatchesTab`, so tab counts, side-by-side columns, child-note counts, the Long filter's options and the tab summary email all follow it. A parent note in the Bin still limits the tab (it isn't shown itself, as Bin notes aren't).
+- **A parent note that's gone:** ids of notes that no longer exist (or are no longer shared) are ignored; with none left, that rule is gone, and a tab with no other rule shows every note. Deleting a note (or emptying the Bin) also takes it out of the user's tabs' `parents`, in the same change. Editing such a tab drops them from the form.
+- **Tab editor:** after the tag and Properties dropdowns, a "Parent notes" line: each parent note as a purple parent pill (titles cut to 30 characters; another person's note says whose) with an `fa-xmark` remove button, then an "Add parent note" button. It opens the Parent pop-up titled "Add a parent note", with "Add" (greyed until one is ticked) in place of "Set Parent". Every long note not in the Bin can be chosen, whoever's it is, except those already added ("Already one of this tab's parent notes"). The hint: "Limits the tab to these long notes and everything inside them (their child notes, their children's, and so on). New notes added on the tab go inside the first one."
+- **Settings list:** a tab's parent notes are purple parent pills after its tags and properties.
+- **New notes (add area):** the parent starts as the one note ticked in the Long filter, or else the tab's first parent note (the first in the notebook the new note's tags put it in, as a parent must be in the same notebook). The Parent pop-up then only allows the tab's parent notes and the long notes under them ("Not inside this tab's parent notes: a new note here must go inside one of them"), and "Set Parent" is greyed until one is ticked, so a new note can't be left with no parent. Tapping the red "Long" pill of the current parent goes back to the default rather than to none. A note that still doesn't end up under the tab's parent notes is added with the notice "Note added, but it isn't inside this tab's parent notes, so it isn't shown here." Editing an existing note's parent isn't restricted.
+- **Text messages and Alexa:** "Add <tab> …" gives the note the first of the tab's parent notes that's a long note in the notebook the note goes into (the user's own, or a shared tag's owner's), as well as the tab's tags. With none, it gets only the tags.
+- **Dragging onto a tab (edit-order mode, or into a side-by-side column):** `parentForTabMove` in `shared` gives the note the tab's first parent note in its notebook, unless it's already under one of them (with Show in hierarchy, under the parent the drop gives it). The server works it out again in `PUT /api/notes/:id/tab-move`, saved with the tags in the same change, and a move that changes only the parent is allowed. The dialog (and the auto-accept notice) adds a line such as "Parent: (none) → Holiday plans".
+- **Tests:** `tab-parents.spec.ts`; `noteUnderParents` in `shared/test/properties.test.ts`, `parentForTabMove` in `shared/test/notes.test.ts`, `validateTab` in `shared/test/validation.test.ts`.
 
 ### Additional tab filters
 - **Filter row:** below the header, inside the selected tab and above the note list, a row that doesn't scroll with the notes. It has one dropdown per category the tab doesn't already filter on (for "All", every category), including Lifetime when the tab doesn't set it. Like the tab editor, every dropdown is a check-list, even for single-select categories. Just right of the dropdowns (not at the far right) is a "reset filters" button (`fa-reply-all`, the same 24px size as the note buttons), which clears every dropdown in the row.

@@ -9,8 +9,9 @@ import {
   noteMatchesFilters,
   noteMatchesProperties,
   noteMatchesTab,
+  noteUnderParents,
   orderNotes,
-  parentNoteIds,
+  propertyContextOf,
   PROPERTIES_CATEGORY,
   PROPERTIES_CATEGORY_ID,
   sortByCategory,
@@ -83,13 +84,16 @@ export function useNoteListing({
 
   /** The filter row's ticked "Properties" rules (kept with the row's tag choices, under a made-up category id). */
   const properties = useMemo(() => validProperties(extraSelection[PROPERTIES_CATEGORY_ID]), [extraSelection]);
-  /** What the Properties rules are checked against: the time, and which notes have child notes. */
-  const propertyContext = useMemo(() => ({ now, parentIds: parentNoteIds(notes) }), [now, notes]);
+  /** What the Properties rules are checked against: the time, which notes have child notes, and each note's parent. */
+  const propertyContext = useMemo(() => propertyContextOf(notes, now), [now, notes]);
   /** The tab's own Properties rules (its definition's, not the filter row's): notes must match both. */
   const tabProperties = useMemo(() => validProperties(selectedTab?.properties), [selectedTab]);
+  /** The tab's parent notes: only they and the notes under them are listed (ids of notes since deleted are ignored). */
+  const tabParents = useMemo(() => selectedTab?.parents ?? [], [selectedTab]);
+  /** The tab's own rules besides its tags: its Properties and its parent notes. */
   const inTabProperties = useCallback(
-    (note: Note) => noteMatchesProperties(note, tabProperties, propertyContext),
-    [tabProperties, propertyContext],
+    (note: Note) => noteMatchesProperties(note, tabProperties, propertyContext) && noteUnderParents(note, tabParents, propertyContext),
+    [tabProperties, tabParents, propertyContext],
   );
 
   /**
@@ -166,6 +170,7 @@ export function useNoteListing({
       column.tab?.id ?? null,
       column.tab?.categories ?? [],
       column.tab?.properties ?? [],
+      column.tab?.parents ?? [],
       column.tab?.sortCategoryId ?? null,
       column.tab?.hierarchy ?? null,
     ]),
@@ -286,6 +291,7 @@ export function useNoteListing({
     properties,
     propertyContext,
     tabProperties,
+    tabParents,
     longFormOptions,
     longFormTicks,
     longFormShown,
