@@ -11,6 +11,7 @@ requirements first, then the "Agreed technical decisions" for that area.
 | [tabs.md](tabs.md) | Tabs (along the top or down the left), tab editing, additional tab filters, search |
 | [long-form.md](long-form.md) | Long notes and their child notes |
 | [stylus.md](stylus.md) | Stylus mode, the eraser, pen thickness |
+| [voice.md](voice.md) | Speaking a new note's title: the microphone button, the browser's speech recognition |
 | [formatting.md](formatting.md) | Text formatting (bold, underline, italic, strikethrough, highlight, tickboxes) |
 | [lifetime.md](lifetime.md) | Lifetime: New, Active, Waiting, Archived, Bin |
 | [due-dates.md](due-dates.md) | Due dates and reminders |
