@@ -257,7 +257,15 @@ class EditorLocks {
     }
     void m.editor.catchUp(lastModifiedDateTime).then(() => {
       if (this.mine.get(m.noteId) !== m || m.status !== "taking") return;
-      m.status = "holding";
+      if (m.forwardTo) {
+        // Another page claimed while this one was catching up: nothing has been changed here, so the note
+        // goes straight on to it, at the version just caught up with.
+        this.send({ type: "released", noteId: m.noteId, claim: m.forwardTo, lastModifiedDateTime: m.editor.version() ?? lastModifiedDateTime ?? new Date(0).toISOString() });
+        m.forwardTo = undefined;
+        m.status = "locked";
+      } else {
+        m.status = "holding";
+      }
       this.refresh();
     });
   }

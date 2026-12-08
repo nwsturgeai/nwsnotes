@@ -410,6 +410,7 @@ Each save by the holder already makes the server tell the other pages to reload 
 - **Only while locked:** a holder's editor is never changed by reloads, as today.
 
 #### Taking over
+- **A claim while catching up:** a page that has been released the note reloads it before it holds it. If another page claims meanwhile, the note goes straight on to that page once the reload is done (nothing has been changed here yet), rather than the claimant waiting 30 seconds.
 When a page takes over after `released`, it reloads the notes (as for `data-changed`). If the reloaded note's `lastModifiedDateTime` is older than the one in `released` (the reload raced the save), it reloads again, up to 3 times, a second apart, then takes over with what it has. It shows that version in place, exactly as when following saves (same scroll position and page), then unlocks: the title locked and the details editable. Its base version for the "changed elsewhere" check is the reloaded note's. In one-tab mode this doesn't change the address or History.
 
 #### Code
