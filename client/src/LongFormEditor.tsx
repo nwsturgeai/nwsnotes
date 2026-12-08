@@ -47,6 +47,7 @@ import {
   detailsForTextBox,
   detailsFromTextBox,
   TICKED_IN_TEXT_BOX,
+  suggestedLongNoteTitle,
   tickboxSpacing,
   tickboxToggle,
 } from "@nwsnotes/shared";
@@ -129,6 +130,11 @@ interface Props {
    * A new note starts with these. Empty under "All", or a tab with no one-tag filters.
    */
   tabTags: ReadonlyMap<number, number>;
+  /**
+   * The name of the tab the editor was opened from ("All" for the built-in tab). A new note in stylus mode
+   * starts with a suggested title from it, "<tab> YYYYMMDD HH:mm", selected so typing replaces it.
+   */
+  tabName?: string;
   onSessionExpired: () => void;
   /**
    * Set to the editor's Finish, for finishing it from outside (starting another long note). It
@@ -228,12 +234,17 @@ export function LongFormEditor({
   offline,
   startInDetails,
   tabTags,
+  tabName,
   onSessionExpired,
   finishRef,
   alongside,
 }: Props) {
   const [noteId, setNoteId] = useState(note?.id);
-  const [title, setTitle] = useState(note?.titleText ?? "");
+  /** A new note in stylus mode starts with a suggested title (selected once shown, so typing replaces it). */
+  const [suggestTitle] = useState(note === undefined && stylusMode && tabName !== undefined);
+  const [title, setTitle] = useState(() =>
+    note ? (note.titleText ?? "") : suggestTitle ? suggestedLongNoteTitle(tabName ?? "", new Date()) : "",
+  );
   /** The title as last saved; updates of the details are sent with it. */
   const savedTitle = useRef(note?.titleText ?? "");
   const [titleLocked, setTitleLocked] = useState(note !== undefined);
@@ -1281,6 +1292,13 @@ export function LongFormEditor({
     wasLocked.current = locked;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locked]);
+
+  // The suggested title starts selected, so typing replaces it (Accept title keeps it).
+  useEffect(() => {
+    if (!suggestTitle) return;
+    titleRef.current?.focus();
+    titleRef.current?.select();
+  }, [suggestTitle]);
 
   // After accepting the title, move into the typed details.
   useEffect(() => {

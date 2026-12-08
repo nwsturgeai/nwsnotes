@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { addArea, expect, noteRow, openNotes, test } from "./fixtures";
+import { addArea, expect, noteRow, noteTitles, openNotes, selectTab, test } from "./fixtures";
 
 /** Turns stylus mode on in Settings (it's remembered on this device) and goes back to the notes. */
 async function turnOnStylusMode(page: Page) {
@@ -102,6 +102,38 @@ test("in stylus mode, the expanded add area's five buttons are in one column", a
   await expect(buttons).toHaveCount(5);
   const boxes = await buttons.evaluateAll((all) => all.map((button) => button.getBoundingClientRect().left));
   expect(new Set(boxes).size).toBe(1);
+});
+
+test("a new long note in stylus mode starts with a suggested title, selected", async ({ page }) => {
+  await turnOnStylusMode(page);
+  // 14:37 in London (GMT in December).
+  await page.clock.setFixedTime(new Date("2026-12-08T14:37:00Z"));
+  const editor = page.getByRole("dialog", { name: "Long note" });
+  const title = editor.getByRole("textbox", { name: "Long note title" });
+
+  // Typing replaces the suggestion, which starts selected (here under "All").
+  await page.getByRole("button", { name: "Show all tags" }).click();
+  await addArea(page).getByRole("button", { name: "Create long note" }).click();
+  await expect(title).toHaveValue("All 20261208 14:37");
+  await expect(title).toBeFocused();
+  expect(await title.evaluate((input: HTMLInputElement) => [input.selectionStart, input.selectionEnd])).toEqual([0, 18]);
+  await page.keyboard.type("Ideas");
+  await expect(title).toHaveValue("Ideas");
+  await editor.getByRole("button", { name: "Cancel" }).click();
+  await expect(editor).toHaveCount(0);
+
+  // Or it's accepted as it is, and the details can be written in straight away.
+  await selectTab(page, "Work");
+  await addArea(page).getByRole("button", { name: "Create long note" }).click();
+  await expect(title).toHaveValue("Work 20261208 14:37");
+  await editor.getByRole("button", { name: "Accept title" }).click();
+  const details = editor.getByRole("img", { name: "Details of the long note" });
+  await expect(editor.getByRole("button", { name: "Eraser" })).toBeEnabled();
+  await draw(page, details);
+  expect(await inkPixels(details)).toBeGreaterThan(0);
+  await editor.getByRole("button", { name: "Finish" }).click();
+  await expect(editor).toHaveCount(0);
+  expect(await noteTitles(page)).toContain("Work 20261208 14:37");
 });
 
 test("the eraser removes ink from handwritten long details", async ({ page }) => {

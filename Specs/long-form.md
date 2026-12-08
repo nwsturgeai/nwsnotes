@@ -30,6 +30,7 @@ Whilst this button is selected: if/when the stylus is touched down within the de
 
 ### Workflow
 Details of a long note can only be created / edited after the title has been set.  The title has to be non-empty.
+**Suggested title in stylus mode:** when a new long note is started in stylus mode, the title box is prefilled with "<tab name> <YYYYMMDD> <HH:mm>": the name of the tab it was started from ("All" for the built-in tab; side by side, the editor's column's tab), then the local date and 24-hour time when the editor opened, e.g. "Work 20261208 14:37". The suggestion is selected and the title box focused, so tapping "accept title" straight away keeps it (and the details can be handwritten at once), while typing replaces it. Outside stylus mode, and when editing an existing note, there's no suggestion.
 Clicking "accept title" causes the new long note to be created (details initially empty) and makes the details available to be edited.
 Once the title is set, the "accept title" button changes to become an "edit title" button (icon fa-pen).  If the title is being edited then the details are locked and uneditable - the details can only be edited whilst the title is locked and uneditable.
 When "edit title" is clicked then the title becomes editable and the details locked.  The "edit title" button reverts to being "accept title".  Clicking "accept title" for a note that has already been created causes the new title to be sent to the server, the title becomes locked again, the details editable, and "accept title" once again becomes "edit title".
