@@ -959,6 +959,16 @@ type Check<T> = { ok: true; value: T } | { ok: false; error: string };
 export const TITLE_MAX_LENGTH = 500;
 
 /**
+ * The title a new long note starts with in stylus mode (see Specs/long-form.md): the tab's name, then the
+ * local date and time, as "<tab> YYYYMMDD HH:mm".
+ */
+export function suggestedLongNoteTitle(tabName: string, at: Date): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  const date = `${at.getFullYear()}${two(at.getMonth() + 1)}${two(at.getDate())}`;
+  return `${tabName} ${date} ${two(at.getHours())}:${two(at.getMinutes())}`;
+}
+
+/**
  * Trims and checks a note title.
  * Returns the cleaned title, or an error message if it isn't allowed.
  */

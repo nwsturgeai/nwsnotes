@@ -6,7 +6,7 @@ Most notes are a single line. A **long note** also has a page of details, for an
 
 With the area at the bottom expanded, tap the **page** button (under the + button). The long editor opens over your notes:
 
-1. Type a title and tap the **tick** next to it (or press Enter).
+1. Type a title and tap the **tick** next to it (or press Enter). In stylus mode the title starts filled in with the tab's name, the date and the time (for example "Work 20261208 14:37"): tap the tick to keep it and start writing straight away, or just type to replace it.
 2. Choose its Tags in the band below the title. A new long note starts with the current tab's Tags already chosen. The small **tags** button just right of the title's button shows or hides that band: it starts shown when the screen is taller than it's wide, and hidden when it's wider.
 3. Write the details in the big box below.
 4. To give it a [due date](due-dates.md), tap the **alarm clock** at the bottom, next to Finish.

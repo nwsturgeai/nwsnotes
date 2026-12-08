@@ -1768,6 +1768,7 @@ export function NotesPage({
         initialParentId={editor.note ? editor.note.parentId : (editor.parentId ?? newParent)}
         startInDetails={editor.converted}
         tabTags={tabTags}
+        tabName={(inColumn ? columnTab(editor.column) : selectedTab)?.name ?? "All"}
         categories={userCategories}
         stylusMode={stylusMode}
         bottom={areaHeight}
