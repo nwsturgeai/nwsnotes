@@ -1874,6 +1874,13 @@ body:has(.note-list li.dragging) {
   min-height: 0;
 }
 
+/* While a long note is being fetched before its editor opens. */
+.long-form-editor.lf-opening {
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
 .pinned-note-missing {
   margin: 1rem;
   color: var(--muted);

@@ -296,6 +296,12 @@ export class Sharing {
     throw new RequestError(404, `There is no note with id ${noteId}.`);
   }
 
+  /** GET /api/notes/:id: one note as the user sees it (their own, or one shared with them), as GET /api/notes has it. */
+  async noteFor(userId: number, noteId: number): Promise<Note> {
+    const resolved = await this.resolve(userId, noteId);
+    return resolved.kind === "own" ? resolved.note : resolved.view;
+  }
+
   /** Refuses unless the user's permission for a shared note includes `needed`. */
   private require(resolved: Extract<ResolvedNote, { kind: "shared" }>, needed: SharePermission): void {
     if (allows(resolved.permission, needed)) return;

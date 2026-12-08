@@ -45,19 +45,22 @@ export async function idbGet<T>(key: string): Promise<T | undefined> {
   });
 }
 
-/** Stores `value` under `key`; resolves once it's written (or at once, if there's no IndexedDB). */
-export async function idbSet(key: string, value: unknown): Promise<void> {
+/**
+ * Stores `value` under `key`; resolves once it's written, to whether it was (false: e.g. the device's storage
+ * is full). Without IndexedDB it resolves at once, to true: there's nothing to fail.
+ */
+export async function idbSet(key: string, value: unknown): Promise<boolean> {
   const db = await open();
-  if (!db) return;
+  if (!db) return true;
   return new Promise((resolve) => {
     try {
       const transaction = db.transaction(STORE, "readwrite");
       transaction.objectStore(STORE).put(value, key);
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () => resolve();
-      transaction.onabort = () => resolve();
+      transaction.oncomplete = () => resolve(true);
+      transaction.onerror = () => resolve(false);
+      transaction.onabort = () => resolve(false);
     } catch {
-      resolve();
+      resolve(false);
     }
   });
 }

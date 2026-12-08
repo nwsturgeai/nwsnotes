@@ -192,6 +192,17 @@ export function App() {
     if (offlineState.offline) setRefreshError(undefined);
   }, [offlineState.offline]);
 
+  // This device couldn't save its offline copy (or its waiting changes): said once each time it starts failing.
+  useEffect(() => {
+    if (offlineState.storageFailed) {
+      setSyncNotice({
+        text: "This device couldn't save its offline copy of your notes (its storage may be full). Notes opened offline may be out of date.",
+        error: true,
+        key: Date.now(),
+      });
+    }
+  }, [offlineState.storageFailed]);
+
   // What syncing the offline changes does to what's shown.
   useEffect(() => {
     setOfflineHandlers({

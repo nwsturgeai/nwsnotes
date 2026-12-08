@@ -7,6 +7,8 @@ For now, tag reordering is not supported whilst offline.
 Bulk tag updates (multi-select) are not supported whilst offline.
 Note ordering (edit-order mode) is not supported whilst offline.
 If the same note is changed both offline on one device and online elsewhere, the last change to reach the server wins. The exception is a long note: if it changed elsewhere while it was being edited offline, the offline version is saved as a new note, "(offline copy)", instead of replacing it (see "Changes queued offline" in [long-form.md](long-form.md)).
+An existing long note can't be edited offline: it opens read only, and an editor left open closes after 5 minutes offline with nothing written in it meanwhile. Opening a long note always fetches it from the server first (see "Long notes and going offline" in [long-form.md](long-form.md)).
+If this device can't save its offline copy (e.g. its storage is full), the notes page says so, as notes opened offline may then be out of date.
 Editing a note online that has changed elsewhere since the edit started (another tab, another device, or someone it's shared with) doesn't silently replace that change: the app says so and lets the user choose.
 
 ## Several tabs in one browser

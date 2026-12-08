@@ -12,6 +12,18 @@ The app keeps a copy of your notes on the device, so you can still read them, ad
 
 Some things need the server, so they're greyed out while offline: Settings, putting notes in order, and changing several notes' Tags at once.
 
+### Long notes offline
+
+So that a long note is never edited from an out-of-date copy:
+
+- **Opening a long note** always fetches the latest version from the server first.
+- **Offline, a long note opens read only.** You can read it, but not change it; a padlock and "Offline: read only" say so. Once you're back online, it can be edited (it reloads by itself).
+- **You can still start new long notes offline,** and keep editing a long note you started offline.
+- **An open long note closes after 5 minutes offline,** if you haven't changed it since the connection went. This also happens if the tablet slept for more than 5 minutes and wakes up without a connection. If you have written in it offline, it stays open, and your changes are sent when the connection is back.
+- Converting a note to a long note, and moving a page or text into another existing note, wait until you're back online.
+
+If the device can't save its copy of your notes (for example, its storage is full), a notice says so: notes read offline may then be out of date.
+
 ## On several devices
 
 Your notes are the same on all your devices. A change on one shows up on the others within moments.

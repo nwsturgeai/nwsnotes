@@ -27,6 +27,16 @@ export interface StylusPadHandle {
   /** The same cropped writing as a canvas (for joining several pads' writing into one image). */
   toCanvas(background?: string): HTMLCanvasElement;
   clear(): void;
+  /**
+   * True once anything has been drawn, erased or cleared since `initialImage` was loaded. While it's false,
+   * the saved image is still what this pad holds: save that rather than `toImage()`, which could be from
+   * before the image had loaded.
+   */
+  changed(): boolean;
+  /** True once anything has been erased, or the pad cleared, since it was loaded: the only ways writing should go. */
+  erased(): boolean;
+  /** A stroke (drawing or erasing) is under way. */
+  drawing(): boolean;
 }
 
 interface Props {
@@ -38,8 +48,13 @@ interface Props {
   onInkChange?: (hasInk: boolean) => void;
   /** The eraser is selected: a stylus or mouse erases instead of drawing. A stylus's eraser end always erases. */
   erasing?: boolean;
-  /** A handwritten note's image (PNG data URL) to start from, when editing it. */
+  /**
+   * A handwritten note's image (PNG data URL) to start from, when editing it. Nothing can be written until
+   * it has loaded, so the saved writing can never be replaced by what was written before it showed.
+   */
   initialImage?: string;
+  /** `initialImage` couldn't be loaded (e.g. it's damaged): the pad shows nothing of it, and can't be written on. */
+  onLoadError?: () => void;
   /**
    * Fill the height of its box (a long note's details) instead of the usual 80px. The writing is
    * then kept on a page behind the canvas that never shrinks, so a size change (rotating the device, a
@@ -87,6 +102,7 @@ export function StylusPad({
   onInkChange,
   erasing,
   initialImage,
+  onLoadError,
   fill,
   shown = true,
   colour = "#000",
@@ -112,6 +128,12 @@ export function StylusPad({
   const bounds = useRef<{ minX: number; minY: number; maxX: number; maxY: number }>(undefined);
   /** True once anything has been drawn or cleared since `initialImage` was loaded. */
   const changedSinceLoad = useRef(false);
+  /** True once anything has been erased or cleared since `initialImage` was loaded. */
+  const erasedSinceLoad = useRef(false);
+  /** `initialImage` is still loading (nothing can be written yet), or couldn't be loaded (nothing ever can). */
+  const notReady = useRef<"loading" | "failed" | undefined>(undefined);
+  const loadFailed = useRef(onLoadError);
+  loadFailed.current = onLoadError;
   /**
    * With `fill`, the page the writing is kept on (off screen, at INK_SCALE pixels per CSS pixel, from
    * the top-left). It grows to cover whatever the canvas shows, and never shrinks.
@@ -190,6 +212,7 @@ export function StylusPad({
     bounds.current = undefined;
     stroke.current = undefined;
     changedSinceLoad.current = true;
+    erasedSinceLoad.current = true;
     render();
     reportInk();
   }
@@ -201,8 +224,15 @@ export function StylusPad({
    */
   function loadImage(dataUrl: string) {
     const image = new Image();
+    if (notReady.current !== "failed") notReady.current = "loading";
+    image.onerror = () => {
+      if (!canvasRef.current || notReady.current === "failed") return;
+      notReady.current = "failed";
+      loadFailed.current?.();
+    };
     image.onload = () => {
-      if (!canvasRef.current || changedSinceLoad.current) return;
+      if (!canvasRef.current || changedSinceLoad.current || notReady.current === "failed") return;
+      notReady.current = undefined;
       if (fill) growPage(image.naturalWidth, image.naturalHeight);
       const canvas = surface();
       const shrink = fill ? 1 : Math.min(1, canvas.width / image.naturalWidth, canvas.height / image.naturalHeight);
@@ -254,6 +284,9 @@ export function StylusPad({
     toImage: (background?: string) => croppedCanvas(background).toDataURL("image/png"),
     toCanvas: croppedCanvas,
     clear,
+    changed: () => changedSinceLoad.current,
+    erased: () => erasedSinceLoad.current,
+    drawing: () => stroke.current !== undefined,
   }));
 
   // Keep the canvas's pixel size matched to its box. Without `fill`, a size change (e.g. rotating the
@@ -377,7 +410,7 @@ export function StylusPad({
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
     // Fingers and palms don't draw; nor do other mouse buttons (a stylus's eraser end does, to erase).
     const eraserEnd = event.pointerType === "pen" && event.button === PEN_ERASER_BUTTON;
-    if (disabled || event.pointerType === "touch" || (event.button !== 0 && !eraserEnd) || stroke.current) return;
+    if (disabled || notReady.current || event.pointerType === "touch" || (event.button !== 0 && !eraserEnd) || stroke.current) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     const erase = eraserEnd || erases(event);
@@ -392,6 +425,7 @@ export function StylusPad({
     else include(point);
     stroke.current = { pointerId: event.pointerId, last: point, erase };
     changedSinceLoad.current = true;
+    if (erase) erasedSinceLoad.current = true;
     onInk?.();
   }
 
@@ -399,7 +433,7 @@ export function StylusPad({
     const current = stroke.current;
     if (!current || event.pointerId !== current.pointerId) {
       // Hovering (a mouse, or a stylus that reports hover) shows where the eraser would rub out.
-      if (!current && !disabled && event.pointerType !== "touch" && erases(event)) showRing(event);
+      if (!current && !disabled && !notReady.current && event.pointerType !== "touch" && erases(event)) showRing(event);
       return;
     }
     // Coalesced events give every point the stylus passed over since the last event, for smoother lines.
