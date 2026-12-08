@@ -342,6 +342,7 @@ test("a long note created offline can be opened and edited again offline", async
   await addNote(page, "Noticed offline");
   await expect(offlineIcon(page)).toBeVisible();
 
+  await page.getByRole("button", { name: "Show all tags" }).click();
   await page.getByRole("button", { name: "Create long note" }).click();
   const editor = longFormEditor(page);
   await editor.getByRole("textbox", { name: "Long note title" }).fill("Trip notes");
@@ -413,13 +414,17 @@ test("an editor left open offline closes after 5 minutes when nothing was writte
   const details = longFormEditor(page).getByRole("textbox", { name: "Details" });
   await expect(details).toBeEditable();
   await context.setOffline(true);
+  const startedAt = await page.evaluate(() => Date.now());
 
   // Not yet after 4 minutes (the app notices it's offline meanwhile).
   await page.clock.runFor(4 * 60_000);
   await expect(offlineIcon(page)).toBeVisible();
   await expect(longFormEditor(page)).toBeVisible();
-  await page.clock.runFor(70_000);
+  // The app asks the server once a minute, so it may notice up to a minute after the connection went.
+  for (let step = 0; step < 10 && (await longFormEditor(page).count()) > 0; step++) await page.clock.runFor(15_000);
   await expect(longFormEditor(page)).toHaveCount(0);
+  // It went within 5 to 6 minutes of the connection going.
+  expect(await page.evaluate(() => Date.now())).toBeLessThan(startedAt + 6 * 60_000 + 20_000);
   await expect(page.getByText(`"Holiday plans" was closed after 5 minutes offline. It can be read while offline, and edited once you're back online.`)).toBeVisible();
 });
 

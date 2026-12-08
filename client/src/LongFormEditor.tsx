@@ -168,6 +168,8 @@ export type ReadOnly = { reason: "offline" } | { reason: "waiting" } | { reason:
 export const OFFLINE_CLOSE_MS = 5 * 60_000;
 /** How often an open editor checks whether it has been offline for that long. */
 const OFFLINE_CHECK_MS = 15_000;
+/** How often an open editor asks the server whether it's there, while the app thinks it's online. */
+const SERVER_CHECK_MS = 60_000;
 
 /** The tags band starts shown only when the editor is at least this wide (px), and the window is taller than it's wide. */
 const TAGS_BAND_MIN_WIDTH = 500;
@@ -492,6 +494,10 @@ function LongFormEditorBody({
   const dirty = useRef(false);
   /** When something was last changed here (or the editor opened): see "Offline for 5 minutes" below. */
   const lastEdit = useRef(Date.now());
+  /** Something was changed here while the app knew it was offline: the editor then stays open (see "Offline for 5 minutes"). */
+  const editedOffline = useRef(false);
+  /** When this editor last asked the server whether it's there (see "Offline for 5 minutes"). */
+  const lastServerCheck = useRef(Date.now());
   const timer = useRef<number>(undefined);
   const saving = useRef<Promise<void>>(Promise.resolve());
   /**
@@ -708,6 +714,7 @@ function LongFormEditorBody({
     setDueDate(value);
     latest.current.dueDate = value;
     lastEdit.current = Date.now();
+    if (isOffline()) editedOffline.current = true;
     dirty.current = true;
     void flush();
   }
@@ -715,7 +722,10 @@ function LongFormEditorBody({
   /** A details or tag change: save it once the 30-second window ends. */
   function schedule() {
     if (lockedRef.current && !handingOver.current) return;
-    if (!handingOver.current) lastEdit.current = Date.now();
+    if (!handingOver.current) {
+      lastEdit.current = Date.now();
+      if (isOffline()) editedOffline.current = true;
+    }
     dirty.current = true;
     if (conflictRef.current) return;
     if (timer.current === undefined) timer.current = window.setTimeout(() => void flush(), SAVE_DELAY_MS);
@@ -1455,12 +1465,22 @@ function LongFormEditorBody({
    */
   function closeIfOfflineTooLong() {
     if (readOnly || noteId === undefined || noteId <= 0) return;
-    // The app only notices it's offline when something fails to reach the server, and an editor left alone
-    // sends nothing: with the live-updates connection gone, it asks.
-    if (!isOffline() && !isLiveConnected()) void checkServer();
-    if (!isOffline()) return;
+    if (!isOffline()) {
+      // Online again with everything sent: earlier offline changes no longer keep it open next time.
+      if (!isWaiting(noteId)) editedOffline.current = false;
+      // The app only notices it's offline when something fails to reach the server, and an editor left alone
+      // sends nothing; a dropped connection can also look open for minutes. So it asks: at once with the
+      // live-updates connection gone, otherwise every minute.
+      if (!isLiveConnected() || Date.now() - lastServerCheck.current >= SERVER_CHECK_MS) {
+        lastServerCheck.current = Date.now();
+        void checkServer().then(() => {
+          if (isOffline()) closeCheck.current();
+        });
+      }
+      return;
+    }
     const online = lastOnlineAt();
-    if (lastEdit.current > online || dirty.current || timer.current !== undefined || isWaiting(noteId)) return;
+    if (editedOffline.current || dirty.current || timer.current !== undefined || isWaiting(noteId)) return;
     if (Date.now() - Math.max(lastEdit.current, online) < OFFLINE_CLOSE_MS) return;
     if (busyNow.current || conflictRef.current || !titleLocked || askingSomething || pagePads().some((pad) => pad?.drawing())) return;
     onNotice(`"${withoutMarkers(savedTitle.current)}" was closed after 5 minutes offline. It can be read while offline, and edited once you're back online.`);
