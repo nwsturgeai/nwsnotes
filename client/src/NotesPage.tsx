@@ -83,6 +83,7 @@ import { columnRows, useColumnDrag } from "./columnDrag";
 import { movingWith, treeDropChoice, treeDropOrder, TreeGap, withParent, type TreeDropChoice } from "./treeDrop";
 import { extendUndo, offerUndo } from "./undo";
 import { useLeftTabsHidden, type ColumnsChoice } from "./stylusMode";
+import { MicButton, useVoiceInput } from "./voiceInput";
 
 const LONG_FORM_TITLE_FIRST = "Set the long note's title first";
 import { StylusPad, type StylusPadHandle } from "./StylusPad";
@@ -441,6 +442,24 @@ export function NotesPage({
    * it nor the title box shows in multi-select mode.
    */
   const showCanvas = !bulkActive && (editingNote ? editingNote.titleImage !== undefined : stylusMode);
+
+  /**
+   * Voice input (see Specs/voice.md): a microphone button under Add or Update, only in the expanded area
+   * while the title box shows (adding or editing a typed note), and only where the browser has speech
+   * recognition. Words heard go into the title box; the note is only saved by Add or Update.
+   */
+  const voice = useVoiceInput(title, setTitle);
+  const micShown = voice.supported && fullTagList && !bulkActive && !showCanvas;
+  // Collapsing the area, multi-select or changing tab cancels listening, taking its words out of the box.
+  useEffect(() => {
+    if (!micShown) voice.cancel();
+  }, [micShown, voice.cancel]);
+  useEffect(() => voice.cancel(), [selectedTab?.id, voice.cancel]);
+  // An edit starting or ending sets the box itself; going offline keeps the words heard so far.
+  useEffect(() => voice.finish(), [editingNote?.id, voice.finish]);
+  useEffect(() => {
+    if (offline) voice.finish();
+  }, [offline, voice.finish]);
   /** Categories with a dropdown in the new-note area: not the built-in Lifetime one. */
   const userCategories = useMemo(() => categories.filter((category) => !category.system), [categories]);
 
@@ -1130,6 +1149,8 @@ export function NotesPage({
 
   function startEdit(note: Note) {
     setOrdering(false);
+    voice.finish();
+    voice.clearError();
     // Any new note that was being typed or written is discarded.
     setTitle(note.titleText ?? "");
     setDueDate(dueOf(note));
@@ -1158,6 +1179,8 @@ export function NotesPage({
 
   /** Back to adding notes, with an empty title box or canvas. */
   function finishEdit() {
+    voice.finish();
+    voice.clearError();
     setTitle("");
     setDueDate(undefined);
     setEditParent(undefined);
@@ -1396,6 +1419,9 @@ export function NotesPage({
     const atTop = addAtTop.current;
     addAtTop.current = false;
     if (saving) return;
+    // Saving while listening keeps the words heard so far.
+    voice.finish();
+    voice.clearError();
     if (editingNote) {
       await saveEdit();
       // Focus after the input is re-enabled (to type the next note, or to fix this one).
@@ -1648,6 +1674,11 @@ export function NotesPage({
       {saveError && (
         <p className="save-error" role="alert">
           {saveError}
+        </p>
+      )}
+      {voice.error && micShown && (
+        <p className="save-error" role="alert">
+          {voice.error}
         </p>
       )}
       {bulk ? (
@@ -2198,14 +2229,19 @@ export function NotesPage({
                 type="text"
                 aria-label={editingNote ? "Note title" : "New note"}
                 value={title}
-                placeholder="Type a note title and press Enter"
+                className={voice.listening ? "listening" : undefined}
+                placeholder={voice.listening ? "Listening…" : "Type a note title and press Enter"}
                 autoComplete="off"
                 autoFocus
                 // Read-only (not disabled) while saving: disabling it would take the focus away, and it
                 // should keep the focus so the next note can be typed straight away.
-                readOnly={saving}
+                // Read-only while listening too, so typing can't get mixed up with the words heard.
+                readOnly={saving || voice.listening}
                 disabled={addBlocked}
-                onChange={(event) => setTitle(event.target.value)}
+                onChange={(event) => {
+                  setTitle(event.target.value);
+                  voice.clearError();
+                }}
                 onKeyDown={(event) => {
                   // Ctrl+Enter (Cmd+Enter on a Mac) adds the note at the top of the tab.
                   if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
@@ -2260,6 +2296,8 @@ export function NotesPage({
                   <FontAwesomeIcon icon={editingNote ? faCircleCheck : addHold.held ? faCircleUp : faCirclePlus} />
                 </button>
               )}
+              {/* In the expanded area, while typing (adding or editing): speak the title. */}
+              {micShown && <MicButton voice={voice} disabled={saving || addBlocked} offline={offline} />}
               {/* Drawn on the screen rather than in the add area, so they aren't cut off at its edges. */}
               {addHold.rings}
               {bulkHold.rings}
