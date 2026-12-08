@@ -39,12 +39,15 @@ export function describeTabMoveChange(change: TabMoveChange, categories: Categor
 export function TabMoveDialog({
   tabName,
   changes,
+  parentChange,
   categories,
   onConfirm,
   onCancel,
 }: {
   tabName: string;
   changes: TabMoveChange[];
+  /** The tab is limited to parent notes: the note's parent changes too, e.g. "Parent: (none) → Holiday plans". */
+  parentChange?: string;
   categories: Category[];
   onConfirm: () => void;
   onCancel: () => void;
@@ -101,11 +104,12 @@ export function TabMoveDialog({
         }
       }}
     >
-      <p>{`Move the note to "${tabName}"? Its tags will change:`}</p>
+      <p>{`Move the note to "${tabName}"? ${parentChange === undefined ? "Its tags will change:" : changes.length === 0 ? "Its parent will change:" : "Its tags and parent will change:"}`}</p>
       <ul className="tab-move-changes">
         {changes.map((change) => (
           <li key={change.categoryId}>{describeTabMoveChange(change, categories)}</li>
         ))}
+        {parentChange !== undefined && <li>{parentChange}</li>}
       </ul>
       <label className="tab-move-auto">
         <input type="checkbox" checked={autoAccept} onChange={(event) => setAutoAccept(event.target.checked)} />

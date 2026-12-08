@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   noteHasProperty,
   noteMatchesProperties,
+  noteUnderParents,
   propertyContextOf,
   PROPERTY_DUE_SET,
   PROPERTY_DUE_TODAY,
@@ -60,5 +61,28 @@ describe("validProperties", () => {
   it("keeps rules that exist, in the dropdown's order", () => {
     expect(validProperties(undefined)).toEqual([]);
     expect(validProperties([PROPERTY_OVERDUE, 999, -PROPERTY_LONG_FORM])).toEqual([-PROPERTY_LONG_FORM, PROPERTY_OVERDUE]);
+  });
+});
+
+describe("noteUnderParents", () => {
+  // 10 holds 11, which holds 12; 20 is separate.
+  const tree = [note({ id: 10, detailsText: "" }), note({ id: 11, parentId: 10, detailsText: "" }), note({ id: 12, parentId: 11 }), note({ id: 20 })];
+  const treeContext = propertyContextOf(tree);
+  const under = (parents: number[] | undefined) => tree.filter((n) => noteUnderParents(n, parents, treeContext)).map((n) => n.id);
+
+  it("passes every note when there are no parent notes", () => {
+    expect(under(undefined)).toEqual([10, 11, 12, 20]);
+    expect(under([])).toEqual([10, 11, 12, 20]);
+  });
+
+  it("passes the parent notes and everything under them, at any depth", () => {
+    expect(under([10])).toEqual([10, 11, 12]);
+    expect(under([11])).toEqual([11, 12]);
+    expect(under([11, 20])).toEqual([11, 12, 20]);
+  });
+
+  it("ignores parent notes that no longer exist", () => {
+    expect(under([99, 11])).toEqual([11, 12]);
+    expect(under([99])).toEqual([10, 11, 12, 20]);
   });
 });

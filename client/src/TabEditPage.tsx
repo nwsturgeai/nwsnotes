@@ -11,13 +11,18 @@ import {
   validProperties,
   validateNoteTab,
   validateTab,
+  withoutMarkers,
   type Category,
   type Note,
   type Tab,
   type TabPlacement,
   type TabRequest,
 } from "@nwsnotes/shared";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faXmark } from "@fortawesome/free-solid-svg-icons";
 import { ApiError, api } from "./api";
+import { ParentDialog } from "./ParentDialog";
+import { shortTitle } from "./parents";
 import { TagPickers, type TagSelection } from "./TagPickers";
 
 interface Props {
@@ -27,8 +32,10 @@ interface Props {
    */
   id: number | "new" | "new-note" | "all";
   tabs: Tab[];
-  /** Every note the user can see, for choosing the long note to pin. */
+  /** Every note the user can see, for choosing the long note to pin, or a tab's parent notes. */
   notes: Note[];
+  /** The shared note order, for listing long notes in the Parent pop-up. */
+  noteOrder: number[];
   /** Where the built-in "All" tab shows. */
   allTabPlacement: TabPlacement;
   /** Whether the built-in "All" tab shows child notes under their parents. */
@@ -64,6 +71,8 @@ export function TabEditPage(props: Props) {
 
 function TabForm({
   tabs,
+  notes,
+  noteOrder,
   categories,
   existing,
   onSaved,
@@ -74,11 +83,23 @@ function TabForm({
   // The form starts from the saved tab and isn't changed by live updates while open.
   const [name, setName] = useState(existing?.name ?? "");
   const [spokenName, setSpokenName] = useState(existing?.spokenName ?? "");
+  /**
+   * Each category's ticked tags, and its crossed ones as their negative ids, as the tri-state check-lists
+   * hold them. (Lifetime's tags are negative, so crossed they're positive: within one category that's
+   * never ambiguous.)
+   */
   const [selection, setSelection] = useState<TagSelection>(() =>
-    Object.fromEntries((existing?.categories ?? []).map((filter) => [filter.categoryId, filter.tagIds])),
+    Object.fromEntries((existing?.categories ?? []).map((filter) => [filter.categoryId, [...filter.tagIds, ...(filter.notTagIds ?? []).map((id) => -id)]])),
   );
+  /** A category's ticked and crossed tags, in tag order. */
+  const ticksOf = (category: Category) => category.tags.filter((tag) => (selection[category.id] ?? []).includes(tag.id)).map((tag) => tag.id);
+  const crossesOf = (category: Category) => category.tags.filter((tag) => (selection[category.id] ?? []).includes(-tag.id)).map((tag) => tag.id);
   /** The Properties rules: a ticked rule's id, or a crossed one's negative. */
   const [properties, setProperties] = useState<number[]>(() => validProperties(existing?.properties));
+  /** The parent notes the tab is limited to, in order (the first is new notes' parent). Notes since deleted are left out. */
+  const [parents, setParents] = useState<number[]>(() => (existing?.parents ?? []).filter((id) => notes.some((note) => note.id === id)));
+  /** The Parent pop-up is open, to add a parent note. */
+  const [choosingParent, setChoosingParent] = useState(false);
   const [placement, setPlacement] = useState<TabPlacement>(existing?.placement ?? "top");
   const [hierarchy, setHierarchy] = useState(existing?.hierarchy === true);
   // A sort by a category that's gone (e.g. "Shared with me", once nothing is shared) starts cleared.
@@ -86,7 +107,7 @@ function TabForm({
     categories.some((category) => category.id === existing?.sortCategoryId) ? existing?.sortCategoryId : undefined,
   );
   /** Categories the filters fix to a single tag: sorting by one wouldn't change anything. */
-  const singleTagCategories = new Set(categories.filter((category) => selection[category.id]?.length === 1).map((category) => category.id));
+  const singleTagCategories = new Set(categories.filter((category) => ticksOf(category).length === 1).map((category) => category.id));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -112,20 +133,21 @@ function TabForm({
     if (busy) return;
     const request: TabRequest = {
       name,
-      // Categories with nothing ticked aren't part of the filter.
-      categories: categories
-        .map((category) => ({
-          categoryId: category.id,
-          tagIds: category.tags.filter((tag) => (selection[category.id] ?? []).includes(tag.id)).map((tag) => tag.id),
-        }))
-        .filter((filter) => filter.tagIds.length > 0),
+      // Categories with nothing ticked or crossed aren't part of the filter.
+      categories: categories.flatMap((category) => {
+        const tagIds = ticksOf(category);
+        const notTagIds = crossesOf(category);
+        return tagIds.length > 0 || notTagIds.length > 0 ? [{ categoryId: category.id, tagIds, ...(notTagIds.length > 0 && { notTagIds }) }] : [];
+      }),
       ...(placement === "left" && { placement }),
       ...(spokenName.trim() !== "" && { spokenName }),
       ...(sortCategoryId !== undefined && { sortCategoryId }),
       ...(properties.length > 0 && { properties }),
+      ...(parents.length > 0 && { parents }),
       ...(hierarchy && { hierarchy }),
     };
-    const check = validateTab(request, tabs, categories, existing);
+    const longNoteIds = new Set(notes.filter(isLongForm).map((note) => note.id));
+    const check = validateTab(request, tabs, categories, existing, longNoteIds);
     if (!check.ok) {
       setError(check.error);
       return;
@@ -182,12 +204,13 @@ function TabForm({
           <legend>Show notes with</legend>
           <p className="hint">
             {categories.length === 0 && "There are no categories yet, so only properties can be used. "}
-            Tick the tags to show. A note must have at least one ticked tag from each category you use. In Properties,
-            each box ticks, then crosses (notes without it), then clears: a note must have one of the ticked properties
-            and none of the crossed ones.
+            Each box ticks, then crosses, then clears. A note must have at least one ticked tag from each category where
+            you tick any, and none of the crossed tags. Properties work the same way: a note must have one of the ticked
+            properties and none of the crossed ones. With parent notes, only they and the notes inside them are shown.
           </p>
           <div className="tab-filter-pickers">
-            <TagPickers categories={categories} selection={selection} onChange={setSelection} disabled={busy} checkLists showSharing />
+            {/* Like Properties: each box ticks, then crosses (notes without that tag), then clears. */}
+            <TagPickers categories={categories} selection={selection} onChange={setSelection} disabled={busy} checkLists showSharing triState />
             {/* Rules about the notes themselves, as in the notes page's filter row. */}
             <TagPickers
               categories={[PROPERTIES_CATEGORY]}
@@ -198,7 +221,52 @@ function TabForm({
               triState
             />
           </div>
+          <div className="tab-parents" role="group" aria-label="Parent notes" aria-describedby="tab-parents-hint">
+            <span className="tab-parents-heading">Parent notes</span>
+            {parents.map((id, index) => {
+              const note = notes.find((other) => other.id === id);
+              const title = note ? withoutMarkers(note.titleText ?? "") : `Note ${id}`;
+              return (
+                <span key={id} className="tag-pill parent-pill tab-parent-pill" title={index === 0 ? `${title} (new notes go inside this one)` : title}>
+                  {note ? shortTitle(note, 30) : title}
+                  {note?.shared && <span className="parent-dialog-owner"> ({note.shared.ownerName})</span>}
+                  <button
+                    type="button"
+                    className="tab-parent-remove"
+                    aria-label={`Remove the parent note ${title}`}
+                    title="Remove"
+                    disabled={busy}
+                    onClick={() => setParents(parents.filter((other) => other !== id))}
+                  >
+                    <FontAwesomeIcon icon={faXmark} />
+                  </button>
+                </span>
+              );
+            })}
+            <button type="button" className="button" disabled={busy} onClick={() => setChoosingParent(true)}>
+              Add parent note
+            </button>
+          </div>
+          <p className="hint" id="tab-parents-hint">
+            Limits the tab to these long notes and everything inside them (their child notes, their children's, and so on).
+            New notes added on the tab go inside the first one.
+          </p>
         </fieldset>
+        {choosingParent && (
+          <ParentDialog
+            notes={notes}
+            categories={categories.filter((category) => !category.system)}
+            noteOrder={noteOrder}
+            parentId={undefined}
+            owner={undefined}
+            forTab={{ already: new Set(parents) }}
+            onSet={(id) => {
+              if (id !== undefined && !parents.includes(id)) setParents([...parents, id]);
+              setChoosingParent(false);
+            }}
+            onCancel={() => setChoosingParent(false)}
+          />
+        )}
 
         <label htmlFor="tab-sort">Sort by</label>
         <select

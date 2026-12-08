@@ -8,14 +8,17 @@ import {
   isLongForm,
   isStylusNote,
   LIFETIME_ACTIVE,
+  LIFETIME_ARCHIVED,
   LIFETIME_BIN,
   LIFETIME_CATEGORY,
   LIFETIME_CATEGORY_ID,
   LIFETIME_NEW,
+  LIFETIME_WAITING,
   lifetimeOf,
   longNoteSize,
   mergeNoteOrders,
   orderNotes,
+  parentForTabMove,
   sameTags,
   shortOwnerName,
   sortByCategory,
@@ -174,5 +177,55 @@ describe("tagsForTabMove", () => {
     const shared: Category = { ...colour, id: -2, shared: true };
     const sharedTab = tab(4, "Theirs", [{ categoryId: -2, tagIds: [10] }]);
     expect(tagsForTabMove(note({ id: 1 }), [LIFETIME_CATEGORY, shared], sharedTab, undefined)).toMatchObject({ ok: false });
+  });
+
+  it("takes off the tags the tab crosses", () => {
+    const notWork = tab(5, "Not work", [{ categoryId: 2, tagIds: [], notTagIds: [21] }]);
+    expect(tagsForTabMove(note({ id: 1, tagIds: [20, 21, LIFETIME_ACTIVE] }), categories, notWork, undefined)).toEqual({
+      ok: true,
+      tagIds: [20, LIFETIME_ACTIVE],
+      changes: [{ categoryId: 2, removed: [21], added: [] }],
+    });
+    const redNotHome = tab(6, "Red", [{ categoryId: 1, tagIds: [10] }, { categoryId: 2, tagIds: [], notTagIds: [20] }]);
+    expect(tagsForTabMove(note({ id: 1, tagIds: [11, 20, LIFETIME_ACTIVE] }), categories, redNotHome, undefined)).toMatchObject({
+      ok: true,
+      tagIds: [10, LIFETIME_ACTIVE],
+    });
+  });
+
+  it("replaces a crossed Lifetime with Active, or failing that Waiting", () => {
+    const notArchived = tab(7, "Current", [{ categoryId: LIFETIME_CATEGORY_ID, tagIds: [], notTagIds: [LIFETIME_ARCHIVED] }]);
+    expect(tagsForTabMove(note({ id: 1, tagIds: [10, LIFETIME_ARCHIVED] }), categories, notArchived, undefined)).toMatchObject({
+      ok: true,
+      tagIds: [10, LIFETIME_ACTIVE],
+    });
+    const notActive = tab(8, "Quiet", [{ categoryId: LIFETIME_CATEGORY_ID, tagIds: [], notTagIds: [LIFETIME_ACTIVE, LIFETIME_ARCHIVED] }]);
+    expect(tagsForTabMove(note({ id: 1, tagIds: [LIFETIME_ACTIVE] }), categories, notActive, undefined)).toMatchObject({
+      ok: true,
+      tagIds: [LIFETIME_WAITING],
+    });
+  });
+});
+
+describe("parentForTabMove", () => {
+  const [one, two, three, four] = [note({ id: 1, detailsText: "" }), note({ id: 2, parentId: 1, detailsText: "" }), note({ id: 3, detailsText: "" }), note({ id: 4 })];
+  const notebook = [one, two, three, four];
+
+  it("leaves the parent alone when the tab has no parent notes, or the note is already under one", () => {
+    expect(parentForTabMove(four, {}, notebook)).toBeUndefined();
+    expect(parentForTabMove(two, { parents: [1] }, notebook)).toBeUndefined();
+    expect(parentForTabMove(one, { parents: [1] }, notebook)).toBeUndefined();
+    expect(parentForTabMove({ ...four, parentId: 2 }, { parents: [3, 1] }, notebook)).toBeUndefined();
+  });
+
+  it("gives the first of the tab's parent notes in the note's notebook otherwise", () => {
+    expect(parentForTabMove(four, { parents: [3, 1] }, notebook)).toBe(3);
+    expect(parentForTabMove(four, { parents: [99, 1] }, notebook)).toBe(1);
+    expect(parentForTabMove(four, { parents: [99] }, notebook)).toBeUndefined();
+  });
+
+  it("never puts a note inside one of its own child notes", () => {
+    expect(parentForTabMove(one, { parents: [2] }, notebook)).toBeUndefined();
+    expect(parentForTabMove(one, { parents: [2, 3] }, notebook)).toBe(3);
   });
 });

@@ -22,6 +22,7 @@ import {
   type Note,
   type NoteStats,
   type SmsLinkCode,
+  withoutMarkers,
   type AlexaLinkCode,
   type AlexaStatus,
   type GoogleStatus,
@@ -39,6 +40,7 @@ import { COLUMN_CHOICES, PEN_WIDTHS, usePenWidth, type ColumnsChoice } from "./s
 import { DragGrip, draggedStyle, rowsWithGap, useListDrag } from "./listDrag";
 import { SettingsSharingIcon } from "./sharingIcons";
 import { TagPills } from "./TagPills";
+import { shortTitle } from "./parents";
 import { ServerLogSection } from "./ServerLogPage";
 
 interface Props {
@@ -681,14 +683,24 @@ export function SettingsPage({
                     ) : (
                     <TagPills
                       tagIds={tab.categories.flatMap((filter) => filter.tagIds)}
+                      crossedTagIds={tab.categories.flatMap((filter) => filter.notTagIds ?? [])}
                       categories={categories}
                       allLifetime
                       showSharing
-                      extra={validProperties(tab.properties).map((id) => ({
-                        kind: "property",
-                        text: `${id < 0 ? "not " : ""}${PROPERTIES_CATEGORY.tags.find((rule) => rule.id === Math.abs(id))!.name}`,
-                        title: PROPERTIES_CATEGORY.name,
-                      }))}
+                      extra={[
+                        ...validProperties(tab.properties).map((id) => ({
+                          kind: "property" as const,
+                          text: `${id < 0 ? "not " : ""}${PROPERTIES_CATEGORY.tags.find((rule) => rule.id === Math.abs(id))!.name}`,
+                          title: PROPERTIES_CATEGORY.name,
+                        })),
+                        // Its parent notes, purple like a child note's parent pill (notes since deleted are left out).
+                        ...(tab.parents ?? []).flatMap((id) => {
+                          const parent = notes.find((note) => note.id === id);
+                          return parent
+                            ? [{ kind: "parent" as const, text: shortTitle(parent, 20), title: `Parent note: ${withoutMarkers(parent.titleText ?? "")}` }]
+                            : [];
+                        }),
+                      ]}
                     />
                     )}
                   </div>

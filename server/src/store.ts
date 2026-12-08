@@ -18,6 +18,8 @@ import {
   LIFETIME_WAITING,
   mergeNoteOrders,
   sameTags,
+  filtersWithoutTags,
+  parentForTabMove,
   tagsForTabMove,
   validateCategory,
   validateNoteTab,
@@ -977,15 +979,17 @@ export class NoteStore {
       }
       const move = tagsForTabMove(existing, [...this.categories, LIFETIME_CATEGORY], to, from);
       if (!move.ok) throw new RequestError(400, move.error);
-      if (move.changes.length === 0) throw new RequestError(400, `That note is already in "${to.name}".`);
       const noteOrder = body.noteOrder === undefined || body.noteOrder === null ? undefined : this.validNoteOrder(body.noteOrder, sharedIds);
       // With Show in hierarchy, a new parent too (left out, it keeps its parent).
-      const parentId =
+      const dropParentId =
         body.parentId === undefined || body.parentId === existing.parentId
           ? existing.parentId
           : body.parentId === null
             ? undefined
             : this.parentFor(body.parentId, id);
+      // A tab limited to parent notes puts the note inside the first of them, unless it's already under one.
+      const parentId = parentForTabMove({ ...existing, parentId: dropParentId }, to, this.notes) ?? dropParentId;
+      if (move.changes.length === 0 && parentId === existing.parentId) throw new RequestError(400, `That note is already in "${to.name}".`);
       const now = this.nextSaveTime();
       const note: Note = {
         ...withoutParent(existing),
@@ -1031,7 +1035,7 @@ export class NoteStore {
       const kept = this.withoutParents(this.notes.filter((n) => lifetimeOf(n) !== LIFETIME_BIN));
       const count = this.notes.length - kept.length;
       if (count > 0) {
-        await this.save(this.nextSaveTime(), { notes: kept, noteOrder: this.orderKeepingNotes(kept) }, {
+        await this.save(this.nextSaveTime(), { notes: kept, noteOrder: this.orderKeepingNotes(kept), ...this.tabsKeepingParents(kept) }, {
           record: { summary: `Emptied the bin (${plural(count, "note")} deleted)` },
         });
       }
@@ -1039,13 +1043,31 @@ export class NoteStore {
     });
   }
 
-  /** Deletes one note (cancelling a new long note), then saves. Its child notes lose their parent. */
+  /**
+   * After notes are deleted (`kept` are left): `{ tabs }` with the deleted notes taken out of the tabs'
+   * parent notes (a tab left with none just loses that rule), or nothing if no tab had them.
+   */
+  private tabsKeepingParents(kept: readonly Note[]): { tabs?: Tab[] } {
+    const ids = new Set(kept.map((n) => n.id));
+    const gone = new Set(this.notes.filter((n) => !ids.has(n.id)).map((n) => n.id));
+    if (!this.tabs.some((tab) => tab.parents?.some((id) => gone.has(id)))) return {};
+    return {
+      tabs: this.tabs.map((tab) => {
+        if (!tab.parents?.some((id) => gone.has(id))) return tab;
+        const { parents, ...rest } = tab;
+        const left = parents.filter((id) => !gone.has(id));
+        return left.length > 0 ? { ...rest, parents: left } : rest;
+      }),
+    };
+  }
+
+  /** Deletes one note (cancelling a new long note), then saves. Its child notes lose their parent. Tabs lose it as a parent note. */
   deleteNote(id: number): Promise<void> {
     return this.enqueue(async () => {
       const existing = this.notes.find((n) => n.id === id);
       if (!existing) throw new RequestError(404, `There is no note with id ${id}.`);
       const notes = this.withoutParents(this.notes.filter((n) => n.id !== id));
-      await this.save(this.nextSaveTime(), { notes, noteOrder: this.orderKeepingNotes(notes) }, {
+      await this.save(this.nextSaveTime(), { notes, noteOrder: this.orderKeepingNotes(notes), ...this.tabsKeepingParents(notes) }, {
         record: { summary: `Deleted ${label(existing)}` },
       });
     });
@@ -1276,9 +1298,7 @@ export class NoteStore {
       }
       const tabs = this.tabs.map((tab) => ({
         ...tab,
-        categories: tab.categories
-          .map((filter) => ({ ...filter, tagIds: filter.tagIds.filter((tagId) => !deleted.includes(tagId)) }))
-          .filter((filter) => filter.tagIds.length > 0),
+        categories: filtersWithoutTags(tab.categories, (tagId) => deleted.includes(tagId)),
       }));
       await this.save(this.nextSaveTime(), { categories, notes, tabs }, { record });
       return category;
@@ -1347,6 +1367,16 @@ export class NoteStore {
     return ids;
   }
 
+  /**
+   * The ids of the long notes a tab can be limited to (its parent notes): this notebook's, Bin included
+   * (a parent note in the Bin still limits its tabs), and `shared` (the long notes shared with this user).
+   */
+  private longNoteIds(shared: ReadonlySet<number>): Set<number> {
+    const ids = new Set(shared);
+    for (const note of this.notes) if (isLongForm(note)) ids.add(note.id);
+    return ids;
+  }
+
   /** True if the request pins a note to the tab bar (a pseudo-tab) rather than filtering by tags. */
   private static pinsNote(raw: unknown): boolean {
     const noteId = (raw as { noteId?: unknown } | null | undefined)?.noteId;
@@ -1361,7 +1391,7 @@ export class NoteStore {
     return this.enqueue(async () => {
       const check = NoteStore.pinsNote(raw)
         ? validateNoteTab(raw, this.tabs, this.pinnableNoteIds(sharedLongForm))
-        : validateTab(raw, this.tabs, [...this.categories, ...shared, LIFETIME_CATEGORY]);
+        : validateTab(raw, this.tabs, [...this.categories, ...shared, LIFETIME_CATEGORY], undefined, this.longNoteIds(sharedLongForm));
       if (!check.ok) throw new RequestError(400, check.error);
 
       const tab: Tab = { id: this.tabs.reduce((max, t) => Math.max(max, t.id), 0) + 1, ...check.tab };
@@ -1384,7 +1414,7 @@ export class NoteStore {
       }
       const check = existing.noteId !== undefined
         ? validateNoteTab(raw, this.tabs, this.pinnableNoteIds(sharedLongForm), existing)
-        : validateTab(raw, this.tabs, [...this.categories, ...shared, LIFETIME_CATEGORY], existing);
+        : validateTab(raw, this.tabs, [...this.categories, ...shared, LIFETIME_CATEGORY], existing, this.longNoteIds(sharedLongForm));
       if (!check.ok) throw new RequestError(400, check.error);
 
       const tab: Tab = { id, ...check.tab };

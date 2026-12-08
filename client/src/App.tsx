@@ -653,6 +653,7 @@ export function App() {
               id={page.id}
               tabs={tabs}
               notes={state.data.notes}
+              noteOrder={state.data.noteOrder}
               allTabPlacement={state.data.allTabPlacement ?? "top"}
               allTabHierarchy={state.data.allTabHierarchy ?? false}
               onAllTabSaved={({ placement, hierarchy }) =>

@@ -4,6 +4,7 @@ import {
   DETAILS_TEXT_MAX_LENGTH,
   isValidLoginName,
   LIFETIME_ACTIVE,
+  LIFETIME_ARCHIVED,
   LIFETIME_BIN,
   LIFETIME_CATEGORY,
   LIFETIME_CATEGORY_ID,
@@ -187,6 +188,21 @@ describe("noteMatchesFilters", () => {
     expect(noteMatchesFilters(binned, [])).toBe(false);
     expect(noteMatchesFilters(binned, [], true)).toBe(true);
     expect(noteMatchesFilters(binned, [{ categoryId: LIFETIME_CATEGORY_ID, tagIds: [LIFETIME_BIN] }])).toBe(true);
+    // Crossing other Lifetime tags doesn't show them.
+    expect(noteMatchesFilters(binned, [{ categoryId: LIFETIME_CATEGORY_ID, tagIds: [], notTagIds: [LIFETIME_ARCHIVED] }])).toBe(false);
+  });
+
+  it("hides notes with a crossed tag, and a filter with only crosses passes notes with none of the category's tags", () => {
+    const home = note({ id: 1, tagIds: [20, LIFETIME_ACTIVE] });
+    const both = note({ id: 2, tagIds: [20, 21, LIFETIME_ACTIVE] });
+    const none = note({ id: 3, tagIds: [LIFETIME_ACTIVE] });
+    const notWork = [{ categoryId: 2, tagIds: [], notTagIds: [21] }];
+    expect([home, both, none].filter((n) => noteMatchesFilters(n, notWork)).map((n) => n.id)).toEqual([1, 3]);
+    const homeNotWork = [{ categoryId: 2, tagIds: [20], notTagIds: [21] }];
+    expect([home, both, none].filter((n) => noteMatchesFilters(n, homeNotWork)).map((n) => n.id)).toEqual([1]);
+    const notArchived = [{ categoryId: LIFETIME_CATEGORY_ID, tagIds: [], notTagIds: [LIFETIME_ARCHIVED] }];
+    expect(noteMatchesFilters(note({ id: 4, tagIds: [LIFETIME_ARCHIVED] }), notArchived)).toBe(false);
+    expect(noteMatchesFilters(home, notArchived)).toBe(true);
   });
 });
 
@@ -281,8 +297,44 @@ describe("validateTab", () => {
     expect(check({ name: "Reds", categories: [{ categoryId: 1, tagIds: [10] }], spokenName: "scarlet" }, tabs[0])).toMatchObject({ ok: true });
   });
 
+  it("keeps parent notes in the order given, and allows a tab with only parent notes", () => {
+    const longNotes = new Set([7, 8]);
+    expect(validateTab({ name: "Trips", categories: [], parents: [8, 7] }, tabs, categories, undefined, longNotes)).toEqual({
+      ok: true,
+      tab: { name: "Trips", categories: [], parents: [8, 7] },
+    });
+    expect(validateTab({ name: "Trips", categories: [], parents: [] }, tabs, categories, undefined, longNotes)).toMatchObject({ ok: false });
+  });
+
+  it("refuses parent notes that aren't long notes the user can see, or appear twice", () => {
+    const longNotes = new Set([7]);
+    expect(validateTab({ name: "T", categories: [], parents: [9] }, tabs, categories, undefined, longNotes)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("isn't a long note you can see"),
+    });
+    expect(validateTab({ name: "T", categories: [], parents: [7, 7] }, tabs, categories, undefined, longNotes)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("twice"),
+    });
+    expect(validateTab({ name: "T", categories: [], parents: 7 }, tabs, categories, undefined, longNotes)).toMatchObject({ ok: false });
+  });
+
+  it("keeps crossed tags, in tag order, and allows a category with only crossed tags", () => {
+    expect(check({ name: "Not red", categories: [{ categoryId: 2, tagIds: [], notTagIds: [21, 20] }] })).toEqual({
+      ok: true,
+      tab: { name: "Not red", categories: [{ categoryId: 2, tagIds: [], notTagIds: [20, 21] }] },
+    });
+    expect(check({ name: "T", categories: [{ categoryId: 2, tagIds: [20], notTagIds: [21] }] })).toMatchObject({ ok: true });
+  });
+
+  it("refuses a tag both ticked and crossed, or crossed from another category", () => {
+    expect(check({ name: "T", categories: [{ categoryId: 2, tagIds: [20], notTagIds: [20] }] })).toMatchObject({ ok: false, error: expect.stringContaining("twice") });
+    expect(check({ name: "T", categories: [{ categoryId: 2, tagIds: [], notTagIds: [10] }] })).toMatchObject({ ok: false, error: expect.stringContaining("isn't in the category") });
+    expect(check({ name: "T", categories: [{ categoryId: 2, tagIds: [], notTagIds: [] }] })).toMatchObject({ ok: false });
+  });
+
   it("refuses bad filters, properties and sorting", () => {
-    expect(check({ name: "T", categories: [] })).toMatchObject({ ok: false, error: expect.stringContaining("at least one tag or property") });
+    expect(check({ name: "T", categories: [] })).toMatchObject({ ok: false, error: expect.stringContaining("at least one tag, property or parent note") });
     expect(check({ name: "T", categories: [{ categoryId: 9, tagIds: [1] }] })).toEqual({ ok: false, error: "Category 9 doesn't exist." });
     expect(check({ name: "T", categories: [{ categoryId: 1, tagIds: [] }] })).toMatchObject({ ok: false });
     expect(check({ name: "T", categories: [{ categoryId: 1, tagIds: [20] }] })).toEqual({ ok: false, error: 'Tag 20 isn\'t in the category "Colour".' });

@@ -453,7 +453,7 @@ test("a tab's own definition can use the Properties rules, ticked or crossed", a
   expect(bad.status()).toBe(400);
   const empty = await page.request.post("/api/tabs", { data: { name: "Empty", categories: [], properties: [] } });
   expect(empty.status()).toBe(400);
-  expect(await empty.text()).toContain("at least one tag or property");
+  expect(await empty.text()).toContain("at least one tag, property or parent note");
 });
 
 type SavedCategory = { id: number; name: string; multiSelect: boolean; tags: { id: number; name: string }[] };

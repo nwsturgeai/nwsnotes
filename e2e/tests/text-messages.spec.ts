@@ -67,8 +67,8 @@ async function notifications(request: APIRequestContext): Promise<{ title: strin
   return (await (await request.get("/api/test/notifications")).json()) as { title: string; body?: string }[];
 }
 
-async function notes(request: APIRequestContext): Promise<{ titleText?: string; tagIds: number[] }[]> {
-  return ((await (await request.get("/api/notes")).json()) as { notes: { titleText?: string; tagIds: number[] }[] }).notes;
+async function notes(request: APIRequestContext): Promise<{ titleText?: string; tagIds: number[]; parentId?: number }[]> {
+  return ((await (await request.get("/api/notes")).json()) as { notes: { titleText?: string; tagIds: number[]; parentId?: number }[] }).notes;
 }
 
 const lastNote = async (request: APIRequestContext) => (await notes(request)).at(-1)!;
@@ -140,6 +140,15 @@ test("a texted note goes into the tab it names, with the tab's tag, and appears 
   // The History says it was texted in.
   await page.goto("/history");
   await expect(page.getByText('Added "Fix the gate" by text message')).toBeVisible();
+});
+
+test("a texted note for a tab with parent notes goes inside the first of them", async ({ page }) => {
+  await linkPhone(page.request);
+  // Holiday plans (note 7) is a long note in the seed.
+  const tab = await page.request.post("/api/tabs", { data: { name: "Trip", categories: [], parents: [7] } });
+  expect(tab.status(), await tab.text()).toBe(201);
+  await text(page.request, "Add Trip, renew passports");
+  expect(await lastNote(page.request)).toMatchObject({ titleText: "Renew passports", parentId: 7 });
 });
 
 test("a spoken name, set in the tab editor, puts texted notes in that tab", async ({ page }) => {

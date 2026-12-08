@@ -36,8 +36,11 @@ function nextMidnight(now: number): number {
   return date.getTime();
 }
 
-/** What the rules are checked against: the time (ms), and the ids of the notes that have child notes. */
-export type PropertyContext = { now: number; parentIds: ReadonlySet<number> };
+/**
+ * What the rules are checked against: the time (ms), the ids of the notes that have child notes, and
+ * every note's parent (undefined for none), by its id, so a tab's parent notes can be followed down.
+ */
+export type PropertyContext = { now: number; parentIds: ReadonlySet<number>; parentOf: ReadonlyMap<number, number | undefined> };
 
 /** The ids of the notes some other note in `notes` sits inside (for "Has any child notes"). */
 export function parentNoteIds(notes: readonly Note[]): Set<number> {
@@ -82,7 +85,22 @@ export function noteMatchesProperties(note: Note, properties: number[], context:
 
 /** What the rules are checked against, for `notes` (all of them, so it's known which have child notes). */
 export function propertyContextOf(notes: readonly Note[], now = Date.now()): PropertyContext {
-  return { now, parentIds: parentNoteIds(notes) };
+  return { now, parentIds: parentNoteIds(notes), parentOf: new Map(notes.map((note) => [note.id, note.parentId])) };
+}
+
+/**
+ * Whether a note is one of a tab's parent notes (`Tab.parents`), or under one at any depth. Parents that
+ * no longer exist (deleted, or not shared any more) are ignored; with none left, every note passes.
+ */
+export function noteUnderParents(note: Pick<Note, "id">, parents: readonly number[] | undefined, { parentOf }: PropertyContext): boolean {
+  const existing = (parents ?? []).filter((id) => parentOf.has(id));
+  if (existing.length === 0) return true;
+  const seen = new Set<number>();
+  for (let id: number | undefined = note.id; id !== undefined && !seen.has(id); id = parentOf.get(id)) {
+    if (existing.includes(id)) return true;
+    seen.add(id);
+  }
+  return false;
 }
 
 /** The ticked and crossed rules that still exist, in the dropdown's order (a rule is never both). */

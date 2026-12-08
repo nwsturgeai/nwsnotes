@@ -9,8 +9,9 @@ import {
   noteMatchesFilters,
   noteMatchesProperties,
   noteMatchesTab,
+  noteUnderParents,
   orderNotes,
-  parentNoteIds,
+  propertyContextOf,
   PROPERTIES_CATEGORY,
   PROPERTIES_CATEGORY_ID,
   sortByCategory,
@@ -70,26 +71,49 @@ export function useNoteListing({
    * filters' tags.
    */
   const filteredAloneTagIds = useMemo(() => aloneTagIds(tabFilters), [tabFilters]);
+  /**
+   * The filter row's categories: those the tab doesn't tick tags in. A category the tab only crosses tags
+   * in stays, without the crossed tags (its notes can't have them).
+   */
   const extraCategories = useMemo(
-    () => categories.filter((category) => !tabFilters.some((filter) => filter.categoryId === category.id)),
+    () =>
+      categories.flatMap((category) => {
+        const filter = tabFilters.find((f) => f.categoryId === category.id);
+        if (!filter) return [category];
+        if (filter.tagIds.length > 0) return [];
+        const crossed = filter.notTagIds ?? [];
+        return [{ ...category, tags: category.tags.filter((tag) => !crossed.includes(tag.id)) }];
+      }),
     [categories, tabFilters],
   );
-  const allFilters = useMemo(
-    () => [...tabFilters, ...selectionToFilters(extraCategories, extraSelection)],
-    [tabFilters, extraCategories, extraSelection],
-  );
+  /** The tab's crossed tags: new notes can't have them (greyed out in the add area). */
+  const excludedTagIds = useMemo(() => new Set(tabFilters.flatMap((filter) => filter.notTagIds ?? [])), [tabFilters]);
+  /** The tab's filters and the row's, one per category: the row's ticks in a category the tab only crosses go with its crosses. */
+  const allFilters = useMemo(() => {
+    const row = selectionToFilters(extraCategories, extraSelection);
+    return [
+      ...tabFilters.map((filter) => {
+        const ticked = row.find((other) => other.categoryId === filter.categoryId);
+        return ticked ? { ...filter, tagIds: ticked.tagIds } : filter;
+      }),
+      ...row.filter((filter) => !tabFilters.some((other) => other.categoryId === filter.categoryId)),
+    ];
+  }, [tabFilters, extraCategories, extraSelection]);
   /** The filter row's dropdowns with "(None)" ticked: listed notes have none of their tags. */
   const noneFilters = useMemo(() => noneCategories(extraCategories, extraSelection), [extraCategories, extraSelection]);
 
   /** The filter row's ticked "Properties" rules (kept with the row's tag choices, under a made-up category id). */
   const properties = useMemo(() => validProperties(extraSelection[PROPERTIES_CATEGORY_ID]), [extraSelection]);
-  /** What the Properties rules are checked against: the time, and which notes have child notes. */
-  const propertyContext = useMemo(() => ({ now, parentIds: parentNoteIds(notes) }), [now, notes]);
+  /** What the Properties rules are checked against: the time, which notes have child notes, and each note's parent. */
+  const propertyContext = useMemo(() => propertyContextOf(notes, now), [now, notes]);
   /** The tab's own Properties rules (its definition's, not the filter row's): notes must match both. */
   const tabProperties = useMemo(() => validProperties(selectedTab?.properties), [selectedTab]);
+  /** The tab's parent notes: only they and the notes under them are listed (ids of notes since deleted are ignored). */
+  const tabParents = useMemo(() => selectedTab?.parents ?? [], [selectedTab]);
+  /** The tab's own rules besides its tags: its Properties and its parent notes. */
   const inTabProperties = useCallback(
-    (note: Note) => noteMatchesProperties(note, tabProperties, propertyContext),
-    [tabProperties, propertyContext],
+    (note: Note) => noteMatchesProperties(note, tabProperties, propertyContext) && noteUnderParents(note, tabParents, propertyContext),
+    [tabProperties, tabParents, propertyContext],
   );
 
   /**
@@ -166,6 +190,7 @@ export function useNoteListing({
       column.tab?.id ?? null,
       column.tab?.categories ?? [],
       column.tab?.properties ?? [],
+      column.tab?.parents ?? [],
       column.tab?.sortCategoryId ?? null,
       column.tab?.hierarchy ?? null,
     ]),
@@ -281,11 +306,13 @@ export function useNoteListing({
     tabFilters,
     filteredAloneTagIds,
     extraCategories,
+    excludedTagIds,
     allFilters,
     noneFilters,
     properties,
     propertyContext,
     tabProperties,
+    tabParents,
     longFormOptions,
     longFormTicks,
     longFormShown,

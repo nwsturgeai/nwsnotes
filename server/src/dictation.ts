@@ -1,9 +1,10 @@
 import {
   LIFETIME_CATEGORY_ID,
   SHARED_CATEGORY_ID,
-  LIFETIME_NEW,
+  filtersShowNew,
   TITLE_MAX_LENGTH,
   emailTabTarget,
+  isLongForm,
   isValidLoginName,
   matchSpokenTab,
   readSmsCommand,
@@ -161,7 +162,8 @@ export class DictatedCommands {
       // The first tag of each category the tab filters on (they're in the category's tag order). Lifetime
       // isn't set: new notes are always New. A tab of tags shared with the user adds to their owner's
       // notebook, which needs one shared tag chosen: a dictated note can't choose between several.
-      const shared = tab?.categories.find((filter) => filter.categoryId === SHARED_CATEGORY_ID);
+      // Crossed tags are left out: a new note never has them anyway.
+      const shared = tab?.categories.find((filter) => filter.categoryId === SHARED_CATEGORY_ID && filter.tagIds.length > 0);
       if (shared && shared.tagIds.length > 1) {
         log(`not saved: tab ${tab!.id} has several shared tags, for user ${user.id}.`);
         return {
@@ -172,10 +174,11 @@ export class DictatedCommands {
       const tagIds = shared
         ? shared.tagIds
         : (tab?.categories ?? []).filter((filter) => filter.categoryId !== LIFETIME_CATEGORY_ID).flatMap((filter) => filter.tagIds.slice(0, 1));
+      const parentId = tab ? await this.parentFor(user, tab, shared?.tagIds[0]) : undefined;
       let added;
       try {
         added = await actingUser.run({ userId: user.id, displayName: user.displayName }, () =>
-          this.sharing.addNote(user, { titleText: title }, tagIds, undefined, undefined, { source }),
+          this.sharing.addNote(user, { titleText: title }, tagIds, undefined, parentId, { source }),
         );
       } catch (error) {
         const status = (error as { status?: unknown }).status;
@@ -190,7 +193,6 @@ export class DictatedCommands {
       const { note } = added;
       this.live.notifyChanged(user.id, undefined);
       log(`saved as user ${user.id}'s note ${note.id}, ${tab ? `in tab ${tab.id}` : "with no tab"}${confirmed}.`);
-      const lifetime = tab?.categories.find((filter) => filter.categoryId === LIFETIME_CATEGORY_ID);
       return {
         kind: "saved",
         noteId: note.id,
@@ -198,7 +200,7 @@ export class DictatedCommands {
         title,
         cut,
         ...(!tab && untagged !== undefined && { untagged }),
-        hidesNew: lifetime !== undefined && !lifetime.tagIds.includes(LIFETIME_NEW),
+        hidesNew: tab !== undefined && !filtersShowNew(tab.categories),
       };
     } catch (error) {
       const status = (error as { status?: unknown }).status;
@@ -210,6 +212,25 @@ export class DictatedCommands {
       console.error(`Couldn't add user ${user.id}'s ${source === "sms" ? "texted" : "dictated"} note:`, error);
       return { kind: "not-saved", reason: "nwsnotes can't save right now. Please send it again later." };
     }
+  }
+
+  /**
+   * The parent a note added to `tab` gets: the first of the tab's parent notes that's a long note in the
+   * notebook the note goes into (the user's own, or with `sharedTagId`, that tag's owner's). Undefined
+   * when the tab has none, or none of them can hold the note.
+   */
+  private async parentFor(user: User, tab: Tab, sharedTagId: number | undefined): Promise<number | undefined> {
+    if (!tab.parents?.length) return undefined;
+    const ownerId =
+      sharedTagId === undefined
+        ? undefined
+        : (await this.sharing.sharedCategories(user.id)).flatMap((category) => category.tags).find((tag) => tag.id === sharedTagId)?.ownerId;
+    for (const id of tab.parents) {
+      const parent = await this.sharing.resolve(user.id, id).catch(() => undefined);
+      if (!parent || !isLongForm(parent.note)) continue;
+      if (parent.kind === "own" ? sharedTagId === undefined : parent.owner.id === ownerId) return id;
+    }
+    return undefined;
   }
 
   /** "Reset New": the user's New notes become Active, with the shared ones they may edit (as the Settings button). */

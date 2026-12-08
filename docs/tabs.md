@@ -9,14 +9,22 @@ Each tab you switch to is like opening a new page: the browser's **Back** button
 In **Settings**, under **Tabs**, tap **Add tab**:
 
 1. Give it a short name.
-2. Choose which Tags it shows. Within one Category, ticking several Tags shows notes with any of them. If you choose Tags from several Categories, a note must match each of them.
+2. Choose which Tags it shows. Within one Category, ticking several Tags shows notes with any of them. If you choose Tags from several Categories, a note must match each of them. Tap a ticked Tag again to cross it instead: the tab then leaves out notes with that Tag. For example, cross Work in Area to see everything that isn't Work, or tick Ideas and cross Shopping in Topic. Tap it a third time to clear it.
 3. **Save**.
 
 Tap a tab in Settings to change it or delete it. Deleting a tab doesn't delete any notes.
 
+## A tab for one long note and everything inside it
+
+A tab can be limited to one or more long notes and the notes inside them: their child notes, their children's, and so on, all the way down. Open the tab in Settings, tap **Add parent note** and choose a long note (your own, or one shared with you). Add more to show several at once. Tap the **×** on a parent note to take it off. The long notes themselves are shown in the tab too. The tab's Tags and Properties still apply on top, so a tab can show, say, only the High priority notes inside "Holiday plans".
+
+New notes added on the tab go inside its first parent note, so they appear in the tab. You can choose another parent in the add area's **Parent** line, but only one of the tab's parent notes or a long note inside one. Notes added by text message or Alexa to the tab go inside its first parent note too. Dragging a note onto the tab while putting notes in order puts it inside the first parent note, unless it's already inside one.
+
+If a parent note is deleted, the tab simply stops using it. If that was its only rule, the tab shows every note until you change it.
+
 ## Adding notes on a tab
 
-New notes added while a tab is open get its Tags automatically, so they appear in that tab. If the tab allows several Tags from one Category, you'll be asked to pick one.
+New notes added while a tab is open get its Tags automatically, so they appear in that tab. If the tab allows several Tags from one Category, you'll be asked to pick one. Tags the tab crosses are greyed out, as a note with one wouldn't appear there.
 
 ## Sorting a tab
 
