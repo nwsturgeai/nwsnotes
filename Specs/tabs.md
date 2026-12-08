@@ -43,6 +43,10 @@ Layout: the top tab strip stays at the top. The left tab strip runs down the sid
 The left tab strip is narrow: 40 pixels wide, the same as the height of the top tabs bar. While the left strip is visible, the first tab in the top bar starts further right, so that a selected top tab's white background lines up with the note list beside the strip.
 The names of tabs on the left strip are in vertical text, reading from bottom to top: the same as regular text rotated 90 degrees to the left. Long tab names are truncated (on one line) rather than wrapping to a second line.
 
+### "Not" tags in tabs
+
+When defining a tab, a tag can be crossed as well as ticked, as in the Properties dropdown: a second click on a tag turns its tick into a cross, and a third clears it. The tab then leaves out notes with a crossed tag.
+
 ### Tabs limited to parent notes
 
 A tab can be limited to the children, grandchildren (and so on) of one or more chosen parent notes. When editing a tab, the existing Parent pop-up is used to choose them: any long note, the user's own or one shared with them. The parent notes themselves are shown in the tab too. With several, a note under any of them is shown. The tab's tags and properties still apply on top. New notes added on the tab go inside its first parent note.
@@ -68,7 +72,7 @@ If any text is typed into the search box, the list of notes shown in the main ar
 ## Agreed technical decisions
 
 ### Tabs
-- Shared type: `Tab { id, name, categories: { categoryId, tagIds }[], properties?, parents? }`, checked by a shared function used by both the website and the server, like categories.
+- Shared type: `Tab { id, name, categories: { categoryId, tagIds, notTagIds? }[], properties?, parents? }`, checked by a shared function used by both the website and the server, like categories.
 - **"All" is built in:** it isn't stored, always comes first, has no filters, and can't be edited or deleted. No other tab can be called "All".
 - **Ids:** a new tab gets the highest existing tab id + 1, starting at 1, like categories. Ids are only for the app's own use.
 - **Names:** trimmed, can't be empty, at most 20 characters, and unique ignoring upper/lower case.
@@ -138,6 +142,18 @@ If any text is typed into the search box, the list of notes shown in the main ar
   - "Add" with a required tag missing shows "Choose a <category> tag: this tab only shows notes with one."
   - Categories the tab doesn't list work as before.
 - Changing tab resets every dropdown: to no tag, or to the locked tag for one-tag filters.
+
+### Crossed ("not") tags
+- **Stored** in each category's entry as `notTagIds` (missing when none), next to the ticked `tagIds`, which can then be empty. (Properties store a cross as a negative id, but Lifetime's tags are already negative.) `validateTab` puts both in tag order, refuses a tag given twice (ticked and crossed included) or from another category, and an entry with neither.
+- **Matching** (`noteMatchesFilters`): in each category, a note must have one of the ticked tags, if any are ticked, and none of the crossed ones. So a category with only crosses also passes notes with none of its tags. Any category can be crossed, single-select, Lifetime and "Shared with me" included. Bin notes stay hidden unless the tab ticks Bin: crossing other Lifetime tags never shows them.
+- **Tab editor:** the category dropdowns are tri-state check-lists like Properties (empty, ticked, crossed, empty). A crossed tag shows as "not <tag>" on the dropdown's button. Lifetime's crossed tags are held as their (positive) negations in the editor; within one category that's never ambiguous.
+- **Settings list:** crossed tags are pills among the ticked ones, in tag order, struck through (read as "not <tag>").
+- **Filter row:** a category the tab ticks tags in is left out, as before. A category the tab only crosses keeps its dropdown, without the crossed tags; its ticks then narrow the list as usual, as well as the tab's crosses.
+- **New notes (add area):** crossed tags are greyed out in the dropdowns and pills (hint: 'the "<tab>" tab hides notes with this tag'), and never chosen, even if left over from another tab. A category with only crosses doesn't require a tag. While a long note is open, its child notes aren't limited (as with the tab's other rules).
+- **Text messages and Alexa:** a note gets the tab's first ticked tag in each category, as before; crossed tags are ignored. "That tab doesn't show New notes" also covers a tab crossing New (`filtersShowNew`).
+- **Dragging onto a tab:** `tagsForTabMove` also takes off the tags the tab crosses. A crossed Lifetime (with none ticked) becomes Active, or Waiting, or Archived, the first not crossed.
+- **Deleting a tag or category, or a shared tag no longer shared,** takes it out of crossed tags too (`filtersWithoutTags`); an entry left with neither is dropped.
+- **Tests:** `tab-not-tags.spec.ts`; `noteMatchesFilters` and `validateTab` in `shared/test/validation.test.ts`, `tagsForTabMove` in `shared/test/notes.test.ts`.
 
 ### Parent notes on tabs
 - **Stored** as `parents`: long notes' ids, in the order they were added (the first is new notes' parent). Missing when none. `validateTab` refuses an id that isn't a long note the user can see (their own, Bin included, or one shared with them that isn't in the Bin), or one given twice; one the tab already has stays allowed. Parent notes count as a rule, so a tab can have only parent notes.

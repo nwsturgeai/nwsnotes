@@ -683,6 +683,7 @@ export function SettingsPage({
                     ) : (
                     <TagPills
                       tagIds={tab.categories.flatMap((filter) => filter.tagIds)}
+                      crossedTagIds={tab.categories.flatMap((filter) => filter.notTagIds ?? [])}
                       categories={categories}
                       allLifetime
                       showSharing

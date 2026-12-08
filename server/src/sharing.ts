@@ -1,5 +1,6 @@
 import {
   allows,
+  filtersWithoutTags,
   higherPermission,
   isLifetimeTag,
   detailsPagesOf,
@@ -94,9 +95,13 @@ function withoutLostShares(tabs: Tab[], shared: Category | undefined): Tab[] {
     if (!tab.categories.some((filter) => filter.categoryId === SHARED_CATEGORY_ID)) return tab;
     return {
       ...tab,
-      categories: tab.categories
-        .map((filter) => (filter.categoryId === SHARED_CATEGORY_ID ? { ...filter, tagIds: filter.tagIds.filter((id) => ids.has(id)) } : filter))
-        .filter((filter) => filter.tagIds.length > 0),
+      categories: [
+        ...tab.categories.filter((filter) => filter.categoryId !== SHARED_CATEGORY_ID),
+        ...filtersWithoutTags(
+          tab.categories.filter((filter) => filter.categoryId === SHARED_CATEGORY_ID),
+          (id) => !ids.has(id),
+        ),
+      ].sort((a, b) => a.categoryId - b.categoryId),
     };
   });
 }

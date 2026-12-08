@@ -8,10 +8,12 @@ import {
   isLongForm,
   isStylusNote,
   LIFETIME_ACTIVE,
+  LIFETIME_ARCHIVED,
   LIFETIME_BIN,
   LIFETIME_CATEGORY,
   LIFETIME_CATEGORY_ID,
   LIFETIME_NEW,
+  LIFETIME_WAITING,
   lifetimeOf,
   longNoteSize,
   mergeNoteOrders,
@@ -175,6 +177,33 @@ describe("tagsForTabMove", () => {
     const shared: Category = { ...colour, id: -2, shared: true };
     const sharedTab = tab(4, "Theirs", [{ categoryId: -2, tagIds: [10] }]);
     expect(tagsForTabMove(note({ id: 1 }), [LIFETIME_CATEGORY, shared], sharedTab, undefined)).toMatchObject({ ok: false });
+  });
+
+  it("takes off the tags the tab crosses", () => {
+    const notWork = tab(5, "Not work", [{ categoryId: 2, tagIds: [], notTagIds: [21] }]);
+    expect(tagsForTabMove(note({ id: 1, tagIds: [20, 21, LIFETIME_ACTIVE] }), categories, notWork, undefined)).toEqual({
+      ok: true,
+      tagIds: [20, LIFETIME_ACTIVE],
+      changes: [{ categoryId: 2, removed: [21], added: [] }],
+    });
+    const redNotHome = tab(6, "Red", [{ categoryId: 1, tagIds: [10] }, { categoryId: 2, tagIds: [], notTagIds: [20] }]);
+    expect(tagsForTabMove(note({ id: 1, tagIds: [11, 20, LIFETIME_ACTIVE] }), categories, redNotHome, undefined)).toMatchObject({
+      ok: true,
+      tagIds: [10, LIFETIME_ACTIVE],
+    });
+  });
+
+  it("replaces a crossed Lifetime with Active, or failing that Waiting", () => {
+    const notArchived = tab(7, "Current", [{ categoryId: LIFETIME_CATEGORY_ID, tagIds: [], notTagIds: [LIFETIME_ARCHIVED] }]);
+    expect(tagsForTabMove(note({ id: 1, tagIds: [10, LIFETIME_ARCHIVED] }), categories, notArchived, undefined)).toMatchObject({
+      ok: true,
+      tagIds: [10, LIFETIME_ACTIVE],
+    });
+    const notActive = tab(8, "Quiet", [{ categoryId: LIFETIME_CATEGORY_ID, tagIds: [], notTagIds: [LIFETIME_ACTIVE, LIFETIME_ARCHIVED] }]);
+    expect(tagsForTabMove(note({ id: 1, tagIds: [LIFETIME_ACTIVE] }), categories, notActive, undefined)).toMatchObject({
+      ok: true,
+      tagIds: [LIFETIME_WAITING],
+    });
   });
 });
 

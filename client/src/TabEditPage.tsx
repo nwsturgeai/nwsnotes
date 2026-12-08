@@ -83,9 +83,17 @@ function TabForm({
   // The form starts from the saved tab and isn't changed by live updates while open.
   const [name, setName] = useState(existing?.name ?? "");
   const [spokenName, setSpokenName] = useState(existing?.spokenName ?? "");
+  /**
+   * Each category's ticked tags, and its crossed ones as their negative ids, as the tri-state check-lists
+   * hold them. (Lifetime's tags are negative, so crossed they're positive: within one category that's
+   * never ambiguous.)
+   */
   const [selection, setSelection] = useState<TagSelection>(() =>
-    Object.fromEntries((existing?.categories ?? []).map((filter) => [filter.categoryId, filter.tagIds])),
+    Object.fromEntries((existing?.categories ?? []).map((filter) => [filter.categoryId, [...filter.tagIds, ...(filter.notTagIds ?? []).map((id) => -id)]])),
   );
+  /** A category's ticked and crossed tags, in tag order. */
+  const ticksOf = (category: Category) => category.tags.filter((tag) => (selection[category.id] ?? []).includes(tag.id)).map((tag) => tag.id);
+  const crossesOf = (category: Category) => category.tags.filter((tag) => (selection[category.id] ?? []).includes(-tag.id)).map((tag) => tag.id);
   /** The Properties rules: a ticked rule's id, or a crossed one's negative. */
   const [properties, setProperties] = useState<number[]>(() => validProperties(existing?.properties));
   /** The parent notes the tab is limited to, in order (the first is new notes' parent). Notes since deleted are left out. */
@@ -99,7 +107,7 @@ function TabForm({
     categories.some((category) => category.id === existing?.sortCategoryId) ? existing?.sortCategoryId : undefined,
   );
   /** Categories the filters fix to a single tag: sorting by one wouldn't change anything. */
-  const singleTagCategories = new Set(categories.filter((category) => selection[category.id]?.length === 1).map((category) => category.id));
+  const singleTagCategories = new Set(categories.filter((category) => ticksOf(category).length === 1).map((category) => category.id));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -125,13 +133,12 @@ function TabForm({
     if (busy) return;
     const request: TabRequest = {
       name,
-      // Categories with nothing ticked aren't part of the filter.
-      categories: categories
-        .map((category) => ({
-          categoryId: category.id,
-          tagIds: category.tags.filter((tag) => (selection[category.id] ?? []).includes(tag.id)).map((tag) => tag.id),
-        }))
-        .filter((filter) => filter.tagIds.length > 0),
+      // Categories with nothing ticked or crossed aren't part of the filter.
+      categories: categories.flatMap((category) => {
+        const tagIds = ticksOf(category);
+        const notTagIds = crossesOf(category);
+        return tagIds.length > 0 || notTagIds.length > 0 ? [{ categoryId: category.id, tagIds, ...(notTagIds.length > 0 && { notTagIds }) }] : [];
+      }),
       ...(placement === "left" && { placement }),
       ...(spokenName.trim() !== "" && { spokenName }),
       ...(sortCategoryId !== undefined && { sortCategoryId }),
@@ -197,12 +204,13 @@ function TabForm({
           <legend>Show notes with</legend>
           <p className="hint">
             {categories.length === 0 && "There are no categories yet, so only properties can be used. "}
-            Tick the tags to show. A note must have at least one ticked tag from each category you use. In Properties,
-            each box ticks, then crosses (notes without it), then clears: a note must have one of the ticked properties
-            and none of the crossed ones. With parent notes, only they and the notes inside them are shown.
+            Each box ticks, then crosses, then clears. A note must have at least one ticked tag from each category where
+            you tick any, and none of the crossed tags. Properties work the same way: a note must have one of the ticked
+            properties and none of the crossed ones. With parent notes, only they and the notes inside them are shown.
           </p>
           <div className="tab-filter-pickers">
-            <TagPickers categories={categories} selection={selection} onChange={setSelection} disabled={busy} checkLists showSharing />
+            {/* Like Properties: each box ticks, then crosses (notes without that tag), then clears. */}
+            <TagPickers categories={categories} selection={selection} onChange={setSelection} disabled={busy} checkLists showSharing triState />
             {/* Rules about the notes themselves, as in the notes page's filter row. */}
             <TagPickers
               categories={[PROPERTIES_CATEGORY]}

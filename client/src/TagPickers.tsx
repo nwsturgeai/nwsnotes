@@ -32,8 +32,11 @@ export type TabConstraints = Map<number, number[]>;
  * new notes are always New, and there's no Lifetime dropdown.
  */
 export function constraintsFor(filters: TabFilter[]): TabConstraints {
+  // A category the tab only crosses tags in needs no tag (its crossed tags are greyed out instead).
   return new Map(
-    filters.filter((filter) => filter.categoryId !== LIFETIME_CATEGORY_ID).map((filter) => [filter.categoryId, filter.tagIds]),
+    filters
+      .filter((filter) => filter.categoryId !== LIFETIME_CATEGORY_ID && filter.tagIds.length > 0)
+      .map((filter) => [filter.categoryId, filter.tagIds]),
   );
 }
 
@@ -63,6 +66,16 @@ function effectiveChosen(category: Category, chosen: number[], tabTagIds: number
   return existing.filter((id) => tabTagIds.includes(id)).slice(0, 1);
 }
 
+/** Chosen tags without the ones the tab crosses. */
+function withoutExcluded(chosen: number[], excluded: ReadonlySet<number> | undefined): number[] {
+  return excluded && excluded.size > 0 ? chosen.filter((id) => !excluded.has(id)) : chosen;
+}
+
+/** The hint on a tag the tab crosses, which new notes can't have. */
+function excludedHint(tabName: string | undefined): string {
+  return tabName ? `the "${tabName}" tab hides notes with this tag` : "this tab hides notes with this tag";
+}
+
 /**
  * A single-select category's choice: at most one tag, the first in the category's order. (A selection
  * can hold more if the category was multi-select when it was made.)
@@ -78,9 +91,15 @@ function shownChoice(category: Category, chosen: number[], checkLists = false): 
 }
 
 /** The chosen tag ids that still exist, with the tab's rules applied, in category order then tag order. */
-export function selectedTagIds(categories: Category[], selection: TagSelection, constraints?: TabConstraints): number[] {
+export function selectedTagIds(
+  categories: Category[],
+  selection: TagSelection,
+  constraints?: TabConstraints,
+  /** Tags the tab crosses: never chosen, even if left over from another tab. */
+  excluded?: ReadonlySet<number>,
+): number[] {
   return categories.flatMap((category) => {
-    const effective = effectiveChosen(category, selection[category.id] ?? [], constraints?.get(category.id));
+    const effective = effectiveChosen(category, withoutExcluded(selection[category.id] ?? [], excluded), constraints?.get(category.id));
     const chosen = category.multiSelect ? effective : singleChoice(category, effective);
     return category.tags.filter((tag) => chosen.includes(tag.id)).map((tag) => tag.id);
   });
@@ -107,6 +126,8 @@ interface Props {
   disabled: boolean;
   /** The selected tab's rules for new notes (notes page only). */
   constraints?: TabConstraints;
+  /** The selected tab's crossed tags (notes page only): greyed out, as new notes can't have them. */
+  excluded?: ReadonlySet<number>;
   /** The selected tab's name, for explaining locked tags. */
   tabName?: string;
   /** Every dropdown is a check-list, even for single-select categories (the tab editor). */
@@ -162,6 +183,7 @@ export function TagPickers({
   onChange,
   disabled,
   constraints,
+  excluded,
   tabName,
   checkLists,
   counts,
@@ -187,9 +209,10 @@ export function TagPickers({
           chosen={
             triState
               ? (selection[category.id] ?? [])
-              : shownChoice(category, effectiveChosen(category, selection[category.id] ?? [], constraints?.get(category.id)), checkLists)
+              : shownChoice(category, effectiveChosen(category, withoutExcluded(selection[category.id] ?? [], excluded), constraints?.get(category.id)), checkLists)
           }
           tabTagIds={constraints?.get(category.id)}
+          excluded={excluded}
           tabName={tabName}
           checkList={checkLists || category.multiSelect}
           disabled={disabled}
@@ -235,6 +258,8 @@ interface DropdownProps {
   chosen: number[];
   /** The selected tab's tags for this category, if the tab filters on it. */
   tabTagIds: number[] | undefined;
+  /** The selected tab's crossed tags: greyed out. */
+  excluded?: ReadonlySet<number>;
   tabName: string | undefined;
   checkList: boolean;
   disabled: boolean;
@@ -258,6 +283,7 @@ function TagDropdown({
   category,
   chosen,
   tabTagIds,
+  excluded,
   tabName,
   checkList,
   disabled,
@@ -474,13 +500,14 @@ function TagDropdown({
             checkRows.map(({ tag, indent, hasChildren }) => {
               const grey = greyed?.ids.has(tag.id) === true;
               const locked = !grey && (tag.id === lockedTagId || implied?.ids.has(tag.id) === true);
+              const hidden = excluded?.has(tag.id) === true;
               const crossed = triState === true && chosen.includes(-tag.id);
               const isFolded = folded.has(tag.id);
               const label = (
                 <label
                   key={tag.id}
-                  className={grey ? "greyed" : locked ? "locked" : undefined}
-                  title={grey ? greyed?.hint : tag.id === lockedTagId ? lockHint : locked ? implied?.hint : undefined}
+                  className={grey ? "greyed" : locked ? "locked" : hidden ? "unavailable" : undefined}
+                  title={grey ? greyed?.hint : tag.id === lockedTagId ? lockHint : locked ? implied?.hint : hidden ? excludedHint(tabName) : undefined}
                   style={!foldable && indent > 0 ? { paddingLeft: `${0.75 + indent * 1.25}rem` } : undefined}
                 >
                   {grey ? (
@@ -506,7 +533,7 @@ function TagDropdown({
                     <input
                       type="checkbox"
                       checked={chosen.includes(tag.id) || locked}
-                      disabled={locked}
+                      disabled={locked || hidden}
                       onChange={(event) => (triState ? cycle(tag.id) : toggle(tag.id, event.target.checked))}
                     />
                   )}
@@ -552,6 +579,7 @@ function TagDropdown({
                   after={<TagSharing tag={tag} show={showSharing} />}
                   chosen={chosen.includes(tag.id)}
                   onChoose={() => choose(tag.id)}
+                  {...(excluded?.has(tag.id) && { unavailable: excludedHint(tabName) })}
                 />
               ))}
             </>
@@ -582,6 +610,7 @@ function Option({
   after,
   unset,
   chosen,
+  unavailable,
   onChoose,
 }: {
   label: string;
@@ -589,10 +618,19 @@ function Option({
   after?: ReactNode;
   unset?: boolean;
   chosen: boolean;
+  /** Why it can't be chosen (a tag the tab crosses): greyed out, with this as its hint. */
+  unavailable?: string;
   onChoose: () => void;
 }) {
   return (
-    <button type="button" className={unset ? "tag-option unset" : "tag-option"} aria-pressed={chosen} onClick={onChoose}>
+    <button
+      type="button"
+      className={["tag-option", unset && "unset", unavailable && "unavailable"].filter(Boolean).join(" ")}
+      aria-pressed={chosen}
+      disabled={unavailable !== undefined}
+      title={unavailable}
+      onClick={onChoose}
+    >
       <span className="tag-option-tick">{chosen && <FontAwesomeIcon icon={faCheck} />}</span>
       {label}
       {after}
@@ -623,6 +661,7 @@ export function MixedTagPicker({
   onChange,
   disabled,
   constraints,
+  excluded,
   tabName,
   showSharing,
   lastRow,
@@ -643,8 +682,9 @@ export function MixedTagPicker({
             <div key={category.id} className="tag-dropdown-toggle">
               <TagDropdown
                 category={category}
-                chosen={shownChoice(category, effectiveChosen(category, selection[category.id] ?? [], constraints?.get(category.id)))}
+                chosen={shownChoice(category, effectiveChosen(category, withoutExcluded(selection[category.id] ?? [], excluded), constraints?.get(category.id)))}
                 tabTagIds={constraints?.get(category.id)}
+                excluded={excluded}
                 tabName={tabName}
                 checkList={category.multiSelect}
                 disabled={disabled}
@@ -669,7 +709,7 @@ export function MixedTagPicker({
         <div className="tag-pill-picker">
           {pillLines.map((category) => {
             const tabTagIds = constraints?.get(category.id);
-            const chosen = shownChoice(category, effectiveChosen(category, selection[category.id] ?? [], tabTagIds));
+            const chosen = shownChoice(category, effectiveChosen(category, withoutExcluded(selection[category.id] ?? [], excluded), tabTagIds));
             const lockedTagId = tabTagIds?.length === 1 ? tabTagIds[0] : undefined;
 
             function toggle(tagId: number) {
@@ -715,7 +755,9 @@ export function MixedTagPicker({
                   const isChosen = chosen.includes(tag.id);
                   const locked = tag.id === lockedTagId;
                   // Under a several-tag filter, a single-select category only offers the tab's tags.
-                  const unavailable = !category.multiSelect && tabTagIds !== undefined && !tabTagIds.includes(tag.id);
+                  // Nor a tag the tab crosses.
+                  const crossed = excluded?.has(tag.id) === true;
+                  const unavailable = crossed || (!category.multiSelect && tabTagIds !== undefined && !tabTagIds.includes(tag.id));
                   const classes = ["tag-pill", isChosen && "chosen", locked && "locked", unavailable && "unavailable"];
                   return (
                     <button
@@ -723,7 +765,15 @@ export function MixedTagPicker({
                       type="button"
                       className={classes.filter(Boolean).join(" ")}
                       aria-pressed={isChosen}
-                      title={locked ? `${tagLabel(tag)} (${lockHint})` : unavailable ? `${tagLabel(tag)} (not shown in this tab)` : tagLabel(tag)}
+                      title={
+                        locked
+                          ? `${tagLabel(tag)} (${lockHint})`
+                          : crossed
+                            ? `${tagLabel(tag)} (${excludedHint(tabName)})`
+                            : unavailable
+                              ? `${tagLabel(tag)} (not shown in this tab)`
+                              : tagLabel(tag)
+                      }
                       disabled={disabled || locked || unavailable}
                       onClick={() => toggle(tag.id)}
                       onDoubleClick={() => setAndFinish(tag.id)}

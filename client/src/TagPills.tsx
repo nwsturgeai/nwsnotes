@@ -39,6 +39,8 @@ const HIDDEN_ON_NOTES = [LIFETIME_ACTIVE, LIFETIME_WAITING, LIFETIME_ARCHIVED, L
 
 interface Props {
   tagIds: number[];
+  /** A tab's crossed ("not") tags, in the settings list: struck through, among the others in tag order. */
+  crossedTagIds?: number[];
   categories: Category[];
   /** Show every Lifetime tag, as tab filters do. Notes only show New. */
   allLifetime?: boolean;
@@ -56,6 +58,7 @@ interface Props {
 /** Tags shown as small pills, in category order then tag order. Hovering a pill shows its category. */
 export function TagPills({
   tagIds,
+  crossedTagIds = [],
   categories,
   allLifetime,
   extra = [],
@@ -66,14 +69,24 @@ export function TagPills({
 }: Props) {
   const pills = categories.flatMap((category) =>
     category.tags
-      .filter((tag) => tagIds.includes(tag.id) && !hideTagIds.includes(tag.id) && (allLifetime || !HIDDEN_ON_NOTES.includes(tag.id)))
-      .map((tag) => ({ tag, category })),
+      .filter(
+        (tag) =>
+          (tagIds.includes(tag.id) || crossedTagIds.includes(tag.id)) &&
+          !hideTagIds.includes(tag.id) &&
+          (allLifetime || !HIDDEN_ON_NOTES.includes(tag.id)),
+      )
+      .map((tag) => ({ tag, category, crossed: crossedTagIds.includes(tag.id) })),
   );
   if (pills.length === 0 && extra.length === 0) return null;
   return (
     <ul className="pills">
-      {pills.map(({ tag, category }) =>
-        tag.id === LIFETIME_NEW && onNewClick ? (
+      {pills.map(({ tag, category, crossed }) =>
+        crossed ? (
+          <li key={tag.id} className="crossed" title={`${category.name}: not ${tagLabel(tag)}`}>
+            <span className="visually-hidden">not </span>
+            {tagLabel(tag)}
+          </li>
+        ) : tag.id === LIFETIME_NEW && onNewClick ? (
           <li key={tag.id} className="clickable">
             <button type="button" title="Reset the New tags" disabled={newClickDisabled} onClick={onNewClick}>
               {tag.name}

@@ -276,11 +276,16 @@ export function lifetimeOf(note: Note): number {
   return note.tagIds.find(isLifetimeTag) ?? LIFETIME_ACTIVE;
 }
 
-/** One category in a tab's filter: a note matches it if it has at least one of these tags. */
+/**
+ * One category in a tab's filter: a note matches it if it has at least one of the ticked tags (when any
+ * are ticked) and none of the crossed ones.
+ */
 export interface TabFilter {
   categoryId: number;
-  /** One or more tags from that category. */
+  /** The ticked tags from that category. Empty only when some are crossed. */
   tagIds: number[];
+  /** A tab's crossed ("not") tags from that category: notes with any of them aren't shown. Missing: none. */
+  notTagIds?: number[];
 }
 
 /** A named filter. Notes are shown when they match every category in `categories`. */
@@ -522,13 +527,24 @@ export type TabMove = { ok: true; tagIds: number[]; changes: TabMoveChange[] } |
  * The tags a note gets when it's dragged onto tab `to` from tab `from` (undefined: "All"). `categories`
  * includes Lifetime. For each of `to`'s filters the note keeps a tag it already has, or else gets the
  * filter's first tag (in a single-select category, replacing the one it had; Lifetime never becomes
- * New). Then the tags of `from`'s filters are taken off, in categories `to` doesn't filter on (never
+ * New), and the tags `to` crosses are taken off (a crossed Lifetime becomes Active, or failing that Waiting
+ * or Archived). Then the tags of `from`'s filters are taken off, in categories `to` doesn't filter on (never
  * Lifetime, which every note has one of), so the note leaves the tab it came from.
  */
 export function tagsForTabMove(note: Note, categories: Category[], to: Tab, from: Tab | undefined): TabMove {
   let tagIds = note.tagIds.some(isLifetimeTag) ? [...note.tagIds] : [...note.tagIds, LIFETIME_ACTIVE];
   for (const filter of to.categories) {
     const category = categories.find((c) => c.id === filter.categoryId);
+    // Its crossed tags come off (a crossed Lifetime is replaced: every note has one).
+    const crossed = filter.notTagIds ?? [];
+    if (category?.id === LIFETIME_CATEGORY_ID && crossed.includes(lifetimeOf({ ...note, tagIds })) && filter.tagIds.length === 0) {
+      const replacement = [LIFETIME_ACTIVE, LIFETIME_WAITING, LIFETIME_ARCHIVED].find((id) => !crossed.includes(id));
+      if (replacement === undefined) return { ok: false, error: `"${to.name}" doesn't show notes that can be moved into it.` };
+      tagIds = [...tagIds.filter((id) => !isLifetimeTag(id)), replacement];
+    } else if (category?.id !== LIFETIME_CATEGORY_ID) {
+      tagIds = tagIds.filter((id) => !crossed.includes(id));
+    }
+    if (filter.tagIds.length === 0) continue;
     if (!category || category.shared) {
       return { ok: false, error: `"${to.name}" shows tags shared with you, so your own notes can't be moved into it.` };
     }
@@ -1257,16 +1273,37 @@ export const TAB_NAME_MAX_LENGTH = 20;
 
 /**
  * True if a note is shown under these filters (a tab's own plus any additional filters): it must have,
- * for every filter, at least one of that filter's tags. Bin notes are hidden unless a filter ticks Bin.
+ * for every filter, at least one of that filter's ticked tags (if it ticks any) and none of its crossed
+ * ones. Bin notes are hidden unless a filter ticks Bin (crossing other Lifetime tags doesn't show them).
  */
 export function noteMatchesFilters(note: Note, filters: TabFilter[], includeBin = false): boolean {
-  const lifetimeFilter = filters.find((filter) => filter.categoryId === LIFETIME_CATEGORY_ID);
-  if (!includeBin && lifetimeOf(note) === LIFETIME_BIN && !lifetimeFilter?.tagIds.includes(LIFETIME_BIN)) return false;
-  return filters.every((filter) =>
-    filter.categoryId === LIFETIME_CATEGORY_ID
-      ? filter.tagIds.includes(lifetimeOf(note))
-      : filter.tagIds.some((id) => note.tagIds.includes(id)),
-  );
+  const lifetime = lifetimeOf(note);
+  if (!includeBin && lifetime === LIFETIME_BIN && !filters.some((filter) => filter.categoryId === LIFETIME_CATEGORY_ID && filter.tagIds.includes(LIFETIME_BIN))) {
+    return false;
+  }
+  return filters.every((filter) => {
+    const has = (id: number) => (filter.categoryId === LIFETIME_CATEGORY_ID ? id === lifetime : note.tagIds.includes(id));
+    return (filter.tagIds.length === 0 || filter.tagIds.some(has)) && !(filter.notTagIds ?? []).some(has);
+  });
+}
+
+/**
+ * A tab's filters with some tags taken out (deleted, or no longer shared), ticked or crossed; a filter
+ * left with neither is dropped.
+ */
+export function filtersWithoutTags(filters: TabFilter[], gone: (tagId: number) => boolean): TabFilter[] {
+  return filters.flatMap((filter) => {
+    const tagIds = filter.tagIds.filter((id) => !gone(id));
+    const notTagIds = (filter.notTagIds ?? []).filter((id) => !gone(id));
+    if (tagIds.length === 0 && notTagIds.length === 0) return [];
+    return [{ categoryId: filter.categoryId, tagIds, ...(notTagIds.length > 0 && { notTagIds }) }];
+  });
+}
+
+/** Whether a tab with these filters shows New notes as far as Lifetime goes (so whether texted notes, always New, show in it). */
+export function filtersShowNew(filters: TabFilter[]): boolean {
+  const lifetime = filters.find((filter) => filter.categoryId === LIFETIME_CATEGORY_ID);
+  return !lifetime || ((lifetime.tagIds.length === 0 || lifetime.tagIds.includes(LIFETIME_NEW)) && !(lifetime.notTagIds ?? []).includes(LIFETIME_NEW));
 }
 
 /**
@@ -1356,19 +1393,30 @@ export function validateTab(
     if (filters.some((f) => f.categoryId === category.id)) {
       return { ok: false, error: `The category "${category.name}" appears twice.` };
     }
-    if (!Array.isArray(filter.tagIds) || filter.tagIds.length === 0) {
-      return { ok: false, error: `Choose at least one "${category.name}" tag, or leave that category out.` };
+    if (!Array.isArray(filter.tagIds) || (filter.notTagIds !== undefined && filter.notTagIds !== null && !Array.isArray(filter.notTagIds))) {
+      return { ok: false, error: `The "${category.name}" filter's tags must be lists.` };
     }
     const tagIds = filter.tagIds as unknown[];
-    for (const [index, id] of tagIds.entries()) {
+    const notTagIds = (filter.notTagIds ?? []) as unknown[];
+    if (tagIds.length === 0 && notTagIds.length === 0) {
+      return { ok: false, error: `Choose at least one "${category.name}" tag, or leave that category out.` };
+    }
+    const all = [...tagIds, ...notTagIds];
+    for (const [index, id] of all.entries()) {
       if (!category.tags.some((tag) => tag.id === id)) {
         return { ok: false, error: `Tag ${String(id)} isn't in the category "${category.name}".` };
       }
-      if (tagIds.indexOf(id) !== index) {
+      if (all.indexOf(id) !== index) {
         return { ok: false, error: `Tag ${String(id)} appears twice in "${category.name}".` };
       }
     }
-    filters.push({ categoryId: category.id, tagIds: category.tags.map((tag) => tag.id).filter((id) => tagIds.includes(id)) });
+    // In tag order.
+    const inOrder = (ids: unknown[]) => category.tags.map((tag) => tag.id).filter((id) => ids.includes(id));
+    filters.push({
+      categoryId: category.id,
+      tagIds: inOrder(tagIds),
+      ...(notTagIds.length > 0 && { notTagIds: inOrder(notTagIds) }),
+    });
   }
   filters.sort((a, b) => a.categoryId - b.categoryId);
 

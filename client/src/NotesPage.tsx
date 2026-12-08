@@ -507,6 +507,7 @@ export function NotesPage({
     tabFilters,
     filteredAloneTagIds,
     extraCategories,
+    excludedTagIds,
     allFilters,
     noneFilters,
     properties,
@@ -1046,6 +1047,8 @@ export function NotesPage({
   editorTagRules.current = { constraints, userCategories };
   /** While a long note is open, its child notes can have any tags, so nothing is locked. */
   const newNoteConstraints = useMemo(() => (parentEditor ? new Map<number, number[]>() : constraints), [parentEditor, constraints]);
+  /** The tab's crossed tags: new notes can't have them (except, like the tab's other rules, a long note's child notes). */
+  const newNoteExcluded = parentEditor ? undefined : excludedTagIds;
   /** The tags the filters fix to one value (category id -> tag id), which a new long note starts with. */
   const tabTags = useMemo(
     () =>
@@ -1169,7 +1172,7 @@ export function NotesPage({
    * parent note (the first in the notebook the new note's tags put it in, if any is: a parent must be in
    * the same notebook).
    */
-  const tagOwnerId = tagsOwner(selectedTagIds(userCategories, tagSelection, newNoteConstraints), userCategories)?.id;
+  const tagOwnerId = tagsOwner(selectedTagIds(userCategories, tagSelection, newNoteConstraints, newNoteExcluded), userCategories)?.id;
   const defaultNewParent =
     longFormTicks.length === 1
       ? longFormTicks[0]
@@ -1498,7 +1501,7 @@ export function NotesPage({
         setSaveError(`Choose a ${missing.name} tag: this tab only shows notes with one.`);
         return;
       }
-      const sharedProblem = sharedNoteProblem(selectedTagIds(userCategories, tagSelection, newNoteConstraints), userCategories, dueDate);
+      const sharedProblem = sharedNoteProblem(selectedTagIds(userCategories, tagSelection, newNoteConstraints, newNoteExcluded), userCategories, dueDate);
       if (sharedProblem) {
         setSaveError(sharedProblem);
         return;
@@ -1510,7 +1513,7 @@ export function NotesPage({
     try {
       {
         // The dropdowns keep their selections, so the next note gets the same tags unless they're changed.
-        const tagIds = selectedTagIds(userCategories, tagSelection, newNoteConstraints);
+        const tagIds = selectedTagIds(userCategories, tagSelection, newNoteConstraints, newNoteExcluded);
         // While a long note is open, new notes are its children; otherwise they go in the chosen parent, if any.
         const parentId = longFormId ?? newParent;
         const note = await offlineApi.addNote({
@@ -1780,6 +1783,7 @@ export function NotesPage({
           onChange={onTagSelectionChange}
           disabled={saving}
           constraints={newNoteConstraints}
+          excluded={newNoteExcluded}
           showSharing
           lastRow={parentRow}
         />
@@ -2194,7 +2198,7 @@ export function NotesPage({
           noteOrder={noteOrder}
           parentId={editingNote ? editParent : newParent}
           childId={editingNote?.id}
-          owner={editingNote ? noteOwner(editingNote) : tagsOwner(selectedTagIds(userCategories, tagSelection, newNoteConstraints), userCategories)}
+          owner={editingNote ? noteOwner(editingNote) : tagsOwner(selectedTagIds(userCategories, tagSelection, newNoteConstraints, newNoteExcluded), userCategories)}
           // A new note on a tab with parent notes must go inside one of them, so it shows in the tab.
           within={editingNote || parentEditor ? undefined : tabParentTree}
           onSet={(parentId) => {

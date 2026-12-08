@@ -1,7 +1,7 @@
 import {
   LIFETIME_CATEGORY_ID,
   SHARED_CATEGORY_ID,
-  LIFETIME_NEW,
+  filtersShowNew,
   TITLE_MAX_LENGTH,
   emailTabTarget,
   isLongForm,
@@ -162,7 +162,8 @@ export class DictatedCommands {
       // The first tag of each category the tab filters on (they're in the category's tag order). Lifetime
       // isn't set: new notes are always New. A tab of tags shared with the user adds to their owner's
       // notebook, which needs one shared tag chosen: a dictated note can't choose between several.
-      const shared = tab?.categories.find((filter) => filter.categoryId === SHARED_CATEGORY_ID);
+      // Crossed tags are left out: a new note never has them anyway.
+      const shared = tab?.categories.find((filter) => filter.categoryId === SHARED_CATEGORY_ID && filter.tagIds.length > 0);
       if (shared && shared.tagIds.length > 1) {
         log(`not saved: tab ${tab!.id} has several shared tags, for user ${user.id}.`);
         return {
@@ -192,7 +193,6 @@ export class DictatedCommands {
       const { note } = added;
       this.live.notifyChanged(user.id, undefined);
       log(`saved as user ${user.id}'s note ${note.id}, ${tab ? `in tab ${tab.id}` : "with no tab"}${confirmed}.`);
-      const lifetime = tab?.categories.find((filter) => filter.categoryId === LIFETIME_CATEGORY_ID);
       return {
         kind: "saved",
         noteId: note.id,
@@ -200,7 +200,7 @@ export class DictatedCommands {
         title,
         cut,
         ...(!tab && untagged !== undefined && { untagged }),
-        hidesNew: lifetime !== undefined && !lifetime.tagIds.includes(LIFETIME_NEW),
+        hidesNew: tab !== undefined && !filtersShowNew(tab.categories),
       };
     } catch (error) {
       const status = (error as { status?: unknown }).status;

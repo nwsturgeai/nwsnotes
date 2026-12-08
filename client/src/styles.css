@@ -4704,3 +4704,15 @@ button.note-caret:disabled {
   font: inherit;
   cursor: pointer;
 }
+
+/* A tag the selected tab crosses ("not"), in the add area's dropdowns: new notes can't have it. */
+.tag-dropdown-list label.unavailable,
+.tag-option.unavailable {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* A crossed ("not") tag in a tab's filter, in the Settings list: struck through. */
+.pills li.crossed {
+  text-decoration: line-through;
+}

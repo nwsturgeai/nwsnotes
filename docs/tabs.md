@@ -9,7 +9,7 @@ Each tab you switch to is like opening a new page: the browser's **Back** button
 In **Settings**, under **Tabs**, tap **Add tab**:
 
 1. Give it a short name.
-2. Choose which Tags it shows. Within one Category, ticking several Tags shows notes with any of them. If you choose Tags from several Categories, a note must match each of them.
+2. Choose which Tags it shows. Within one Category, ticking several Tags shows notes with any of them. If you choose Tags from several Categories, a note must match each of them. Tap a ticked Tag again to cross it instead: the tab then leaves out notes with that Tag. For example, cross Work in Area to see everything that isn't Work, or tick Ideas and cross Shopping in Topic. Tap it a third time to clear it.
 3. **Save**.
 
 Tap a tab in Settings to change it or delete it. Deleting a tab doesn't delete any notes.
@@ -24,7 +24,7 @@ If a parent note is deleted, the tab simply stops using it. If that was its only
 
 ## Adding notes on a tab
 
-New notes added while a tab is open get its Tags automatically, so they appear in that tab. If the tab allows several Tags from one Category, you'll be asked to pick one.
+New notes added while a tab is open get its Tags automatically, so they appear in that tab. If the tab allows several Tags from one Category, you'll be asked to pick one. Tags the tab crosses are greyed out, as a note with one wouldn't appear there.
 
 ## Sorting a tab
 

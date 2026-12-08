@@ -18,6 +18,7 @@ import {
   LIFETIME_WAITING,
   mergeNoteOrders,
   sameTags,
+  filtersWithoutTags,
   parentForTabMove,
   tagsForTabMove,
   validateCategory,
@@ -1297,9 +1298,7 @@ export class NoteStore {
       }
       const tabs = this.tabs.map((tab) => ({
         ...tab,
-        categories: tab.categories
-          .map((filter) => ({ ...filter, tagIds: filter.tagIds.filter((tagId) => !deleted.includes(tagId)) }))
-          .filter((filter) => filter.tagIds.length > 0),
+        categories: filtersWithoutTags(tab.categories, (tagId) => deleted.includes(tagId)),
       }));
       await this.save(this.nextSaveTime(), { categories, notes, tabs }, { record });
       return category;
