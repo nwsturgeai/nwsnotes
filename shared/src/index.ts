@@ -7,6 +7,7 @@ export * from "./calendarText";
 export * from "./alexa";
 export * from "./properties";
 export * from "./treeDrop";
+export * from "./voice";
 
 /** A single note, as stored on the server and sent to the website. */
 export interface Note {

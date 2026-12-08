@@ -21,6 +21,14 @@ Sometimes a new note belongs at the top of the list. Either:
 - press **Ctrl+Enter** instead of Enter (Cmd+Enter on a Mac), or
 - **hold** the + button for a second. A ring fills around it, then bursts outwards to show it's ready; let go and the note goes to the top.
 
+## Speaking a note's title
+
+In Chrome or Edge, with the bottom area expanded, there's a **microphone** button under the + button. Tap it and say the title: the words appear in the box as you speak. It stops by itself when you pause, or tap the button (now a red square) to stop sooner.
+
+The note isn't saved until you tap **+** (or press Enter), so you can check the words and fix any mistakes first. If there was already text in the box, what you say goes after it. The microphone is there when editing a typed note too, under the tick button.
+
+The first time, the browser asks to use the microphone. Voice input needs an internet connection: the browser turns your speech into text using Google's speech service. Only the text reaches nwsnotes; no recording is kept.
+
 ## Bold, underline and italic
 
 Note titles can have a little formatting:

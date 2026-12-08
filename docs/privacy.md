@@ -10,6 +10,8 @@ nwsnotes is a small, private notes app run by Nick Sturge for himself, family an
 - **If you use Alexa:** the link between your Amazon account and nwsnotes, and the notes you say.
 - **If you connect Google Calendar:** see below.
 
+**Speaking a note's title:** the microphone button uses your browser's own speech recognition. In Chrome and Edge, the browser sends what you say to Google (or Microsoft, in Edge) to turn it into text. nwsnotes only receives the text, as part of the note when you save it, and never gets or keeps a recording.
+
 nwsnotes uses one cookie, to keep you logged in. There are no adverts, trackers or analytics.
 
 ## Google Calendar

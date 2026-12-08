@@ -65,7 +65,8 @@ The speech-to-text conversion should use the browser's built-in speech recogniti
 - Only the recognised text reaches the nwsnotes server, as part of the note when it's saved. No audio is recorded or kept.
 
 ### Tests
-- **Unit tests:** if the joining of recognised words to existing text is in `shared/src/`, it's tested in `shared/test/`. That covers adding a space, capitalising, and cutting at 500 characters.
+- **The code:** joining the words to the box's text and the error messages are in `shared/src/voice.ts`. The recognition itself and the microphone button are in `client/src/voiceInput.tsx`.
+- **Unit tests** (`shared/test/voice.test.ts`): adding a space, capitalising, cutting at 500 characters, and the error messages.
 - **End to end (`voice.spec.ts`):** headless Chromium can't hear speech, so the tests replace `window.SpeechRecognition` with a fake (via `page.addInitScript`). The fake records how it was started, and the test makes it send results, end of speech and errors. The tests cover:
   - The button shows only when adding a typed note and when editing a typed note, directly under Add or Update. It's not in the collapsed area, stylus mode, handwritten edits or multi-select.
   - The button doesn't show when the browser has no speech recognition.
@@ -78,4 +79,5 @@ The speech-to-text conversion should use the browser's built-in speech recogniti
   - Each error message.
   - The greyed-out button offline.
   - The focus staying in the text box.
+- **Help:** "Speaking a note's title" in `docs/writing-notes.md`, and a paragraph in `docs/privacy.md` saying the browser sends speech to Google (or Microsoft, in Edge) and nwsnotes only gets the text.
 - **To check on the Android phone:** real recognition and British spellings, the permission prompt, the pulse ring being visible under a finger, and the keyboard staying open (or closed) as described.

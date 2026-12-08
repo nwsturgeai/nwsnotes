@@ -1754,6 +1754,11 @@ body:has(.note-list li.dragging) {
   padding-bottom: 0;
 }
 
+/* While listening for a spoken title, its words are grey until recognition finishes (see Specs/voice.md). */
+.new-note-main > input[type="text"].listening {
+  color: var(--muted);
+}
+
 /* The canvas fills the column's width (its 1px border is outside the drawing area). */
 .new-note-main .stylus-pad {
   width: calc(100% - 2px);
@@ -2632,6 +2637,53 @@ body:has(.note-list li.dragging) {
   to {
     transform: scale(3.5);
     opacity: 0;
+  }
+}
+
+/* The microphone button while listening: red with a white stop icon. */
+.icon-button.mic-button.listening,
+.icon-button.mic-button.listening:hover:not(:disabled) {
+  border-color: var(--error);
+  background: var(--error);
+  color: #ffffff;
+}
+
+/* While listening, rings pulse out from the microphone button. Fixed on the screen, centred on it (see voiceInput.tsx). */
+.mic-ring {
+  position: fixed;
+  z-index: 30;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.mic-pulse {
+  position: absolute;
+  inset: 0;
+  border: 3px solid var(--error);
+  border-radius: 50%;
+  animation: mic-pulse 1.6s ease-out infinite;
+}
+
+.mic-pulse.second {
+  animation-delay: 0.8s;
+  opacity: 0;
+}
+
+@keyframes mic-pulse {
+  from {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  to {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+
+/* With reduced motion: no pulsing rings; the button's red fill still shows it's listening. */
+@media (prefers-reduced-motion: reduce) {
+  .mic-ring {
+    display: none;
   }
 }
 
