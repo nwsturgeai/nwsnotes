@@ -68,6 +68,7 @@ import { StylusPad, type StylusPadHandle } from "./StylusPad";
 import { BLACK_PEN, HIGHLIGHTER_COLOURS, PEN_WIDTHS, useHighlighterColour, usePenColour, usePenWidth } from "./stylusMode";
 import { PenColourDialog } from "./PenColourDialog";
 import { selectedTagIds, TagPickers, type TagSelection } from "./TagPickers";
+import { useWarnBeforeLeaving } from "./unsavedWork";
 
 /** Details and tag changes are sent at most this often (and once this long after the first change). */
 const SAVE_DELAY_MS = 30_000;
@@ -500,6 +501,8 @@ function LongFormEditorBody({
   const lastServerCheck = useRef(Date.now());
   const timer = useRef<number>(undefined);
   const saving = useRef<Promise<void>>(Promise.resolve());
+  /** A save of the details is on its way to the server (or the offline outbox). */
+  const sending = useRef(false);
   /**
    * The note as the server last had it (its lastModifiedDateTime), when this editor opened or last saved:
    * a save is refused if it has changed since, e.g. in another tab. Undefined: saves replace whatever is
@@ -694,6 +697,7 @@ function LongFormEditorBody({
       // Locked by another window, nothing is saved (apart from what's handed over to it).
       if (!dirty.current || noteId === undefined || conflictRef.current || (lockedRef.current && !handingOver.current)) return;
       dirty.current = false;
+      sending.current = true;
       try {
         await sendUpdate(noteId, savedTitle.current);
         setError(undefined);
@@ -702,10 +706,21 @@ function LongFormEditorBody({
         dirty.current = true;
         if (!(err instanceof ApiError && err.isNoteChanged)) schedule();
         failed(err, "The note wasn't saved; trying again shortly");
+      } finally {
+        sending.current = false;
       }
     });
     return saving.current;
   }
+
+  // Closing the browser tab (or reloading) asks first while changes haven't reached the server: ones
+  // waiting for the end of the 30-second window, a save on its way, or a title not yet accepted.
+  useWarnBeforeLeaving(
+    () =>
+      sending.current ||
+      (dirty.current && !(lockedRef.current && !handingOver.current)) ||
+      (!titleLocked && title.trim() !== savedTitle.current.trim()),
+  );
 
   /** A due date chosen (or cleared, undefined) in the pop-up: saved straight away, not at the end of the window. */
   function changeDueDate(value: Due | undefined) {

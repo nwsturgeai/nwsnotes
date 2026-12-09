@@ -12,7 +12,7 @@ With the area at the bottom expanded, tap the **page** button (under the + butto
 4. To give it a [due date](due-dates.md), tap the **alarm clock** at the bottom, next to Finish.
 5. Tap **Finish** (the tick at the bottom right) when you're done, or press Ctrl+Enter.
 
-The details are saved by themselves as you go, so nothing is lost if you're interrupted. **Cancel** (the X, only while creating a new one) deletes the note, asking first if you've written anything.
+The details are saved by themselves as you go, so nothing is lost if you're interrupted. If you close the browser tab or window (or reload it) before your latest changes have been saved, the browser asks first whether you want to leave. **Cancel** (the X, only while creating a new one) deletes the note, asking first if you've written anything.
 
 The details can use the same formatting as titles: `*bold*`, `_underline_` and `/italic/`.
 
