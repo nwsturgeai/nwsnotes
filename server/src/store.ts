@@ -25,6 +25,7 @@ import {
   validateNoteTab,
   validateTab,
   validateTagIds,
+  validateWhiteboardPlace,
   type BulkTagsRequest,
   type Category,
   type CategoryRequest,
@@ -36,6 +37,7 @@ import {
   type AllTabRequest,
   type Tab,
   type TabPlacement,
+  type WhiteboardNote,
   withoutMarkers,
   NOTE_CHANGED_ELSEWHERE,
   NOTE_CHANGED_STATUS,
@@ -74,9 +76,9 @@ export { RequestError };
 /** The daily backup files' names. */
 export const DAILY_BACKUP_PATTERN = /^notes-\d{4}-\d{2}-\d{2}\.json$/;
 
-/** Contents of each save-file. */
+/** Contents of each save-file. Version 3 added `whiteboards`; version 2 files are read the same way, without them. */
 interface SaveFile {
-  version: 2;
+  version: 2 | 3;
   savedDateTime: string;
   notes: Note[];
   /** User categories only; the built-in Lifetime category isn't stored. */
@@ -94,6 +96,8 @@ interface SaveFile {
   allTabHierarchy?: boolean;
   /** The shared order of the notes. Missing in older files, where each tab had its own (then made from those). */
   noteOrder?: number[];
+  /** The notes placed on whiteboard tabs. Missing in version 2 files (then none). */
+  whiteboards?: WhiteboardNote[];
 }
 
 /** The data the store keeps and saves. */
@@ -228,6 +232,22 @@ function fileNameFor(date: Date): string {
 /** A save-file's contents, as the store reads them. */
 type ParsedSaveFile = Required<Omit<SaveFile, "lastNoteId">>;
 
+/** A save-file's whiteboard rows, keeping only well-formed ones (once each). */
+function readWhiteboards(raw: unknown): WhiteboardNote[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const rows: WhiteboardNote[] = [];
+  for (const entry of raw as unknown[]) {
+    const row = (typeof entry === "object" && entry !== null ? entry : {}) as Partial<Record<keyof WhiteboardNote, unknown>>;
+    const { tabId, noteId } = row;
+    const place = validateWhiteboardPlace(row);
+    if (!Number.isInteger(tabId) || !Number.isInteger(noteId) || !place.ok || seen.has(`${String(tabId)}:${String(noteId)}`)) continue;
+    seen.add(`${String(tabId)}:${String(noteId)}`);
+    rows.push({ tabId: tabId as number, noteId: noteId as number, ...place.place });
+  }
+  return rows;
+}
+
 /** Reads a save-file of either version as the current version. */
 function parseSaveFile(name: string, text: string): ParsedSaveFile {
   const content = JSON.parse(text) as SaveFile | SaveFileV1;
@@ -236,7 +256,7 @@ function parseSaveFile(name: string, text: string): ParsedSaveFile {
   }
   if (content.version === 1) {
     return {
-      version: 2,
+      version: 3,
       savedDateTime: content.savedDateTime,
       notes: content.notes.map((note) => ({ ...note, tagIds: [] })),
       categories: [],
@@ -244,9 +264,10 @@ function parseSaveFile(name: string, text: string): ParsedSaveFile {
       allTabPlacement: "top",
       allTabHierarchy: false,
       noteOrder: [],
+      whiteboards: [],
     };
   }
-  if (content.version !== 2 || !Array.isArray(content.categories)) {
+  if ((content.version !== 2 && content.version !== 3) || !Array.isArray(content.categories)) {
     throw new Error(`Save-file ${name} has an unknown format (version ${String((content as { version?: unknown }).version)}).`);
   }
   // Files saved before tabs existed have no "tabs" list.
@@ -263,6 +284,7 @@ function parseSaveFile(name: string, text: string): ParsedSaveFile {
     ).filter((id) => ids.has(id)),
     allTabPlacement: content.allTabPlacement === "left" ? "left" : "top",
     allTabHierarchy: content.allTabHierarchy === true,
+    whiteboards: readWhiteboards(content.whiteboards),
   };
 }
 
@@ -281,12 +303,13 @@ function snapshotOf(content: ParsedSaveFile): Snapshot {
     allTabPlacement: content.allTabPlacement,
     allTabHierarchy: content.allTabHierarchy === true,
     noteOrder: content.noteOrder,
+    whiteboards: content.whiteboards,
   };
 }
 
 
 /** An empty notebook. */
-const EMPTY: Snapshot = { notes: [], categories: [], tabs: [], allTabPlacement: "top", allTabHierarchy: false, noteOrder: [] };
+const EMPTY: Snapshot = { notes: [], categories: [], tabs: [], allTabPlacement: "top", allTabHierarchy: false, noteOrder: [], whiteboards: [] };
 
 /** Every tag id in the categories. */
 function tagIdsOf(categories: Category[]): number[] {
@@ -316,6 +339,8 @@ export class NoteStore {
   private allTabHierarchy = false;
   /** The shared order of the notes, for every tab. */
   private noteOrder: number[] = [];
+  /** The notes placed on whiteboard tabs (not in the History). */
+  private whiteboards: WhiteboardNote[] = [];
   private lastSaveMs = 0;
   /** False until the data has been loaded from the database; until then the API answers 503. */
   private ready = false;
@@ -364,6 +389,7 @@ export class NoteStore {
       allTabPlacement: this.allTabPlacement,
       allTabHierarchy: this.allTabHierarchy,
       noteOrder: this.noteOrder,
+      whiteboards: this.whiteboards,
     };
   }
 
@@ -374,6 +400,7 @@ export class NoteStore {
     this.allTabPlacement = snapshot.allTabPlacement;
     this.allTabHierarchy = snapshot.allTabHierarchy;
     this.noteOrder = snapshot.noteOrder;
+    this.whiteboards = snapshot.whiteboards;
   }
 
   getAll(): NotesData {
@@ -385,6 +412,7 @@ export class NoteStore {
       allTabPlacement: this.allTabPlacement,
       allTabHierarchy: this.allTabHierarchy,
       noteOrder: this.noteOrder,
+      whiteboards: this.whiteboards,
     };
   }
 
@@ -393,11 +421,11 @@ export class NoteStore {
     return [...this.categories, LIFETIME_CATEGORY];
   }
 
-  /** Everything, in the save-file format (version 2): for "Download backup" and the daily backup files. */
+  /** Everything, in the save-file format (version 3): for "Download backup" and the daily backup files. */
   backup(now = new Date()): { name: string; content: string } {
     if (!this.ready) throw databaseUnreachable();
     const content: SaveFile = {
-      version: 2,
+      version: 3,
       savedDateTime: now.toISOString(),
       notes: this.notes,
       categories: this.categories,
@@ -405,6 +433,7 @@ export class NoteStore {
       allTabPlacement: this.allTabPlacement,
       allTabHierarchy: this.allTabHierarchy,
       noteOrder: this.noteOrder,
+      whiteboards: this.whiteboards,
     };
     return { name: fileNameFor(now), content: JSON.stringify(content, null, 2) };
   }
@@ -1471,6 +1500,45 @@ export class NoteStore {
     return [...new Set(order as number[])].filter((noteId) => ids.has(noteId) || sharedIds.has(noteId));
   }
 
+  /**
+   * Places a note on a whiteboard tab, or moves it there (PUT /api/tabs/:id/whiteboard/:noteId), then
+   * saves, without a History entry. The note is this notebook's or one of `sharedIds` (other users' notes
+   * this user can see, read-only ones included: placing a note doesn't change it). The tab needn't be a
+   * whiteboard at the moment (a placement sent from offline after it was switched back to a list is kept).
+   */
+  placeOnWhiteboard(tabId: number, noteId: number, raw: unknown, sharedIds: ReadonlySet<number> = new Set()): Promise<WhiteboardNote> {
+    return this.enqueue(async () => {
+      this.whiteboardTab(tabId);
+      if (!this.notes.some((n) => n.id === noteId) && !sharedIds.has(noteId)) throw new RequestError(404, `There is no note with id ${noteId}.`);
+      const check = validateWhiteboardPlace(raw);
+      if (!check.ok) throw new RequestError(400, check.error);
+      const row: WhiteboardNote = { tabId, noteId, ...check.place };
+      const others = this.whiteboards.filter((r) => r.tabId !== tabId || r.noteId !== noteId);
+      await this.save(this.nextSaveTime(), { whiteboards: [...others, row] });
+      return row;
+    });
+  }
+
+  /**
+   * Takes a note off a whiteboard tab's board, back onto its bench (DELETE /api/tabs/:id/whiteboard/:noteId),
+   * then saves, without a History entry. A note that isn't on the board (already benched, or gone) is fine.
+   */
+  benchFromWhiteboard(tabId: number, noteId: number): Promise<void> {
+    return this.enqueue(async () => {
+      this.whiteboardTab(tabId);
+      const whiteboards = this.whiteboards.filter((r) => r.tabId !== tabId || r.noteId !== noteId);
+      if (whiteboards.length !== this.whiteboards.length) await this.save(this.nextSaveTime(), { whiteboards });
+    });
+  }
+
+  /** A tab notes can be placed on: any tab but a pinned note's. */
+  private whiteboardTab(tabId: number): Tab {
+    const tab = this.tabs.find((t) => t.id === tabId);
+    if (!tab) throw new RequestError(404, `There is no tab with id ${tabId}.`);
+    if (tab.noteId !== undefined) throw new RequestError(400, `"${tab.name}" is a pinned note, so it has no whiteboard.`);
+    return tab;
+  }
+
   /** Deletes a tab, then saves. Notes aren't changed. */
   deleteTab(id: number): Promise<void> {
     return this.enqueue(async () => {
@@ -1568,7 +1636,10 @@ export class NoteStore {
       options = { ...options, record: { ...options.record, summary: `${options.record.summary} (by ${acting.displayName})` } };
     }
     const before = this.snapshot();
-    const after: Snapshot = { ...before, ...change };
+    const merged: Snapshot = { ...before, ...change };
+    const after: Snapshot = { ...merged, whiteboards: keptWhiteboards(before, merged) };
+    // Moving notes on a whiteboard isn't in the History, and isn't seen by anyone the notebook is shared with.
+    const onlyWhiteboards = Object.keys(change).every((key) => key === "whiteboards");
     // Only the same person's autosaves join: someone else's start a change of their own.
     const actingId = acting?.userId ?? this.userId;
     if (options.record) options = { ...options, record: { ...options.record, madeBy: actingId } };
@@ -1585,10 +1656,30 @@ export class NoteStore {
       acting.madeChanges.push({ id: changeId, summary: baseSummary });
     }
     this.lastSaveMs = now.getTime();
+    // A long note's next autosave still joins its change after a note is moved on a whiteboard meanwhile.
+    if (onlyWhiteboards) return;
     this.lastLongFormUpdate =
       options.longFormUpdateId !== undefined && changeId !== undefined ? { noteId: options.longFormUpdateId, changeId, userId: actingId } : undefined;
     this.onSaved?.();
   }
+}
+
+/**
+ * `after`'s whiteboard rows (sorted by tab, then z), without those of tabs that have gone (or are pinned notes), and of this
+ * notebook's notes that have gone (deleted, the Bin emptied, or gone back to before they were added). A
+ * tab id can be given again to a new tab, so its old rows mustn't be left behind. Rows of notes shared
+ * with the user are kept: their owner's notebook decides whether they still exist (GET /api/notes only
+ * sends those of notes the user can see).
+ */
+function keptWhiteboards(before: Snapshot, after: Snapshot): WhiteboardNote[] {
+  if (after.whiteboards === before.whiteboards && after.tabs === before.tabs && after.notes === before.notes) return after.whiteboards;
+  const tabIds = new Set(after.tabs.filter((tab) => tab.noteId === undefined).map((tab) => tab.id));
+  const noteIds = new Set(after.notes.map((note) => note.id));
+  const gone = new Set(before.notes.filter((note) => !noteIds.has(note.id)).map((note) => note.id));
+  // In the order the database loads them (see loadSnapshot), so the API's order doesn't change after a restart.
+  return after.whiteboards
+    .filter((row) => tabIds.has(row.tabId) && !gone.has(row.noteId))
+    .sort((a, b) => a.tabId - b.tabId || a.z - b.z || a.noteId - b.noteId);
 }
 
 /** A note without its parent (taken out, or about to be given a new one). */

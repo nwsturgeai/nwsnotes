@@ -21,6 +21,9 @@ import {
   validateTagIds,
   validateTitle,
   validateTitleImage,
+  validateWhiteboardPlace,
+  WHITEBOARD_COORDINATE_MAX,
+  WHITEBOARD_Z_MAX,
   type Category,
   type Tab,
 } from "../src/index";
@@ -245,6 +248,11 @@ describe("validateNoteTab", () => {
     expect(check({ name: "Plans", noteId: 8 }, tabs[1])).toMatchObject({ ok: false, error: expect.stringContaining("can't be changed") });
   });
 
+  it("refuses a whiteboard layout, and leaves a list out", () => {
+    expect(check({ name: "Trip", noteId: 8, layout: "whiteboard" })).toEqual({ ok: false, error: "A pinned note's tab can't be a whiteboard." });
+    expect(check({ name: "Trip", noteId: 8, layout: "list" })).toEqual({ ok: true, tab: { name: "Trip", categories: [], noteId: 8 } });
+  });
+
   it("counts towards the limit on tabs", () => {
     const full: Tab[] = Array.from({ length: 40 }, (_, index) => ({ id: index + 1, name: `T${index}`, categories: [], noteId: 100 + index }));
     expect(check({ name: "One more", noteId: 8 }, undefined, full)).toMatchObject({ ok: false, error: expect.stringContaining("at most 40") });
@@ -280,6 +288,19 @@ describe("validateTab", () => {
       ok: true,
       tab: { name: "Places", categories: [{ categoryId: 2, tagIds: [20, 21] }], placement: "left", spokenName: "where", sortCategoryId: 2, hierarchy: true },
     });
+  });
+
+  it("stores the whiteboard layout, and leaves a list out", () => {
+    const reds = { name: "Board", categories: [{ categoryId: 1, tagIds: [10] }] };
+    expect(check({ ...reds, layout: "whiteboard" })).toEqual({ ok: true, tab: { ...reds, layout: "whiteboard" } });
+    expect(check({ ...reds, layout: "list" })).toEqual({ ok: true, tab: reds });
+    expect(check({ ...reds, layout: null })).toEqual({ ok: true, tab: reds });
+    expect(check({ ...reds, layout: "grid" })).toEqual({ ok: false, error: '"layout" must be "list" or "whiteboard".' });
+  });
+
+  it("keeps Show in hierarchy and the sort on a whiteboard tab", () => {
+    const places = { name: "Places", categories: [{ categoryId: 2, tagIds: [20, 21] }], sortCategoryId: 2, hierarchy: true, layout: "whiteboard" };
+    expect(check(places)).toEqual({ ok: true, tab: places });
   });
 
   it("allows a tab with only properties", () => {
@@ -343,5 +364,21 @@ describe("validateTab", () => {
     expect(check({ name: "T", categories: [], properties: [PROPERTY_LONG_FORM, -PROPERTY_LONG_FORM] })).toMatchObject({ ok: false, error: expect.stringContaining("appears twice") });
     expect(check({ name: "T", categories: [{ categoryId: 1, tagIds: [10] }], sortCategoryId: 1 })).toMatchObject({ ok: false, error: expect.stringContaining("wouldn't change anything") });
     expect(check({ name: "T", categories: [{ categoryId: 1, tagIds: [10] }], placement: "bottom" })).toMatchObject({ ok: false });
+  });
+});
+
+describe("validateWhiteboardPlace", () => {
+  it("accepts whole numbers, negative ones included", () => {
+    expect(validateWhiteboardPlace({ x: -40, y: 0, z: 3, extra: true })).toEqual({ ok: true, place: { x: -40, y: 0, z: 3 } });
+    expect(validateWhiteboardPlace({ x: WHITEBOARD_COORDINATE_MAX, y: -WHITEBOARD_COORDINATE_MAX, z: -WHITEBOARD_Z_MAX })).toMatchObject({ ok: true });
+  });
+
+  it("refuses missing, fractional, non-numeric and out-of-range values", () => {
+    expect(validateWhiteboardPlace(undefined)).toMatchObject({ ok: false });
+    expect(validateWhiteboardPlace({ x: 1, y: 2 })).toMatchObject({ ok: false, error: expect.stringContaining('"z"') });
+    expect(validateWhiteboardPlace({ x: 1.5, y: 2, z: 0 })).toMatchObject({ ok: false, error: expect.stringContaining('"x"') });
+    expect(validateWhiteboardPlace({ x: 1, y: "2", z: 0 })).toMatchObject({ ok: false, error: expect.stringContaining('"y"') });
+    expect(validateWhiteboardPlace({ x: WHITEBOARD_COORDINATE_MAX + 1, y: 0, z: 0 })).toMatchObject({ ok: false });
+    expect(validateWhiteboardPlace({ x: 0, y: 0, z: WHITEBOARD_Z_MAX + 1 })).toMatchObject({ ok: false });
   });
 });

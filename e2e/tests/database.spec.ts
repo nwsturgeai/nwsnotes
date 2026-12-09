@@ -55,13 +55,14 @@ test("Download backup gives every note in the save-file format", async ({ page }
   const file = await download;
   expect(file.suggestedFilename()).toMatch(/^notes-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.json$/);
   const content = JSON.parse(await (await import("node:fs/promises")).readFile((await file.path())!, "utf8")) as Record<string, unknown>;
-  expect(content.version).toBe(2);
+  expect(content.version).toBe(3);
   expect((content.notes as unknown[]).length).toBe(9);
   // Note ids come from the database, unique across all users, so the file no longer says the last one given.
   expect(content).not.toHaveProperty("lastNoteId");
   expect((content.tabs as unknown[]).length).toBe(3);
   expect((content.categories as unknown[]).length).toBe(2);
   expect(content.noteOrder).toEqual([]);
+  expect(content.whiteboards).toEqual([]);
 });
 
 test("when the database can't be reached, the app works offline and catches up afterwards", async ({ page }) => {
