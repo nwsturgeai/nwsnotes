@@ -679,6 +679,33 @@ export function createApp(
   });
 
 
+  // Whiteboard tabs (Specs/whiteboard.md): placing or moving a note on the board, and benching it.
+  // Neither is in the History.
+  const whiteboardIds = (req: Request<{ id: string; noteId: string }>, res: Response): { tabId: number; noteId: number } | undefined => {
+    const tabId = Number(req.params.id);
+    const noteId = Number(req.params.noteId);
+    if (!/^\d+$/.test(req.params.id)) res.status(404).json({ error: `There is no tab with id ${req.params.id}.` });
+    else if (!/^\d+$/.test(req.params.noteId)) res.status(404).json({ error: `There is no note with id ${req.params.noteId}.` });
+    else return { tabId, noteId };
+    return undefined;
+  };
+
+  tabsRouter.put("/:id/whiteboard/:noteId", async (req: Request<{ id: string; noteId: string }>, res) => {
+    const ids = whiteboardIds(req, res);
+    if (!ids) return;
+    const placed = await notebookOf(res).placeOnWhiteboard(ids.tabId, ids.noteId, req.body, await sharing.sharedNoteIds(userOf(res).id));
+    notifyChanged(req, res);
+    res.json(placed);
+  });
+
+  tabsRouter.delete("/:id/whiteboard/:noteId", async (req: Request<{ id: string; noteId: string }>, res) => {
+    const ids = whiteboardIds(req, res);
+    if (!ids) return;
+    await notebookOf(res).benchFromWhiteboard(ids.tabId, ids.noteId);
+    notifyChanged(req, res);
+    res.json({ ok: true });
+  });
+
   tabsRouter.delete("/:id", async (req: Request<{ id: string }>, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) {

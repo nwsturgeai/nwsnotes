@@ -317,6 +317,11 @@ export interface Tab {
   /** Show in hierarchy: child notes are listed under their parents, indented. Only true is stored; missing: off. */
   hierarchy?: boolean;
   /**
+   * "whiteboard": the tab shows its notes placed anywhere on a board (see `WhiteboardNote`) instead of in a
+   * list. Missing: a list. Its `hierarchy` and `sortCategoryId` are kept, but only apply as a list.
+   */
+  layout?: TabLayout;
+  /**
    * A "pseudo-tab": this long note, pinned to the tab bar. Selecting the tab opens the note's editor
    * (with no Finish button) where the list would be, instead of listing notes. Its `categories` are empty,
    * and it has no spoken name, sort, properties or hierarchy.
@@ -400,6 +405,8 @@ export interface TabRequest {
   parents?: number[];
   /** Show in hierarchy (child notes listed under their parents); missing or false means off. */
   hierarchy?: boolean;
+  /** "whiteboard" for a whiteboard tab; missing or "list" means a list. */
+  layout?: TabLayout;
   /**
    * Pins this long note to the tab bar (a pseudo-tab, see `Tab.noteId`). Then only `name` and
    * `placement` are used besides this: send `categories: []`.
@@ -409,6 +416,47 @@ export interface TabRequest {
 
 /** Where a tab shows on the notes page: along the top, or down the left-hand side. */
 export type TabPlacement = "top" | "left";
+
+/** How a tab shows its notes: in a list (the usual way), or placed anywhere on a whiteboard. */
+export type TabLayout = "list" | "whiteboard";
+
+/**
+ * A note placed on a whiteboard tab (Specs/whiteboard.md). A note the tab shows that has none is on the
+ * tab's bench. Not in the History.
+ */
+export interface WhiteboardNote {
+  tabId: number;
+  noteId: number;
+  /** The note's top-left corner, in whole CSS pixels in the board's own space (can be negative). */
+  x: number;
+  y: number;
+  /** Notes are drawn in z order, the highest on top. */
+  z: number;
+}
+
+/** Body of PUT /api/tabs/:id/whiteboard/:noteId: where the note goes on the board. */
+export interface WhiteboardPlaceRequest {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** How far from the origin a whiteboard note's x and y can be, and its z. */
+export const WHITEBOARD_COORDINATE_MAX = 1_000_000;
+export const WHITEBOARD_Z_MAX = 1_000_000_000;
+
+/** Checks the body of PUT /api/tabs/:id/whiteboard/:noteId. */
+export function validateWhiteboardPlace(raw: unknown): { ok: true; place: WhiteboardPlaceRequest } | { ok: false; error: string } {
+  if (typeof raw !== "object" || raw === null) return { ok: false, error: "Where the note goes on the board is missing." };
+  const input = raw as Partial<Record<keyof WhiteboardPlaceRequest, unknown>>;
+  for (const [key, max] of [["x", WHITEBOARD_COORDINATE_MAX], ["y", WHITEBOARD_COORDINATE_MAX], ["z", WHITEBOARD_Z_MAX]] as const) {
+    const value = input[key];
+    if (typeof value !== "number" || !Number.isInteger(value) || Math.abs(value) > max) {
+      return { ok: false, error: `"${key}" must be a whole number from -${max} to ${max}.` };
+    }
+  }
+  return { ok: true, place: { x: input.x as number, y: input.y as number, z: input.z as number } };
+}
 
 /** Body of PUT /api/tabs/all: the built-in "All" tab's settings. */
 export interface AllTabRequest {
@@ -428,6 +476,8 @@ export interface NotesData {
   allTabHierarchy: boolean;
   /** The shared order of the notes, used by every tab ("All" included); notes not in it follow, oldest first. */
   noteOrder: number[];
+  /** The notes placed on whiteboard tabs (only notes in `notes`); each tab's other notes are on its bench. */
+  whiteboards: WhiteboardNote[];
 }
 
 /**
@@ -1472,7 +1522,10 @@ export function validateTab(
   if (input.hierarchy !== undefined && input.hierarchy !== null && typeof input.hierarchy !== "boolean") {
     return { ok: false, error: '"hierarchy" must be true or false.' };
   }
-  // Top is the usual place, so only "left" is stored.
+  if (input.layout !== undefined && input.layout !== null && input.layout !== "list" && input.layout !== "whiteboard") {
+    return { ok: false, error: '"layout" must be "list" or "whiteboard".' };
+  }
+  // Top is the usual place, so only "left" is stored; likewise a list, so only "whiteboard".
   return {
     ok: true,
     tab: {
@@ -1484,6 +1537,7 @@ export function validateTab(
       ...(properties.length > 0 && { properties }),
       ...(parents.length > 0 && { parents: parents as number[] }),
       ...(input.hierarchy === true && { hierarchy: true }),
+      ...(input.layout === "whiteboard" && { layout: "whiteboard" }),
     },
   };
 }
@@ -1538,6 +1592,9 @@ export function validateNoteTab(
   }
   if (input.placement !== undefined && input.placement !== "top" && input.placement !== "left") {
     return { ok: false, error: '"placement" must be "top" or "left".' };
+  }
+  if (input.layout === "whiteboard") {
+    return { ok: false, error: "A pinned note's tab can't be a whiteboard." };
   }
   return {
     ok: true,

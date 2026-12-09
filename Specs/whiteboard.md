@@ -1,0 +1,115 @@
+# Whiteboard tabs
+
+Status: **planned, not yet built.**
+
+## Requirements
+
+By default, a tab shows its notes in a list, in columns. A tab can instead be a **Whiteboard tab**, which shows its notes at any position on a board that you can pan.
+
+### The whiteboard area
+- On a whiteboard tab, the board takes the place of the notes list. The filter row and the new-note area stay as they are.
+- The board's scrollbars are always visible. They're sized so you can scroll from where you are now to the furthest note in any direction.
+- Left-click and drag on any empty part of the board to pan it.
+- Zoom in and out, "zoom to fit all" and snap-to-grid will come later. They're not part of this change.
+
+### Notes on the board
+- Each note is a rectangle with a border, at most 200px wide. It's tall enough to show the whole title, plus the same tags the note would show if this tab were a list.
+- Each note has one ellipsis button in its top-right corner. The title's first line wraps around the button, so the second and later lines can run underneath it.
+- The ellipsis button opens a menu with these options, in this order:
+  - **Hide:** puts the note back on the bench.
+  - The actions the note would have as buttons in a list (edit, waiting, archive, reinstate, move to Bin, due date and so on, following its Lifetime and the user's permission).
+  - **Send to back**
+  - **Bring to front**
+- Left-click and drag on a note's title to move the note around the board. Dragging a note to the edge of the viewport scrolls the board that way.
+- Notes remember their z-order. Dropping a note after dragging it brings it to the top.
+
+### The bench
+- A whiteboard tab has a **bench**: the notes that match the tab's filter but haven't been placed on the board.
+- A floating button bar sits in the bottom-left corner of the tab area, over the board. It has a toggle button (`faLayerGroup`) that shows or hides the bench. More buttons will be added to this bar later.
+- While the bench is shown, it floats above the board, just above the button bar. It lists the benched notes, one per row: a drag handle, then the start of the title, cut to 20 characters with an ellipsis. Rows have no tags or action buttons, so each is about half the height of a note in the list, or less.
+- With many notes, the bench scrolls vertically.
+- Drag a note from the bench onto the board to place it there.
+
+### New notes
+- A note added in the new-note area appears on the board straight away, in the middle of the current view.
+
+### Where you are on the board
+- Each device remembers its position on each whiteboard. If several browser tabs on one device show the same whiteboard, the last one to move wins: that's the position a new browser tab of this whiteboard opens at.
+
+## Agreed technical decisions
+
+### Turning it on
+- **Tab editor:** on the tab's page in Settings, a "Layout" switch, **List** or **Whiteboard**, below "Where the tab shows". It's saved with the tab as `layout: "whiteboard"` and is missing for list tabs, so older tabs stay unchanged. It's checked by `validateTab`.
+- **While Whiteboard is chosen,** the editor hides the options that only apply to lists: "Show in hierarchy" and "Sort by". Their stored values are kept and come back if the tab is switched back to List.
+- **Switching back to List** keeps the layout. Switching to Whiteboard again restores it as it was.
+- **Not for "All" or pinned notes:** the "All" tab and pinned-note pseudo-tabs can't be whiteboards (for now).
+
+### Stored layout (on the server, synced)
+- **On the server, per tab,** so every device sees the same arrangement. A new table `whiteboard_notes (user_id, tab_id, note_id, x, y, z)`, with one row for each note placed on the board. A note with no row is on the bench.
+- **Coordinates** are whole CSS pixels in the board's own space, measured to the note's top-left corner. The origin is arbitrary, and coordinates can be negative.
+- **z** is a whole number. Bring to front sets it to the tab's highest z + 1; Send to back sets it to the lowest − 1. Notes are drawn in z order.
+- **API:**
+  - `PUT /api/tabs/:id/whiteboard/:noteId` with `{ x, y, z }` places or moves a note.
+  - `DELETE /api/tabs/:id/whiteboard/:noteId` benches it.
+  - The layout comes with the tabs in `GET /api/notes`.
+  - Each change goes out to other open pages as a live update. If two devices move the same note, the last save wins.
+  - Changes go through the offline outbox like other changes. A note added offline is placed using its temporary id, which is replaced when the add is sent.
+- **Sharing:** a note shared with you can be placed on your own whiteboard tabs. The position is stored in your notebook and doesn't change the note, so read-only permission is enough.
+- **Not in History or Undo,** like device settings, because moves are frequent and small. Deleting a tab deletes its layout. Emptying the Bin deletes the deleted notes' rows. Going back in the History doesn't move notes on the board.
+- **Backups:** the layout is included in "Download backup" and restore (save-file version 3, with a `whiteboards` field that older files don't have).
+
+### Which notes are on the board and the bench
+- **Matching:** both the board and the bench show only notes that pass the tab's filter, the filter row and the search, as the list would. A placed note that's filtered out disappears from the board but keeps its position, so it comes back in the same place.
+- **Notes that start matching the tab** (tagged elsewhere, added by text message, Alexa or another device) go **on the bench**. The exception is a note added in this tab's new-note area on this page, which is placed in the middle of the view.
+- **Turning a tab into a whiteboard:** every note starts on the bench.
+- **Bench order:** the tab's usual order (the shared note order), newest at the bottom, like the list.
+- **Benching:** only by Hide, for now. Dragging a board note onto the bench doesn't bench it.
+- **Bench count:** the toggle button shows the number of benched notes as a small badge (hidden at 0).
+
+### The board
+- **Built from DOM elements, not a canvas.** The board is a scrolling element (`overflow: scroll`, so scrollbars always show where the platform allows; macOS and mobile may still overlay them). Inside it is a content element sized to the scroll extent, and each note is absolutely positioned within it. Wheel, trackpad and touch scrolling then work natively.
+- **Scroll extent:** the bounding box of every placed note that's shown, together with the current view, plus a margin of half a viewport on each side. It's worked out again after each pan or move. Panning by dragging empty space can go past the extent, which then grows to include the new view.
+- **Starting position:** the device's saved position (below). With none, the view is centred on the notes, or on the origin when there are none.
+- **Panning:** a left-button (or one-finger) drag that starts on empty board scrolls it. A press that starts on a note doesn't pan.
+- **Note look:** the note's Lifetime and tag colours, as in the list, with a 1px border and the list's text size. Width fits the content up to 200px, with a minimum of about 80px. A handwritten title is scaled down to fit 200px. The creation date isn't shown.
+- **Dragging a note:** a press on the title (not the ellipsis button or the pills) drags it, using Pointer Events and pointer capture. During the drag only the note's `transform` changes. On drop, the position and the new top z are saved. Within 40px of the board's edge, the board auto-scrolls at 10px per frame (the same values as list dragging). Touch: dragging starts straight away on the title, so a touch on the title can't be used to scroll the board.
+- **Placing a new note:** its centre goes to the centre of the current view, nudged down and right by 16px for each note already at exactly that spot.
+- **Dragging from the bench:** a press on a row's handle (or anywhere else on the row) picks the note up. While dragged, it's drawn as it will look on the board. Dropped on the board, it's placed where it was let go, on top. Dropped anywhere else, it goes back to the bench.
+
+### The ellipsis menu
+- A list like the tag dropdowns, opened under the button. It closes on choosing an option, a click elsewhere, or Escape.
+- The list actions use the same labels as the buttons' tooltips, each with its icon. Options the user's permission doesn't allow aren't shown.
+- **Edit** opens the new-note area in edit mode, as in the list. **Long notes** also get the option that opens the long editor, as in the list.
+- **Send to back** and **Bring to front** are greyed out when the note is already there.
+
+### Device position
+- Saved in local storage as `nwsnotes.whiteboard.<tabId>`: the board coordinate at the top-left of the view. It's written as the board scrolls, at most a few times a second. Each browser tab writes its own position, so the last to move wins. A browser tab that's already open doesn't follow other browser tabs.
+
+### Features that don't apply on a whiteboard tab
+- **Edit-order mode:** the edit-order button is hidden.
+- **Multi-select:** greyed out ("Not available on a whiteboard") for now.
+- **Adding at the top** (Ctrl+Enter, long press): adds normally, in the middle of the view.
+- **Side by side:** a whiteboard tab in a side-by-side column shows as a normal list there. The board appears only when the tab is shown on its own.
+- **The long editor** covers the board, as it covers the list.
+- **Dragging onto another tab** (edit-order mode only) isn't available from the board.
+
+### Built in stage 1
+- **Pruning:** the store keeps the rows with the rest of its data, so a save that removes a tab (deleting it, or going back in the History to before it), or deletes this notebook's notes (Empty Bin, cancelling a new long note, going back to before a note was added), removes their rows in the same transaction. Tab ids can be given again, so a new tab never inherits an old tab's rows. Rows of notes shared with the user are kept until GET /api/notes no longer sends them (the note is no longer shared, or its owner deleted it).
+- **Order:** rows are kept and sent sorted by tab, then z, then note id.
+- **A placement doesn't need the tab to be a whiteboard at that moment** (one sent from offline after the tab went back to a list is kept), only that the tab exists and isn't a pinned note's. Benching a note that isn't on the board succeeds and changes nothing.
+- **The tab editor** keeps a stored `layout` when the tab is saved, until stage 2 adds its switch.
+- **Live updates:** placing and benching tell the user's other pages, but not the people the user's tags are shared with (the rows are only the user's own). A long note's autosave still joins its change after a placement meanwhile.
+- **Older copies:** the app's offline copy of GET /api/notes from before stage 1 has no `whiteboards`; the app should read a missing list as empty.
+
+### Tests
+- A new `whiteboard.spec.ts`: turning the layout on and off; the bench listing benched notes, hiding and showing; dragging from the bench to the board; moving a note; z-order menu options; Hide; a new note placed in the middle of the view; panning by dragging empty space; edge auto-scroll; position remembered after a reload; layout shared with a second page via live update; filter row hiding board notes.
+- Unit tests in `shared/test/` for the scroll extent and placement maths (a new `shared/src/whiteboard.ts`), and for `validateTab` with `layout`.
+
+## Build stages
+
+Build in four stages, each its own pull request with its own tests, merged before the next starts. Each stage must leave the app working. Every note starts on the bench and can only be dragged onto the board from stage 4, so the Layout switch stays hidden in Settings until stage 4 is merged. Until then, tests turn whiteboards on through the API.
+
+1. **Data (built):** the `layout` field on tabs and its check in `validateTab`; the `whiteboard_notes` table; `PUT` and `DELETE /api/tabs/:id/whiteboard/:noteId`; the layout in `GET /api/notes`; live updates; removing rows when a tab is deleted or the Bin is emptied; read-only shared notes allowed; backup and restore (save-file version 3). Tests: unit tests for `validateTab`, and API tests. *Riskier stage: review it closely, or build it with Opus.*
+2. **Board display:** the Layout switch in Settings, built but hidden (hiding "Show in hierarchy" and "Sort by" while Whiteboard is chosen); the board replacing the list, with placed notes drawn at their positions in z order (look, width, wrapping around the ellipsis button, pills); the scroll extent and always-visible scrollbars; panning by dragging empty board; the remembered view position; side-by-side columns showing a whiteboard tab as a list. Tests: `shared/src/whiteboard.ts` extent maths, and the display, panning and position parts of `whiteboard.spec.ts`.
+3. **Bench and new notes:** the floating button bar and bench toggle (with count badge); the bench list and scrolling (rows with their drag handles, not yet draggable); new notes from the add area placed in the middle of the view while online (placement maths in `shared/src/whiteboard.ts`; offline, the new note stays on the bench until stage 4); edit-order hidden, multi-select greyed out, adding at the top adding normally. Tests: the bench and new-note parts of `whiteboard.spec.ts`.
+4. **Moving notes:** dragging from the bench to the board, and dragging a placed note by its title, both with mouse and touch; edge auto-scroll; bring to top on drop; the ellipsis menu with Hide, the list actions, Send to back and Bring to front; layout changes and new-note placement through the offline outbox (temporary ids). The Layout switch is shown from this stage. Tests: the dragging, z-order, menu and offline parts of `whiteboard.spec.ts`. *Riskier stage: review it closely, or build it with Opus. Try it by hand on a touchscreen as well as with a mouse.*

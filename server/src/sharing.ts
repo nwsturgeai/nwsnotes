@@ -261,11 +261,15 @@ export class Sharing {
       }),
     );
     const userCategories = await this.withSharedOut(userId, own.categories.filter((c) => !c.system));
+    const notes = byCreation([...own.notes, ...sharedNotes]);
+    // Whiteboard rows of notes the user can no longer see (no longer shared, or deleted by their owner) are left out.
+    const visible = new Set(notes.map((note) => note.id));
     return {
       ...own,
-      notes: byCreation([...own.notes, ...sharedNotes]),
+      notes,
       categories: [...userCategories, ...(category ? [category] : []), LIFETIME_CATEGORY],
       tabs: withoutLostShares(own.tabs, category),
+      whiteboards: own.whiteboards.filter((row) => visible.has(row.noteId)),
     };
   }
 

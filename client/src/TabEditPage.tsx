@@ -145,6 +145,8 @@ function TabForm({
       ...(properties.length > 0 && { properties }),
       ...(parents.length > 0 && { parents }),
       ...(hierarchy && { hierarchy }),
+      // Kept as it is (there's no switch for it yet), so saving here doesn't turn a whiteboard back into a list.
+      ...(existing?.layout === "whiteboard" && { layout: "whiteboard" as const }),
     };
     const longNoteIds = new Set(notes.filter(isLongForm).map((note) => note.id));
     const check = validateTab(request, tabs, categories, existing, longNoteIds);
