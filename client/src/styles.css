@@ -202,6 +202,12 @@ body:has(.app) {
  * into the "…" menu (Header.tsx measures the tabs and works out which).
  */
 .tab {
+  /* Tabs are links (so the browser's menu can open one in a new tab or window): laid out like buttons. */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  text-decoration: none;
   flex: 0 1 auto;
   min-width: 2.5rem;
   max-width: 15rem;
@@ -222,6 +228,8 @@ body:has(.app) {
 .tab-name {
   display: flex;
   justify-content: center;
+  /* Inside the tab's flex layout: free to be narrower than the whole name, so the name is cut short. */
+  min-width: 0;
   white-space: nowrap;
 }
 
@@ -586,6 +594,8 @@ a:focus-visible {
 
 .left-tab {
   display: flex;
+  box-sizing: border-box;
+  text-decoration: none;
   flex: none;
   align-items: center;
   justify-content: center;
@@ -2834,6 +2844,20 @@ body:has(.note-list li.dragging) {
   box-shadow: 0 0 0 3px var(--focus);
 }
 
+/* A long note's Edit button (LongNoteEditButton.tsx): held for its menu, without the phone's own link menu or text selection. */
+a.note-button {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.note-button.held,
+.note-button.held:hover:not(:disabled) {
+  background: var(--accent-hover);
+  color: var(--accent-text);
+  box-shadow: 0 0 0 3px var(--focus);
+}
+
 /*
  * Holding Add: a ring fills round the button over the second, then rings burst out from it, well beyond
  * the finger, and keep pulsing until it's let go. Fixed on the screen, centred on the button (see NotesPage).
@@ -3565,6 +3589,10 @@ button.parent-dialog-caret:hover {
   font-weight: normal;
   text-align: left;
   cursor: pointer;
+}
+
+a.tag-option {
+  text-decoration: none;
 }
 
 .tag-dropdown-list label:hover,

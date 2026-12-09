@@ -5,9 +5,10 @@ on:
   workflow_dispatch:
 
 jobs:
-  test:
+  checks:
+    name: Type-check and unit tests
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -25,17 +26,52 @@ jobs:
       - name: Unit tests
         run: npm run test:unit
 
+  # The end-to-end tests run one at a time (they share one server and its data), so they're split into
+  # shards, each on its own machine with its own server and data, running at the same time.
+  e2e:
+    name: End-to-end tests (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      # Every shard finishes, so one run shows all the failures.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
       - name: Install the test browser
         run: npx playwright install --with-deps chromium
 
       - name: End-to-end tests
-        run: npm run test:e2e
+        run: npm run test:e2e -- --shard=${{ matrix.shard }}/4
 
-      # The report (with screenshots, videos and traces of failed tests) as a download.
+      # The report (with screenshots, and the videos and traces of retried tests) as a download.
       - name: Keep the test report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: e2e/playwright-report/
           retention-days: 14
+
+  # One result for the pull request: passes only if the checks and every shard passed.
+  test:
+    name: test
+    if: always()
+    needs: [checks, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All passed
+        run: |
+          echo "Checks: ${{ needs.checks.result }}, end-to-end tests: ${{ needs.e2e.result }}"
+          test "${{ needs.checks.result }}" = success && test "${{ needs.e2e.result }}" = success

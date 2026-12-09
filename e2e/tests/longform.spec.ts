@@ -487,6 +487,41 @@ test("details are saved by themselves after 30 seconds", async ({ page }) => {
   await expect(editor(page)).toBeVisible();
 });
 
+test("closing the browser tab asks first while details are waiting to be saved, and not once they're saved", async ({ page }) => {
+  await page.clock.install();
+  await openNotes(page);
+  await startLongForm(page, "Not yet sent");
+  // The title is saved: nothing to lose yet, so the tab could close without asking.
+  expect(await page.evaluate(() => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  })).toBe(false);
+
+  await editor(page).getByRole("textbox", { name: "Details" }).fill("Typed but not sent");
+  // The browser's own "Leave site?" question; staying keeps the editor as it was.
+  const asked = page.waitForEvent("dialog");
+  const closing = page.close({ runBeforeUnload: true });
+  const dialog = await asked;
+  expect(dialog.type()).toBe("beforeunload");
+  await dialog.dismiss();
+  await closing;
+  await expect(editor(page).getByRole("textbox", { name: "Details" })).toHaveValue("Typed but not sent");
+
+  // Once the 30 seconds are up and the details are saved, it closes without asking.
+  const saved = page.waitForResponse((response) => response.request().method() === "PUT" && /\/api\/notes\/\d+$/.test(response.url()));
+  await page.clock.runFor(31_000);
+  await saved;
+  let askedAgain = false;
+  page.on("dialog", (next) => {
+    askedAgain = true;
+    void next.accept();
+  });
+  await page.close({ runBeforeUnload: true });
+  await page.waitForEvent("close");
+  expect(askedAgain).toBe(false);
+});
+
 test("the screen is locked to its orientation while a long note is open, and unlocked when it closes", async ({ page }) => {
   await openNotes(page);
   await page.evaluate(() => {

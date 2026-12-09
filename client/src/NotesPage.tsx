@@ -68,6 +68,7 @@ import { WhiteboardDrag, type DragSource, type WhiteboardDragHandle } from "./Wh
 import { isWaiting, offlineApi } from "./offline";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DueDateDialog, dueOf, dueRequest, dueTitle, sameDue, type Due } from "./DueDateDialog";
+import { useWarnBeforeLeaving } from "./unsavedWork";
 import { autoAcceptingTabMoves, describeTabMoveChange, TabMoveDialog } from "./TabMoveDialog";
 import {  } from "./FormattedText";
 import { flashIgnoredTap } from "./ignoredTap";
@@ -337,6 +338,8 @@ export function NotesPage({
   const bulkActive = bulk !== undefined;
   /** Whether the new-note canvas has writing on it, so list-check can't start over an unsaved note. */
   const [padInked, setPadInked] = useState(false);
+  /** While a handwritten note is being edited: its writing has been changed (written on, rubbed out or cleared). */
+  const editInkChanged = useRef(false);
 
   const onBulkChangeRef = useRef(onBulkChange);
   onBulkChangeRef.current = onBulkChange;
@@ -362,6 +365,7 @@ export function NotesPage({
     finisherFor,
     finishAllThen,
     carryAlongside,
+    openInNewColumn,
     backToOneTab,
     longFormFinished,
     editorSaved,
@@ -1264,6 +1268,7 @@ export function NotesPage({
     setSaveError(undefined);
     // A handwritten note's writing is loaded into the canvas, so it starts with ink.
     setPadInked(note.titleImage !== undefined);
+    editInkChanged.current = false;
     onEditStart(note);
     focusTitleAtEnd.current = note.titleText !== undefined;
   }
@@ -1292,8 +1297,30 @@ export function NotesPage({
     setEditSelection({});
     setSaveError(undefined);
     setPadInked(false);
+    editInkChanged.current = false;
     onEditEnd();
   }
+
+  // Closing the browser tab (or reloading) asks first while the note being edited has changes that
+  // haven't been saved, or its save is on its way. Just having the edit open, unchanged, doesn't count.
+  useWarnBeforeLeaving(() => {
+    if (!editingNote) return false;
+    if (saving) return true;
+    // The same tags, however they're listed (a category with none ticked may be missing or empty).
+    const sortedSelection = (selection: TagSelection) =>
+      JSON.stringify(
+        Object.entries(selection)
+          .filter(([, ids]) => ids !== undefined && ids.length > 0)
+          .map(([id, ids]) => [Number(id), [...ids!].sort((a, b) => a - b)])
+          .sort(([a], [b]) => (a as number) - (b as number)),
+      );
+    return (
+      (editingNote.titleImage !== undefined ? editInkChanged.current : title !== (editingNote.titleText ?? "")) ||
+      !sameDue(dueDate, dueOf(editingNote)) ||
+      editParent !== editingNote.parentId ||
+      sortedSelection(editSelection) !== sortedSelection(selectionFor(editingNote, userCategories))
+    );
+  });
 
   // Escape cancels an edit (unless it's closing an open tag list or the due-date pop-up).
   useEffect(() => {
@@ -1982,6 +2009,10 @@ export function NotesPage({
     atEndOfGroup,
     moveToEnd,
     openLongForm,
+    // A long note's Edit button held down: "Edit in new column" only in one tab, with room for side by side.
+    openInNewColumn: alongside && !sideBySide ? (note) => openInNewColumn(note, () => alongside.onOpen(selectedTab?.id)) : undefined,
+    newColumnHint: sideBySide ? "Already side by side" : "There isn't room for another column",
+    sideColumnCount: sideBySide?.columns.length ?? 0,
     longFormHref: (note) => pathFor({ name: "notes", tab: selectedTab?.id, note: note.id }),
     startEdit,
     changeLifetime,
@@ -2447,6 +2478,7 @@ export function NotesPage({
                 onInk={() => {
                   setSaveError(undefined);
                   setPadInked(true);
+                  editInkChanged.current = true;
                 }}
               />
             ) : (
@@ -2550,6 +2582,7 @@ export function NotesPage({
                   onClick={() => {
                     padRef.current?.clear();
                     setPadInked(false);
+                    editInkChanged.current = true;
                     setSaveError(undefined);
                   }}
                 >

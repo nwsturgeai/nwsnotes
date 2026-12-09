@@ -11,8 +11,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  checks:
+    name: Type-check
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -27,20 +29,55 @@ jobs:
       - name: Type-check
         run: npm run typecheck
 
-      # A failing test stops the deployment.
+  # As in test.yml: the end-to-end tests split into shards, each on its own machine with its own server and
+  # data, running at the same time. A failing test stops the deployment.
+  e2e:
+    name: End-to-end tests (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
       - name: Install the test browser
         run: npx playwright install --with-deps chromium
 
       - name: End-to-end tests
-        run: npm run test:e2e
+        run: npm run test:e2e -- --shard=${{ matrix.shard }}/4
 
       - name: Keep the test report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: e2e/playwright-report/
           retention-days: 14
+
+  # Only once the type-check and every shard have passed.
+  deploy:
+    needs: [checks, e2e]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
 
       - name: Build
         run: npm run build

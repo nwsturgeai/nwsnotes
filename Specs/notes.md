@@ -53,6 +53,7 @@ When the edit icon is clicked for a note, the Add-Note section changes into edit
 In edit-mode, the "Add" button becomes an "Update" button (with icon fa-circle-check, size remains the same, no text), and a new "Cancel" button also appears.  The Cancel button uses icon fa-x and has no text.  It is the same size as the Add button.
 Pressing Update causes any changes to the note to be saved to the server and the notes list updated to reflect the changes.  The Add-Note section reverts to its normal "Add" behaviour.
 Pressing Cancel causes any changes to be discarded and the Add-Note section reverts to its normal "Add" behaviour.
+If the browser tab is closed or reloaded while in edit mode and the note's title (or writing), tags, due date or parent differ from what's saved, or while its Update is on its way to the server, the browser's own "Leave site?" question is shown (`client/src/unsavedWork.ts`). An edit that's open but unchanged doesn't ask. A new note being typed in the Add-Note section doesn't ask either.
 Whilst in edit mode it should not be possible to switch to a different Tab.
 Tag selections for a note can be updated in edit mode to have any new tag values.  Updating a note with new Tag selections can therefore cause the note to disappear from the current Tab - this is correct and wanted.
 
