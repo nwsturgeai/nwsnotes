@@ -743,6 +743,8 @@ export function App() {
               onNotesChanged={() => void refreshNotes()}
               reloadNotes={refreshNotes}
               noteOrder={state.data.noteOrder ?? []}
+              // Copies of the notes saved before whiteboards existed have none.
+              whiteboards={state.data.whiteboards ?? []}
               onNoteOrderChanged={(noteOrder) => applySaved((data) => ({ ...data, noteOrder }))}
               onBulkChange={setBulkActive}
               onUnsavedChange={setNotesUnsaved}

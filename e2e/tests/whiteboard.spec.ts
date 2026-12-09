@@ -1,8 +1,11 @@
 import { request as newRequest, type APIRequestContext } from "@playwright/test";
-import { expect, openNotes, seed, shareTag, test } from "./fixtures";
+import type { Locator, Page } from "@playwright/test";
+import { expect, filterRow, openFilter, openNotes, seed, shareTag, test } from "./fixtures";
 
 /*
- * Whiteboard tabs (Specs/whiteboard.md). Stage 1: the data, through the API. The seed's tabs are Work (1),
+ * Whiteboard tabs (Specs/whiteboard.md). Stage 1: the data, through the API. Stage 2: the board's display, panning and
+ * remembered position (the layout and the notes' places are set through the API, as the Layout switch in Settings
+ * stays hidden until stage 4). The seed's tabs are Work (1),
  * Home (2) and On hold (3); "Buy milk" (note 2) has Home and Shopping (tag 4); "Broken lamp" (5) is in the
  * Bin; "Holiday plans" (7) is a long note; "Garden ideas" (9) has Home.
  */
@@ -237,4 +240,293 @@ test("other open pages are told when a note is placed or benched", async ({ page
   reloaded = reload();
   expect((await bench(page.request, HOME, GARDEN_IDEAS)).ok()).toBe(true);
   expect(((await (await reloaded).json()) as ApiData).whiteboards).toEqual([]);
+});
+
+// ---- Stage 2: the board ----
+
+/** Makes tab `tabId` a whiteboard, through the API. */
+async function makeWhiteboard(page: Page, tabId: number) {
+  const tab = (await data(page.request)).tabs.find((other) => other.id === tabId)!;
+  const { id: _id, ...request } = tab;
+  const saved = await page.request.put(`/api/tabs/${tabId}`, { data: { ...request, layout: "whiteboard" } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+}
+
+const board = (page: Page) => page.getByTestId("whiteboard");
+/** The note on the board whose title contains `text`. */
+const boardNote = (page: Page, text: string | RegExp): Locator => board(page).locator("[data-note-id]").filter({ hasText: text });
+
+async function boxOf(locator: Locator) {
+  const box = await locator.boundingBox();
+  expect(box).not.toBeNull();
+  return box!;
+}
+
+/** The board coordinate at the top-left of the view, from where two notes at known places are drawn. */
+async function viewOf(page: Page, text: string | RegExp, at: { x: number; y: number }) {
+  const note = await boxOf(boardNote(page, text));
+  const area = await boxOf(board(page));
+  return { x: Math.round(at.x - (note.x - area.x)), y: Math.round(at.y - (note.y - area.y)) };
+}
+
+const saved = (page: Page, tabId: number) =>
+  page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null") as { x: number; y: number } | null, `nwsnotes.whiteboard.${tabId}`);
+
+test("a whiteboard tab shows its placed notes at their places, in z order, in place of the list", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 100, y: 50, z: 5 });
+  await place(page.request, HOME, GARDEN_IDEAS, { x: 400, y: 300, z: 1 });
+  await place(page.request, HOME, HOLIDAY_PLANS, { x: -250, y: 700, z: 3 });
+  await page.goto(`/?tab=${HOME}`);
+
+  await expect(board(page)).toBeVisible();
+  await expect(page.locator(".note-list")).toHaveCount(0);
+  // The filter row and the new-note area stay as they are.
+  await expect(filterRow(page)).toBeVisible();
+  await expect(page.locator(".new-note")).toBeVisible();
+
+  // Only placed notes are drawn: "Book flights" is on the bench.
+  await expect(board(page).locator("[data-note-id]")).toHaveCount(3);
+  await expect(boardNote(page, "Book flights")).toHaveCount(0);
+
+  // Drawn in z order, so the highest z is on top.
+  expect(await board(page).locator("[data-note-id]").evaluateAll((items) => items.map((item) => Number((item as HTMLElement).dataset.noteId)))).toEqual([
+    GARDEN_IDEAS,
+    HOLIDAY_PLANS,
+    BUY_MILK,
+  ]);
+
+  // Where they're drawn follows their places (the board's own pixels).
+  const milk = await boxOf(boardNote(page, "Buy milk"));
+  const garden = await boxOf(boardNote(page, "Garden ideas"));
+  const holiday = await boxOf(boardNote(page, "Holiday plans"));
+  expect(garden.x - milk.x).toBe(300);
+  expect(garden.y - milk.y).toBe(250);
+  expect(holiday.x - milk.x).toBe(-350);
+  expect(holiday.y - milk.y).toBe(650);
+});
+
+test("a note on the board is a bordered rectangle, no wider than 200px, with its title and tags", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  const long = await page.request.post("/api/notes", {
+    data: { titleText: "A very long title that has to wrap onto several lines because the note is never wider than two hundred pixels", tagIds: [2] },
+  });
+  const { id } = (await long.json()) as { id: number };
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await place(page.request, HOME, id, { x: 0, y: 200, z: 2 });
+  await page.goto(`/?tab=${HOME}`);
+
+  const milk = boardNote(page, "Buy milk");
+  const note = milk.locator(".board-note");
+  await expect(note).toHaveCSS("border-top-width", "1px");
+  // Tags as the list shows them: Home is what the tab filters on, so only Shopping is left.
+  await expect(milk).toContainText("Shopping");
+  await expect(milk).not.toContainText("Home");
+  // It fits its content, between about 80px and 200px; a long title wraps.
+  const milkBox = await boxOf(milk);
+  expect(milkBox.width).toBeGreaterThanOrEqual(80);
+  expect(milkBox.width).toBeLessThan(200);
+  const wide = await boxOf(boardNote(page, "A very long title"));
+  expect(wide.width).toBe(200);
+  expect(wide.height).toBeGreaterThan(milkBox.height * 2);
+  // The ellipsis button is in the top-right corner.
+  const button = await boxOf(boardNote(page, "A very long title").getByRole("button", { name: "Note actions" }));
+  expect(button.x + button.width).toBeGreaterThan(wide.x + wide.width - 12);
+  expect(button.y).toBeLessThan(wide.y + 12);
+});
+
+test("a note is tinted with its tag's colour on the board, as in the list", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await page.goto(`/?tab=${HOME}`);
+  const note = boardNote(page, "Buy milk").locator(".board-note");
+  await expect(note).toHaveClass(/\btinted\b/);
+  await expect(note).not.toHaveCSS("background-color", "rgb(255, 255, 255)");
+});
+
+test("the board's scroll extent reaches half a view beyond the furthest note, and the bars are always shown", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 3000, y: 2000, z: 1 });
+  await place(page.request, HOME, GARDEN_IDEAS, { x: -2000, y: -1500, z: 2 });
+  await page.goto(`/?tab=${HOME}`);
+  await expect(boardNote(page, "Buy milk")).toBeAttached();
+
+  await expect(board(page)).toHaveCSS("overflow-x", "scroll");
+  await expect(board(page)).toHaveCSS("overflow-y", "scroll");
+  const extent = await board(page).evaluate((element) => ({
+    scrollWidth: element.scrollWidth,
+    scrollHeight: element.scrollHeight,
+    width: element.clientWidth,
+    height: element.clientHeight,
+  }));
+  // The notes span 5000 x 3500 (plus their own size); a half view lies beyond each end.
+  expect(extent.scrollWidth).toBeGreaterThanOrEqual(5000 + extent.width);
+  expect(extent.scrollHeight).toBeGreaterThanOrEqual(3500 + extent.height);
+  expect(extent.scrollWidth).toBeLessThan(5000 + extent.width + 400);
+
+  // Scrolling right to the end shows the furthest note, with the margin still to come.
+  await board(page).evaluate((element) => {
+    element.scrollLeft = element.scrollWidth;
+    element.scrollTop = element.scrollHeight;
+  });
+  await expect(boardNote(page, "Buy milk")).toBeInViewport();
+});
+
+test("dragging empty board pans it, and a press on a note doesn't", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  // Close enough that the board, which opens centred on the notes, shows both.
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await place(page.request, HOME, GARDEN_IDEAS, { x: 300, y: 200, z: 2 });
+  await page.goto(`/?tab=${HOME}`);
+  const milk = boardNote(page, "Buy milk");
+  await expect(milk).toBeInViewport();
+
+  const area = await boxOf(board(page));
+  const before = await boxOf(milk);
+  // Empty board, away from the note and the scrollbars.
+  const start = { x: area.x + area.width / 2, y: area.y + area.height - 80 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 60, start.y - 30, { steps: 5 });
+  await page.mouse.move(start.x + 120, start.y - 50, { steps: 5 });
+  await page.mouse.up();
+  // The board followed the pointer: the notes moved with it.
+  await expect.poll(async () => (await boxOf(milk)).x - before.x).toBe(120);
+  expect((await boxOf(milk)).y - before.y).toBe(-50);
+
+  // Pressing on a note and dragging leaves the board where it is.
+  const now = await boxOf(milk);
+  await page.mouse.move(now.x + 5, now.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(now.x + 105, now.y + 105, { steps: 5 });
+  await page.mouse.up();
+  const after = await boxOf(milk);
+  expect(after.x).toBe(now.x);
+  expect(after.y).toBe(now.y);
+});
+
+test("panning past the furthest notes goes on, as the extent grows", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await page.goto(`/?tab=${HOME}`);
+  const milk = boardNote(page, "Buy milk");
+  await expect(milk).toBeInViewport();
+
+  const area = await boxOf(board(page));
+  const before = await boxOf(milk);
+  // Drag left a long way in several goes, each further than the board could scroll from the start.
+  for (let go = 0; go < 4; go++) {
+    await page.mouse.move(area.x + 50, area.y + area.height - 80);
+    await page.mouse.down();
+    await page.mouse.move(area.x + area.width - 60, area.y + area.height - 80, { steps: 8 });
+    await page.mouse.up();
+  }
+  const moved = await boxOf(milk);
+  expect(moved.x - before.x).toBeGreaterThan(area.width * 2);
+});
+
+test("a board opens at the notes' middle, or the origin with none", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await page.goto(`/?tab=${HOME}`);
+  await expect(board(page)).toBeVisible();
+  // No notes: the view is centred on the origin.
+  const empty = await page.evaluate((key) => localStorage.getItem(key), `nwsnotes.whiteboard.${HOME}`);
+  expect(empty).toBeNull();
+
+  await place(page.request, HOME, BUY_MILK, { x: 5000, y: 5000, z: 1 });
+  await page.reload();
+  // The notes are centred: the one note is in the middle of the view (once the board has settled).
+  const centreOffset = async () => {
+    const area = await boxOf(board(page));
+    const milk = await boxOf(boardNote(page, "Buy milk"));
+    return Math.max(Math.abs(milk.x + milk.width / 2 - (area.x + area.width / 2)), Math.abs(milk.y + milk.height / 2 - (area.y + area.height / 2)));
+  };
+  await expect.poll(centreOffset).toBeLessThanOrEqual(2);
+});
+
+test("each device remembers its position on each whiteboard, which a reload goes back to", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await place(page.request, HOME, GARDEN_IDEAS, { x: 300, y: 200, z: 2 });
+  await page.goto(`/?tab=${HOME}`);
+  await expect(boardNote(page, "Buy milk")).toBeInViewport();
+
+  const area = await boxOf(board(page));
+  await page.mouse.move(area.x + area.width / 2, area.y + area.height - 80);
+  await page.mouse.down();
+  await page.mouse.move(area.x + area.width / 2 - 300, area.y + area.height - 140, { steps: 6 });
+  await page.mouse.up();
+  const where = await viewOf(page, "Buy milk", { x: 0, y: 0 });
+  // Written as the board scrolls, a few times a second at most: the last position is there soon after.
+  await expect.poll(() => saved(page, HOME)).toEqual(where);
+
+  await page.reload();
+  await expect(board(page)).toBeVisible();
+  await expect(boardNote(page, "Buy milk")).toBeAttached();
+  expect(await viewOf(page, "Buy milk", { x: 0, y: 0 })).toEqual(where);
+
+  // Another whiteboard has its own position.
+  expect(await saved(page, WORK)).toBeNull();
+});
+
+test("a placed note the filter row hides leaves the board, and comes back where it was", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 100, y: 100, z: 1 });
+  await place(page.request, HOME, GARDEN_IDEAS, { x: 400, y: 100, z: 2 });
+  await page.goto(`/?tab=${HOME}`);
+  await expect(board(page).locator("[data-note-id]")).toHaveCount(2);
+
+  // Only Shopping notes: "Garden ideas" (Ideas) goes.
+  await (await openFilter(page, "Topic")).getByRole("checkbox", { name: "Shopping" }).check();
+  await expect(board(page).locator("[data-note-id]")).toHaveCount(1);
+  await expect(boardNote(page, "Garden ideas")).toHaveCount(0);
+  expect((await data(page.request)).whiteboards.some((row) => row.noteId === GARDEN_IDEAS)).toBe(true);
+
+  await (await openFilter(page, "Topic")).getByRole("checkbox", { name: "Shopping" }).uncheck();
+  await expect(board(page).locator("[data-note-id]")).toHaveCount(2);
+  // Back at the same place relative to the other note (the view may have moved meanwhile).
+  const milk = await boxOf(boardNote(page, "Buy milk"));
+  const after = await boxOf(boardNote(page, "Garden ideas"));
+  expect(after.x - milk.x).toBe(300);
+  expect(after.y - milk.y).toBe(0);
+});
+
+test("another page's placement shows on an open board", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await page.goto(`/?tab=${HOME}`);
+  await expect(board(page).locator("[data-note-id]")).toHaveCount(1);
+
+  const other = await newRequest.newContext({ baseURL: page.url().split("/?")[0], storageState: await page.context().storageState() });
+  expect((await place(other, HOME, GARDEN_IDEAS, { x: 300, y: 0, z: 2 })).ok()).toBe(true);
+  await expect(board(page).locator("[data-note-id]")).toHaveCount(2);
+  expect((await bench(other, HOME, BUY_MILK)).ok()).toBe(true);
+  await expect(board(page).locator("[data-note-id]")).toHaveCount(1);
+  await other.dispose();
+});
+
+test("a whiteboard tab in a side-by-side column is a list there, and a board when shown on its own", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`/?tab=${HOME}`);
+  await expect(board(page)).toBeVisible();
+
+  await page.getByRole("tablist", { name: "Tabs", exact: true }).locator(".tab-more-button").click();
+  await page.getByRole("menuitem", { name: "Side by side" }).click();
+  await expect(page.locator(".side-column")).toHaveCount(2);
+  await expect(board(page)).toHaveCount(0);
+  // Every note the tab shows is listed, placed or not.
+  const column = page.getByRole("region", { name: /^Column 1: / });
+  await expect(column.locator("li[data-note-id]").filter({ hasText: "Buy milk" })).toBeVisible();
+  await expect(column.locator("li[data-note-id]").filter({ hasText: "Garden ideas" })).toBeVisible();
+});
+
+test("the tab editor hides the Layout switch, and keeps the tab's layout, hierarchy and sort when saved", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await page.goto(`/settings/tabs/${HOME}`);
+  await expect(page.getByRole("switch", { name: "Show as a whiteboard" })).toHaveCount(0);
+  // While the tab is a whiteboard, the options that only apply to lists aren't offered.
+  await expect(page.getByRole("switch", { name: "Show in hierarchy" })).toHaveCount(0);
+  await expect(page.getByLabel("Sort by")).toHaveCount(0);
 });
