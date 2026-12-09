@@ -2,10 +2,12 @@
  * A whiteboard tab's floating button bar and its bench (Specs/whiteboard.md): the bar sits in the bottom-left
  * corner of the tab area, over the board, and has the button that shows or hides the bench, with how many
  * notes are on it. The bench floats above the bar and lists the notes the tab shows that aren't on the board,
- * one per row: a drag handle, then the start of the title. (Dragging from the bench comes in a later stage.)
+ * one per row: a drag handle, then the start of the title. A note is dragged from the bench onto the board by its
+ * row with a mouse, or by its handle with a finger or pen (so a finger elsewhere on the bench scrolls it).
  */
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faGripVertical, faLayerGroup } from "@fortawesome/free-solid-svg-icons";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import type { Note } from "@nwsnotes/shared";
 import { shortTitle } from "./parents";
 
@@ -34,7 +36,7 @@ export function WhiteboardBar({ shown, onToggle, count }: { shown: boolean; onTo
   );
 }
 
-export function Bench({ notes }: { notes: readonly Note[] }) {
+export function Bench({ notes, onPress }: { notes: readonly Note[]; onPress: (note: Note, event: ReactPointerEvent<HTMLElement>) => void }) {
   return (
     <div className="whiteboard-bench" role="region" aria-label="Bench">
       {notes.length === 0 ? (
@@ -42,7 +44,14 @@ export function Bench({ notes }: { notes: readonly Note[] }) {
       ) : (
         <ul>
           {notes.map((note) => (
-            <li key={note.id} data-bench-note-id={note.id}>
+            <li
+              key={note.id}
+              data-bench-note-id={note.id}
+              title="Drag onto the board"
+              onPointerDown={(event) => {
+                if (event.pointerType === "mouse" || (event.target as Element).closest(".whiteboard-bench-grip")) onPress(note, event);
+              }}
+            >
               <span className="whiteboard-bench-grip" aria-hidden>
                 <FontAwesomeIcon icon={faGripVertical} />
               </span>

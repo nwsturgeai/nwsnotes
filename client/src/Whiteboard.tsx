@@ -43,6 +43,12 @@ function savePosition(tabId: number, view: { x: number; y: number }) {
 export interface WhiteboardHandle {
   /** The part of the board in view, in board coordinates (undefined before the board has first been drawn). */
   view: () => Box | undefined;
+  /** The board coordinate at a point on the screen (anywhere, on the board or not); undefined before the board has been drawn. */
+  boardPoint: (clientX: number, clientY: number) => { x: number; y: number } | undefined;
+  /** Where the board's visible area is on the screen, without its scrollbars. */
+  screenArea: () => { left: number; top: number; right: number; bottom: number } | undefined;
+  /** Scrolls the board by this much (growing its extent if need be), as dragging a note to its edge does. */
+  scrollBy: (dx: number, dy: number) => void;
 }
 
 /**
@@ -106,7 +112,27 @@ export function Whiteboard({ tabId, notes, placed, renderNote, handle }: BoardPr
       const size = viewport();
       return { left: at.x, top: at.y, right: at.x + size.width, bottom: at.y + size.height };
     },
+    boardPoint: (clientX, clientY) => {
+      const at = view.current;
+      const area = screenArea();
+      if (!at || !area) return undefined;
+      return { x: Math.round(at.x + clientX - area.left), y: Math.round(at.y + clientY - area.top) };
+    },
+    screenArea,
+    scrollBy: (dx, dy) => {
+      const at = view.current;
+      if (at && (dx !== 0 || dy !== 0)) moveView({ x: at.x + dx, y: at.y + dy }, true);
+    },
   }));
+
+  function screenArea() {
+    const element = scrollRef.current;
+    if (!element) return undefined;
+    const bounds = element.getBoundingClientRect();
+    const left = bounds.left + element.clientLeft;
+    const top = bounds.top + element.clientTop;
+    return { left, top, right: left + element.clientWidth, bottom: top + element.clientHeight };
+  }
 
   /** The shown notes' boxes, from their measured sizes. */
   function noteBoxes(): Box[] {

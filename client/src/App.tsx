@@ -231,6 +231,8 @@ export function App() {
                   notes: prev.data.notes.map((n) =>
                     n.id === tempId ? note : n.parentId === tempId ? { ...n, parentId: note.id } : n,
                   ),
+                  // A note placed on a whiteboard while it had its temporary id keeps its place.
+                  whiteboards: (prev.data.whiteboards ?? []).map((row) => (row.noteId === tempId ? { ...row, noteId: note.id } : row)),
                 },
               }
             : prev,
@@ -316,6 +318,16 @@ export function App() {
           ...(data.whiteboards ?? []).filter((row) => row.tabId !== place.tabId || row.noteId !== place.noteId),
           place,
         ],
+      })),
+    [applySaved],
+  );
+
+  /** A note was taken off a whiteboard's board, back onto its bench. */
+  const whiteboardBenched = useCallback(
+    (tabId: number, noteId: number) =>
+      applySaved((data) => ({
+        ...data,
+        whiteboards: (data.whiteboards ?? []).filter((row) => row.tabId !== tabId || row.noteId !== noteId),
       })),
     [applySaved],
   );
@@ -754,6 +766,7 @@ export function App() {
               onNoteAdded={addNote}
               onNoteUpdated={updateNote}
               onWhiteboardPlaced={whiteboardPlaced}
+              onWhiteboardBenched={whiteboardBenched}
               onNotesChanged={() => void refreshNotes()}
               reloadNotes={refreshNotes}
               noteOrder={state.data.noteOrder ?? []}

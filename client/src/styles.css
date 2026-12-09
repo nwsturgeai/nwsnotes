@@ -743,6 +743,15 @@ a:focus-visible {
 .whiteboard-bench-grip {
   flex: none;
   color: var(--muted);
+  /* A finger on the handle drags the note; elsewhere on the bench it scrolls the list. */
+  touch-action: none;
+}
+
+/* With a mouse, a note can be dragged onto the board by any part of its row. */
+.whiteboard-bench li {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .whiteboard-bench-title {
@@ -808,6 +817,59 @@ a:focus-visible {
   width: 20px;
   height: 20px;
   margin: -2px -4px 2px 4px;
+}
+
+/* Pressing the title and moving picks the note up: a finger on it moves the note rather than scrolling the board. */
+.board-note-title {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.board-note-title img {
+  -webkit-user-drag: none;
+}
+
+/* The note being dragged: hidden on the board while its copy follows the pointer. */
+.whiteboard-item.drag-source {
+  visibility: hidden;
+}
+
+/* The copy following the pointer, over everything (the bench included), lifted by a shadow. */
+.whiteboard-drag-copy {
+  position: fixed;
+  z-index: 40;
+  pointer-events: none;
+  opacity: 0.9;
+  filter: drop-shadow(0 4px 8px rgb(0 0 0 / 0.3));
+  cursor: grabbing;
+}
+
+/* The note's menu: Hide, its list actions, then the z-order options, with a line between each group. */
+.board-note-menu-list {
+  min-width: 11rem;
+}
+
+.board-note-menu-group + .board-note-menu-group {
+  border-top: 1px solid var(--line);
+}
+
+.board-note-menu-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.board-note-menu-list .tag-option:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.board-note-menu-icon {
+  display: inline-flex;
+  justify-content: center;
+  width: 1rem;
+  color: var(--muted);
 }
 
 /* ---- Additional tab filters: a row above the list that doesn't scroll -- */

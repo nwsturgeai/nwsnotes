@@ -56,12 +56,15 @@ import {
   type WhiteboardNote,
   newNotePlace,
   topZ,
+  frontZ,
+  backZ,
   NOTE_CHANGED_ELSEWHERE,
 } from "@nwsnotes/shared";
 import { ApiError, api } from "./api";
-import { BoardNote } from "./BoardNote";
+import { BoardNote, type BoardNoteActions } from "./BoardNote";
 import { estimateNoteSize, Whiteboard, type WhiteboardHandle } from "./Whiteboard";
 import { Bench, WhiteboardBar } from "./WhiteboardBench";
+import { WhiteboardDrag, type DragSource, type WhiteboardDragHandle } from "./WhiteboardDrag";
 import { isWaiting, offlineApi } from "./offline";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DueDateDialog, dueOf, dueRequest, dueTitle, sameDue, type Due } from "./DueDateDialog";
@@ -152,8 +155,10 @@ interface Props {
   onNoteAdded: (note: Note) => void;
   /** A note was edited, archived, reinstated or binned. */
   onNoteUpdated: (note: Note) => void;
-  /** A note was placed on a whiteboard tab: its row. */
+  /** A note was placed on a whiteboard tab, or moved there: its row. */
   onWhiteboardPlaced: (place: WhiteboardNote) => void;
+  /** A note was taken off a whiteboard tab's board, back onto its bench. */
+  onWhiteboardBenched: (tabId: number, noteId: number) => void;
   /** Several notes changed at once (resetting the New tags); reload them. */
   onNotesChanged: () => void;
   /** Reloads the notes, resolving when that's done: for taking a long note over from another window. */
@@ -270,6 +275,7 @@ export function NotesPage({
   onNoteAdded,
   onNoteUpdated,
   onWhiteboardPlaced,
+  onWhiteboardBenched,
   onNotesChanged,
   reloadNotes,
   noteOrder,
@@ -302,6 +308,8 @@ export function NotesPage({
   );
   /** The board, for where its view is (a new note goes in the middle of it). */
   const boardHandle = useRef<WhiteboardHandle>(null);
+  /** Dragging notes on the board, and from the bench onto it. */
+  const boardDrag = useRef<WhiteboardDragHandle>(null);
   /** The bench is showing (it's a new one for each whiteboard tab). */
   const [benchShown, setBenchShown] = useState(true);
   const { columnTotal, columnsRef, fitColumns } = useListColumns(listRef, columns, sideBySide === undefined && !whiteboardTab);
@@ -1513,20 +1521,89 @@ export function NotesPage({
     }
   }
 
-  /** Puts a note just added on a whiteboard tab in the middle of the view, on top; undefined (so it's on the bench) if that fails. */
+  /**
+   * Puts a note just added on a whiteboard tab in the middle of the view, on top; undefined (so it's on the bench) if
+   * that fails. Offline (a note with a temporary id) the place waits in the outbox, behind the note's add.
+   */
   async function placeNewNote(tab: Tab, note: Note): Promise<WhiteboardNote | undefined> {
     const view = boardHandle.current?.view();
     if (!view) return undefined;
     const onBoard = whiteboards.filter((row) => row.tabId === tab.id);
     const { x, y } = newNotePlace(view, estimateNoteSize(note), onBoard);
     try {
-      return await api.placeOnWhiteboard(tab.id, note.id, { x, y, z: topZ(onBoard) });
+      return await offlineApi.placeOnWhiteboard(tab.id, note.id, { x, y, z: topZ(onBoard) });
     } catch (error) {
       if (error instanceof ApiError && error.isUnauthorized) throw error;
       setNotice({ text: "Note added, but it couldn't be placed on the board, so it's on the bench.", error: true });
       return undefined;
     }
   }
+
+  /**
+   * Places a note on the whiteboard tab's board (or moves it there), shown straight away; if saving fails, it goes
+   * back to where it was (or to the bench) with a notice. Offline, the change waits in the outbox.
+   */
+  async function placeOnBoard(tab: Tab, note: Note, place: { x: number; y: number; z: number }) {
+    const before = whiteboards.find((row) => row.tabId === tab.id && row.noteId === note.id);
+    onWhiteboardPlaced({ tabId: tab.id, noteId: note.id, ...place });
+    try {
+      onWhiteboardPlaced(await offlineApi.placeOnWhiteboard(tab.id, note.id, place));
+    } catch (error) {
+      if (before) onWhiteboardPlaced(before);
+      else onWhiteboardBenched(tab.id, note.id);
+      if (error instanceof ApiError && error.isUnauthorized) {
+        onSessionExpired();
+        return;
+      }
+      setNotice({ text: `The note wasn't moved: ${error instanceof Error ? error.message : String(error)}`, error: true });
+    }
+  }
+
+  /** Hide: puts a note on a whiteboard back on its bench, straight away; if saving fails, it comes back with a notice. */
+  async function benchNote(tab: Tab, note: Note) {
+    const before = whiteboards.find((row) => row.tabId === tab.id && row.noteId === note.id);
+    if (!before) return;
+    onWhiteboardBenched(tab.id, note.id);
+    try {
+      await offlineApi.benchFromWhiteboard(tab.id, note.id);
+    } catch (error) {
+      onWhiteboardPlaced(before);
+      if (error instanceof ApiError && error.isUnauthorized) {
+        onSessionExpired();
+        return;
+      }
+      setNotice({ text: `The note wasn't hidden: ${error instanceof Error ? error.message : String(error)}`, error: true });
+    }
+  }
+
+  /** A note let go over the board: placed where it was let go, in front of the others. */
+  function dropOnBoard(note: Note, _source: DragSource, at: { x: number; y: number }) {
+    if (!whiteboardTab) return;
+    const current = tabPlaces.find((row) => row.noteId === note.id);
+    void placeOnBoard(whiteboardTab, note, { ...at, z: frontZ(tabPlaces, note.id, current?.z) });
+  }
+
+  /** What a note on the board can do there: be picked up by its title, and its menu's Hide and z-order options. */
+  const boardActions: BoardNoteActions | undefined = whiteboardTab && {
+    pressTitle: (note, event) => boardDrag.current?.press(note, "board", event),
+    hide: (note) => void benchNote(whiteboardTab, note),
+    sendToBack: (note) => {
+      const current = tabPlaces.find((row) => row.noteId === note.id);
+      if (current) void placeOnBoard(whiteboardTab, note, { x: current.x, y: current.y, z: backZ(tabPlaces, note.id, current.z) });
+    },
+    bringToFront: (note) => {
+      const current = tabPlaces.find((row) => row.noteId === note.id);
+      if (current) void placeOnBoard(whiteboardTab, note, { x: current.x, y: current.y, z: frontZ(tabPlaces, note.id, current.z) });
+    },
+    atBack: (note) => {
+      const current = tabPlaces.find((row) => row.noteId === note.id);
+      return !current || backZ(tabPlaces, note.id, current.z) === current.z;
+    },
+    atFront: (note) => {
+      const current = tabPlaces.find((row) => row.noteId === note.id);
+      return !current || frontZ(tabPlaces, note.id, current.z) === current.z;
+    },
+  };
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -1579,8 +1656,8 @@ export function NotesPage({
         setDueDate(undefined);
         // A note added offline (a temporary id) can't be ordered yet.
         if (atTop && note.id > 0) addToTopOfTab(note);
-        // A whiteboard puts the note in the middle of its view straight away. Offline (a temporary id) it stays on the bench.
-        const place = whiteboardTab && note.id > 0 ? await placeNewNote(whiteboardTab, note) : undefined;
+        // A whiteboard puts the note in the middle of its view straight away (offline too).
+        const place = whiteboardTab ? await placeNewNote(whiteboardTab, note) : undefined;
         onNoteAdded(note);
         if (place) onWhiteboardPlaced(place);
         if (showCanvas) {
@@ -2171,12 +2248,14 @@ export function NotesPage({
                 tabId={whiteboardTab.id}
                 notes={visibleNotes}
                 placed={tabPlaces}
-                renderNote={(note) => <BoardNote note={note} list={oneTabList} ctx={noteItemContext} />}
+                renderNote={(note) => <BoardNote note={note} list={oneTabList} ctx={noteItemContext} board={boardActions} />}
                 handle={boardHandle}
               />
               {/* Over the board's bottom-left corner: the bench (the shown notes with no place yet) above the button bar. */}
-              {benchShown && <Bench notes={benched} />}
+              {benchShown && <Bench notes={benched} onPress={(note, event) => boardDrag.current?.press(note, "bench", event)} />}
               <WhiteboardBar shown={benchShown} onToggle={() => setBenchShown(!benchShown)} count={benched.length} />
+              {/* The copy of a note being dragged, following the pointer. */}
+              <WhiteboardDrag ref={boardDrag} board={boardHandle} renderNote={(note) => <BoardNote note={note} list={oneTabList} ctx={noteItemContext} />} onDrop={dropOnBoard} />
             </div>
           ) : (
           <div className="note-list" ref={listRef}>
