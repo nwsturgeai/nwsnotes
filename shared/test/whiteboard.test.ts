@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boundingBox, newNotePlace, sameBox, scrollExtent, startingView, topZ } from "../src/index";
+import { backZ, boundingBox, frontZ, newNotePlace, sameBox, scrollExtent, startingView, topZ } from "../src/index";
 
 const box = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom });
 
@@ -93,5 +93,31 @@ describe("topZ", () => {
     expect(topZ([])).toBe(1);
     expect(topZ([{ z: 3 }, { z: -7 }, { z: 9 }])).toBe(10);
     expect(topZ([{ z: -5 }])).toBe(-4);
+  });
+});
+
+describe("frontZ and backZ", () => {
+  const placed = [
+    { noteId: 1, z: 3 },
+    { noteId: 2, z: 7 },
+    { noteId: 3, z: -2 },
+  ];
+  it("puts a note one above the highest of the others, or one below the lowest", () => {
+    expect(frontZ(placed, 1, 3)).toBe(8);
+    expect(backZ(placed, 1, 3)).toBe(-3);
+  });
+  it("leaves a note already in front (or at the back) where it is", () => {
+    expect(frontZ(placed, 2, 7)).toBe(7);
+    expect(backZ(placed, 3, -2)).toBe(-2);
+  });
+  it("brings up a note level with the highest, rather than leaving it level", () => {
+    expect(frontZ([...placed, { noteId: 4, z: 7 }], 4, 7)).toBe(8);
+    expect(backZ([...placed, { noteId: 4, z: -2 }], 4, -2)).toBe(-3);
+  });
+  it("works for a note not yet on the board, and for a board with no other notes", () => {
+    expect(frontZ(placed, 9)).toBe(8);
+    expect(backZ(placed, 9)).toBe(-3);
+    expect(frontZ([{ noteId: 1, z: 5 }], 1, 5)).toBe(5);
+    expect(frontZ([], 1)).toBe(1);
   });
 });

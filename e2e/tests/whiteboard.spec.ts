@@ -4,8 +4,8 @@ import { expect, filterRow, openFilter, openNotes, seed, shareTag, test } from "
 
 /*
  * Whiteboard tabs (Specs/whiteboard.md). Stage 1: the data, through the API. Stage 2: the board's display, panning and
- * remembered position (the layout and the notes' places are set through the API, as the Layout switch in Settings
- * stays hidden until stage 4). The seed's tabs are Work (1),
+ * remembered position. Stage 3: the bench and new notes. Stage 4: dragging, the note menu, offline, and the Layout
+ * switch in Settings (most tests still set the layout and places through the API). The seed's tabs are Work (1),
  * Home (2) and On hold (3); "Buy milk" (note 2) has Home and Shopping (tag 4); "Broken lamp" (5) is in the
  * Bin; "Holiday plans" (7) is a long note; "Garden ideas" (9) has Home.
  */
@@ -394,15 +394,16 @@ test("dragging empty board pans it, and a press on a note doesn't", async ({ pag
   await expect.poll(async () => (await boxOf(milk)).x - before.x).toBe(120);
   expect((await boxOf(milk)).y - before.y).toBe(-50);
 
-  // Pressing on a note and dragging leaves the board where it is.
-  const now = await boxOf(milk);
+  // Pressing on a note and dragging moves the note (stage 4), but leaves the board where it is.
+  const garden = await boxOf(boardNote(page, "Garden ideas"));
+  const now = await boxOf(milk.locator(".board-note-title"));
   await page.mouse.move(now.x + 5, now.y + 5);
   await page.mouse.down();
   await page.mouse.move(now.x + 105, now.y + 105, { steps: 5 });
   await page.mouse.up();
-  const after = await boxOf(milk);
-  expect(after.x).toBe(now.x);
-  expect(after.y).toBe(now.y);
+  const gardenAfter = await boxOf(boardNote(page, "Garden ideas"));
+  expect(gardenAfter.x).toBe(garden.x);
+  expect(gardenAfter.y).toBe(garden.y);
 });
 
 test("panning past the furthest notes goes on, as the extent grows", async ({ page }) => {
@@ -523,10 +524,10 @@ test("a whiteboard tab in a side-by-side column is a list there, and a board whe
   await expect(column.locator("li[data-note-id]").filter({ hasText: "Garden ideas" })).toBeVisible();
 });
 
-test("the tab editor hides the Layout switch, and keeps the tab's layout, hierarchy and sort when saved", async ({ page }) => {
+test("the tab editor shows the Layout switch on, and hides the list's options, for a whiteboard tab", async ({ page }) => {
   await makeWhiteboard(page, HOME);
   await page.goto(`/settings/tabs/${HOME}`);
-  await expect(page.getByRole("switch", { name: "Show as a whiteboard" })).toHaveCount(0);
+  await expect(page.getByRole("switch", { name: "Show as a whiteboard" })).toBeChecked();
   // While the tab is a whiteboard, the options that only apply to lists aren't offered.
   await expect(page.getByRole("switch", { name: "Show in hierarchy" })).toHaveCount(0);
   await expect(page.getByLabel("Sort by")).toHaveCount(0);
@@ -710,15 +711,304 @@ test("adding at the top adds as usual on a whiteboard, with no edit-order button
   await expect(page.locator(".new-note").getByRole("button", { name: "Select notes to change their tags" })).toBeEnabled();
 });
 
-test("a note added offline stays on the bench", async ({ page, context }) => {
+test("a note added offline goes on the board, and its place is saved with it once back online", async ({ page, context }) => {
   await makeWhiteboard(page, HOME);
   await page.goto(`/?tab=${HOME}`);
   await expect(board(page)).toBeVisible();
 
   await context.setOffline(true);
   await addNote(page, "Written offline");
-  await expect(benchRows(page).filter({ hasText: "Written offline" })).toHaveCount(1);
-  await expect(boardNote(page, "Written offline")).toHaveCount(0);
-  await context.setOffline(false);
+  await expect(boardNote(page, "Written offline")).toBeVisible();
+  await expect(benchRows(page).filter({ hasText: "Written offline" })).toHaveCount(0);
   expect((await data(page.request)).whiteboards).toEqual([]);
+
+  // Back online: the add is sent, then the place, under the note's real id.
+  await context.setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(async () => (await data(page.request)).whiteboards.length, { timeout: 15_000 }).toBe(1);
+  const { notes, whiteboards } = await data(page.request);
+  const added = (notes as { id: number; titleText?: string }[]).find((note) => note.titleText === "Written offline")!;
+  expect(whiteboards[0]).toMatchObject({ tabId: HOME, noteId: added.id });
+  await page.reload();
+  await expect(boardNote(page, "Written offline")).toBeVisible();
+});
+
+// ---- Stage 4: moving notes, the note menu, offline, and the Layout switch ----
+
+/** A mouse drag from one point to another, in steps, with a pause before letting go (for edge scrolling, `hold` ms). */
+async function mouseDrag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }, hold = 0) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 10, from.y + 10, { steps: 2 });
+  await page.mouse.move(to.x, to.y, { steps: 8 });
+  if (hold > 0) await page.waitForTimeout(hold);
+  await page.mouse.up();
+}
+
+const centre = (box: { x: number; y: number; width: number; height: number }) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+const row = async (page: Page, noteId: number) => (await data(page.request)).whiteboards.find((other) => other.tabId === HOME && other.noteId === noteId);
+const noteMenu = (page: Page) => page.getByRole("menu", { name: "Note actions" });
+async function openMenu(page: Page, text: string) {
+  await boardNote(page, text).getByRole("button", { name: "Note actions" }).click();
+  await expect(noteMenu(page)).toBeVisible();
+}
+
+/** The Layout switch's label: clicking it flips the switch, whose own box is hidden under the drawn track. */
+const layoutLabel = (page: Page) => page.locator("label.switch").filter({ has: page.getByRole("switch", { name: "Show as a whiteboard" }) });
+
+test("the Layout switch in Settings makes a tab a whiteboard with every note on the bench, and back to a list keeps the places", async ({ page }) => {
+  await page.goto(`/settings/tabs/${HOME}`);
+  const layout = page.getByRole("switch", { name: "Show as a whiteboard" });
+  await expect(layout).not.toBeChecked();
+  await expect(page.getByRole("switch", { name: "Show in hierarchy" })).toBeVisible();
+  await layoutLabel(page).click();
+  await expect(layout).toBeChecked();
+  await expect(page.getByRole("switch", { name: "Show in hierarchy" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
+  expect((await data(page.request)).tabs.find((tab) => tab.id === HOME)?.layout).toBe("whiteboard");
+
+  await page.goto(`/?tab=${HOME}`);
+  await expect(board(page)).toBeVisible();
+  await expect(board(page).locator("[data-note-id]")).toHaveCount(0);
+  await expect(page.getByLabel("5 on the bench")).toBeVisible();
+
+  // A note placed, then the tab back to a list: the place is kept for next time.
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await page.goto(`/settings/tabs/${HOME}`);
+  await layoutLabel(page).click();
+  await expect(page.getByRole("switch", { name: "Show as a whiteboard" })).not.toBeChecked();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
+  await page.goto(`/?tab=${HOME}`);
+  await expect(page.locator(".note-list")).toBeVisible();
+  expect(await row(page, BUY_MILK)).toEqual({ tabId: HOME, noteId: BUY_MILK, x: 0, y: 0, z: 1 });
+});
+
+test("a note dragged from the bench is placed where it's let go, on top", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 4 });
+  await page.goto(`/?tab=${HOME}`);
+  const milk = await boxOf(boardNote(page, "Buy milk"));
+  const garden = benchRows(page).filter({ hasText: "Garden ideas" });
+  const target = { x: milk.x + 150, y: milk.y + 90 };
+
+  await mouseDrag(page, centre(await boxOf(garden)), target);
+  await expect(boardNote(page, "Garden ideas")).toBeVisible();
+  await expect(garden).toHaveCount(0);
+  await expect(page.getByLabel("3 on the bench")).toBeVisible();
+  // Held 16px in and 12px down from its top-left corner, so that's where it lands (Buy milk is at 0, 0).
+  const placed = await boxOf(boardNote(page, "Garden ideas"));
+  expect(Math.abs(placed.x - (target.x - 16))).toBeLessThanOrEqual(1);
+  expect(Math.abs(placed.y - (target.y - 12))).toBeLessThanOrEqual(1);
+  await expect.poll(() => row(page, GARDEN_IDEAS)).toMatchObject({ z: 5 });
+  const saved = (await row(page, GARDEN_IDEAS))!;
+  expect(Math.abs(saved.x - (target.x - 16 - milk.x))).toBeLessThanOrEqual(1);
+  expect(Math.abs(saved.y - (target.y - 12 - milk.y))).toBeLessThanOrEqual(1);
+});
+
+test("a note let go off the board, over the bench, or after Escape stays where it was", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await page.goto(`/?tab=${HOME}`);
+  const garden = benchRows(page).filter({ hasText: "Garden ideas" });
+  const start = centre(await boxOf(garden));
+
+  // Over the bench itself.
+  await mouseDrag(page, start, { x: start.x + 20, y: start.y - 20 });
+  // Off the board: over the add area.
+  const addArea = await boxOf(page.locator(".new-note"));
+  await mouseDrag(page, start, centre(addArea));
+  // Escape before letting go.
+  const area = await boxOf(board(page));
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2, { steps: 8 });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+
+  await expect(garden).toHaveCount(1);
+  await expect(boardNote(page, "Garden ideas")).toHaveCount(0);
+  expect(await row(page, GARDEN_IDEAS)).toBeUndefined();
+
+  // A placed note let go off the board goes back to where it was. (The board may have scrolled on the way past its edge.)
+  await mouseDrag(page, centre(await boxOf(boardNote(page, "Buy milk").locator(".board-note-title"))), centre(addArea));
+  await expect(boardNote(page, "Buy milk")).toBeVisible();
+  expect(await row(page, BUY_MILK)).toEqual({ tabId: HOME, noteId: BUY_MILK, x: 0, y: 0, z: 1 });
+});
+
+test("a note dragged by its title moves with the pointer and comes to the front", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await place(page.request, HOME, GARDEN_IDEAS, { x: 300, y: 200, z: 2 });
+  await page.goto(`/?tab=${HOME}`);
+  const title = boardNote(page, "Buy milk").locator(".board-note-title");
+  const from = centre(await boxOf(title));
+
+  await mouseDrag(page, from, { x: from.x + 120, y: from.y + 70 });
+  await expect.poll(() => row(page, BUY_MILK)).toEqual({ tabId: HOME, noteId: BUY_MILK, x: 120, y: 70, z: 3 });
+  // Drawn last: on top of the others.
+  expect(await board(page).locator("[data-note-id]").evaluateAll((items) => items.map((item) => Number((item as HTMLElement).dataset.noteId)))).toEqual([
+    GARDEN_IDEAS,
+    BUY_MILK,
+  ]);
+  // Not in the History.
+  expect(((await (await page.request.get("/api/history?limit=1")).json()) as { changes: { summary: string }[] }).changes[0]!.summary).not.toMatch(/Buy milk/);
+});
+
+test("a click on a link in a note's title still works, but not at the end of a drag", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  const made = await page.request.post("/api/notes", { data: { titleText: "See https://example.com/page now", tagIds: [2] } });
+  const { id } = (await made.json()) as { id: number };
+  await place(page.request, HOME, id, { x: 0, y: 0, z: 1 });
+  await page.goto(`/?tab=${HOME}`);
+  // No network in tests: answer the link here.
+  await page.context().route("https://example.com/**", (route) => route.fulfill({ body: "ok" }));
+  const link = boardNote(page, "See").getByRole("link");
+  const opened: string[] = [];
+  page.context().on("page", (other) => opened.push(other.url()));
+
+  // A drag that starts and ends on the link moves the note, and doesn't follow the link.
+  const from = centre(await boxOf(link));
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 30, from.y, { steps: 4 });
+  await page.mouse.move(from.x + 1, from.y, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  expect(opened).toEqual([]);
+  // A plain click follows it.
+  const popup = page.waitForEvent("popup");
+  await link.click();
+  expect((await popup).url()).toContain("example.com/page");
+});
+
+test("dragging a note to the board's edge scrolls the board that way", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await place(page.request, HOME, GARDEN_IDEAS, { x: 150, y: 100, z: 2 });
+  await page.goto(`/?tab=${HOME}`);
+  const area = await boxOf(board(page));
+  const gardenBefore = await boxOf(boardNote(page, "Garden ideas"));
+  const from = centre(await boxOf(boardNote(page, "Buy milk").locator(".board-note-title")));
+
+  // Held just inside the right-hand edge for a while: the board scrolls right (the other notes go left).
+  await mouseDrag(page, from, { x: area.x + area.width - 15, y: from.y }, 1000);
+  const gardenAfter = await boxOf(boardNote(page, "Garden ideas"));
+  expect(gardenBefore.x - gardenAfter.x).toBeGreaterThan(200);
+  // Dropped there: far to the right of where the view started.
+  await expect.poll(async () => (await row(page, BUY_MILK))!.x).toBeGreaterThan(150 + area.width / 2);
+});
+
+test("the note menu hides a note, and sends it to the back or brings it to the front", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await place(page.request, HOME, GARDEN_IDEAS, { x: 50, y: 30, z: 2 });
+  await page.goto(`/?tab=${HOME}`);
+
+  // In its order: Hide, the list's actions, then the z-order options. Buy milk is already at the back.
+  await openMenu(page, "Buy milk");
+  await expect(noteMenu(page).getByRole("menuitem")).toHaveText(["Hide", "Edit note", "Waiting", "Archive", "Set due date", "Send to back", "Bring to front"]);
+  await expect(noteMenu(page).getByRole("menuitem", { name: "Send to back" })).toBeDisabled();
+  await noteMenu(page).getByRole("menuitem", { name: "Bring to front" }).click();
+  await expect(noteMenu(page)).toHaveCount(0);
+  await expect.poll(() => row(page, BUY_MILK)).toMatchObject({ x: 0, y: 0, z: 3 });
+
+  await openMenu(page, "Buy milk");
+  await expect(noteMenu(page).getByRole("menuitem", { name: "Bring to front" })).toBeDisabled();
+  await noteMenu(page).getByRole("menuitem", { name: "Send to back" }).click();
+  await expect.poll(() => row(page, BUY_MILK)).toMatchObject({ z: 1 });
+
+  // Escape closes it without doing anything.
+  await openMenu(page, "Garden ideas");
+  await page.keyboard.press("Escape");
+  await expect(noteMenu(page)).toHaveCount(0);
+
+  // Hide: back on the bench.
+  await openMenu(page, "Garden ideas");
+  await noteMenu(page).getByRole("menuitem", { name: "Hide" }).click();
+  await expect(boardNote(page, "Garden ideas")).toHaveCount(0);
+  await expect(benchRows(page).filter({ hasText: "Garden ideas" })).toHaveCount(1);
+  await expect.poll(() => row(page, GARDEN_IDEAS)).toBeUndefined();
+});
+
+test("the note menu's list actions work as the list's buttons do", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await page.goto(`/?tab=${HOME}`);
+
+  // Edit opens the add area for it.
+  await openMenu(page, "Buy milk");
+  await noteMenu(page).getByRole("menuitem", { name: "Edit note" }).click();
+  const box = page.getByRole("textbox", { name: "Note title" });
+  await expect(box).toHaveValue("Buy milk");
+  await box.fill("Buy oat milk");
+  await page.getByRole("button", { name: "Update" }).click();
+  await expect(boardNote(page, "Buy oat milk")).toBeVisible();
+
+  // Waiting, then the menu offers Reinstate.
+  await openMenu(page, "Buy oat milk");
+  await noteMenu(page).getByRole("menuitem", { name: "Waiting" }).click();
+  await openMenu(page, "Buy oat milk");
+  await expect(noteMenu(page).getByRole("menuitem")).toHaveText(["Hide", "Edit note", "Reinstate", "Archive", "Set due date", "Send to back", "Bring to front"]);
+  await page.keyboard.press("Escape");
+  // It stays on the board, where it was.
+  expect(await row(page, BUY_MILK)).toEqual({ tabId: HOME, noteId: BUY_MILK, x: 0, y: 0, z: 1 });
+});
+
+test("a finger drags a note by its title, and a bench note by its handle", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "Finger drags need the touchscreen");
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await page.goto(`/?tab=${HOME}`);
+  const cdp = await page.context().newCDPSession(page);
+  const touchDrag = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: from.x, y: from.y }] });
+    for (let step = 1; step <= 10; step++) {
+      const x = from.x + ((to.x - from.x) * step) / 10;
+      const y = from.y + ((to.y - from.y) * step) / 10;
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y }] });
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+
+  const from = centre(await boxOf(boardNote(page, "Buy milk").locator(".board-note-title")));
+  await touchDrag(from, { x: from.x + 80, y: from.y + 60 });
+  await expect.poll(() => row(page, BUY_MILK)).toMatchObject({ x: 80, y: 60 });
+
+  const grip = benchRows(page).filter({ hasText: "Garden ideas" }).locator(".whiteboard-bench-grip");
+  const milk = await boxOf(boardNote(page, "Buy milk"));
+  await touchDrag(centre(await boxOf(grip)), { x: milk.x + 40, y: milk.y + 150 });
+  await expect(boardNote(page, "Garden ideas")).toBeVisible();
+  await expect.poll(async () => (await row(page, GARDEN_IDEAS)) !== undefined).toBe(true);
+});
+
+test("notes moved, placed and hidden offline show straight away and are saved once back online", async ({ page, context }) => {
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await place(page.request, HOME, HOLIDAY_PLANS, { x: 300, y: 0, z: 2 });
+  await page.goto(`/?tab=${HOME}`);
+  await expect(boardNote(page, "Buy milk")).toBeVisible();
+
+  await context.setOffline(true);
+  const from = centre(await boxOf(boardNote(page, "Buy milk").locator(".board-note-title")));
+  await mouseDrag(page, from, { x: from.x + 40, y: from.y + 50 });
+  const milk = await boxOf(boardNote(page, "Buy milk"));
+  await mouseDrag(page, centre(await boxOf(benchRows(page).filter({ hasText: "Garden ideas" }))), { x: milk.x + 30, y: milk.y + 120 });
+  await expect(boardNote(page, "Garden ideas")).toBeVisible();
+  await openMenu(page, "Holiday plans");
+  await noteMenu(page).getByRole("menuitem", { name: "Hide" }).click();
+  await expect(benchRows(page).filter({ hasText: "Holiday plans" })).toHaveCount(1);
+  // Nothing has reached the server yet.
+  expect((await data(page.request)).whiteboards).toHaveLength(2);
+  expect(await row(page, BUY_MILK)).toMatchObject({ x: 0, y: 0 });
+
+  await context.setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(() => row(page, BUY_MILK), { timeout: 15_000 }).toMatchObject({ x: 40, y: 50 });
+  await expect.poll(async () => (await row(page, GARDEN_IDEAS)) !== undefined).toBe(true);
+  expect(await row(page, HOLIDAY_PLANS)).toBeUndefined();
+  await page.reload();
+  await expect(boardNote(page, "Garden ideas")).toBeVisible();
+  await expect(boardNote(page, "Holiday plans")).toHaveCount(0);
 });

@@ -55,3 +55,16 @@ In Settings, drag tabs by their grips, or use the arrows. "All" always stays fir
 To list each child note straight under its parent, indented, with its own children indented again, open **Settings**, tap the tab under **Tabs**, switch on **Show in hierarchy** and save. Switch it off to list the notes as usual. Each tab, "All" included, has its own setting, and it's saved with your notes, so it's the same on all your devices. While you're editing the order, the list stays a tree: drag a note up or down to choose where it goes, and sideways to choose how far in. Each step of about a finger's width to the right puts it one level deeper (inside the long note above), and to the left one level out. The gap shows the levels you can choose with dashed lines, the one you've chosen as a solid box, and a label such as **Inside "Holiday plans"** or **Top level**. The notes inside a note go with it. To drag a note anywhere regardless of the tree, switch Show in hierarchy off first.
 
 With it on, a note with notes inside it has a small triangle left of its title. Tap it to hide the notes inside it (all the way down), and again to show them. In the **Long** filter, a note whose notes are hidden has a grey tick; tapping that shows them again too. Like your other filter choices, this is remembered for each tab on this device.
+
+## Whiteboard tabs
+
+A tab can show its notes laid out freely on a board instead of in a list. Open **Settings**, tap the tab under **Tabs**, set **Layout** to **Whiteboard** and save. "All" is always a list.
+
+- **The bench:** notes that aren't on the board yet wait on the bench. To show or hide it, tap the button at the bottom left of the board; its number counts the notes on it. Every note starts on the bench when you turn a tab into a whiteboard, and a note that comes to the tab some other way (you tag it, or add it by text message, Alexa or on another device) goes on the bench too.
+- **Placing a note:** drag it from the bench onto the board. With a mouse you can drag a bench note from anywhere on its row; with a finger, drag it by its handle, so the bench can still be scrolled.
+- **Moving a note:** drag it by its title. Take it to the edge of the board to scroll the board that way. The note you let go of comes to the front.
+- **Moving around the board:** drag any empty part of it, or use the scrollbars.
+- **A note's menu:** tap the **⋯** button at its top right for **Hide** (back to the bench), the actions its buttons would give in a list, **Send to back** and **Bring to front**.
+- **New notes** you add on the tab go in the middle of the board where you're looking.
+
+Where the notes are is saved with your notes, so it's the same on all your devices, and works offline like any other change. Where you're looking on the board is remembered on each device. Switching the tab back to a list keeps the notes' places for next time. Edit order and multi-select aren't available on a whiteboard, and a whiteboard tab shown side by side is shown as a list there.

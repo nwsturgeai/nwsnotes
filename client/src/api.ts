@@ -231,6 +231,9 @@ export const api = {
   /** Places a note on a whiteboard tab (or moves it there). */
   placeOnWhiteboard: (tabId: number, noteId: number, body: WhiteboardPlaceRequest) =>
     request<WhiteboardNote>("PUT", `/api/tabs/${tabId}/whiteboard/${noteId}`, body, changeHeaders()),
+  /** Takes a note off a whiteboard tab's board, back onto its bench. */
+  benchFromWhiteboard: (tabId: number, noteId: number) =>
+    request<{ ok: true }>("DELETE", `/api/tabs/${tabId}/whiteboard/${noteId}`, undefined, changeHeaders()),
   deleteTab: (id: number) => request<{ ok: true }>("DELETE", `/api/tabs/${id}`, undefined, changeHeaders()),
   /** Reminders: the server's public push key, and registering or forgetting this device. */
   history: (before?: number) => request<HistoryPage>("GET", `/api/history${before === undefined ? "" : `?before=${before}`}`),

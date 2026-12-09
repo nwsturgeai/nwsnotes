@@ -202,7 +202,7 @@ function TabForm({
         </p>
 
         <PlacementSwitch placement={placement} onChange={setPlacement} disabled={busy} />
-        {LAYOUT_SWITCH_SHOWN && <LayoutSwitch layout={layout} onChange={setLayout} disabled={busy} />}
+        <LayoutSwitch layout={layout} onChange={setLayout} disabled={busy} />
         {/* A board has no hierarchy or sorting: these keep their values, and come back with List. */}
         {layout === "list" && <HierarchySwitch on={hierarchy} onChange={setHierarchy} disabled={busy} />}
 
@@ -527,13 +527,6 @@ function PlacementSwitch({
     </div>
   );
 }
-
-/**
- * Whether the Layout switch is offered. It's built, but every note starts on a whiteboard's bench and can only be
- * dragged onto the board from stage 4 of Specs/whiteboard.md, so it stays hidden until then: tests turn whiteboards
- * on through the API.
- */
-const LAYOUT_SWITCH_SHOWN = false;
 
 /** How a tab shows its notes: a switch between "List" (off) and "Whiteboard" (on). */
 function LayoutSwitch({ layout, onChange, disabled }: { layout: TabLayout; onChange: (layout: TabLayout) => void; disabled: boolean }) {

@@ -13,6 +13,8 @@ import {
   type Note,
   type Me,
   type NotesData,
+  type WhiteboardNote,
+  type WhiteboardPlaceRequest,
 } from "@nwsnotes/shared";
 import { ApiError, api, setPageUser } from "./api";
 import { idbAvailable, idbDelete, idbGet, idbSet } from "./offlineStore";
@@ -26,6 +28,10 @@ import { idbAvailable, idbDelete, idbGet, idbSet } from "./offlineStore";
  *
  * Notes created offline get a temporary negative id (-1001, -1002, ...) until their add is sent;
  * the real id then replaces it everywhere, and later changes made with the temporary id still work.
+ *
+ * Placing a note on a whiteboard tab, moving it there or benching it (Specs/whiteboard.md) goes the same
+ * way: offline it waits in the outbox (behind the add of a note created offline, by its temporary id),
+ * and the board shows it straight away.
  *
  * A change that alters a note's tags carries the time it was made (tagsChangedDateTime), so the
  * server records when the tags changed rather than when the change reached it.
@@ -49,6 +55,8 @@ type OutboxEntry = { seq: number; sending?: boolean } & (
   | { kind: "update"; noteId: number; body: NewNoteRequest; longForm?: boolean; startedFrom?: string }
   | { kind: "lifetime"; noteId: number; lifetime: LifetimeChange; tagsChangedDateTime?: string }
   | { kind: "delete"; noteId: number }
+  /** A note placed on a whiteboard tab, or moved there (`place`), or taken off it, back onto the bench (`place` missing). */
+  | { kind: "whiteboard"; tabId: number; noteId: number; place?: WhiteboardPlaceRequest }
 );
 
 /** Everything about the waiting changes, stored as one value so tabs on one device can share it. */
@@ -58,6 +66,11 @@ interface Pending {
   latest: Record<number, Note | null>;
   /** Temporary ids of notes whose add has been sent -> their real ids. */
   idMap: Record<number, number>;
+  /**
+   * The whiteboard changes waiting, by "tabId:noteId" (the note's id when queued): the row now, or null when
+   * benched, laid over reloaded data. Missing in waiting changes stored before whiteboards could change offline.
+   */
+  places?: Record<string, WhiteboardNote | null>;
   nextTempId: number;
   nextSeq: number;
 }
@@ -68,7 +81,10 @@ const FIRST_TEMP_ID = -1001;
 /** While offline, how often to check whether the server can be reached again. */
 const PROBE_MS = 15_000;
 
-const emptyPending = (): Pending => ({ outbox: [], latest: {}, idMap: {}, nextTempId: FIRST_TEMP_ID, nextSeq: 1 });
+const emptyPending = (): Pending => ({ outbox: [], latest: {}, idMap: {}, places: {}, nextTempId: FIRST_TEMP_ID, nextSeq: 1 });
+
+/** A whiteboard change's key in `Pending.places`. */
+const placeKey = (tabId: number, noteId: number) => `${tabId}:${noteId}`;
 
 let pending: Pending = emptyPending();
 /** Whose copy and outbox these are; undefined until the app knows who is logged in. */
@@ -230,6 +246,9 @@ async function changePending(change: (p: Pending) => void): Promise<void> {
     // Notes no change refers to any more drop out of `latest`; the reloaded data is right for them.
     const referenced = new Set(pending.outbox.map((entry) => resolve(entry.kind === "add" ? entry.tempId : entry.noteId)));
     for (const id of Object.keys(pending.latest).map(Number)) if (!referenced.has(id)) delete pending.latest[id];
+    // Likewise whiteboard changes no entry still sends.
+    const placing = new Set(pending.outbox.flatMap((entry) => (entry.kind === "whiteboard" ? [placeKey(entry.tabId, resolve(entry.noteId))] : [])));
+    for (const key of Object.keys(pending.places ?? {})) if (!placing.has(key)) delete pending.places![key];
     stored(await idbSet(pendingKey(id), pending));
   });
   tellOtherTabs({ type: "pending-changed", userId: id });
@@ -350,7 +369,20 @@ export function withPending(server: NotesData): NotesData {
   for (const [id, note] of Object.entries(latest)) {
     if (note && Number(id) < 0 && !notes.some((n) => n.id === note.id)) notes.push(note);
   }
-  return { ...server, notes };
+  // Rows of notes created offline take their real ids; then the whiteboard changes waiting are laid over them.
+  const rows = new Map(
+    (server.whiteboards ?? []).map((row) => {
+      const noteId = row.noteId < 0 ? (pending.idMap[row.noteId] ?? row.noteId) : row.noteId;
+      return [placeKey(row.tabId, noteId), noteId === row.noteId ? row : { ...row, noteId }] as const;
+    }),
+  );
+  for (const [key, row] of Object.entries(pending.places ?? {})) {
+    const [tabId, noteId] = key.split(":").map(Number) as [number, number];
+    const at = placeKey(tabId, resolve(noteId));
+    if (row) rows.set(at, { ...row, noteId: resolve(noteId) });
+    else rows.delete(at);
+  }
+  return { ...server, notes, whiteboards: [...rows.values()] };
 }
 
 // ---- Ids and local notes ---------------------------------------------------
@@ -586,6 +618,43 @@ export async function deleteNote(id: number): Promise<{ ok: true }> {
   return { ok: true };
 }
 
+/**
+ * Places a note on a whiteboard tab, or moves it there (`place`), or takes it off, back onto the bench
+ * (`place` undefined). Returns the note's row (undefined when benched). Offline, or behind waiting changes, it
+ * waits in the outbox; a later change to the same note on the same tab replaces one not yet being sent.
+ */
+async function changeWhiteboard(tabId: number, id: number, place: WhiteboardPlaceRequest | undefined): Promise<WhiteboardNote | undefined> {
+  const sent = await tryOnline(async () => {
+    if (place) return api.placeOnWhiteboard(tabId, resolve(id), place);
+    await api.benchFromWhiteboard(tabId, resolve(id));
+    return undefined;
+  });
+  if (sent !== QUEUE) return sent;
+
+  const noteId = resolve(id);
+  const row = place && { tabId, noteId, ...place };
+  await changePending((p) => {
+    const earlier = p.outbox.find((e) => e.kind === "whiteboard" && e.tabId === tabId && resolve(e.noteId) === noteId && mergeable(e));
+    if (earlier?.kind === "whiteboard") {
+      if (place) earlier.place = place;
+      else delete earlier.place;
+    } else {
+      p.outbox.push({ seq: p.nextSeq++, kind: "whiteboard", tabId, noteId, ...(place && { place }) });
+    }
+    (p.places ??= {})[placeKey(tabId, noteId)] = row ?? null;
+  });
+  queued();
+  return row;
+}
+
+export async function placeOnWhiteboard(tabId: number, noteId: number, place: WhiteboardPlaceRequest): Promise<WhiteboardNote> {
+  return (await changeWhiteboard(tabId, noteId, place))!;
+}
+
+export async function benchFromWhiteboard(tabId: number, noteId: number): Promise<void> {
+  await changeWhiteboard(tabId, noteId, undefined);
+}
+
 // ---- Offline and back ------------------------------------------------------
 
 /** The server couldn't be reached: start checking for it, and queue changes meanwhile. */
@@ -728,6 +797,15 @@ async function send(entry: OutboxEntry): Promise<Note | undefined> {
         if (!(error instanceof ApiError && error.status === 404)) throw error;
       }
       return undefined;
+    case "whiteboard":
+      try {
+        if (entry.place) await api.placeOnWhiteboard(entry.tabId, resolve(entry.noteId), entry.place);
+        else await api.benchFromWhiteboard(entry.tabId, resolve(entry.noteId));
+      } catch (error) {
+        // The tab (or the note) has gone meanwhile: there's no board to put it on, and nothing to keep.
+        if (!(error instanceof ApiError && error.status === 404)) throw error;
+      }
+      return undefined;
   }
 }
 
@@ -810,6 +888,13 @@ export async function flush(): Promise<void> {
           for (const [key, note] of Object.entries(p.latest)) {
             if (note?.parentId === entry.tempId) p.latest[Number(key)] = { ...note, parentId: realId };
           }
+          // Its waiting whiteboard changes too.
+          for (const [key, row] of Object.entries(p.places ?? {})) {
+            const [tabId, noteId] = key.split(":").map(Number) as [number, number];
+            if (noteId !== entry.tempId) continue;
+            delete p.places![key];
+            p.places![placeKey(tabId, realId)] = row && { ...row, noteId: realId };
+          }
         });
         if (outcome === "sent") saved++;
         if (entry.kind === "add" && added) handlers.onRemapped?.(entry.tempId, added);
@@ -850,4 +935,4 @@ async function saveAsCopy(entry: OutboxEntry & { kind: "update" }, deleted: bool
 }
 
 /** The note changes, made online or queued while offline; used like `api`. */
-export const offlineApi = { addNote, updateNote, setLifetime, deleteNote };
+export const offlineApi = { addNote, updateNote, setLifetime, deleteNote, placeOnWhiteboard, benchFromWhiteboard };

@@ -83,3 +83,22 @@ export function newNotePlace(view: Box, size: { width: number; height: number },
 export function topZ(placed: readonly { z: number }[]): number {
   return placed.length === 0 ? 1 : Math.max(...placed.map((place) => place.z)) + 1;
 }
+
+/**
+ * The z that brings a note to the front of the others on its board (`placed`, which may include it): one above
+ * the highest of the others, or its own z when it's already above them all (so it isn't raised for nothing).
+ */
+export function frontZ(placed: readonly { noteId: number; z: number }[], noteId: number, current?: number): number {
+  const others = placed.filter((place) => place.noteId !== noteId).map((place) => place.z);
+  if (others.length === 0) return current ?? 1;
+  const top = Math.max(...others);
+  return current !== undefined && current > top ? current : top + 1;
+}
+
+/** The z that sends a note to the back of the others on its board: one below the lowest of them, or its own z when it's already below them all. */
+export function backZ(placed: readonly { noteId: number; z: number }[], noteId: number, current?: number): number {
+  const others = placed.filter((place) => place.noteId !== noteId).map((place) => place.z);
+  if (others.length === 0) return current ?? 1;
+  const bottom = Math.min(...others);
+  return current !== undefined && current < bottom ? current : bottom - 1;
+}
