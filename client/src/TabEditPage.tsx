@@ -15,6 +15,7 @@ import {
   type Category,
   type Note,
   type Tab,
+  type TabLayout,
   type TabPlacement,
   type TabRequest,
 } from "@nwsnotes/shared";
@@ -102,6 +103,7 @@ function TabForm({
   const [choosingParent, setChoosingParent] = useState(false);
   const [placement, setPlacement] = useState<TabPlacement>(existing?.placement ?? "top");
   const [hierarchy, setHierarchy] = useState(existing?.hierarchy === true);
+  const [layout, setLayout] = useState<TabLayout>(existing?.layout ?? "list");
   // A sort by a category that's gone (e.g. "Shared with me", once nothing is shared) starts cleared.
   const [sortCategoryId, setSortCategoryId] = useState<number | undefined>(() =>
     categories.some((category) => category.id === existing?.sortCategoryId) ? existing?.sortCategoryId : undefined,
@@ -145,8 +147,8 @@ function TabForm({
       ...(properties.length > 0 && { properties }),
       ...(parents.length > 0 && { parents }),
       ...(hierarchy && { hierarchy }),
-      // Kept as it is (there's no switch for it yet), so saving here doesn't turn a whiteboard back into a list.
-      ...(existing?.layout === "whiteboard" && { layout: "whiteboard" as const }),
+      // Hierarchy and sort keep their values while Whiteboard is chosen, and come back with List.
+      ...(layout === "whiteboard" && { layout }),
     };
     const longNoteIds = new Set(notes.filter(isLongForm).map((note) => note.id));
     const check = validateTab(request, tabs, categories, existing, longNoteIds);
@@ -200,7 +202,9 @@ function TabForm({
         </p>
 
         <PlacementSwitch placement={placement} onChange={setPlacement} disabled={busy} />
-        <HierarchySwitch on={hierarchy} onChange={setHierarchy} disabled={busy} />
+        {LAYOUT_SWITCH_SHOWN && <LayoutSwitch layout={layout} onChange={setLayout} disabled={busy} />}
+        {/* A board has no hierarchy or sorting: these keep their values, and come back with List. */}
+        {layout === "list" && <HierarchySwitch on={hierarchy} onChange={setHierarchy} disabled={busy} />}
 
         <fieldset>
           <legend>Show notes with</legend>
@@ -270,6 +274,8 @@ function TabForm({
           />
         )}
 
+        {layout === "list" && (
+          <>
         <label htmlFor="tab-sort">Sort by</label>
         <select
           id="tab-sort"
@@ -289,6 +295,8 @@ function TabForm({
           Groups the tab's notes by their tag in this category, in the category's tag order, with notes that have none
           last. Within each group, notes keep your order.
         </p>
+          </>
+        )}
 
         {error && (
           <p className="save-error" role="alert">
@@ -515,6 +523,35 @@ function PlacementSwitch({
         />
         <span className="switch-track" aria-hidden="true" />
         <span className="switch-label">Left</span>
+      </label>
+    </div>
+  );
+}
+
+/**
+ * Whether the Layout switch is offered. It's built, but every note starts on a whiteboard's bench and can only be
+ * dragged onto the board from stage 4 of Specs/whiteboard.md, so it stays hidden until then: tests turn whiteboards
+ * on through the API.
+ */
+const LAYOUT_SWITCH_SHOWN = false;
+
+/** How a tab shows its notes: a switch between "List" (off) and "Whiteboard" (on). */
+function LayoutSwitch({ layout, onChange, disabled }: { layout: TabLayout; onChange: (layout: TabLayout) => void; disabled: boolean }) {
+  return (
+    <div className="placement-setting">
+      <span className="placement-heading">Layout</span>
+      <label className="switch">
+        <span className="switch-label">List</span>
+        <input
+          type="checkbox"
+          role="switch"
+          aria-label="Show as a whiteboard"
+          checked={layout === "whiteboard"}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.checked ? "whiteboard" : "list")}
+        />
+        <span className="switch-track" aria-hidden="true" />
+        <span className="switch-label">Whiteboard</span>
       </label>
     </div>
   );

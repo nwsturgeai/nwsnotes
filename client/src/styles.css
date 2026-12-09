@@ -636,6 +636,59 @@ a:focus-visible {
   background: var(--surface);
 }
 
+/* ---- Whiteboard tabs (Specs/whiteboard.md): the board takes the list's place ---- */
+
+/* The scrolling board: its scrollbars always show (where the platform allows). Left-drag on empty board pans it. */
+.whiteboard {
+  flex: 1;
+  overflow: scroll;
+  min-height: 0;
+  background: var(--surface);
+  cursor: grab;
+  overscroll-behavior: contain;
+}
+
+/* Sized to the scroll extent; each note is positioned in it. */
+.whiteboard-content {
+  position: relative;
+}
+
+/* Up to 200px wide, fitting its content, and not narrower than about 80px. */
+.whiteboard-item {
+  position: absolute;
+  box-sizing: border-box;
+  width: max-content;
+  cursor: default;
+}
+
+.board-note {
+  box-sizing: border-box;
+  padding: 0.3rem 0.4rem;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: var(--surface);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.board-note .pills {
+  margin-top: 0.2rem;
+}
+
+/* A handwritten title is scaled down to fit. */
+.board-note .note-image {
+  max-width: 100%;
+  height: auto;
+}
+
+/* In the corner, floating, so the title's first line wraps around it and later lines run underneath. */
+.board-note .board-note-menu {
+  float: right;
+  width: 20px;
+  height: 20px;
+  margin: -2px -4px 2px 4px;
+}
+
 /* ---- Additional tab filters: a row above the list that doesn't scroll -- */
 
 .filter-row {
@@ -887,21 +940,25 @@ body:has(.note-list li.dragging) {
   cursor: grabbing;
 }
 
-.note-list li.editing {
+.note-list li.editing,
+.board-note.editing {
   background: var(--editing-bg);
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
 /* Waiting, Archived and Bin notes. The black text is deliberately hard to read on Archived and Bin. */
-.note-list li.waiting {
+.note-list li.waiting,
+.board-note.waiting {
   background: #c0c0c0;
 }
 
-.note-list li.archived {
+.note-list li.archived,
+.board-note.archived {
   background: #606060;
 }
 
-.note-list li.binned {
+.note-list li.binned,
+.board-note.binned {
   background: #b00000;
 }
 
@@ -909,7 +966,11 @@ body:has(.note-list li.dragging) {
 .note-list li.waiting .note-image,
 .note-list li.archived .note-image,
 .note-list li.binned .note-image,
-.note-list li.tinted .note-image {
+.note-list li.tinted .note-image,
+.board-note.waiting .note-image,
+.board-note.archived .note-image,
+.board-note.binned .note-image,
+.board-note.tinted .note-image {
   background: transparent;
 }
 
@@ -1400,13 +1461,17 @@ body:has(.note-list li.dragging) {
 /* Light icons, so they stay visible on the dark Archived and Bin rows. */
 .note-list li.archived .note-button,
 .note-list li.binned .note-button,
+.board-note.archived .note-button,
+.board-note.binned .note-button,
 .note-list li.archived .note-grip,
 .note-list li.binned .note-grip {
   color: #f2f2f2;
 }
 
 .note-list li.archived .note-button:hover:not(:disabled),
-.note-list li.binned .note-button:hover:not(:disabled) {
+.note-list li.binned .note-button:hover:not(:disabled),
+.board-note.archived .note-button:hover:not(:disabled),
+.board-note.binned .note-button:hover:not(:disabled) {
   background: rgb(255 255 255 / 0.18);
   color: #ffffff;
 }

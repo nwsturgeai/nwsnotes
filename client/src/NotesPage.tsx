@@ -53,9 +53,12 @@ import {
   type NoteTitle,
   type Tab,
   type TabMoveChange,
+  type WhiteboardNote,
   NOTE_CHANGED_ELSEWHERE,
 } from "@nwsnotes/shared";
 import { ApiError, api } from "./api";
+import { BoardNote } from "./BoardNote";
+import { Whiteboard } from "./Whiteboard";
 import { isWaiting, offlineApi } from "./offline";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DueDateDialog, dueOf, dueRequest, dueTitle, sameDue, type Due } from "./DueDateDialog";
@@ -152,6 +155,8 @@ interface Props {
   reloadNotes: () => Promise<void>;
   /** The shared order of the notes, for every tab ("All" included). */
   noteOrder: number[];
+  /** The notes placed on whiteboard tabs (see Specs/whiteboard.md). */
+  whiteboards: WhiteboardNote[];
   /** The note order changed (shown straight away, before it's saved). */
   onNoteOrderChanged: (noteOrder: number[]) => void;
   /** Multi-select mode started or ended; the app blocks the tabs and Settings while it's on, as during an edit. */
@@ -262,6 +267,7 @@ export function NotesPage({
   onNotesChanged,
   reloadNotes,
   noteOrder,
+  whiteboards,
   onNoteOrderChanged,
   onBulkChange,
   onUnsavedChange,
@@ -279,7 +285,16 @@ export function NotesPage({
   layoutControl,
 }: Props) {
   const listRef = useRef<HTMLDivElement>(null);
-  const { columnTotal, columnsRef, fitColumns } = useListColumns(listRef, columns, sideBySide === undefined);
+  /**
+   * A whiteboard tab shown on its own shows its notes on a board instead of in a list (side by side, it's a list in its
+   * column). The board ignores Show in hierarchy and Sort by, whose values the tab keeps for if it goes back to a list.
+   */
+  const whiteboardTab = sideBySide === undefined && selectedTab?.noteId === undefined && selectedTab?.layout === "whiteboard" ? selectedTab : undefined;
+  const listingTab = useMemo(
+    () => (whiteboardTab ? { ...whiteboardTab, hierarchy: undefined, sortCategoryId: undefined } : selectedTab),
+    [whiteboardTab, selectedTab],
+  );
+  const { columnTotal, columnsRef, fitColumns } = useListColumns(listRef, columns, sideBySide === undefined && !whiteboardTab);
   const inputRef = useRef<HTMLInputElement>(null);
   const padRef = useRef<StylusPadHandle>(null);
   const [title, setTitle] = useState("");
@@ -534,7 +549,7 @@ export function NotesPage({
   } = useNoteListing({
     notes,
     categories,
-    selectedTab,
+    selectedTab: listingTab,
     extraSelection,
     noteOrder,
     allTabHierarchy,
@@ -2104,6 +2119,15 @@ export function NotesPage({
             )}
           </FilterRow>
 
+          {whiteboardTab ? (
+            <Whiteboard
+              key={whiteboardTab.id}
+              tabId={whiteboardTab.id}
+              notes={visibleNotes}
+              placed={whiteboards.filter((place) => place.tabId === whiteboardTab.id)}
+              renderNote={(note) => <BoardNote note={note} list={oneTabList} ctx={noteItemContext} />}
+            />
+          ) : (
           <div className="note-list" ref={listRef}>
             {visibleNotes.length === 0 ? (
               <p className="empty">
@@ -2134,6 +2158,7 @@ export function NotesPage({
               </ul>
             )}
           </div>
+          )}
             </>
           )}
         </div>
