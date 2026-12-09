@@ -1,6 +1,6 @@
 # Whiteboard tabs
 
-Status: **planned, not yet built.** Items marked **(to decide)** are still open.
+Status: **planned, not yet built.**
 
 ## Requirements
 
@@ -36,16 +36,16 @@ By default, a tab shows its notes in a list, in columns. A tab can instead be a 
 ### Where you are on the board
 - Each device remembers its position on each whiteboard. If several browser tabs on one device show the same whiteboard, the last one to move wins: that's the position a new browser tab of this whiteboard opens at.
 
-## Proposed technical decisions (to confirm)
+## Agreed technical decisions
 
 ### Turning it on
 - **Tab editor:** on the tab's page in Settings, a "Layout" switch, **List** or **Whiteboard**, below "Where the tab shows". It's saved with the tab as `layout: "whiteboard"` and is missing for list tabs, so older tabs stay unchanged. It's checked by `validateTab`.
 - **While Whiteboard is chosen,** the editor hides the options that only apply to lists: "Show in hierarchy" and "Sort by". Their stored values are kept and come back if the tab is switched back to List.
 - **Switching back to List** keeps the layout. Switching to Whiteboard again restores it as it was.
-- **"All" (to decide), pinned notes:** pinned-note pseudo-tabs can't be whiteboards.
+- **Not for "All" or pinned notes:** the "All" tab and pinned-note pseudo-tabs can't be whiteboards (for now).
 
-### Stored layout (to decide: on the server, or on each device)
-- **Proposed: on the server, per tab.** A new table `whiteboard_notes (user_id, tab_id, note_id, x, y, z)`, with one row for each note placed on the board. A note with no row is on the bench. For "All", if it's allowed, `tab_id` is 0.
+### Stored layout (on the server, synced)
+- **On the server, per tab,** so every device sees the same arrangement. A new table `whiteboard_notes (user_id, tab_id, note_id, x, y, z)`, with one row for each note placed on the board. A note with no row is on the bench.
 - **Coordinates** are whole CSS pixels in the board's own space, measured to the note's top-left corner. The origin is arbitrary, and coordinates can be negative.
 - **z** is a whole number. Bring to front sets it to the tab's highest z + 1; Send to back sets it to the lowest − 1. Notes are drawn in z order.
 - **API:**
@@ -55,15 +55,15 @@ By default, a tab shows its notes in a list, in columns. A tab can instead be a 
   - Each change goes out to other open pages as a live update. If two devices move the same note, the last save wins.
   - Changes go through the offline outbox like other changes. A note added offline is placed using its temporary id, which is replaced when the add is sent.
 - **Sharing:** a note shared with you can be placed on your own whiteboard tabs. The position is stored in your notebook and doesn't change the note, so read-only permission is enough.
-- **History and Undo (to decide):** proposed **not** recorded, like device settings, because moves are frequent and small. Deleting a tab deletes its layout. Emptying the Bin deletes the deleted notes' rows. Going back in the History doesn't move notes on the board.
+- **Not in History or Undo,** like device settings, because moves are frequent and small. Deleting a tab deletes its layout. Emptying the Bin deletes the deleted notes' rows. Going back in the History doesn't move notes on the board.
 - **Backups:** the layout is included in "Download backup" and restore (save-file version 3, with a `whiteboards` field that older files don't have).
 
 ### Which notes are on the board and the bench
 - **Matching:** both the board and the bench show only notes that pass the tab's filter, the filter row and the search, as the list would. A placed note that's filtered out disappears from the board but keeps its position, so it comes back in the same place.
-- **Notes that start matching the tab** (tagged elsewhere, added by text message, Alexa or another device) go **on the bench (to decide)**. The exception is a note added in this tab's new-note area on this page, which is placed in the middle of the view.
+- **Notes that start matching the tab** (tagged elsewhere, added by text message, Alexa or another device) go **on the bench**. The exception is a note added in this tab's new-note area on this page, which is placed in the middle of the view.
 - **Turning a tab into a whiteboard:** every note starts on the bench.
 - **Bench order:** the tab's usual order (the shared note order), newest at the bottom, like the list.
-- **Benching by dragging (to decide):** proposed that dropping a board note onto the shown bench also benches it, as Hide does.
+- **Benching:** only by Hide, for now. Dragging a board note onto the bench doesn't bench it.
 - **Bench count:** the toggle button shows the number of benched notes as a small badge (hidden at 0).
 
 ### The board
@@ -74,7 +74,7 @@ By default, a tab shows its notes in a list, in columns. A tab can instead be a 
 - **Note look:** the note's Lifetime and tag colours, as in the list, with a 1px border and the list's text size. Width fits the content up to 200px, with a minimum of about 80px. A handwritten title is scaled down to fit 200px. The creation date isn't shown.
 - **Dragging a note:** a press on the title (not the ellipsis button or the pills) drags it, using Pointer Events and pointer capture. During the drag only the note's `transform` changes. On drop, the position and the new top z are saved. Within 40px of the board's edge, the board auto-scrolls at 10px per frame (the same values as list dragging). Touch: dragging starts straight away on the title, so a touch on the title can't be used to scroll the board.
 - **Placing a new note:** its centre goes to the centre of the current view, nudged down and right by 16px for each note already at exactly that spot.
-- **Dragging from the bench:** a press on a row's handle (and, proposed, anywhere on the row) picks the note up. While dragged, it's drawn as it will look on the board. Dropped on the board, it's placed where it was let go, on top. Dropped anywhere else, it goes back to the bench.
+- **Dragging from the bench:** a press on a row's handle (or anywhere else on the row) picks the note up. While dragged, it's drawn as it will look on the board. Dropped on the board, it's placed where it was let go, on top. Dropped anywhere else, it goes back to the bench.
 
 ### The ellipsis menu
 - A list like the tag dropdowns, opened under the button. It closes on choosing an option, a click elsewhere, or Escape.
@@ -83,13 +83,13 @@ By default, a tab shows its notes in a list, in columns. A tab can instead be a 
 - **Send to back** and **Bring to front** are greyed out when the note is already there.
 
 ### Device position
-- Saved in local storage as `nwsnotes.whiteboard.<tabId>` (`"all"` for All): the board coordinate at the top-left of the view. It's written as the board scrolls, at most a few times a second. Each browser tab writes its own position, so the last to move wins. A browser tab that's already open doesn't follow other browser tabs.
+- Saved in local storage as `nwsnotes.whiteboard.<tabId>`: the board coordinate at the top-left of the view. It's written as the board scrolls, at most a few times a second. Each browser tab writes its own position, so the last to move wins. A browser tab that's already open doesn't follow other browser tabs.
 
 ### Features that don't apply on a whiteboard tab
 - **Edit-order mode:** the edit-order button is hidden.
-- **Multi-select (to decide):** proposed greyed out ("Not available on a whiteboard") for now.
+- **Multi-select:** greyed out ("Not available on a whiteboard") for now.
 - **Adding at the top** (Ctrl+Enter, long press): adds normally, in the middle of the view.
-- **Side by side (to decide):** proposed that a whiteboard tab in a side-by-side column shows as a list, and the board appears only when the tab is shown on its own.
+- **Side by side:** a whiteboard tab in a side-by-side column shows as a normal list there. The board appears only when the tab is shown on its own.
 - **The long editor** covers the board, as it covers the list.
 - **Dragging onto another tab** (edit-order mode only) isn't available from the board.
 
