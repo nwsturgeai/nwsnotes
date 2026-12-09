@@ -416,9 +416,10 @@ test("panning past the furthest notes goes on, as the extent grows", async ({ pa
   const before = await boxOf(milk);
   // Drag left a long way in several goes, each further than the board could scroll from the start.
   for (let go = 0; go < 4; go++) {
-    await page.mouse.move(area.x + 50, area.y + area.height - 80);
+    // Along the top, clear of the bench and the button bar in the bottom-left corner.
+    await page.mouse.move(area.x + 50, area.y + 60);
     await page.mouse.down();
-    await page.mouse.move(area.x + area.width - 60, area.y + area.height - 80, { steps: 8 });
+    await page.mouse.move(area.x + area.width - 60, area.y + 60, { steps: 8 });
     await page.mouse.up();
   }
   const moved = await boxOf(milk);
@@ -529,4 +530,195 @@ test("the tab editor hides the Layout switch, and keeps the tab's layout, hierar
   // While the tab is a whiteboard, the options that only apply to lists aren't offered.
   await expect(page.getByRole("switch", { name: "Show in hierarchy" })).toHaveCount(0);
   await expect(page.getByLabel("Sort by")).toHaveCount(0);
+});
+
+// ---- Stage 3: the bench and new notes ----
+
+const benchPanel = (page: Page) => page.getByRole("region", { name: "Bench" });
+const benchRows = (page: Page) => benchPanel(page).locator("li[data-bench-note-id]");
+const benchToggle = (page: Page) => page.getByRole("button", { name: /^(Show|Hide) the bench$/ });
+/** The title text of each bench row, top to bottom. */
+const benchTitles = (page: Page) => benchRows(page).locator(".whiteboard-bench-title").allTextContents();
+
+/** Adds a note in the add area (Enter), or at the top (Ctrl+Enter). */
+async function addNote(page: Page, title: string, key = "Enter") {
+  const box = page.getByRole("textbox", { name: "New note" });
+  await box.fill(title);
+  await box.press(key);
+}
+
+test("the bench lists the tab's notes that aren't on the board, one per row, in the tab's order", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  const long = await page.request.post("/api/notes", { data: { titleText: "A title of more than twenty characters", tagIds: [2] } });
+  expect(long.ok()).toBe(true);
+  await page.goto(`/?tab=${HOME}`);
+
+  await expect(benchPanel(page)).toBeVisible();
+  // Everything the tab shows apart from "Buy milk" (placed), the Bin note (not shown) and by order: newest at the bottom.
+  await expect.poll(() => benchTitles(page)).toEqual(["Handwritten note", "Holiday plans", "Book flights", "Garden ideas", "A title of more tha…"]);
+  // The start of the title, cut to 20 characters with an ellipsis.
+  expect((await benchTitles(page))[4]).toHaveLength(20);
+  // A drag handle in each row, which is about half the height of a note in the list, or less.
+  await expect(benchRows(page).first().locator(".whiteboard-bench-grip")).toBeVisible();
+  const row = (await benchRows(page).nth(2).boundingBox())!;
+  expect(row.height).toBeLessThan(32);
+  // No tags or buttons in a row.
+  await expect(benchPanel(page).getByRole("button")).toHaveCount(0);
+  // They aren't on the board.
+  await expect(board(page).locator("[data-note-id]")).toHaveCount(1);
+});
+
+test("the button bar's toggle shows and hides the bench, with a badge counting what's on it", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await page.goto(`/?tab=${HOME}`);
+
+  // The bar is in the bottom-left corner of the tab area, over the board.
+  const area = await boxOf(board(page));
+  const bar = await boxOf(page.getByRole("toolbar", { name: "Whiteboard" }));
+  expect(bar.x).toBeLessThan(area.x + 40);
+  expect(bar.y + bar.height).toBeGreaterThan(area.y + area.height - 60);
+  expect(bar.y + bar.height).toBeLessThanOrEqual(area.y + area.height);
+
+  // Four benched: the handwritten note, Holiday plans, Book flights, Garden ideas.
+  await expect(benchToggle(page)).toHaveAccessibleName("Hide the bench");
+  await expect(page.getByLabel("4 on the bench")).toHaveText("4");
+  // The bench floats above the bar.
+  const benchBox = await boxOf(benchPanel(page));
+  expect(benchBox.y + benchBox.height).toBeLessThanOrEqual(bar.y);
+
+  await benchToggle(page).click();
+  await expect(benchPanel(page)).toHaveCount(0);
+  await expect(benchToggle(page)).toHaveAccessibleName("Show the bench");
+  // The badge stays while the bench is hidden.
+  await expect(page.getByLabel("4 on the bench")).toBeVisible();
+  await benchToggle(page).click();
+  await expect(benchPanel(page)).toBeVisible();
+
+  // Nothing on the bench: no badge.
+  for (const note of [7, 8, 9, 6]) await place(page.request, HOME, note, { x: note * 10, y: 0, z: note });
+  await page.reload();
+  await expect(board(page).locator("[data-note-id]")).toHaveCount(5);
+  await expect(page.getByLabel(/on the bench$/)).toHaveCount(0);
+  await expect(benchPanel(page).getByText("No notes on the bench.")).toBeVisible();
+});
+
+test("with many notes on the bench, it scrolls up and down", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  for (let n = 1; n <= 40; n++) await page.request.post("/api/notes", { data: { titleText: `Bench note ${n}`, tagIds: [2] } });
+  await page.goto(`/?tab=${HOME}`);
+  await expect(page.getByLabel("45 on the bench")).toBeVisible();
+
+  const scrolls = await benchPanel(page).evaluate((element) => ({
+    overflowY: getComputedStyle(element).overflowY,
+    scrollHeight: element.scrollHeight,
+    clientHeight: element.clientHeight,
+  }));
+  expect(scrolls.overflowY).toBe("auto");
+  expect(scrolls.scrollHeight).toBeGreaterThan(scrolls.clientHeight);
+  // It stays within the board, above the bar.
+  const area = await boxOf(board(page));
+  const benchBox = await boxOf(benchPanel(page));
+  expect(benchBox.y).toBeGreaterThanOrEqual(area.y);
+  await benchPanel(page).evaluate((element) => (element.scrollTop = element.scrollHeight));
+  await expect(benchRows(page).last()).toBeInViewport();
+});
+
+test("a note arriving from elsewhere goes on the bench, not the board", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await page.goto(`/?tab=${HOME}`);
+  await expect(page.getByLabel("5 on the bench")).toBeVisible();
+
+  // Tagged Home by another device (the API stands in): the open page hears of it and benches it.
+  const made = await page.request.post("/api/notes", { data: { titleText: "From my phone", tagIds: [2] } });
+  expect(made.ok()).toBe(true);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.reload();
+  await expect(benchRows(page).filter({ hasText: "From my phone" })).toHaveCount(1);
+  await expect(boardNote(page, "From my phone")).toHaveCount(0);
+  expect((await data(page.request)).whiteboards).toEqual([]);
+});
+
+test("a note added in the add area goes on the board, in the middle of the view", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 3 });
+  await page.goto(`/?tab=${HOME}`);
+  await expect(boardNote(page, "Buy milk")).toBeVisible();
+
+  await addNote(page, "Straight on");
+  const added = boardNote(page, "Straight on");
+  await expect(added).toBeVisible();
+  // Not on the bench.
+  await expect(benchRows(page).filter({ hasText: "Straight on" })).toHaveCount(0);
+  // Its centre is about the centre of the view (its size is estimated when it's placed).
+  const area = await boxOf(board(page));
+  const note = await boxOf(added);
+  expect(Math.abs(note.x + note.width / 2 - (area.x + area.width / 2))).toBeLessThan(40);
+  expect(Math.abs(note.y + note.height / 2 - (area.y + area.height / 2))).toBeLessThan(40);
+  // Saved on top.
+  const saved = (await data(page.request)).whiteboards.find((row) => row.tabId === HOME && row.noteId !== BUY_MILK)!;
+  expect(saved.z).toBe(4);
+  expect(saved.x).toBe(Math.round(saved.x));
+});
+
+test("notes added one after another, with the same title, fan out down and right", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await page.goto(`/?tab=${HOME}`);
+  await expect(board(page)).toBeVisible();
+
+  await addNote(page, "Same");
+  await expect(boardNote(page, "Same")).toHaveCount(1);
+  await addNote(page, "Same");
+  await expect(boardNote(page, "Same")).toHaveCount(2);
+  await addNote(page, "Same");
+  await expect(boardNote(page, "Same")).toHaveCount(3);
+
+  const places = (await data(page.request)).whiteboards.filter((row) => row.tabId === HOME).sort((a, b) => a.z - b.z);
+  expect(places).toHaveLength(3);
+  expect(places[1]!.x - places[0]!.x).toBe(16);
+  expect(places[1]!.y - places[0]!.y).toBe(16);
+  expect(places[2]!.x - places[1]!.x).toBe(16);
+  expect(places[2]!.y - places[1]!.y).toBe(16);
+});
+
+test("adding at the top adds as usual on a whiteboard, with no edit-order button, and multi-select is greyed out", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await page.goto(`/?tab=${HOME}`);
+  await expect(board(page)).toBeVisible();
+
+  await expect(filterRow(page).getByRole("button", { name: /Edit order|Finish ordering/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Show all tags" }).click();
+  const select = page.locator(".new-note").getByRole("button", { name: "Select notes to change their tags" });
+  await expect(select).toBeDisabled();
+  await expect(select).toHaveAttribute("title", "Not available on a whiteboard");
+
+  // Ctrl+Enter is a plain add: on the board, and no order saved.
+  let orderSaved = false;
+  page.on("request", (request) => {
+    if (/\/api\/notes\/order$/.test(request.url())) orderSaved = true;
+  });
+  await addNote(page, "Not at the top", "Control+Enter");
+  await expect(boardNote(page, "Not at the top")).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(orderSaved).toBe(false);
+
+  // A list tab still has them.
+  await page.goto(`/?tab=${WORK}`);
+  await expect(page.locator(".note-list")).toBeVisible();
+  await expect(filterRow(page).getByRole("button", { name: "Edit order" })).toBeVisible();
+  await expect(page.locator(".new-note").getByRole("button", { name: "Select notes to change their tags" })).toBeEnabled();
+});
+
+test("a note added offline stays on the bench", async ({ page, context }) => {
+  await makeWhiteboard(page, HOME);
+  await page.goto(`/?tab=${HOME}`);
+  await expect(board(page)).toBeVisible();
+
+  await context.setOffline(true);
+  await addNote(page, "Written offline");
+  await expect(benchRows(page).filter({ hasText: "Written offline" })).toHaveCount(1);
+  await expect(boardNote(page, "Written offline")).toHaveCount(0);
+  await context.setOffline(false);
+  expect((await data(page.request)).whiteboards).toEqual([]);
 });

@@ -59,3 +59,27 @@ export function sameBox(a: Box | undefined, b: Box | undefined): boolean {
   if (a === undefined || b === undefined) return a === b;
   return a.left === b.left && a.top === b.top && a.right === b.right && a.bottom === b.bottom;
 }
+
+/** How far a new note is nudged down and right for each note already at the spot it would take. */
+export const WHITEBOARD_NUDGE = 16;
+
+/**
+ * Where a new note goes: its centre at the centre of the current view (so its top-left is half its size
+ * up and left of that), nudged down and right by `WHITEBOARD_NUDGE` for each note already at exactly that
+ * spot, so notes added one after another fan out instead of hiding each other. `taken`: the places
+ * (top-left corners) of the notes already on the board. Whole pixels.
+ */
+export function newNotePlace(view: Box, size: { width: number; height: number }, taken: readonly { x: number; y: number }[]): { x: number; y: number } {
+  let x = Math.round((view.left + view.right) / 2 - size.width / 2);
+  let y = Math.round((view.top + view.bottom) / 2 - size.height / 2);
+  while (taken.some((other) => other.x === x && other.y === y)) {
+    x += WHITEBOARD_NUDGE;
+    y += WHITEBOARD_NUDGE;
+  }
+  return { x, y };
+}
+
+/** The z that puts a note on top of the ones given (1 when there are none). */
+export function topZ(placed: readonly { z: number }[]): number {
+  return placed.length === 0 ? 1 : Math.max(...placed.map((place) => place.z)) + 1;
+}

@@ -8,8 +8,8 @@
  * extent's (`extent.left`, `extent.top`), which does change as the extent grows, so the scroll position is
  * moved to match and the view stays where it was.
  */
-import { useEffect, useLayoutEffect, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { sameBox, scrollExtent, startingView, WHITEBOARD_NOTE_MAX_WIDTH, WHITEBOARD_NOTE_MIN_WIDTH, type Box, type Note, type WhiteboardNote } from "@nwsnotes/shared";
+import { useEffect, useImperativeHandle, useLayoutEffect, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { sameBox, scrollExtent, startingView, WHITEBOARD_NOTE_MAX_WIDTH, WHITEBOARD_NOTE_MIN_WIDTH, withoutMarkers, type Box, type Note, type WhiteboardNote } from "@nwsnotes/shared";
 
 /** How often at most a device's position is written (ms). */
 const REMEMBER_MS = 300;
@@ -39,6 +39,24 @@ function savePosition(tabId: number, view: { x: number; y: number }) {
   }
 }
 
+/** What the page can ask the board. */
+export interface WhiteboardHandle {
+  /** The part of the board in view, in board coordinates (undefined before the board has first been drawn). */
+  view: () => Box | undefined;
+}
+
+/**
+ * About how big a note will be drawn, for placing one before it has been (a new note goes with its centre at the
+ * view's centre): its width fits its title up to the 200px limit, and the title wraps in what's left of it.
+ */
+export function estimateNoteSize(note: Note): { width: number; height: number } {
+  const chars = note.titleImage !== undefined ? 0 : withoutMarkers(note.titleText ?? "").length;
+  const padding = 14;
+  const width = note.titleImage !== undefined ? WHITEBOARD_NOTE_MAX_WIDTH : Math.min(WHITEBOARD_NOTE_MAX_WIDTH, Math.max(WHITEBOARD_NOTE_MIN_WIDTH, Math.round(chars * 7.5) + padding));
+  const lines = Math.max(1, Math.ceil((chars * 7.5) / (width - padding)));
+  return { width, height: lines * 21 + padding + (note.tagIds.length > 1 ? 24 : 0) };
+}
+
 export interface BoardProps {
   tabId: number;
   /** The notes to show: those the tab shows (and the filter row and search let through). Ones without a place here aren't drawn. */
@@ -47,6 +65,8 @@ export interface BoardProps {
   placed: readonly WhiteboardNote[];
   /** Draws one note's contents; the board gives it its place. */
   renderNote: (note: Note) => ReactNode;
+  /** Set to what the page can ask the board. */
+  handle?: RefObject<WhiteboardHandle | null>;
 }
 
 /** The shown notes with where they are, drawn in z order (then by id, for notes with the same z). */
@@ -60,7 +80,7 @@ function shownNotes(notes: readonly Note[], placed: readonly WhiteboardNote[]) {
     .sort((a, b) => a.z - b.z || a.note.id - b.note.id);
 }
 
-export function Whiteboard({ tabId, notes, placed, renderNote }: BoardProps) {
+export function Whiteboard({ tabId, notes, placed, renderNote, handle }: BoardProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const shown = shownNotes(notes, placed);
   /** The scroll extent the content element is sized to (undefined until the first measurement). */
@@ -78,6 +98,15 @@ export function Whiteboard({ tabId, notes, placed, renderNote }: BoardProps) {
   const moved = useRef(false);
   const shownRef = useRef(shown);
   shownRef.current = shown;
+
+  useImperativeHandle(handle, () => ({
+    view: () => {
+      const at = view.current;
+      if (!at || !scrollRef.current) return undefined;
+      const size = viewport();
+      return { left: at.x, top: at.y, right: at.x + size.width, bottom: at.y + size.height };
+    },
+  }));
 
   /** The shown notes' boxes, from their measured sizes. */
   function noteBoxes(): Box[] {
