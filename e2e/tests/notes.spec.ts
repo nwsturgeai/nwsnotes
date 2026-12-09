@@ -346,3 +346,34 @@ test("each category in the add area can be pills or a dropdown, remembered for e
   await expect(area.getByRole("button", { name: /^Area: / })).toBeVisible();
   await expect(area.getByRole("button", { name: "Show Area as pills" })).toBeVisible();
 });
+
+test("closing the browser tab asks first only while the note being edited has unsaved changes", async ({ page }) => {
+  // Whether leaving the page now would bring up the browser's "Leave site?" question.
+  const asksBeforeLeaving = () =>
+    page.evaluate(() => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+  const row = noteRow(page, "Plan the team meeting");
+  await row.getByRole("button", { name: "Edit note" }).click();
+  const title = page.getByRole("textbox", { name: "Note title" });
+  await expect(title).toHaveValue("Plan the team meeting");
+  // Just having the edit open loses nothing.
+  expect(await asksBeforeLeaving()).toBe(false);
+
+  await title.fill("Plan the away day");
+  expect(await asksBeforeLeaving()).toBe(true);
+  // Put back as it was: nothing to lose again.
+  await title.fill("Plan the team meeting");
+  expect(await asksBeforeLeaving()).toBe(false);
+
+  // A tag changed counts too.
+  await chooseTag(page, "Area", "Home");
+  expect(await asksBeforeLeaving()).toBe(true);
+
+  // Once it's saved, nothing is asked.
+  await addArea(page).getByRole("button", { name: "Update" }).click();
+  await expect(row.getByRole("button", { name: "Edit note" })).toBeEnabled();
+  expect(await asksBeforeLeaving()).toBe(false);
+});

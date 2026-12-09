@@ -51,6 +51,8 @@ Tap the **pen** button on a note. It opens in the area at the bottom, where you 
 
 While you're editing, the tabs and the other notes' buttons are paused, so nothing changes under you.
 
+If you close the browser tab or window (or reload it) after changing the note but before saving it, the browser asks first whether you want to leave.
+
 ## Columns
 
 On a wider screen, notes can be shown in several columns. See [Settings](settings.md).
