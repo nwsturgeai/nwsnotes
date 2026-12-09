@@ -228,6 +228,8 @@ body:has(.app) {
 .tab-name {
   display: flex;
   justify-content: center;
+  /* Inside the tab's flex layout: free to be narrower than the whole name, so the name is cut short. */
+  min-width: 0;
   white-space: nowrap;
 }
 
