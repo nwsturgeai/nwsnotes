@@ -54,5 +54,5 @@ When a test fails, it should be easy to see what went wrong.
 - **On GitHub:**
   - A new workflow, `.github/workflows/test.yml`, runs the tests on every pull request. The report is kept as a download when a test fails.
   - GitHub stops a job after 20 minutes, and the end-to-end tests run one at a time, so they're split into 4 shards (`--shard=1/4` … `4/4`), each on its own machine with its own server and data, at the same time. The type-check and unit tests run once, in their own job. A last job, `test`, passes only when every other job has, so the pull request has one result to look at; each shard's report is kept separately (`playwright-report-1` … `-4`). If a shard comes near 20 minutes, add more shards.
-  - The deploy workflow also runs the tests first, so a failing test stops a deployment.
+  - The deploy workflow also runs the tests first, split into the same 4 shards (with the type-check in its own job); the deploy job waits for them all, so a failing test stops a deployment.
 - **From now on:** each new feature or change comes with new or updated tests, as part of the same branch.
