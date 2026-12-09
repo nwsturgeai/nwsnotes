@@ -250,6 +250,21 @@ export function TabLabel({ tab }: { tab: TabEntry }) {
   );
 }
 
+/** The address a tab opens at: it's a real link, so the browser's own menu can open it in a new tab or window. */
+function tabHref(id: number | undefined): string {
+  return pathFor({ name: "notes", tab: id });
+}
+
+/**
+ * A tab's click: a plain left click switches tab here (unless `editing` blocks it); with Ctrl, Cmd, Shift or Alt,
+ * or a middle click, the browser follows the link itself (a new tab or window).
+ */
+function onTabClick(event: MouseEvent, editing: boolean, select: () => void) {
+  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  if (!editing) select();
+}
+
 /** A tab's name with its count, e.g. "All (153)", for menus. */
 export function tabText(tab: TabEntry): string {
   return tab.count === undefined ? tab.name : `${tab.name} (${tab.count})`;
@@ -277,9 +292,10 @@ export function LeftTabStrip({
       {tabs.map((tab) => {
         const selected = tab.id === selectedTabId;
         return (
-          <button
+          <a
             key={tab.id ?? "all"}
-            type="button"
+            href={tabHref(tab.id)}
+            draggable={false}
             role="tab"
             // Edit-order mode: a note can be dragged onto a tab (not "All") to move it there.
             data-drop-tab={tab.id}
@@ -287,14 +303,12 @@ export function LeftTabStrip({
             aria-selected={selected}
             aria-disabled={(editing && !selected) || undefined}
             title={editing && !selected ? `${tab.name}: ${BLOCKED_HINT.toLowerCase()}` : tab.name}
-            onClick={() => {
-              if (!editing) onSelectTab(tab.id);
-            }}
+            onClick={(event) => onTabClick(event, editing, () => onSelectTab(tab.id))}
           >
             <span className="left-tab-name">
               <TabLabel tab={tab} />
             </span>
-          </button>
+          </a>
         );
       })}
     </div>
@@ -435,25 +449,24 @@ function TabStrip({
       {shown.map((tab) => {
         const selected = tab.id === selectedTabId;
         return (
-          <button
+          <a
             key={tabKey(tab)}
             data-tab-key={tabKey(tab)}
             // Edit-order mode: a note can be dragged onto a tab (not "All") to move it there.
             data-drop-tab={tab.id}
-            type="button"
+            href={tabHref(tab.id)}
+            draggable={false}
             role="tab"
             className={selected ? "tab selected" : "tab"}
             aria-selected={selected}
             aria-disabled={(editing && !selected) || undefined}
             title={editing && !selected ? `${tab.name}: ${BLOCKED_HINT.toLowerCase()}` : tab.name}
-            onClick={() => {
-              if (!editing) onSelectTab(tab.id);
-            }}
+            onClick={(event) => onTabClick(event, editing, () => onSelectTab(tab.id))}
           >
             <span className="tab-name">
               <TabLabel tab={tab} />
             </span>
-          </button>
+          </a>
         );
       })}
       {/* With "Side by side" offered it's always shown, to hold it; otherwise only for tabs that don't fit. */}
@@ -545,18 +558,21 @@ function MoreTabs({
       {position && (
         <div className="tag-dropdown-list tab-more-list" role="menu" aria-label={label} style={{ top: position.top, right: position.right }}>
           {tabs.map((tab) => (
-            <button
+            <a
               key={tab.id ?? "all"}
-              type="button"
+              href={tabHref(tab.id)}
+              draggable={false}
               role="menuitem"
               className="tag-option"
-              onClick={() => {
+              onClick={(event) => {
+                if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
                 setPosition(undefined);
                 onSelect(tab.id);
               }}
             >
               {tabText(tab)}
-            </button>
+            </a>
           ))}
           {sideBySideOffered && (
             <>

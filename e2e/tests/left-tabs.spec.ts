@@ -190,3 +190,24 @@ test("going back in the History undoes a change of where a tab shows", async ({ 
   await expect(leftStrip(page)).toHaveCount(0);
   await expect(topTabs(page)).toHaveText(["All", "Work", "Home", "On hold"]);
 });
+
+test("tabs are links, so the browser's own menu (and Ctrl-click) can open one in a new tab", async ({ page, context }) => {
+  // The built-in "All" tab goes to the notes page; the others to their own address.
+  await expect(topTabs(page).first()).toHaveAttribute("href", "/");
+  const work = topTabs(page).filter({ hasText: "Work" });
+  await expect(work).toHaveAttribute("href", /^\/\?tab=\d+$/);
+
+  // A plain click still switches tab in this page.
+  await work.click();
+  await expect(work).toHaveAttribute("aria-selected", "true");
+
+  // Ctrl-click (Cmd on a Mac) follows the link in a new browser tab, leaving this one where it was.
+  const home = topTabs(page).filter({ hasText: "Home" });
+  const opened = context.waitForEvent("page");
+  await home.click({ modifiers: ["ControlOrMeta"] });
+  const other = await opened;
+  await other.waitForLoadState();
+  expect(other.url()).toBe(new URL((await home.getAttribute("href"))!, page.url()).href);
+  await expect(work).toHaveAttribute("aria-selected", "true");
+  await other.close();
+});

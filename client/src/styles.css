@@ -202,6 +202,12 @@ body:has(.app) {
  * into the "…" menu (Header.tsx measures the tabs and works out which).
  */
 .tab {
+  /* Tabs are links (so the browser's menu can open one in a new tab or window): laid out like buttons. */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  text-decoration: none;
   flex: 0 1 auto;
   min-width: 2.5rem;
   max-width: 15rem;
@@ -586,6 +592,8 @@ a:focus-visible {
 
 .left-tab {
   display: flex;
+  box-sizing: border-box;
+  text-decoration: none;
   flex: none;
   align-items: center;
   justify-content: center;
@@ -3565,6 +3573,10 @@ button.parent-dialog-caret:hover {
   font-weight: normal;
   text-align: left;
   cursor: pointer;
+}
+
+a.tag-option {
+  text-decoration: none;
 }
 
 .tag-dropdown-list label:hover,

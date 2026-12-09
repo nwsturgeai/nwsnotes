@@ -4,6 +4,8 @@ A tab is a saved filter: a quick way to see just one group of notes, such as "Wo
 
 Each tab you switch to is like opening a new page: the browser's **Back** button (or your phone's back button) goes to the tab you were on before, and reloading the page keeps you on the same tab. While you're editing a note or selecting notes, Back does nothing until you've finished.
 
+Tabs are links, so on a computer you can right-click one and choose your browser's **Open link in new tab** (or new window), or Ctrl-click (Cmd-click on a Mac) it. Tabs in the **…** menu and in the left strip work the same way.
+
 ## Making a tab
 
 In **Settings**, under **Tabs**, tap **Add tab**:
