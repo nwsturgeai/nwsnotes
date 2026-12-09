@@ -506,6 +506,9 @@ async function newHandwrittenLongForm(page: Page, title: string) {
   const editor = page.getByRole("dialog", { name: "Long note" });
   await editor.getByRole("textbox", { name: "Long note title" }).fill(title);
   await editor.getByRole("button", { name: "Accept title" }).click();
+  // The details can be written on once the title has been saved (Accept title becomes Edit title): writing
+  // before then is ignored, so a test that draws straight away would draw nothing.
+  await expect(editor.getByRole("button", { name: "Edit title" })).toBeVisible();
   return editor;
 }
 
