@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boundingBox, sameBox, scrollExtent, startingView } from "../src/index";
+import { boundingBox, newNotePlace, sameBox, scrollExtent, startingView, topZ } from "../src/index";
 
 const box = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom });
 
@@ -60,5 +60,38 @@ describe("sameBox", () => {
     expect(sameBox(box(1, 2, 3, 4), box(1, 2, 3, 5))).toBe(false);
     expect(sameBox(undefined, undefined)).toBe(true);
     expect(sameBox(undefined, box(0, 0, 0, 0))).toBe(false);
+  });
+});
+
+describe("newNotePlace", () => {
+  const view = box(1000, 500, 1800, 1100);
+  const size = { width: 120, height: 40 };
+
+  it("puts the note's centre at the view's centre", () => {
+    expect(newNotePlace(view, size, [])).toEqual({ x: 1340, y: 780 });
+  });
+
+  it("nudges down and right for each note already at that spot", () => {
+    const first = newNotePlace(view, size, []);
+    const second = newNotePlace(view, size, [first]);
+    expect(second).toEqual({ x: 1356, y: 796 });
+    const third = newNotePlace(view, size, [first, second]);
+    expect(third).toEqual({ x: 1372, y: 812 });
+  });
+
+  it("isn't moved by notes elsewhere, or only near the spot", () => {
+    expect(newNotePlace(view, size, [{ x: 1341, y: 780 }, { x: 0, y: 0 }])).toEqual({ x: 1340, y: 780 });
+  });
+
+  it("rounds to whole pixels", () => {
+    expect(newNotePlace(box(0, 0, 301, 101), { width: 81, height: 31 }, [])).toEqual({ x: 110, y: 35 });
+  });
+});
+
+describe("topZ", () => {
+  it("is above every z, and 1 with none", () => {
+    expect(topZ([])).toBe(1);
+    expect(topZ([{ z: 3 }, { z: -7 }, { z: 9 }])).toBe(10);
+    expect(topZ([{ z: -5 }])).toBe(-4);
   });
 });

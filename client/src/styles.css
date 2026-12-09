@@ -638,6 +638,127 @@ a:focus-visible {
 
 /* ---- Whiteboard tabs (Specs/whiteboard.md): the board takes the list's place ---- */
 
+/* The board, with the button bar and the bench floating over its bottom-left corner. */
+.whiteboard-area {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.whiteboard-area > .whiteboard {
+  min-width: 0;
+}
+
+/* Clear of the board's horizontal scrollbar (up to about 17px thick). */
+.whiteboard-bar {
+  position: absolute;
+  bottom: 1.5rem;
+  left: 0.75rem;
+  display: flex;
+  gap: 0.35rem;
+  padding: 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+}
+
+.whiteboard-bar-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.whiteboard-bar-button:hover {
+  background: var(--pill-bg);
+}
+
+.whiteboard-bar-button.pressed {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+/* How many notes are on the bench; not drawn at 0. */
+.whiteboard-bar-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--error);
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* Floats above the button bar. Rows are about half a list note's height; with many notes it scrolls. */
+.whiteboard-bench {
+  position: absolute;
+  bottom: calc(1.5rem + 48px);
+  left: 0.75rem;
+  width: 13rem;
+  max-width: calc(100% - 1.5rem);
+  max-height: min(60%, 22rem);
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+}
+
+.whiteboard-bench ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.whiteboard-bench li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.2rem 0.5rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.85rem;
+  line-height: 1.3;
+}
+
+.whiteboard-bench li:last-child {
+  border-bottom: none;
+}
+
+.whiteboard-bench-grip {
+  flex: none;
+  color: var(--muted);
+}
+
+.whiteboard-bench-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.whiteboard-bench-empty {
+  margin: 0;
+  padding: 0.4rem 0.6rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
 /* The scrolling board: its scrollbars always show (where the platform allows). Left-drag on empty board pans it. */
 .whiteboard {
   flex: 1;

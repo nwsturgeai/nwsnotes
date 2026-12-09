@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ALL_TAB_NAME, noteMatchesFilters, noteMatchesTab, propertyContextOf, type Category, type Me, type Note, type NotesData, type Tab } from "@nwsnotes/shared";
+import { ALL_TAB_NAME, noteMatchesFilters, noteMatchesTab, propertyContextOf, type Category, type Me, type Note, type NotesData, type Tab, type WhiteboardNote } from "@nwsnotes/shared";
 import { ApiError, api } from "./api";
 import { useUpdateReady } from "./appUpdate";
 import { CategoryEditPage } from "./CategoryEditPage";
@@ -304,6 +304,19 @@ export function App() {
 
   const updateNote = useCallback(
     (note: Note) => applySaved((data) => ({ ...data, notes: data.notes.map((n) => (n.id === note.id ? note : n)) })),
+    [applySaved],
+  );
+
+  /** A note was placed on a whiteboard (or moved): its row replaces the note's old one on that tab. */
+  const whiteboardPlaced = useCallback(
+    (place: WhiteboardNote) =>
+      applySaved((data) => ({
+        ...data,
+        whiteboards: [
+          ...(data.whiteboards ?? []).filter((row) => row.tabId !== place.tabId || row.noteId !== place.noteId),
+          place,
+        ],
+      })),
     [applySaved],
   );
 
@@ -740,6 +753,7 @@ export function App() {
               onEditEnd={endEdit}
               onNoteAdded={addNote}
               onNoteUpdated={updateNote}
+              onWhiteboardPlaced={whiteboardPlaced}
               onNotesChanged={() => void refreshNotes()}
               reloadNotes={refreshNotes}
               noteOrder={state.data.noteOrder ?? []}

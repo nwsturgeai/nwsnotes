@@ -54,11 +54,14 @@ import {
   type Tab,
   type TabMoveChange,
   type WhiteboardNote,
+  newNotePlace,
+  topZ,
   NOTE_CHANGED_ELSEWHERE,
 } from "@nwsnotes/shared";
 import { ApiError, api } from "./api";
 import { BoardNote } from "./BoardNote";
-import { Whiteboard } from "./Whiteboard";
+import { estimateNoteSize, Whiteboard, type WhiteboardHandle } from "./Whiteboard";
+import { Bench, WhiteboardBar } from "./WhiteboardBench";
 import { isWaiting, offlineApi } from "./offline";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DueDateDialog, dueOf, dueRequest, dueTitle, sameDue, type Due } from "./DueDateDialog";
@@ -149,6 +152,8 @@ interface Props {
   onNoteAdded: (note: Note) => void;
   /** A note was edited, archived, reinstated or binned. */
   onNoteUpdated: (note: Note) => void;
+  /** A note was placed on a whiteboard tab: its row. */
+  onWhiteboardPlaced: (place: WhiteboardNote) => void;
   /** Several notes changed at once (resetting the New tags); reload them. */
   onNotesChanged: () => void;
   /** Reloads the notes, resolving when that's done: for taking a long note over from another window. */
@@ -264,6 +269,7 @@ export function NotesPage({
   onEditEnd,
   onNoteAdded,
   onNoteUpdated,
+  onWhiteboardPlaced,
   onNotesChanged,
   reloadNotes,
   noteOrder,
@@ -294,6 +300,10 @@ export function NotesPage({
     () => (whiteboardTab ? { ...whiteboardTab, hierarchy: undefined, sortCategoryId: undefined } : selectedTab),
     [whiteboardTab, selectedTab],
   );
+  /** The board, for where its view is (a new note goes in the middle of it). */
+  const boardHandle = useRef<WhiteboardHandle>(null);
+  /** The bench is showing (it's a new one for each whiteboard tab). */
+  const [benchShown, setBenchShown] = useState(true);
   const { columnTotal, columnsRef, fitColumns } = useListColumns(listRef, columns, sideBySide === undefined && !whiteboardTab);
   const inputRef = useRef<HTMLInputElement>(null);
   const padRef = useRef<StylusPadHandle>(null);
@@ -658,6 +668,15 @@ export function NotesPage({
   );
   /** Drawn as a tree, the notes inside the dragged one go with it: they're left out of the list meanwhile. */
   const oneTabMoving = useMemo(() => (drag && hierarchyOn ? movingWith(notes, drag.noteId) : undefined), [drag?.noteId, hierarchyOn, notes]);
+  /** A whiteboard's placed notes, and its bench: the notes it shows that have no place, in the tab's order. */
+  const tabPlaces = useMemo(
+    () => (whiteboardTab ? whiteboards.filter((place) => place.tabId === whiteboardTab.id) : []),
+    [whiteboards, whiteboardTab],
+  );
+  const benched = useMemo(() => {
+    const placedIds = new Set(tabPlaces.map((place) => place.noteId));
+    return whiteboardTab ? visibleNotes.filter((note) => !placedIds.has(note.id)) : [];
+  }, [tabPlaces, visibleNotes, whiteboardTab]);
   const listedAtDrag = drag && dragList.current ? dragList.current : visibleNotes;
   const listedNotes = drag && oneTabMoving ? listedAtDrag.filter((note) => note.id === drag.noteId || !oneTabMoving.has(note.id)) : listedAtDrag;
   /** Drawn as a tree: where the dragged note would land (shown in the gap). */
@@ -1494,9 +1513,25 @@ export function NotesPage({
     }
   }
 
+  /** Puts a note just added on a whiteboard tab in the middle of the view, on top; undefined (so it's on the bench) if that fails. */
+  async function placeNewNote(tab: Tab, note: Note): Promise<WhiteboardNote | undefined> {
+    const view = boardHandle.current?.view();
+    if (!view) return undefined;
+    const onBoard = whiteboards.filter((row) => row.tabId === tab.id);
+    const { x, y } = newNotePlace(view, estimateNoteSize(note), onBoard);
+    try {
+      return await api.placeOnWhiteboard(tab.id, note.id, { x, y, z: topZ(onBoard) });
+    } catch (error) {
+      if (error instanceof ApiError && error.isUnauthorized) throw error;
+      setNotice({ text: "Note added, but it couldn't be placed on the board, so it's on the bench.", error: true });
+      return undefined;
+    }
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const atTop = addAtTop.current;
+    // On a whiteboard there's no top: a note added at the top is added as usual, in the middle of the view.
+    const atTop = addAtTop.current && !whiteboardTab;
     addAtTop.current = false;
     if (saving) return;
     // Saving while listening keeps the words heard so far.
@@ -1544,7 +1579,10 @@ export function NotesPage({
         setDueDate(undefined);
         // A note added offline (a temporary id) can't be ordered yet.
         if (atTop && note.id > 0) addToTopOfTab(note);
+        // A whiteboard puts the note in the middle of its view straight away. Offline (a temporary id) it stays on the bench.
+        const place = whiteboardTab && note.id > 0 ? await placeNewNote(whiteboardTab, note) : undefined;
         onNoteAdded(note);
+        if (place) onWhiteboardPlaced(place);
         if (showCanvas) {
           padRef.current?.clear();
           setPadInked(false);
@@ -1647,13 +1685,20 @@ export function NotesPage({
     ? OFFLINE_HINT
     : sideBySide
       ? "Not available side by side"
-      : editingNote || oneTabEditor
+      : whiteboardTab
+        ? "Not available on a whiteboard"
+        : editingNote || oneTabEditor
       ? "Finish or cancel the edit first"
       : ordering
         ? "Finish ordering first"
         : !titleEmpty
           ? "Add or clear the new note first"
           : undefined;
+
+  // A whiteboard has no edit-order mode.
+  useEffect(() => {
+    if (whiteboardTab) setOrdering(false);
+  }, [whiteboardTab]);
 
   // Note ordering needs the server: edit-order mode ends if the connection drops.
   useEffect(() => {
@@ -1829,7 +1874,7 @@ export function NotesPage({
   const rowHint = bulkActive ? "Finish selecting notes first" : "Finish or cancel the edit first";
 
   /** The edit-order button, in the filter row (side by side, it's "Reorder notes" in the last column's "…" menu instead). */
-  const orderButton = (
+  const orderButton = whiteboardTab ? undefined : (
     <IconButton
       icon={ordering ? faFinishOrdering : faArrowDownWideShort}
       wide={ordering}
@@ -2120,13 +2165,19 @@ export function NotesPage({
           </FilterRow>
 
           {whiteboardTab ? (
-            <Whiteboard
-              key={whiteboardTab.id}
-              tabId={whiteboardTab.id}
-              notes={visibleNotes}
-              placed={whiteboards.filter((place) => place.tabId === whiteboardTab.id)}
-              renderNote={(note) => <BoardNote note={note} list={oneTabList} ctx={noteItemContext} />}
-            />
+            <div className="whiteboard-area">
+              <Whiteboard
+                key={whiteboardTab.id}
+                tabId={whiteboardTab.id}
+                notes={visibleNotes}
+                placed={tabPlaces}
+                renderNote={(note) => <BoardNote note={note} list={oneTabList} ctx={noteItemContext} />}
+                handle={boardHandle}
+              />
+              {/* Over the board's bottom-left corner: the bench (the shown notes with no place yet) above the button bar. */}
+              {benchShown && <Bench notes={benched} />}
+              <WhiteboardBar shown={benchShown} onToggle={() => setBenchShown(!benchShown)} count={benched.length} />
+            </div>
           ) : (
           <div className="note-list" ref={listRef}>
             {visibleNotes.length === 0 ? (

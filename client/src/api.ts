@@ -42,6 +42,8 @@ import {
   type SmsLinkCode,
   type SmsStatus,
   type TabRequest,
+  type WhiteboardNote,
+  type WhiteboardPlaceRequest,
   type SharedTagsRequest,
   type SharePerson,
   type TagShare,
@@ -226,6 +228,9 @@ export const api = {
   updateTab: (id: number, body: TabRequest) => request<Tab>("PUT", `/api/tabs/${id}`, body, changeHeaders()),
   setAllTab: (body: AllTabRequest) => request<AllTabRequest>("PUT", "/api/tabs/all", body, changeHeaders()),
   setNoteOrder: (body: NoteOrderRequest) => request<NoteOrderResponse>("PUT", "/api/notes/order", body, changeHeaders()),
+  /** Places a note on a whiteboard tab (or moves it there). */
+  placeOnWhiteboard: (tabId: number, noteId: number, body: WhiteboardPlaceRequest) =>
+    request<WhiteboardNote>("PUT", `/api/tabs/${tabId}/whiteboard/${noteId}`, body, changeHeaders()),
   deleteTab: (id: number) => request<{ ok: true }>("DELETE", `/api/tabs/${id}`, undefined, changeHeaders()),
   /** Reminders: the server's public push key, and registering or forgetting this device. */
   history: (before?: number) => request<HistoryPage>("GET", `/api/history${before === undefined ? "" : `?before=${before}`}`),
