@@ -37,6 +37,7 @@ import { noteBackground, noteHue } from "./colours";
 import { dueOf, dueTitle, formatNoteDate } from "./DueDateDialog";
 import { FormattedText } from "./FormattedText";
 import { HandwrittenTitle, IconButton } from "./NoteParts";
+import { LongNoteEditButton } from "./LongNoteEditButton";
 import { dueClass, HIERARCHY_INDENT } from "./notesPageHelpers";
 import { shortTitle } from "./parents";
 import type { BulkTagChanges } from "./TagPickers";
@@ -110,6 +111,14 @@ export interface NoteItemContext {
   longFormHref: (note: Note) => string;
   /** Opens a long note's editor (side by side, in `column`). */
   openLongForm: (note: Note, options: { column?: number }) => void;
+  /**
+   * A long note's "Edit in new column" (its Edit button held down): side by side comes on, this tab in both
+   * columns, the note open in the second. Undefined when it isn't possible (`newColumnHint` says why).
+   */
+  openInNewColumn: ((note: Note) => void) | undefined;
+  newColumnHint: string;
+  /** Side by side: how many columns show (0 in one tab), for a long note's "Edit in other column". */
+  sideColumnCount: number;
   /** Starts editing a regular note in the add area. */
   startEdit: (note: Note) => void;
   changeLifetime: (note: Note, lifetime: LifetimeChange) => Promise<void>;
@@ -146,6 +155,9 @@ export function NoteItem({ note, list, ctx }: { note: Note; list: NoteListView; 
     atEndOfGroup,
     moveToEnd,
     openLongForm,
+    openInNewColumn,
+    newColumnHint,
+    sideColumnCount,
     longFormHref,
     startEdit,
     changeLifetime,
@@ -283,13 +295,29 @@ export function NoteItem({ note, list, ctx }: { note: Note; list: NoteListView; 
           </>
         ) : canEdit ? (
           <>
-        <IconButton
-          icon={faPen}
-          label={note.id === editingNote?.id ? "Editing this note" : (hint ?? "Edit note")}
-          disabled={busy || saving || note.id === editingNote?.id || openElsewhere}
-          href={isLongForm(note) ? longFormHref(note) : undefined}
-          onClick={() => (isLongForm(note) ? openLongForm(note, { column: list.column }) : startEdit(note))}
-        />
+        {isLongForm(note) ? (
+          // Held down, it offers where to open the note (here, a new column or the other column).
+          <LongNoteEditButton
+            note={note}
+            label={hint ?? "Edit note"}
+            disabled={busy || saving || openElsewhere}
+            href={longFormHref(note)}
+            column={list.column}
+            holdEnabled={editingNote === undefined}
+            openHere={() => openLongForm(note, { column: list.column })}
+            openInColumn={(column) => openLongForm(note, { column })}
+            openInNewColumn={openInNewColumn}
+            newColumnHint={newColumnHint}
+            sideColumnCount={sideColumnCount}
+          />
+        ) : (
+          <IconButton
+            icon={faPen}
+            label={note.id === editingNote?.id ? "Editing this note" : (hint ?? "Edit note")}
+            disabled={busy || saving || note.id === editingNote?.id || openElsewhere}
+            onClick={() => startEdit(note)}
+          />
+        )}
         {/* New and Active notes can be put on hold; anything else can be reinstated to Active. */}
         {lifetime === LIFETIME_NEW || lifetime === LIFETIME_ACTIVE ? (
           <IconButton

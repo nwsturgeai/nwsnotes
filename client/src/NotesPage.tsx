@@ -365,6 +365,7 @@ export function NotesPage({
     finisherFor,
     finishAllThen,
     carryAlongside,
+    openInNewColumn,
     backToOneTab,
     longFormFinished,
     editorSaved,
@@ -2008,6 +2009,10 @@ export function NotesPage({
     atEndOfGroup,
     moveToEnd,
     openLongForm,
+    // A long note's Edit button held down: "Edit in new column" only in one tab, with room for side by side.
+    openInNewColumn: alongside && !sideBySide ? (note) => openInNewColumn(note, () => alongside.onOpen(selectedTab?.id)) : undefined,
+    newColumnHint: sideBySide ? "Already side by side" : "There isn't room for another column",
+    sideColumnCount: sideBySide?.columns.length ?? 0,
     longFormHref: (note) => pathFor({ name: "notes", tab: selectedTab?.id, note: note.id }),
     startEdit,
     changeLifetime,

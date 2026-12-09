@@ -51,7 +51,7 @@ export function useLongPress(enabled: boolean, onLongPress: () => void, ignoreTo
 
   // Refs, not state, decide the click: the pointer events come first.
   const handlers = {
-    onPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => {
+    onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
       endHold();
       setHeld(false);
       // A new press: any click from now on is its own, not the last long press's.
@@ -66,7 +66,7 @@ export function useLongPress(enabled: boolean, onLongPress: () => void, ignoreTo
         if ("vibrate" in navigator) navigator.vibrate(HOLD_BUZZ_MS);
       }, LONG_PRESS_MS);
     },
-    onPointerUp: (event: ReactPointerEvent<HTMLButtonElement>) => {
+    onPointerUp: (event: ReactPointerEvent<HTMLElement>) => {
       const rect = event.currentTarget.getBoundingClientRect();
       const onButton =
         event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;

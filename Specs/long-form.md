@@ -303,6 +303,13 @@ Several editors at once, one per column. In one-tab mode nothing here applies un
   - **Forward to the entry after it,** in one tab: side by side comes on again with those two columns, the one-tab editor (if open) going into the first as it is. On a window too narrow for side by side, Back and Forward work as usual.
 - **Tests:** `alongside.spec.ts`.
 
+### Choosing where a long note opens
+- **The long press:** in a note list (one-tab mode or a side-by-side column; not a whiteboard), holding a long note's Edit button for a second (`useLongPress`, with the ring and burst as for Add) and letting go opens a menu below it ("Where to edit") instead of opening the note. A plain click still opens it in place. Not while a regular note is being edited (its edit's click-saving would get in the way), and not while the button is greyed out. The Edit button stays a link, so a mouse's right button still gets the browser's own menu ("Open link in new tab"); a finger or pen held on it gets this menu instead (the phone's link menu and callout are suppressed). Escape, a press elsewhere, scrolling or a resize closes it; pressing the button again closes it too.
+- **Edit here:** as a click.
+- **Edit in new column:** one-tab mode, where side by side would fit (as for "Open tab alongside"; otherwise greyed out, "There isn't room for another column", or side by side "Already side by side"). Side by side comes on with two columns, both the selected tab, and the note opens in the second, which becomes Active with the editor as the selected parent. It's done as "Open tab alongside" is (`openAlongside` in `App.tsx`, then `openInNewColumn` in `useLongFormEditors`): a new History entry, so **Back** finishes the editor and goes back to one tab.
+- **Edit in other column:** side by side only (otherwise greyed out, "Only side by side"). With two columns, the other one; with three, the rightmost that isn't this one (`otherColumn` in `LongNoteEditButton.tsx`). Any editor already open there is finished first, as when a note is opened in its own column.
+- **Tests:** `long-edit-menu.spec.ts`.
+
 ### One editor per note across windows
 The user-facing rules are in "Editing the same note in two windows" above. Built in `client/src/editorLock.ts` (the rules), `server/src/live.ts` (the relay) and `shared/src/index.ts` (the messages).
 

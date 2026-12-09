@@ -1,4 +1,5 @@
 /* Small pieces of the note list: its icon buttons and handwritten titles. */
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import type { IconDefinition } from "@fortawesome/free-solid-svg-icons";
 import { INK_SCALE } from "./StylusPad";
@@ -14,11 +15,15 @@ export function IconButton({
   primary,
   savesEdit,
   href,
+  elementRef,
+  pressHandlers,
+  className: extraClass,
 }: {
   icon: IconDefinition;
   label: string;
   disabled: boolean;
-  onClick: () => void;
+  /** The click (with its event, e.g. to tell a long press's following click apart). */
+  onClick: (event: ReactMouseEvent) => void;
   /** For a toggle: filled in while it's on. */
   pressed?: boolean;
   /** For an icon wider than it is tall: the button grows to fit it. */
@@ -32,11 +37,25 @@ export function IconButton({
    * and the right-click menu open the address in a new tab or window. Ignored while it's disabled.
    */
   href?: string;
+  /** The button (or link) element, e.g. to place a menu by it. */
+  elementRef?: (element: HTMLElement | null) => void;
+  /** Extra pointer handlers, such as a long press's (see longPress.tsx). */
+  pressHandlers?: {
+    onPointerDown?: (event: ReactPointerEvent<HTMLElement>) => void;
+    onPointerUp?: (event: ReactPointerEvent<HTMLElement>) => void;
+    onPointerLeave?: (event: ReactPointerEvent<HTMLElement>) => void;
+    onPointerCancel?: (event: ReactPointerEvent<HTMLElement>) => void;
+    onContextMenu?: (event: ReactMouseEvent<HTMLElement>) => void;
+  };
+  /** More classes, as well as `note-button`. */
+  className?: string;
 }) {
-  const className = ["note-button", pressed && "pressed", wide && "wide", primary && "primary"].filter(Boolean).join(" ");
+  const className = ["note-button", pressed && "pressed", wide && "wide", primary && "primary", extraClass].filter(Boolean).join(" ");
   if (href !== undefined && !disabled) {
     return (
       <a
+        ref={elementRef}
+        {...pressHandlers}
         className={className}
         href={href}
         // Still announced as a button, like the others beside it; the address is for the browser's new-tab gestures.
@@ -47,13 +66,14 @@ export function IconButton({
           // Let the browser handle anything but a plain left-click.
           if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
-          onClick();
+          onClick(event);
         }}
         onKeyDown={(event) => {
           // A button's Space key (a link only takes Enter).
           if (event.key !== " ") return;
           event.preventDefault();
-          onClick();
+          // A key press, like a click with no pointer (`detail` 0).
+          onClick(event as unknown as ReactMouseEvent);
         }}
         data-saves-edit={savesEdit || undefined}
       >
@@ -63,6 +83,8 @@ export function IconButton({
   }
   return (
     <button
+      ref={elementRef}
+      {...pressHandlers}
       type="button"
       className={className}
       aria-label={label}

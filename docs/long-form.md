@@ -20,6 +20,14 @@ The details can use the same formatting as titles: `*bold*`, `_underline_` and `
 
 In the list, a long note shows its title and an amber "Long" pill, which says how long it is: "Long (12)" is 12 lines of typing, and a number with a page icon is how many handwritten pages it has. Tap its pen to open it again.
 
+To choose where it opens, hold its pen down for a second (on a computer, hold the mouse button down) and let go. A menu offers:
+
+- **Edit here**: the same as tapping the pen.
+- **Edit in new column**: shows the tab side by side, twice, with the note open in the right-hand column. Only when the window is wide enough for side-by-side tabs and they aren't already showing. **Back** goes back to the one tab.
+- **Edit in other column**: when tabs are already side by side, opens the note in the other column, or with three columns, in the right-most one other than this one. A note open there already is saved and closed first, as Finish does.
+
+This works in the list and in side-by-side columns, but not on a whiteboard, and not while you're editing a regular note.
+
 Opening a long note is like opening a new page. The browser's **Back** button (or your phone's back button) saves and closes it, as Finish does, and **Forward** opens it again. Reloading the page keeps it open. If the note has since been deleted or put in the Bin, it doesn't open: you'll see "That note has been deleted" instead. A new note you deleted with Cancel is simply skipped.
 
 ## Moving text to another note

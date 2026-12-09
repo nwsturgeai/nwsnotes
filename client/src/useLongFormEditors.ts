@@ -412,6 +412,18 @@ export function useLongFormEditors({
     carrying.current = true;
   }
 
+  /** Set just before side by side is turned on by a long note's "Edit in new column": the note to open in the second column. */
+  const openingInNewColumn = useRef<Note>(undefined);
+
+  /**
+   * A long note's "Edit in new column" (one-tab mode, its Edit button held down): `start` turns side by side
+   * on, the selected tab in both columns, and the note then opens in the second column.
+   */
+  function openInNewColumn(note: Note, start: () => void) {
+    openingInNewColumn.current = note;
+    start();
+  }
+
   /**
    * Back to the page before "Open tab alongside": every editor but note `noteId`'s is finished (as Expand
    * does), then that one goes back to one tab as it is, and `leave` turns side by side off. If any can't be
@@ -437,7 +449,10 @@ export function useLongFormEditors({
     wasSideBySide.current = sideBySideOn;
     const carry = carrying.current;
     carrying.current = false;
+    const newColumnNote = openingInNewColumn.current;
+    openingInNewColumn.current = undefined;
     if (was || !sideBySideOn || !sideBySide) return;
+    if (newColumnNote && sideBySide.columns.length > 1) showSideEditor(1, newColumnNote, {});
     const oneTab = editorsRef.current.find((editor) => !editor.side);
     if (!oneTab) return;
     if (!carry) {
@@ -509,6 +524,7 @@ export function useLongFormEditors({
     finisherFor,
     finishAllThen,
     carryAlongside,
+    openInNewColumn,
     backToOneTab,
     longFormFinished,
     editorSaved,
