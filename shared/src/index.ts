@@ -1567,9 +1567,6 @@ export function validateTab(
   if (input.sortCategoryId !== undefined && input.sortCategoryId !== null) {
     const sortCategory = categories.find((c) => c.id === input.sortCategoryId);
     if (!sortCategory) return { ok: false, error: `Category ${String(input.sortCategoryId)} doesn't exist, so the tab can't be sorted by it.` };
-    if (filters.some((filter) => filter.categoryId === sortCategory.id && filter.tagIds.length === 1)) {
-      return { ok: false, error: `The tab shows only one "${sortCategory.name}" tag, so sorting by "${sortCategory.name}" wouldn't change anything.` };
-    }
     sortCategoryId = sortCategory.id;
   }
   if (input.hierarchy !== undefined && input.hierarchy !== null && typeof input.hierarchy !== "boolean") {

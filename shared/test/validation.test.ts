@@ -370,7 +370,6 @@ describe("validateTab", () => {
     expect(check({ name: "T", categories: [{ categoryId: 1, tagIds: [10] }, { categoryId: 1, tagIds: [11] }] })).toMatchObject({ ok: false });
     expect(check({ name: "T", categories: [], properties: [99] })).toEqual({ ok: false, error: "Property 99 doesn't exist." });
     expect(check({ name: "T", categories: [], properties: [PROPERTY_LONG_FORM, -PROPERTY_LONG_FORM] })).toMatchObject({ ok: false, error: expect.stringContaining("appears twice") });
-    expect(check({ name: "T", categories: [{ categoryId: 1, tagIds: [10] }], sortCategoryId: 1 })).toMatchObject({ ok: false, error: expect.stringContaining("wouldn't change anything") });
     expect(check({ name: "T", categories: [{ categoryId: 1, tagIds: [10] }], placement: "bottom" })).toMatchObject({ ok: false });
   });
 });

@@ -30,7 +30,7 @@ New notes added while a tab is open get its Tags automatically, so they appear i
 
 ## Sorting a tab
 
-A tab can keep its notes grouped by a Category, for example all the High priority notes, then Medium, then Low. Open the tab in Settings and choose the Category under **Sort by**. The groups follow the order of the Tags in that Category, and notes without any of its Tags come last. Within each group, notes stay in your own order. Lifetime and Shared with me can be chosen too. "All" can't be sorted.
+A tab can keep its notes grouped by a Category, for example all the High priority notes, then Medium, then Low. Open the tab in Settings and choose the Category under **Sort by**. The groups follow the order of the Tags in that Category, and notes without any of its Tags come last. Within each group, notes stay in your own order. Lifetime and Shared with me can be chosen too, and so can a Category the tab is filtered on. "All" can't be sorted.
 
 When putting notes in order on a sorted tab, a note can only be moved within its own group. See [Putting notes in order](ordering.md).
 

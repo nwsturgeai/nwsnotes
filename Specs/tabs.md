@@ -244,9 +244,9 @@ If any text is typed into the search box, the list of notes shown in the main ar
 ### Sorting a tab by a category
 A tab can have its notes sorted by a category: they're grouped by their tag in that category, in the category's tag order (e.g. High, then Medium, then Low).
 - **Stored on the tab:** an optional `sortCategoryId`, sent and checked with the tab's name and filters (`POST` and `PUT /api/tabs`). Tabs without it are in the usual order.
-- **Which categories:** any category, Lifetime and "Shared with me" included, except one the tab's filters fix to a single tag (every note would be in the same group). Choosing one of those is refused: 'The tab shows only one "<category>" tag, so sorting by "<category>" wouldn't change anything.'
+- **Which categories:** any category, Lifetime and "Shared with me" included, and including those the tab is filtered on (even to a single tag: in a multi-select category its notes can have other tags of it too).
 - **"All" can't be sorted:** its page keeps only the placement switch.
-- **The editor:** below the filters, a "Sort by" dropdown: "Nothing (the usual order)" (the default), then every category in the usual order. Categories the ticked filters fix to one tag are greyed out. Hint: "Groups the tab's notes by their tag in this category, in the category's tag order, with notes that have none last. Within each group, notes keep your order."
+- **The editor:** below the filters, a "Sort by" dropdown: "Nothing (the usual order)" (the default), then every category in the usual order. None is greyed out. Hint: "Groups the tab's notes by their tag in this category, in the category's tag order, with notes that have none last. Within each group, notes keep your order."
 - **Groups:** a note is in the group of its tag in the category; in a multi-select category with several, the first of them in the category's tag order. Lifetime uses the note's Lifetime (Active if it has none). Notes with no tag in the category come last, in one group. There are no headings between groups.
 - **Within a group:** notes keep the usual shared order.
 - **Show in hierarchy:** the groups are worked out first, then child notes are listed under their parents as usual, even when a child is in a different group from its parent.
