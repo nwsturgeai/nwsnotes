@@ -406,7 +406,10 @@ test('"Created recently" and "Modified recently" look back the number of hours s
     2: ["2026-11-01T09:05:00.000Z", "2026-11-22T20:00:00.000Z"],
     4: ["2026-11-01T09:15:00.000Z", "2026-11-22T06:00:00.000Z"],
   };
-  for (const note of data.notes) if (times[note.id]) [note.createdDateTime, note.lastModifiedDateTime] = times[note.id];
+  for (const note of data.notes) {
+    const time = times[note.id];
+    if (time) [note.createdDateTime, note.lastModifiedDateTime] = time;
+  }
   expect((await page.request.post("/api/test/reset", { data })).ok()).toBe(true);
   await openNotes(page);
 
