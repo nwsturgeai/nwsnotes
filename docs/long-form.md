@@ -30,6 +30,10 @@ This works in the list and in side-by-side columns, but not on a whiteboard, and
 
 Opening a long note is like opening a new page. The browser's **Back** button (or your phone's back button) saves and closes it, as Finish does, and **Forward** opens it again. Reloading the page keeps it open. If the note has since been deleted or put in the Bin, it doesn't open: you'll see "That note has been deleted" instead. A new note you deleted with Cancel is simply skipped.
 
+## Printing it
+
+To print a long note, tap the **printer** button just right of the tags button at the top of the long editor (or press Ctrl+P, Cmd+P on a Mac, while you're in the editor). Only the title and details are printed, without the buttons, tags or other notes around them, and without the notes that belong to it. Typed details print in full, however long, with their formatting applied. Handwritten details print every page with writing on it, one under another.
+
 ## Moving text to another note
 
 To copy or move part of a long note's typed details into another note, select it and tap the **scissors** at the bottom left of the long editor (they're greyed out until some text is selected). Choose:
