@@ -2375,6 +2375,7 @@ export function NotesPage({
               : undefined
           }
           canSave={!titleEmpty}
+          waiting={editingNote !== undefined && lifetimeOf(editingNote) === LIFETIME_WAITING}
           onCancel={() => setChoosingDueDate(false)}
         />
       )}
@@ -2401,6 +2402,7 @@ export function NotesPage({
       {listDueNote && (
         <DueDateDialog
           due={dueOf(listDueNote)}
+          waiting={lifetimeOf(listDueNote) === LIFETIME_WAITING}
           onSet={(value) => void setListDueDate(listDueNote, value)}
           onCancel={() => setListDueNote(undefined)}
         />

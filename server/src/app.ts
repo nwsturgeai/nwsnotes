@@ -34,7 +34,7 @@ import type { FakeGoogle } from "./fakeGoogle.js";
 import { actingUser, type ActingUser } from "./context.js";
 import type { NoteStore } from "./store.js";
 import type { Sharing } from "./sharing.js";
-import { ADMIN_ID, noteStatsOf, type User } from "./users.js";
+import { ADMIN_ID, binDaysOf, newDaysOf, noteStatsOf, type User } from "./users.js";
 import { serverLog } from "./serverLog.js";
 
 /** The logged-in user's notebook (after requireSession and withNotebook). */
@@ -84,6 +84,8 @@ export function createApp(
   };
   // A change to a notebook reloads the pages of everyone it's shared with, and of its owner when someone
   // else made it. The person who made it has their own pages told by the route, as for any change.
+  // The daily jobs' changes have nobody acting, so the owner's own pages are told here.
+  notebooks.onDailyChange = (ownerId) => live.notifyChanged(ownerId, undefined);
   notebooks.onNotebookSaved = (ownerId) => {
     const acting = actingUser.getStore();
     const others = [...sharing.recipientsOf(ownerId), ownerId].filter((id) => id !== (acting?.userId ?? ownerId));
@@ -241,6 +243,20 @@ export function createApp(
     const user = await users.changeOwnName(userOf(res).id, req.body);
     live.notifyChanged(user.id, req.get(CONNECTION_ID_HEADER));
     notifyUsers(sharing.recipientsOf(user.id));
+    res.json(users.me(user));
+  });
+
+  // How many days your notes stay in the Bin before they're deleted (the daily clear-out uses it).
+  meRouter.put("/bin-days", async (req, res) => {
+    const user = await users.changeOwnBinDays(userOf(res).id, req.body);
+    live.notifyChanged(user.id, req.get(CONNECTION_ID_HEADER));
+    res.json(users.me(user));
+  });
+
+  // How many days your new notes stay New before they become Active (the daily check uses it).
+  meRouter.put("/new-days", async (req, res) => {
+    const user = await users.changeOwnNewDays(userOf(res).id, req.body);
+    live.notifyChanged(user.id, req.get(CONNECTION_ID_HEADER));
     res.json(users.me(user));
   });
 
@@ -412,6 +428,7 @@ export function createApp(
         dueDateTime: due.dueDateTime,
         noReminder: due.noReminder,
         returnWhenDue: due.returnWhenDue,
+        waitNow: due.waitNow,
         clientId: req.body?.clientId,
         createdDateTime: req.body?.createdDateTime,
         tagsChangedDateTime: req.body?.tagsChangedDateTime,
@@ -464,6 +481,7 @@ export function createApp(
       dueDateTime: due.dueDateTime,
       noReminder: due.noReminder,
       returnWhenDue: due.returnWhenDue,
+      waitNow: due.waitNow,
       tagsChangedDateTime: req.body?.tagsChangedDateTime,
       baseModifiedDateTime: req.body?.baseModifiedDateTime,
       parentId: parentId as number | null | undefined,
@@ -830,6 +848,20 @@ export function createApp(
     app.post("/api/test/reload", ...testSession, async (_req, res) => {
       await notebookOf(res).reloadForTests();
       res.json({ ok: true });
+    });
+    // The daily clear-out of the logged-in user's Bin, now, as if it were `now` (an ISO time; default: really now).
+    app.post("/api/test/empty-expired-bin", ...testSession, async (req: Request<object, object, { now?: unknown } | undefined>, res) => {
+      const now = typeof req.body?.now === "string" ? new Date(req.body.now) : new Date();
+      const count = await notebookOf(res).emptyExpiredBin(binDaysOf(userOf(res)), now);
+      if (count > 0) notebooks.onDailyChange?.(userOf(res).id);
+      res.json({ count });
+    });
+    // The daily check of the logged-in user's New notes, now, as if it were `now` (an ISO time; default: really now).
+    app.post("/api/test/new-to-active", ...testSession, async (req: Request<object, object, { now?: unknown } | undefined>, res) => {
+      const now = typeof req.body?.now === "string" ? new Date(req.body.now) : new Date();
+      const count = await notebookOf(res).newToActive(newDaysOf(userOf(res)), now);
+      if (count > 0) notebooks.onDailyChange?.(userOf(res).id);
+      res.json({ count });
     });
     // Sends the reminders of notes that have fallen due now, rather than at the next minute's check.
     app.post("/api/test/check-reminders", async (_req, res) => {

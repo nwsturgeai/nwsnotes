@@ -616,6 +616,7 @@ export function App() {
               onSessionExpired={sessionExpired}
               onLogout={logout}
               me={state.me}
+              onMeChanged={(me) => setState((prev) => (prev.screen === "notes" ? { ...prev, me: { ...prev.me, ...me } } : prev))}
               pendingCount={offlineState.pendingCount}
               notice={settingsNotice}
               scrollTo={settingsSection}

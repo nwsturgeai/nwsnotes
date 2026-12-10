@@ -1,5 +1,11 @@
 import {
   ACCOUNT_REQUESTS_MAX,
+  BIN_DAYS_DEFAULT,
+  BIN_DAYS_RULE,
+  validBinDays,
+  NEW_DAYS_DEFAULT,
+  NEW_DAYS_RULE,
+  validNewDays,
   DISPLAY_NAME_MAX_LENGTH,
   EMAIL_LINK_NOT_WORKING,
   LOGIN_NAME_RULE,
@@ -35,6 +41,10 @@ export interface UserData {
   lastLoginDateTime?: string;
   /** The most notes they can have (NOTE_LIMIT_DEFAULT when missing). */
   noteLimit?: number;
+  /** How many days their notes stay in the Bin before they're deleted (BIN_DAYS_DEFAULT when missing). */
+  binDays?: number;
+  /** How many days their new notes stay New before they become Active (NEW_DAYS_DEFAULT when missing). */
+  newDays?: number;
   /** The phone linked for adding notes by text message, in E.164 (e.g. "+447700900123"). Unique among users. */
   smsPhoneNumber?: string;
   /** When it was linked. */
@@ -50,6 +60,16 @@ export interface UserData {
 /** A user's maximum number of notes. */
 export function noteLimitOf(user: UserData): number {
   return user.noteLimit ?? NOTE_LIMIT_DEFAULT;
+}
+
+/** How many days a user's notes stay in the Bin before they're deleted. */
+export function binDaysOf(user: UserData): number {
+  return user.binDays ?? BIN_DAYS_DEFAULT;
+}
+
+/** How many days a user's new notes stay New before they become Active. */
+export function newDaysOf(user: UserData): number {
+  return user.newDays ?? NEW_DAYS_DEFAULT;
 }
 
 /** A user's note counts and size, without their limits. */
@@ -72,7 +92,7 @@ const FIRST_SESSION_VERSION = 1;
 
 /** What GET /api/me answers. */
 export function meOf(user: User): Me {
-  return { id: user.id, loginName: user.loginName, displayName: user.displayName, admin: user.admin };
+  return { id: user.id, loginName: user.loginName, displayName: user.displayName, admin: user.admin, binDays: binDaysOf(user), newDays: newDaysOf(user) };
 }
 
 function validLoginName(raw: unknown): string {
@@ -515,6 +535,30 @@ export class Users {
     });
   }
 
+  /** Settings: how many days the person's own notes stay in the Bin before they're deleted. */
+  changeOwnBinDays(id: number, raw: unknown): Promise<User> {
+    return this.enqueue(async () => {
+      const existing = this.required(id);
+      const binDays = validBinDays((raw as { binDays?: unknown } | undefined)?.binDays);
+      if (binDays === undefined) throw new RequestError(400, BIN_DAYS_RULE);
+      const next = { ...existing, binDays };
+      await this.save(next);
+      return next;
+    });
+  }
+
+  /** Settings: how many days the person's own new notes stay New before they become Active. */
+  changeOwnNewDays(id: number, raw: unknown): Promise<User> {
+    return this.enqueue(async () => {
+      const existing = this.required(id);
+      const newDays = validNewDays((raw as { newDays?: unknown } | undefined)?.newDays);
+      if (newDays === undefined) throw new RequestError(400, NEW_DAYS_RULE);
+      const next = { ...existing, newDays };
+      await this.save(next);
+      return next;
+    });
+  }
+
   /**
    * A person asking to change their own login email: checks their current password and the new email
    * (an email address, not their current one, and not anyone else's or a waiting request's), and returns
@@ -596,7 +640,7 @@ export class Users {
       this.requests.clear();
       for (const id of others) this.users.delete(id);
       const admin = this.required(ADMIN_ID);
-      const { noteLimit: _limit, smsConfirmations: _confirmations, ...asStarted } = withoutAlexa(withoutPhone(admin));
+      const { noteLimit: _limit, binDays: _binDays, newDays: _newDays, smsConfirmations: _confirmations, ...asStarted } = withoutAlexa(withoutPhone(admin));
       await this.save({
         ...asStarted,
         loginName: adminLoginName,

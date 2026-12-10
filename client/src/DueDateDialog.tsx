@@ -4,12 +4,15 @@ import { DuePlanner } from "./DuePlanner";
 
 /**
  * A note's due date (ISO), whether it has no reminder ("Remind me?" unticked), and whether a Waiting note
- * goes back to Active when it's due ("Note returns from 'Waiting' when due?" ticked).
+ * goes back to Active when it's due ("Note returns from 'Waiting' when due?" ticked). `waitNow` ("Wait now"
+ * ticked, only with `returnWhenDue`) isn't part of the note: it makes the note Waiting with the save that
+ * sends it, and is then dropped, so later saves don't make it Waiting again.
  */
 export interface Due {
   dueDateTime: string;
   noReminder?: true;
   returnWhenDue?: true;
+  waitNow?: true;
 }
 
 /** A note's due date, if it has one. */
@@ -23,10 +26,22 @@ export function dueOf(note: Note | undefined): Due | undefined {
 }
 
 /** A due date's part of an add or edit (nothing for none, which clears it). */
-export function dueRequest(due: Due | undefined): { dueDateTime?: string; noReminder?: boolean; returnWhenDue?: boolean } {
+export function dueRequest(due: Due | undefined): { dueDateTime?: string; noReminder?: boolean; returnWhenDue?: boolean; waitNow?: boolean } {
   return due
-    ? { dueDateTime: due.dueDateTime, ...(due.noReminder && { noReminder: true }), ...(due.returnWhenDue && { returnWhenDue: true }) }
+    ? {
+        dueDateTime: due.dueDateTime,
+        ...(due.noReminder && { noReminder: true }),
+        ...(due.returnWhenDue && { returnWhenDue: true }),
+        ...(due.returnWhenDue && due.waitNow && { waitNow: true }),
+      }
     : {};
+}
+
+/** A due date without "Wait now", once the save that made the note Waiting has been sent. */
+export function withoutWaitNow(due: Due | undefined): Due | undefined {
+  if (!due?.waitNow) return due;
+  const { waitNow: _waitNow, ...rest } = due;
+  return rest;
 }
 
 /** Whether two due dates are the same, options included. */
@@ -34,7 +49,8 @@ export function sameDue(a: Due | undefined, b: Due | undefined): boolean {
   return (
     a?.dueDateTime === b?.dueDateTime &&
     (a?.noReminder === true) === (b?.noReminder === true) &&
-    (a?.returnWhenDue === true) === (b?.returnWhenDue === true)
+    (a?.returnWhenDue === true) === (b?.returnWhenDue === true) &&
+    (a?.waitNow === true) === (b?.waitNow === true)
   );
 }
 
@@ -80,6 +96,8 @@ interface Props {
   onSetAndSave?: (due: Due) => void;
   /** Whether the note has a title yet, so "Set & Save" can be used. */
   canSave?: boolean;
+  /** The note is Waiting already, so there's no "Wait now". */
+  waiting?: boolean;
   onCancel: () => void;
 }
 
@@ -108,7 +126,7 @@ const DUE_TABS: { id: DueTab; label: string }[] = [
  * The app's own pop-up for choosing a note's due date: a fixed size, with two tabs filling the room above
  * the options and buttons ("Planner", and "Picker" with the device's date and time pickers).
  */
-export function DueDateDialog({ due, newNote = false, onSet, onSetAndSave, canSave = false, onCancel }: Props) {
+export function DueDateDialog({ due, newNote = false, onSet, onSetAndSave, canSave = false, waiting = false, onCancel }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const start = due ? new Date(due.dueDateTime) : defaultDueDate();
   // The pickers work in local time: "2026-11-09" and "20:00".
@@ -118,6 +136,9 @@ export function DueDateDialog({ due, newNote = false, onSet, onSetAndSave, canSa
   const [remind, setRemind] = useState(() => (due ? due.noReminder !== true : !newNote || rememberedRemind()));
   // As the note has it; ticked for a new due date.
   const [returnWhenDue, setReturnWhenDue] = useState(due ? due.returnWhenDue === true : true);
+  // As chosen for this due date (until the note is saved); otherwise unticked.
+  const [waitNow, setWaitNow] = useState(due?.waitNow === true);
+  const showWaitNow = returnWhenDue && !waiting;
   const [tab, setTab] = useState<DueTab>("planner");
 
   useEffect(() => {
@@ -136,6 +157,7 @@ export function DueDateDialog({ due, newNote = false, onSet, onSetAndSave, canSa
       dueDateTime: chosen.toISOString(),
       ...(!remind && { noReminder: true as const }),
       ...(returnWhenDue && { returnWhenDue: true as const }),
+      ...(showWaitNow && waitNow && { waitNow: true as const }),
     };
   }
 
@@ -202,6 +224,12 @@ export function DueDateDialog({ due, newNote = false, onSet, onSetAndSave, canSa
           <input type="checkbox" checked={returnWhenDue} onChange={(event) => setReturnWhenDue(event.target.checked)} />
           Note returns from 'Waiting' when due?
         </label>
+        {showWaitNow && (
+          <label className="due-date-wait-now">
+            <input type="checkbox" checked={waitNow} onChange={(event) => setWaitNow(event.target.checked)} />
+            Wait now
+          </label>
+        )}
       </div>
       <div className="form-buttons">
         <button

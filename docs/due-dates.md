@@ -8,6 +8,19 @@ You can also tap the date under a note's buttons in the list to set, change or c
 
 A [long note](long-form.md) has its own alarm clock button at the bottom of its editor, next to Cancel and Finish (after the share button, for handwriting). It works once the title has been accepted, and the due date is saved as soon as you set it. Turning a note into a long note keeps its due date.
 
+## Waiting until it's due
+
+If **Note returns from 'Waiting' when due?** is ticked, a note that's [Waiting](lifetime.md) goes back to Active by itself when its due date arrives.
+
+While that's ticked, there's also **Wait now**. Tick it to make the note Waiting as well, so it's put aside until it's due:
+
+- for a note in the list (tapping its date) or a long note, it's made Waiting as soon as you choose **Set Date**;
+- for a note you're adding or editing at the bottom, it's made Waiting when you add or update it.
+
+A note that's already Waiting doesn't show **Wait now**.
+
+## How due dates show in the list
+
 In the list, a note with a due date shows "Due" and the date under its buttons, instead of when it was created ("Cr."):
 
 - in black (not grey) while it's still to come, and **bold** in its last week;

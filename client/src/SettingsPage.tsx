@@ -1,10 +1,18 @@
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type RefObject } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faArrowDown, faArrowUp } from "@fortawesome/free-solid-svg-icons";
 import { formatBytes } from "./sizes";
 import {
   ALEXA_NAME,
   ALL_TAB_NAME,
+  BIN_DAYS_DEFAULT,
+  BIN_DAYS_MAX,
+  BIN_DAYS_MIN,
+  BIN_DAYS_RULE,
+  NEW_DAYS_DEFAULT,
+  NEW_DAYS_MAX,
+  NEW_DAYS_MIN,
+  NEW_DAYS_RULE,
   formatPhoneNumber,
   lifetimeOf,
   CATEGORIES_MAX,
@@ -66,6 +74,8 @@ interface Props {
   onLogout: () => void;
   /** Who is logged in. */
   me: Me;
+  /** Called with who is logged in after a setting of theirs changed (e.g. the Bin's number of days). */
+  onMeChanged: (me: Me) => void;
   /** Changes made offline and not yet sent: logging out would lose them, so it asks first. */
   pendingCount: number;
   /** A message to show at the top (e.g. after changing the password). */
@@ -149,6 +159,105 @@ function moved<T extends { id: number }>(items: T[], id: number, by: -1 | 1): T[
 
 type BulkAction = "reset-new" | "archived-to-bin" | "empty-bin";
 
+/**
+ * A Lifetime section setting with a number of days in its sentence, e.g. "Notes in the Bin are deleted after
+ * [30] days.": a whole number from `min` to `max`, saved with its Save button (or Enter), which shows once
+ * the number has been changed.
+ */
+function DaysSetting({
+  id,
+  label,
+  saved,
+  min,
+  max,
+  rule,
+  send,
+  done,
+  onMeChanged,
+  onSessionExpired,
+}: {
+  id: string;
+  /** The sentence up to the number, which labels the box. */
+  label: string;
+  saved: number;
+  min: number;
+  max: number;
+  /** Shown when the number isn't allowed. */
+  rule: string;
+  send: (days: number) => Promise<Me>;
+  /** Shown once it's saved. */
+  done: (days: number) => string;
+  onMeChanged: (me: Me) => void;
+  onSessionExpired: () => void;
+}) {
+  const [days, setDays] = useState(String(saved));
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ text: string; error?: boolean }>();
+  // Changed on another page: show the new number, unless this one is being changed.
+  const [shown, setShown] = useState(saved);
+  if (shown !== saved) {
+    setShown(saved);
+    if (Number(days) === shown) setDays(String(saved));
+  }
+  const changed = days.trim() !== String(saved);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    const number = Number(days.trim() === "" ? Number.NaN : days);
+    if (!Number.isInteger(number) || number < min || number > max) {
+      setMessage({ text: rule, error: true });
+      return;
+    }
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      onMeChanged(await send(number));
+      setDays(String(number));
+      setMessage({ text: done(number) });
+    } catch (error) {
+      if (error instanceof ApiError && error.isUnauthorized) {
+        onSessionExpired();
+        return;
+      }
+      setMessage({ text: `Not saved: ${error instanceof Error ? error.message : String(error)}`, error: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="lifetime-days" onSubmit={(event) => void save(event)}>
+      <label htmlFor={id}>{label}</label>
+      <input
+        id={id}
+        type="number"
+        inputMode="numeric"
+        min={min}
+        max={max}
+        step={1}
+        required
+        value={days}
+        disabled={busy}
+        onChange={(event) => {
+          setDays(event.target.value);
+          setMessage(undefined);
+        }}
+      />
+      days.
+      {changed && (
+        <button type="submit" className="button" disabled={busy}>
+          Save
+        </button>
+      )}
+      {message && (
+        <p className={message.error ? "save-error" : "lifetime-result"} role="status">
+          {message.text}
+        </p>
+      )}
+    </form>
+  );
+}
+
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 export function SettingsPage({
@@ -169,6 +278,7 @@ export function SettingsPage({
   onSessionExpired,
   onLogout,
   me,
+  onMeChanged,
   pendingCount,
   notice,
   scrollTo,
@@ -546,6 +656,30 @@ export function SettingsPage({
             {result.text}
           </p>
         )}
+        <DaysSetting
+          id="new-days"
+          label="New notes become Active after"
+          saved={me.newDays ?? NEW_DAYS_DEFAULT}
+          min={NEW_DAYS_MIN}
+          max={NEW_DAYS_MAX}
+          rule={NEW_DAYS_RULE}
+          send={(newDays) => api.setNewDays({ newDays })}
+          done={(days) => `New notes will become Active after ${plural(days, "day")}.`}
+          onMeChanged={onMeChanged}
+          onSessionExpired={onSessionExpired}
+        />
+        <DaysSetting
+          id="bin-days"
+          label="Notes in the Bin are deleted after"
+          saved={me.binDays ?? BIN_DAYS_DEFAULT}
+          min={BIN_DAYS_MIN}
+          max={BIN_DAYS_MAX}
+          rule={BIN_DAYS_RULE}
+          send={(binDays) => api.setBinDays({ binDays })}
+          done={(days) => `Notes will be deleted after ${plural(days, "day")} in the bin.`}
+          onMeChanged={onMeChanged}
+          onSessionExpired={onSessionExpired}
+        />
         {confirming && (
           <ConfirmDialog
             message={confirming.message}

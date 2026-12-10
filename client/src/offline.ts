@@ -5,6 +5,7 @@ import {
   lifetimeOf,
   LIFETIME_CHANGES,
   LIFETIME_NEW,
+  LIFETIME_WAITING,
   sameTags,
   TITLE_MAX_LENGTH,
   withoutMarkers,
@@ -411,6 +412,14 @@ function titleAndDetails(body: NewNoteRequest): Partial<Note> {
 
 const userTags = (tagIds: number[]) => tagIds.filter((id) => !isLifetimeTag(id));
 
+/**
+ * When a queued add or edit is replaced by a later version of the note: "Wait now", if the earlier one had it
+ * and the due date still returns the note from Waiting (the later one, e.g. a long autosave, doesn't send it again).
+ */
+function keptWaitNow(earlier: NewNoteRequest, later: NewNoteRequest): { waitNow?: boolean } {
+  return earlier.waitNow && later.returnWhenDue && later.dueDateTime !== undefined ? { waitNow: true } : {};
+}
+
 /** A note as it is here now, waiting changes included. */
 function localNote(id: number): Note | undefined {
   const noteId = resolve(id);
@@ -480,7 +489,7 @@ export async function addNote(body: NewNoteRequest): Promise<Note> {
       createdDateTime: now,
       lastModifiedDateTime: now,
       tagsChangedDateTime: now,
-      tagIds: [...userTags(body.tagIds), LIFETIME_NEW],
+      tagIds: [...userTags(body.tagIds), body.waitNow && body.returnWhenDue && body.dueDateTime !== undefined ? LIFETIME_WAITING : LIFETIME_NEW],
       clientId,
     };
     // The time it was written is kept as its created time.
@@ -511,8 +520,9 @@ export async function updateNote(id: number, body: NewNoteRequest, startedFrom?:
   const parentId = body.parentId === undefined ? oldParent : (body.parentId ?? undefined);
   const now = new Date().toISOString();
   const longForm = isLongForm(base);
-  // Editing keeps the note's Lifetime.
-  const tagIds = [...userTags(body.tagIds), lifetimeOf(base)];
+  // Editing keeps the note's Lifetime, unless "Wait now" makes it Waiting.
+  const waitNow = body.waitNow === true && body.returnWhenDue === true && body.dueDateTime !== undefined;
+  const tagIds = [...userTags(body.tagIds), waitNow ? LIFETIME_WAITING : lifetimeOf(base)];
   const tagsChanged = !sameTags(base.tagIds, tagIds);
   const note: Note = {
     ...rest,
@@ -532,11 +542,11 @@ export async function updateNote(id: number, body: NewNoteRequest, startedFrom?:
       // Not sent yet: send the note as it is now, keeping what only an add has (and its parent, unless changed).
       const { clientId, createdDateTime } = add.body;
       const { parentId: _parent, ...fields } = body;
-      add.body = { ...fields, ...tagsTime(add.body), clientId, createdDateTime, ...(parentId !== undefined && { parentId }) };
+      add.body = { ...fields, ...tagsTime(add.body), ...keptWaitNow(add.body, body), clientId, createdDateTime, ...(parentId !== undefined && { parentId }) };
     } else if (update?.kind === "update") {
       // Only the latest version needs sending (e.g. long autosaves), with a parent change it made kept.
       const keptParent = body.parentId === undefined && update.body.parentId !== undefined ? { parentId: update.body.parentId } : {};
-      update.body = { ...body, ...keptParent, ...tagsTime(update.body) };
+      update.body = { ...body, ...keptParent, ...tagsTime(update.body), ...keptWaitNow(update.body, body) };
       // The earliest version it started from is the one to check.
       if (longForm && update.longForm === undefined) Object.assign(update, { longForm, startedFrom });
     } else {
@@ -916,7 +926,7 @@ async function saveAsCopy(entry: OutboxEntry & { kind: "update" }, deleted: bool
   const copyTitle = offlineCopyTitle(title);
   const body: Record<string, unknown> = { ...entry.body, titleText: copyTitle, clientId: crypto.randomUUID() };
   // No due date, and no "no parent" (that's only for taking one away from an existing note).
-  for (const key of ["dueDateTime", "noReminder", "returnWhenDue", "baseModifiedDateTime"]) delete body[key];
+  for (const key of ["dueDateTime", "noReminder", "returnWhenDue", "waitNow", "baseModifiedDateTime"]) delete body[key];
   if (typeof entry.body.parentId !== "number") delete body.parentId;
   try {
     await api.addNote(withParentResolved(body as unknown as NewNoteRequest));

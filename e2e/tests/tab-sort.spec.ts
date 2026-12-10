@@ -35,12 +35,12 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("nwsnotes.columns", "single"));
 });
 
-test("a tab can be sorted by a category in its editor; a category it filters to one tag can't be chosen", async ({ page }) => {
+test("a tab can be sorted by a category in its editor, including one it's filtered on", async ({ page }) => {
   await page.goto("/settings/tabs/1");
   const sortBy = page.getByLabel("Sort by");
   await expect(sortBy).toHaveValue("");
-  // Work shows only the Area tag "Work", so sorting by Area is greyed out. Lifetime can be chosen.
-  await expect(sortBy.getByRole("option", { name: "Area" })).toBeDisabled();
+  // Every category can be chosen, Area too, although Work is filtered on it.
+  await expect(sortBy.getByRole("option", { name: "Area" })).toBeEnabled();
   await expect(sortBy.getByRole("option", { name: "Lifetime" })).toBeEnabled();
   await sortBy.selectOption({ label: "Topic" });
   await page.getByRole("button", { name: "Save" }).click();
@@ -72,9 +72,10 @@ test("a tab can be sorted by a category in its editor; a category it filters to 
 
 test("the server checks the sort category, and deleting the category clears it", async ({ page }) => {
   await openNotes(page);
-  const single = await page.request.put(`/api/tabs/${WORK_TAB}`, { data: workTab(AREA) });
-  expect(single.status()).toBe(400);
-  expect(((await single.json()) as { error: string }).error).toContain('The tab shows only one "Area" tag');
+  // A category the tab is filtered on can be chosen.
+  const filtered = await page.request.put(`/api/tabs/${WORK_TAB}`, { data: workTab(AREA) });
+  expect(filtered.status()).toBe(200);
+  expect(((await filtered.json()) as { sortCategoryId?: number }).sortCategoryId).toBe(AREA);
   expect((await page.request.put(`/api/tabs/${WORK_TAB}`, { data: workTab(99) })).status()).toBe(400);
 
   // Lifetime can be chosen.

@@ -1556,6 +1556,11 @@ body:has(.note-list li.dragging) {
   cursor: pointer;
 }
 
+/* "Wait now" belongs to the tickbox above it, so it's set in under it. */
+.due-date-options .due-date-wait-now {
+  padding-left: 1.5rem;
+}
+
 /* Smaller buttons than other pop-ups', close under the options. */
 .due-date-dialog .form-buttons {
   flex-wrap: wrap;
@@ -4043,6 +4048,20 @@ body:has(.dragging) {
 .lifetime-result {
   margin: 0.6rem 0 0;
   color: var(--text);
+}
+
+/* "New notes become Active after [7] days." and "Notes in the Bin are deleted after [30] days." under the Lifetime buttons. */
+.lifetime-days {
+  margin-top: 0.75rem;
+}
+
+.lifetime-days input {
+  width: 4.5em;
+  margin: 0 0.4rem;
+}
+
+.lifetime-days .button {
+  margin-left: 0.5rem;
 }
 
 /* The History page: one line per change, the time, what changed, and the go-back button at the end. */

@@ -342,6 +342,7 @@ export class Sharing {
       dueDateTime?: string;
       noReminder?: boolean;
       returnWhenDue?: boolean;
+      waitNow?: boolean;
       clientId?: unknown;
       createdDateTime?: unknown;
       tagsChangedDateTime?: unknown;
@@ -413,7 +414,15 @@ export class Sharing {
     title: NoteTitle,
     rawTagIds: unknown,
     details: NoteDetails | undefined,
-    options: { dueDateTime?: string; noReminder?: boolean; returnWhenDue?: boolean; tagsChangedDateTime?: unknown; baseModifiedDateTime?: unknown; parentId?: number | null },
+    options: {
+      dueDateTime?: string;
+      noReminder?: boolean;
+      returnWhenDue?: boolean;
+      waitNow?: boolean;
+      tagsChangedDateTime?: unknown;
+      baseModifiedDateTime?: unknown;
+      parentId?: number | null;
+    },
   ): Promise<Note> {
     const resolved = await this.resolve(user.id, id);
     // A note's parent must be in the same notebook: a child note always has the same owner as its parent.
@@ -442,7 +451,8 @@ export class Sharing {
     if (
       options.dueDateTime !== resolved.note.dueDateTime ||
       (options.noReminder === true) !== (resolved.note.noReminder === true) ||
-      (options.returnWhenDue === true) !== (resolved.note.returnWhenDue === true)
+      (options.returnWhenDue === true) !== (resolved.note.returnWhenDue === true) ||
+      options.waitNow === true
     ) {
       throw new RequestError(400, `Only ${owner.displayName} can change the due dates of their notes.`);
     }

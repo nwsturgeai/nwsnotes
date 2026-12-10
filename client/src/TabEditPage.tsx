@@ -108,8 +108,6 @@ function TabForm({
   const [sortCategoryId, setSortCategoryId] = useState<number | undefined>(() =>
     categories.some((category) => category.id === existing?.sortCategoryId) ? existing?.sortCategoryId : undefined,
   );
-  /** Categories the filters fix to a single tag: sorting by one wouldn't change anything. */
-  const singleTagCategories = new Set(categories.filter((category) => ticksOf(category).length === 1).map((category) => category.id));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -286,7 +284,7 @@ function TabForm({
         >
           <option value="">Nothing (the usual order)</option>
           {categories.map((category) => (
-            <option key={category.id} value={category.id} disabled={singleTagCategories.has(category.id)}>
+            <option key={category.id} value={category.id}>
               {category.name}
             </option>
           ))}

@@ -14,7 +14,7 @@ These are kept separately on each of your devices, so your phone and tablet can 
 ## For your notes
 
 - **History:** go back to how things were. See [History](history.md).
-- **Lifetime:** Reset New, Archived to Bin and Empty Bin. See [Lifetime](lifetime.md).
+- **Lifetime:** Reset New, Archived to Bin and Empty Bin, how many days new notes stay New before they become Active (7 unless you change it), and how many days notes stay in the Bin before they're deleted (30 unless you change it). See [Lifetime](lifetime.md).
 - **Categories** and **Tabs:** see [Tags and Categories](tags-and-categories.md) and [Tabs](tabs.md).
 - **Reminders:** see [Due dates and reminders](due-dates.md).
 - **Text messages:** link your phone, to add notes by text, even by voice from the car. See [Texting notes in, from the car](text-messages.md).

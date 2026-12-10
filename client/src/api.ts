@@ -18,6 +18,8 @@ import {
   type TabMoveRequest,
   type LoginRequest,
   type Me,
+  type BinDaysRequest,
+  type NewDaysRequest,
   type NewUserRequest,
   type PasswordChangeRequest,
   type EmailChangeLink,
@@ -267,6 +269,10 @@ export const api = {
   googleDisconnect: () => request<GoogleStatus>("POST", "/api/google/disconnect"),
   /** Changing your own password: this page stays logged in, your other devices are logged out. */
   changePassword: (body: PasswordChangeRequest) => request<{ ok: true }>("PUT", "/api/me/password", body, changeHeaders()),
+  /** Settings: how many days your notes stay in the Bin before they're deleted. Returns who is logged in, with it. */
+  setBinDays: (body: BinDaysRequest) => request<Me>("PUT", "/api/me/bin-days", body, changeHeaders()),
+  /** Settings: how many days your new notes stay New before they become Active. Returns who is logged in, with it. */
+  setNewDays: (body: NewDaysRequest) => request<Me>("PUT", "/api/me/new-days", body, changeHeaders()),
   changeName: (body: NameChangeRequest) => request<Me>("PUT", "/api/me/name", body, changeHeaders()),
   /** Emails a link to the new email; the change is made once it's opened. Returns the new email as the server took it. */
   askToChangeEmail: (body: EmailChangeRequest) => request<{ loginName: string }>("POST", "/api/me/email", body),

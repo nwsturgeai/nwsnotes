@@ -67,6 +67,11 @@ export interface Note {
   /** The due date a reminder has been sent for (or that was already past when set), so it's sent once. Set by the server. */
   reminderSentFor?: string;
   /**
+   * ISO 8601, UTC: when the note was moved to the Bin. Set by the server on every Bin note (and only on
+   * them); the note is deleted once it has been in the Bin for the owner's `binDays` (see Me).
+   */
+  binnedDateTime?: string;
+  /**
    * The random id the page sent when adding the note. An add sent again with the same one (e.g. an
    * offline add retried after its reply was lost) returns this note instead of making a second.
    */
@@ -275,6 +280,64 @@ export function isLifetimeTag(id: number): boolean {
 /** A note's Lifetime tag id. Every note has exactly one; Active is assumed if it's missing. */
 export function lifetimeOf(note: Note): number {
   return note.tagIds.find(isLifetimeTag) ?? LIFETIME_ACTIVE;
+}
+
+/** How many days notes stay in the Bin before they're deleted: each user's setting, from 1 to 90, 30 until they change it. */
+export const BIN_DAYS_DEFAULT = 30;
+export const BIN_DAYS_MIN = 1;
+export const BIN_DAYS_MAX = 90;
+
+/** A number of days for notes to stay in the Bin, if `raw` is valid (a whole number from BIN_DAYS_MIN to BIN_DAYS_MAX). */
+export function validBinDays(raw: unknown): number | undefined {
+  return typeof raw === "number" && Number.isInteger(raw) && raw >= BIN_DAYS_MIN && raw <= BIN_DAYS_MAX ? raw : undefined;
+}
+
+export const BIN_DAYS_RULE = `The number of days must be a whole number from ${BIN_DAYS_MIN} to ${BIN_DAYS_MAX}.`;
+
+/**
+ * `note` (as it's about to be saved) with its `binnedDateTime` brought up to date, given how it was before
+ * (`before`, missing for a new note or one that comes back): a note that stays in the Bin keeps its time,
+ * one that has just gone in (or comes back in it, e.g. from the History) gets `now`, and any other loses
+ * it. Returns `note` itself when nothing changes.
+ */
+export function withBinnedTime(note: Note, before: Note | undefined, now: string): Note {
+  if (lifetimeOf(note) !== LIFETIME_BIN) {
+    if (note.binnedDateTime === undefined) return note;
+    const { binnedDateTime: _binned, ...rest } = note;
+    return rest;
+  }
+  const kept = before && lifetimeOf(before) === LIFETIME_BIN ? before.binnedDateTime : undefined;
+  const binned = kept ?? now;
+  return note.binnedDateTime === binned ? note : { ...note, binnedDateTime: binned };
+}
+
+/** How many days notes stay New before they become Active: each user's setting, from 1 to 30, 7 until they change it. */
+export const NEW_DAYS_DEFAULT = 7;
+export const NEW_DAYS_MIN = 1;
+export const NEW_DAYS_MAX = 30;
+
+/** A number of days for notes to stay New, if `raw` is valid (a whole number from NEW_DAYS_MIN to NEW_DAYS_MAX). */
+export function validNewDays(raw: unknown): number | undefined {
+  return typeof raw === "number" && Number.isInteger(raw) && raw >= NEW_DAYS_MIN && raw <= NEW_DAYS_MAX ? raw : undefined;
+}
+
+export const NEW_DAYS_RULE = `The number of days must be a whole number from ${NEW_DAYS_MIN} to ${NEW_DAYS_MAX}.`;
+
+/**
+ * Whether a New note has been New for `days` days or more by `now`. A note is only ever New from when it's
+ * created (nothing else makes a note New), so that's counted from its created time.
+ */
+export function newExpired(note: Note, days: number, now: Date): boolean {
+  if (lifetimeOf(note) !== LIFETIME_NEW) return false;
+  const created = Date.parse(note.createdDateTime);
+  return !Number.isNaN(created) && now.getTime() - created >= days * 24 * 60 * 60 * 1000;
+}
+
+/** Whether a Bin note has been in the Bin for `days` days or more by `now`. A note without its time isn't due yet. */
+export function binExpired(note: Note, days: number, now: Date): boolean {
+  if (lifetimeOf(note) !== LIFETIME_BIN || note.binnedDateTime === undefined) return false;
+  const binned = Date.parse(note.binnedDateTime);
+  return !Number.isNaN(binned) && now.getTime() - binned >= days * 24 * 60 * 60 * 1000;
 }
 
 /**
@@ -521,7 +584,8 @@ export type NoteDetails =
  * Both: tagsChangedDateTime, when the tags were changed offline (used the same way), and
  * dueDateTime (leaving it out of a PUT clears it), with noReminder: true for a due date without a reminder
  * (leaving it out of a PUT turns the reminder on) and returnWhenDue: true for a Waiting note to go back to
- * Active when it's due (leaving it out of a PUT turns that off).
+ * Active when it's due (leaving it out of a PUT turns that off). waitNow: true, with returnWhenDue, also makes
+ * the note Waiting in the same change (the due-date pop-up's "Wait now"); it's only sent once, by that save.
  */
 export type NewNoteRequest = NoteTitle & {
   tagIds: number[];
@@ -529,6 +593,7 @@ export type NewNoteRequest = NoteTitle & {
   dueDateTime?: string;
   noReminder?: boolean;
   returnWhenDue?: boolean;
+  waitNow?: boolean;
   clientId?: string;
   createdDateTime?: string;
   tagsChangedDateTime?: string;
@@ -655,6 +720,10 @@ export interface Me {
   loginName: string;
   displayName: string;
   admin: boolean;
+  /** How many days their notes stay in the Bin before they're deleted (BIN_DAYS_MIN to BIN_DAYS_MAX). Missing in a copy saved offline by an older version. */
+  binDays?: number;
+  /** How many days their new notes stay New before they become Active (NEW_DAYS_MIN to NEW_DAYS_MAX). Missing in a copy saved offline by an older version. */
+  newDays?: number;
   /** Admins only: how many account requests are waiting to be confirmed (from GET /api/me; missing elsewhere). */
   accountsWaiting?: number;
 }
@@ -706,6 +775,16 @@ export const ACCOUNT_REQUESTS_MAX = 20;
 export interface PasswordChangeRequest {
   currentPassword: string;
   newPassword: string;
+}
+
+/** Body of PUT /api/me/bin-days: how many days your notes stay in the Bin before they're deleted. */
+export interface BinDaysRequest {
+  binDays: number;
+}
+
+/** Body of PUT /api/me/new-days: how many days your new notes stay New before they become Active. */
+export interface NewDaysRequest {
+  newDays: number;
 }
 
 /** Body of PUT /api/me/name: changing your own display name. */
@@ -1147,9 +1226,9 @@ function checkDetailsPage(raw: unknown, what: string): Check<string> {
  */
 export function validateDueDate(
   body: unknown,
-): { ok: true; dueDateTime?: string; noReminder?: true; returnWhenDue?: true } | { ok: false; error: string } {
-  const { dueDateTime, noReminder, returnWhenDue } = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
-  for (const [name, value] of [["noReminder", noReminder], ["returnWhenDue", returnWhenDue]] as const) {
+): { ok: true; dueDateTime?: string; noReminder?: true; returnWhenDue?: true; waitNow?: true } | { ok: false; error: string } {
+  const { dueDateTime, noReminder, returnWhenDue, waitNow } = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
+  for (const [name, value] of [["noReminder", noReminder], ["returnWhenDue", returnWhenDue], ["waitNow", waitNow]] as const) {
     if (value !== undefined && value !== null && typeof value !== "boolean") return { ok: false, error: `"${name}" must be true or false.` };
   }
   if (dueDateTime === undefined || dueDateTime === null) return { ok: true };
@@ -1160,6 +1239,8 @@ export function validateDueDate(
     dueDateTime: new Date(ms).toISOString(),
     ...(noReminder === true && { noReminder: true as const }),
     ...(returnWhenDue === true && { returnWhenDue: true as const }),
+    // "Wait now" only comes with a due date that returns the note from Waiting.
+    ...(waitNow === true && returnWhenDue === true && { waitNow: true as const }),
   };
 }
 
@@ -1515,9 +1596,6 @@ export function validateTab(
   if (input.sortCategoryId !== undefined && input.sortCategoryId !== null) {
     const sortCategory = categories.find((c) => c.id === input.sortCategoryId);
     if (!sortCategory) return { ok: false, error: `Category ${String(input.sortCategoryId)} doesn't exist, so the tab can't be sorted by it.` };
-    if (filters.some((filter) => filter.categoryId === sortCategory.id && filter.tagIds.length === 1)) {
-      return { ok: false, error: `The tab shows only one "${sortCategory.name}" tag, so sorting by "${sortCategory.name}" wouldn't change anything.` };
-    }
     sortCategoryId = sortCategory.id;
   }
   if (input.hierarchy !== undefined && input.hierarchy !== null && typeof input.hierarchy !== "boolean") {

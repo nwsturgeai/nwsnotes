@@ -9,6 +9,9 @@ import {
   isLongForm,
   isStylusNote,
   lifetimeOf,
+  binExpired,
+  newExpired,
+  withBinnedTime,
   LIFETIME_ACTIVE,
   LIFETIME_ARCHIVED,
   LIFETIME_BIN,
@@ -609,6 +612,8 @@ export class NoteStore {
       dueDateTime?: string;
       noReminder?: boolean;
       returnWhenDue?: boolean;
+      /** "Wait now": the note starts Waiting rather than New. */
+      waitNow?: boolean;
       clientId?: unknown;
       createdDateTime?: unknown;
       tagsChangedDateTime?: unknown;
@@ -664,12 +669,12 @@ export class NoteStore {
         createdDateTime,
         lastModifiedDateTime: timestamp,
         tagsChangedDateTime: offlineTime(options.tagsChangedDateTime, now) ?? createdDateTime,
-        // New notes are always New.
-        tagIds: [...tagIds.value, LIFETIME_NEW],
+        // New notes are always New, unless added with "Wait now".
+        tagIds: [...tagIds.value, options.waitNow ? LIFETIME_WAITING : LIFETIME_NEW],
         ...(clientId !== undefined && { clientId }),
       };
       await this.save(now, { notes: [...this.notes, note] }, {
-        record: { summary: `Added ${details ? "long note " : ""}${label(note)}${sourceSuffix(options.source)}` },
+        record: { summary: `Added ${details ? "long note " : ""}${label(note)}${options.waitNow ? " as Waiting" : ""}${sourceSuffix(options.source)}` },
       });
       return { note, created: true };
     });
@@ -707,6 +712,8 @@ export class NoteStore {
       dueDateTime?: string;
       noReminder?: boolean;
       returnWhenDue?: boolean;
+      /** "Wait now": the note is made Waiting in the same change. */
+      waitNow?: boolean;
       tagsChangedDateTime?: unknown;
       /** The note's lastModifiedDateTime when the edit started: refused (412) if it has changed since. */
       baseModifiedDateTime?: unknown;
@@ -768,8 +775,9 @@ export class NoteStore {
       if (!isStylusNote(existing) && isStylusNote({ ...title, ...details })) this.checkStylusNoteLimit(options.stylusNoteLimit, options.ownerName);
 
       const now = this.nextSaveTime();
-      // Editing keeps the note's Lifetime.
-      const newTagIds = [...tagIds.value, lifetimeOf(existing)];
+      // Editing keeps the note's Lifetime, unless it's made Waiting with "Wait now".
+      const madeWaiting = options.waitNow === true && lifetimeOf(existing) !== LIFETIME_WAITING;
+      const newTagIds = [...tagIds.value, madeWaiting ? LIFETIME_WAITING : lifetimeOf(existing)];
       const note: Note = {
         id,
         ...title,
@@ -806,7 +814,7 @@ export class NoteStore {
           : reminderChanged
             ? `Turned ${note.noReminder ? "off" : "on"} the reminder for ${label(note)}`
             : `Turned ${note.returnWhenDue ? "on" : "off"} returning from Waiting when due for ${label(note)}`;
-      const summary =
+      const baseSummary =
         parentId === existing.parentId
           ? sameContent && (reminderChanged || returnChanged)
             ? optionsSummary
@@ -814,9 +822,11 @@ export class NoteStore {
           : onlyMoved
             ? this.moveSummary(label(note), existing.parentId, parentId)
             : `${edited}, and ${this.moveSummary("it", existing.parentId, parentId).replace(/^M|^T/, (first) => first.toLowerCase())}`;
+      const summary = madeWaiting ? `${baseSummary}, and made it Waiting` : baseSummary;
       await this.save(now, { notes: this.notes.map((n) => (n.id === id ? note : n)) }, {
         record: { summary },
-        longFormUpdateId: longForm ? id : undefined,
+        // Made Waiting: a change of its own, not joined to the long note's earlier autosaves.
+        longFormUpdateId: longForm && !madeWaiting ? id : undefined,
       });
       return note;
     });
@@ -974,7 +984,8 @@ export class NoteStore {
       await this.save(now, { notes: this.notes.map((n) => (n.id === id ? note : n)) }, {
         record: { summary: LIFETIME_SUMMARIES[raw as LifetimeChange](label(note)) },
       });
-      return note;
+      // As saved (with the time it went into the Bin, if it did).
+      return this.notes.find((n) => n.id === id) ?? note;
     });
   }
 
@@ -1069,6 +1080,48 @@ export class NoteStore {
         });
       }
       return count;
+    });
+  }
+
+  /**
+   * The daily check of New notes: those created `days` days ago or more become Active, as one change in the
+   * History. Returns how many changed.
+   */
+  newToActive(days: number, now = new Date()): Promise<number> {
+    return this.enqueue(async () => {
+      const due = new Set(this.notes.filter((n) => newExpired(n, days, now)).map((n) => n.id));
+      if (due.size === 0) return 0;
+      const saveTime = this.nextSaveTime();
+      const timestamp = saveTime.toISOString();
+      const notes = this.notes.map((n) =>
+        due.has(n.id) ? { ...n, lastModifiedDateTime: timestamp, tagsChangedDateTime: timestamp, tagIds: withLifetime(n, LIFETIME_ACTIVE) } : n,
+      );
+      await this.save(saveTime, { notes }, {
+        record: { summary: `Made ${plural(due.size, "note")} Active after ${plural(days, "day")} as New` },
+      });
+      return due.size;
+    });
+  }
+
+  /**
+   * The daily clear-out of the Bin: deletes the notes that have been in it for `days` days or more, as one
+   * change in the History (so they can be brought back from there). First, any Bin note without the time it
+   * went in (binned before the time was kept) is given the time now, so its days start then. Returns how
+   * many notes were deleted.
+   */
+  emptyExpiredBin(days: number, now = new Date()): Promise<number> {
+    return this.enqueue(async () => {
+      if (this.notes.some((n) => lifetimeOf(n) === LIFETIME_BIN && n.binnedDateTime === undefined)) {
+        // save() gives them the time; not a change anyone made, so not in the History.
+        await this.save(this.nextSaveTime(), { notes: [...this.notes] });
+      }
+      const expired = new Set(this.notes.filter((n) => binExpired(n, days, now)).map((n) => n.id));
+      if (expired.size === 0) return 0;
+      const kept = this.withoutParents(this.notes.filter((n) => !expired.has(n.id)));
+      await this.save(this.nextSaveTime(), { notes: kept, noteOrder: this.orderKeepingNotes(kept), ...this.tabsKeepingParents(kept) }, {
+        record: { summary: `Deleted ${plural(expired.size, "note")} from the bin after ${plural(days, "day")}` },
+      });
+      return expired.size;
     });
   }
 
@@ -1636,6 +1689,8 @@ export class NoteStore {
       options = { ...options, record: { ...options.record, summary: `${options.record.summary} (by ${acting.displayName})` } };
     }
     const before = this.snapshot();
+    // Every Bin note has the time it went in (see withBinnedTime), whichever change put it there.
+    if (change.notes) change = { ...change, notes: withBinnedTimes(change.notes, before.notes, now) };
     const merged: Snapshot = { ...before, ...change };
     const after: Snapshot = { ...merged, whiteboards: keptWhiteboards(before, merged) };
     // Moving notes on a whiteboard isn't in the History, and isn't seen by anyone the notebook is shared with.
@@ -1680,6 +1735,19 @@ function keptWhiteboards(before: Snapshot, after: Snapshot): WhiteboardNote[] {
   return after.whiteboards
     .filter((row) => tabIds.has(row.tabId) && !gone.has(row.noteId))
     .sort((a, b) => a.tabId - b.tabId || a.z - b.z || a.noteId - b.noteId);
+}
+
+/** `notes` (about to be saved) with their Bin times brought up to date from `before` (see withBinnedTime). */
+function withBinnedTimes(notes: Note[], before: readonly Note[], now: Date): Note[] {
+  const previous = new Map(before.map((note) => [note.id, note]));
+  const time = now.toISOString();
+  let changed = false;
+  const result = notes.map((note) => {
+    const next = withBinnedTime(note, previous.get(note.id), time);
+    if (next !== note) changed = true;
+    return next;
+  });
+  return changed ? result : notes;
 }
 
 /** A note without its parent (taken out, or about to be given a new one). */
