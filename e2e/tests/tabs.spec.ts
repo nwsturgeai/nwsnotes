@@ -397,6 +397,55 @@ test('the filter row\'s "Properties" dropdown filters by long, parent and child 
   await expect(filterRow(page)).not.toHaveClass(/\bfiltered\b/);
 });
 
+test('"Created recently" and "Modified recently" look back the number of hours set in Settings (24 at first)', async ({ page }) => {
+  // A fixed time, and three seed notes: one added 10 hours ago, one changed 16 hours ago, one changed 30 hours ago.
+  await page.clock.install({ time: new Date("2026-11-23T12:00:00Z") });
+  const data = structuredClone(seed) as { notes: { id: number; createdDateTime: string; lastModifiedDateTime: string }[] };
+  const times: Record<number, [string, string]> = {
+    1: ["2026-11-23T02:00:00.000Z", "2026-11-23T02:00:00.000Z"],
+    2: ["2026-11-01T09:05:00.000Z", "2026-11-22T20:00:00.000Z"],
+    4: ["2026-11-01T09:15:00.000Z", "2026-11-22T06:00:00.000Z"],
+  };
+  for (const note of data.notes) if (times[note.id]) [note.createdDateTime, note.lastModifiedDateTime] = times[note.id];
+  expect((await page.request.post("/api/test/reset", { data })).ok()).toBe(true);
+  await openNotes(page);
+
+  const properties = await openFilter(page, "Properties");
+  // After the due-date rules.
+  const rules = await properties.getByRole("checkbox").evaluateAll((boxes) => boxes.map((box) => box.getAttribute("aria-label") ?? box.parentElement?.textContent ?? ""));
+  expect(rules.findIndex((rule) => rule.startsWith("Created recently"))).toBe(rules.findIndex((rule) => rule.startsWith("Overdue")) + 1);
+  expect(rules.findIndex((rule) => rule.startsWith("Modified recently"))).toBe(rules.findIndex((rule) => rule.startsWith("Created recently")) + 1);
+  await expect(properties.getByRole("checkbox", { name: /^Created recently/ }).locator("..")).toContainText("(1)");
+  await expect(properties.getByRole("checkbox", { name: /^Modified recently/ }).locator("..")).toContainText("(2)");
+  await properties.getByRole("checkbox", { name: /^Created recently/ }).check();
+  await expectTitles(page, ["Plan the team meeting"]);
+  // Its box goes ticked, crossed, then empty again.
+  const tap = (rule: string) => properties.locator("label").filter({ hasText: new RegExp(`^(Not )?${rule}`) }).locator("input").click();
+  await tap("Created recently");
+  await tap("Created recently");
+  await expect(properties.locator(".tri-state-box")).toHaveCount(0);
+  await properties.getByRole("checkbox", { name: /^Modified recently/ }).check();
+  // (The seed has no note order, so they're listed oldest first.)
+  await expectTitles(page, ["Buy milk", "Plan the team meeting"]);
+  await page.keyboard.press("Escape");
+
+  // 48 hours takes in the note changed 30 hours ago.
+  await page.getByRole("link", { name: "Settings" }).click();
+  const hours = page.getByLabel("Recently means within the last");
+  await expect(hours).toHaveValue("24");
+  await hours.fill("48");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("status")).toHaveText("Recently now means within the last 48 hours.");
+  await page.goto("/");
+  await expectTitles(page, ["Buy milk", "Old invoice", "Plan the team meeting"]);
+
+  for (const recentHours of [0, 721, 1.5]) {
+    const response = await page.request.put("/api/me/recent-hours", { data: { recentHours } });
+    expect(response.status()).toBe(400);
+    expect(((await response.json()) as { error: string }).error).toBe("The number of hours must be a whole number from 1 to 720.");
+  }
+});
+
 test("a tab's own definition can use the Properties rules, ticked or crossed", async ({ page }) => {
   // A fixed time (midday in London), and the seed with three due dates: one passed, one later today, one tomorrow.
   await page.clock.install({ time: new Date("2026-11-23T12:00:00Z") });

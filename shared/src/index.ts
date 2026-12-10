@@ -724,6 +724,8 @@ export interface Me {
   binDays?: number;
   /** How many days their new notes stay New before they become Active (NEW_DAYS_MIN to NEW_DAYS_MAX). Missing in a copy saved offline by an older version. */
   newDays?: number;
+  /** How many hours back the "Created recently" and "Modified recently" filters look (RECENT_HOURS_MIN to RECENT_HOURS_MAX). Missing in a copy saved offline by an older version. */
+  recentHours?: number;
   /** Admins only: how many account requests are waiting to be confirmed (from GET /api/me; missing elsewhere). */
   accountsWaiting?: number;
 }
@@ -785,6 +787,11 @@ export interface BinDaysRequest {
 /** Body of PUT /api/me/new-days: how many days your new notes stay New before they become Active. */
 export interface NewDaysRequest {
   newDays: number;
+}
+
+/** Body of PUT /api/me/recent-hours: how many hours back the "Created recently" and "Modified recently" filters look. */
+export interface RecentHoursRequest {
+  recentHours: number;
 }
 
 /** Body of PUT /api/me/name: changing your own display name. */

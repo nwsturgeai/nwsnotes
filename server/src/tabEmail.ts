@@ -1,4 +1,4 @@
-import { ALL_TAB_NAME, isLongForm, noteMatchesTab, orderNotes, propertyContextOf, withoutMarkers, type Note, type NotesData, type Tab } from "@nwsnotes/shared";
+import { ALL_TAB_NAME, isLongForm, noteMatchesTab, orderNotes, propertyContextOf, RECENT_HOURS_DEFAULT, withoutMarkers, type Note, type NotesData, type Tab } from "@nwsnotes/shared";
 import type { Email } from "./email.js";
 
 /** Dates are shown in UK time, as everyone using nwsnotes is in the UK. */
@@ -44,9 +44,12 @@ function lineOf(note: Note, notes: Note[], now: Date): Line {
     : { title: "Handwritten note", handwritten: true, extras };
 }
 
-/** The notes a tab shows, as the notes page lists them (in the shared order, Bin notes hidden unless it ticks Bin, by its tags and Properties). */
-export function notesShownIn(tab: Tab | "all", data: Pick<NotesData, "notes" | "noteOrder">): Note[] {
-  const context = propertyContextOf(data.notes);
+/**
+ * The notes a tab shows, as the notes page lists them (in the shared order, Bin notes hidden unless it ticks
+ * Bin, by its tags and Properties, with the user's hours for "recently").
+ */
+export function notesShownIn(tab: Tab | "all", data: Pick<NotesData, "notes" | "noteOrder">, now = new Date(), recentHours = RECENT_HOURS_DEFAULT): Note[] {
+  const context = propertyContextOf(data.notes, now.getTime(), recentHours);
   return orderNotes(
     data.notes.filter((note) => noteMatchesTab(note, tab === "all" ? undefined : tab, context)),
     data.noteOrder,
@@ -60,9 +63,11 @@ export function tabSummaryEmail(
   to: { email: string; name: string },
   siteUrl: string,
   now = new Date(),
+  /** The user's hours for "Created recently" and "Modified recently". */
+  recentHours = RECENT_HOURS_DEFAULT,
 ): Email & { noteCount: number } {
   const tabName = tab === "all" ? ALL_TAB_NAME : tab.name;
-  const lines = notesShownIn(tab, data).map((note) => lineOf(note, data.notes, now));
+  const lines = notesShownIn(tab, data, now, recentHours).map((note) => lineOf(note, data.notes, now));
   const count = lines.length === 1 ? "1 note" : `${lines.length} notes`;
   const subject = `nwsnotes: ${tabName} (${count})`;
   const intro = `Your ${tabName} tab on ${formatDay(now)}: ${count}.`;

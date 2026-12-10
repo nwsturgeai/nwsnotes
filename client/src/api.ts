@@ -20,6 +20,7 @@ import {
   type Me,
   type BinDaysRequest,
   type NewDaysRequest,
+  type RecentHoursRequest,
   type NewUserRequest,
   type PasswordChangeRequest,
   type EmailChangeLink,
@@ -273,6 +274,7 @@ export const api = {
   setBinDays: (body: BinDaysRequest) => request<Me>("PUT", "/api/me/bin-days", body, changeHeaders()),
   /** Settings: how many days your new notes stay New before they become Active. Returns who is logged in, with it. */
   setNewDays: (body: NewDaysRequest) => request<Me>("PUT", "/api/me/new-days", body, changeHeaders()),
+  setRecentHours: (body: RecentHoursRequest) => request<Me>("PUT", "/api/me/recent-hours", body, changeHeaders()),
   changeName: (body: NameChangeRequest) => request<Me>("PUT", "/api/me/name", body, changeHeaders()),
   /** Emails a link to the new email; the change is made once it's opened. Returns the new email as the server took it. */
   askToChangeEmail: (body: EmailChangeRequest) => request<{ loginName: string }>("POST", "/api/me/email", body),

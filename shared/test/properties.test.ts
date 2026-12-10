@@ -4,13 +4,16 @@ import {
   noteMatchesProperties,
   noteUnderParents,
   propertyContextOf,
+  PROPERTY_CREATED_RECENTLY,
   PROPERTY_DUE_SET,
   PROPERTY_DUE_TODAY,
   PROPERTY_HAS_CHILDREN,
   PROPERTY_HAS_PARENT,
   PROPERTY_LONG_FORM,
+  PROPERTY_MODIFIED_RECENTLY,
   PROPERTY_OVERDUE,
   validProperties,
+  validRecentHours,
 } from "../src/properties";
 import { note } from "./helpers";
 
@@ -36,6 +39,38 @@ describe("noteHasProperty", () => {
     expect(having(PROPERTY_DUE_TODAY)).toEqual([2, 3]);
     expect(having(PROPERTY_OVERDUE)).toEqual([2]);
     expect(having(999)).toEqual([]);
+  });
+});
+
+describe("Created recently and Modified recently", () => {
+  const fresh = note({ id: 6, createdDateTime: at(-2), lastModifiedDateTime: at(-1) });
+  const edited = note({ id: 7, createdDateTime: at(-48), lastModifiedDateTime: at(-23) });
+  const old = note({ id: 8, createdDateTime: at(-48), lastModifiedDateTime: at(-25) });
+  const all = [fresh, edited, old];
+  const having = (property: number, recentHours?: number) =>
+    all.filter((n) => noteHasProperty(n, property, propertyContextOf(all, now.getTime(), recentHours))).map((n) => n.id);
+
+  it("look back 24 hours by default", () => {
+    expect(having(PROPERTY_CREATED_RECENTLY)).toEqual([6]);
+    expect(having(PROPERTY_MODIFIED_RECENTLY)).toEqual([6, 7]);
+  });
+
+  it("look back the user's number of hours", () => {
+    expect(having(PROPERTY_CREATED_RECENTLY, 1)).toEqual([]);
+    expect(having(PROPERTY_MODIFIED_RECENTLY, 1)).toEqual([6]);
+    expect(having(PROPERTY_CREATED_RECENTLY, 48)).toEqual([6, 7, 8]);
+  });
+
+  it("a context without hours uses the default", () => {
+    const { recentHours: _hours, ...withoutHours } = propertyContextOf(all, now.getTime());
+    expect(all.filter((n) => noteHasProperty(n, PROPERTY_MODIFIED_RECENTLY, withoutHours)).map((n) => n.id)).toEqual([6, 7]);
+  });
+});
+
+describe("validRecentHours", () => {
+  it("allows whole numbers from 1 to 720", () => {
+    expect([1, 24, 720].map(validRecentHours)).toEqual([1, 24, 720]);
+    expect([0, 721, 1.5, "24", undefined].map(validRecentHours)).toEqual([undefined, undefined, undefined, undefined, undefined]);
   });
 });
 

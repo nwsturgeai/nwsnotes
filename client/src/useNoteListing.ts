@@ -47,6 +47,8 @@ export interface NoteListingInput {
   searchWords: string[];
   /** The time due dates are compared with (ms). */
   now: number;
+  /** How many hours back "Created recently" and "Modified recently" look (the user's setting). */
+  recentHours: number | undefined;
 }
 
 export function useNoteListing({
@@ -60,6 +62,7 @@ export function useNoteListing({
   sideCollapsed,
   searchWords,
   now,
+  recentHours,
 }: NoteListingInput) {
   // The tab's own filters, plus the additional filters chosen in the row above the list (for the
   // categories the tab doesn't filter on).
@@ -105,7 +108,7 @@ export function useNoteListing({
   /** The filter row's ticked "Properties" rules (kept with the row's tag choices, under a made-up category id). */
   const properties = useMemo(() => validProperties(extraSelection[PROPERTIES_CATEGORY_ID]), [extraSelection]);
   /** What the Properties rules are checked against: the time, which notes have child notes, and each note's parent. */
-  const propertyContext = useMemo(() => propertyContextOf(notes, now), [now, notes]);
+  const propertyContext = useMemo(() => propertyContextOf(notes, now, recentHours), [now, notes, recentHours]);
   /** The tab's own Properties rules (its definition's, not the filter row's): notes must match both. */
   const tabProperties = useMemo(() => validProperties(selectedTab?.properties), [selectedTab]);
   /** The tab's parent notes: only they and the notes under them are listed (ids of notes since deleted are ignored). */

@@ -19,7 +19,7 @@ import { actingUser } from "./context.js";
 import type { Notebooks } from "./notebooks.js";
 import type { Sharing } from "./sharing.js";
 import { tabSummaryEmail } from "./tabEmail.js";
-import { noteLimitOf, type User } from "./users.js";
+import { noteLimitOf, recentHoursOf, type User } from "./users.js";
 
 /** At most this many tab emails a day for each user, as Brevo's free plan sends 300 a day for everyone. */
 const EMAILS_PER_DAY = 10;
@@ -290,7 +290,7 @@ export class DictatedCommands {
     const tabName = tab === "all" ? "All" : tab.name;
     // Counted now, so commands straight after this one see it.
     sent.push(now);
-    const email = tabSummaryEmail(tab, data, { email: user.loginName, name: user.displayName }, this.publicUrl);
+    const email = tabSummaryEmail(tab, data, { email: user.loginName, name: user.displayName }, this.publicUrl, undefined, recentHoursOf(user));
     const target = tab === "all" ? "the All tab" : `tab ${tab.id}`;
     const sending = this.mailer.send(email).then(
       (): EmailOutcome => {
