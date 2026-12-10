@@ -123,6 +123,14 @@ describe("validateDueDate", () => {
     expect(validateDueDate({ dueDateTime: 5 })).toMatchObject({ ok: false });
     expect(validateDueDate({ noReminder: "yes" })).toEqual({ ok: false, error: '"noReminder" must be true or false.' });
   });
+
+  it("keeps waitNow only with a due date that returns the note from Waiting", () => {
+    const due = "2026-12-25T14:00:00.000Z";
+    expect(validateDueDate({ dueDateTime: due, returnWhenDue: true, waitNow: true })).toEqual({ ok: true, dueDateTime: due, returnWhenDue: true, waitNow: true });
+    expect(validateDueDate({ dueDateTime: due, waitNow: true })).toEqual({ ok: true, dueDateTime: due });
+    expect(validateDueDate({ returnWhenDue: true, waitNow: true })).toEqual({ ok: true });
+    expect(validateDueDate({ dueDateTime: due, waitNow: 1 })).toEqual({ ok: false, error: '"waitNow" must be true or false.' });
+  });
 });
 
 describe("validateCategory", () => {

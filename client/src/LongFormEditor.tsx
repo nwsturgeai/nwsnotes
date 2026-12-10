@@ -35,6 +35,7 @@ import {
   DETAILS_TEXT_MAX_LENGTH,
   detailsPagesOf,
   lifetimeOf,
+  LIFETIME_WAITING,
   LIFETIME_BIN,
   MAX_DETAILS_PAGES,
   NOTE_CHANGED_ELSEWHERE,
@@ -58,7 +59,7 @@ import { isLiveConnected } from "./live";
 import { useEditorLock } from "./editorLock";
 import { checkServer, flush as sendOutbox, goOffline, isOffline, isWaiting, lastOnlineAt, offlineApi, onOfflineCopied, onWoken, useOfflineState } from "./offline";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { DueDateDialog, dueOf, dueRequest, dueTitle, sameDue, type Due } from "./DueDateDialog";
+import { DueDateDialog, dueOf, dueRequest, dueTitle, sameDue, withoutWaitNow, type Due } from "./DueDateDialog";
 import { ParentDialog, ParentPill } from "./ParentDialog";
 import { NewNoteTitleDialog, PageTargetDialog, pageTargets, TextTargetDialog, textTargets } from "./ExtractPageDialogs";
 import { possibleParents } from "./parents";
@@ -518,7 +519,14 @@ function LongFormEditorBody({
 
   /** Saves the note as it is now; the server's reply is the version later saves start from. */
   async function sendUpdate(id: number, titleText: string): Promise<void> {
-    const saved = await offlineApi.updateNote(id, request(titleText), base.current);
+    const sent = request(titleText);
+    const saved = await offlineApi.updateNote(id, sent, base.current);
+    // "Wait now" goes with this save only: later saves mustn't make the note Waiting again.
+    if (sent.waitNow && latest.current.dueDate?.waitNow) {
+      const due = withoutWaitNow(latest.current.dueDate);
+      setDueDate(due);
+      latest.current.dueDate = due;
+    }
     offerUndo(saved, { longFormNoteId: id });
     base.current = isWaiting(saved.id) ? undefined : saved.lastModifiedDateTime;
     shownVersion.current = saved.lastModifiedDateTime;
@@ -2213,7 +2221,15 @@ function LongFormEditorBody({
         />
       )}
       {choosingDueDate && (
-        <DueDateDialog due={dueDate} onSet={changeDueDate} onCancel={() => setChoosingDueDate(false)} />
+        <DueDateDialog
+          due={dueDate}
+          waiting={(() => {
+            const current = notes.find((each) => each.id === noteId) ?? note;
+            return current !== undefined && lifetimeOf(current) === LIFETIME_WAITING;
+          })()}
+          onSet={changeDueDate}
+          onCancel={() => setChoosingDueDate(false)}
+        />
       )}
       {choosingParent && (
         <ParentDialog

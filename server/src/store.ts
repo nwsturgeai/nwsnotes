@@ -611,6 +611,8 @@ export class NoteStore {
       dueDateTime?: string;
       noReminder?: boolean;
       returnWhenDue?: boolean;
+      /** "Wait now": the note starts Waiting rather than New. */
+      waitNow?: boolean;
       clientId?: unknown;
       createdDateTime?: unknown;
       tagsChangedDateTime?: unknown;
@@ -666,12 +668,12 @@ export class NoteStore {
         createdDateTime,
         lastModifiedDateTime: timestamp,
         tagsChangedDateTime: offlineTime(options.tagsChangedDateTime, now) ?? createdDateTime,
-        // New notes are always New.
-        tagIds: [...tagIds.value, LIFETIME_NEW],
+        // New notes are always New, unless added with "Wait now".
+        tagIds: [...tagIds.value, options.waitNow ? LIFETIME_WAITING : LIFETIME_NEW],
         ...(clientId !== undefined && { clientId }),
       };
       await this.save(now, { notes: [...this.notes, note] }, {
-        record: { summary: `Added ${details ? "long note " : ""}${label(note)}${sourceSuffix(options.source)}` },
+        record: { summary: `Added ${details ? "long note " : ""}${label(note)}${options.waitNow ? " as Waiting" : ""}${sourceSuffix(options.source)}` },
       });
       return { note, created: true };
     });
@@ -709,6 +711,8 @@ export class NoteStore {
       dueDateTime?: string;
       noReminder?: boolean;
       returnWhenDue?: boolean;
+      /** "Wait now": the note is made Waiting in the same change. */
+      waitNow?: boolean;
       tagsChangedDateTime?: unknown;
       /** The note's lastModifiedDateTime when the edit started: refused (412) if it has changed since. */
       baseModifiedDateTime?: unknown;
@@ -770,8 +774,9 @@ export class NoteStore {
       if (!isStylusNote(existing) && isStylusNote({ ...title, ...details })) this.checkStylusNoteLimit(options.stylusNoteLimit, options.ownerName);
 
       const now = this.nextSaveTime();
-      // Editing keeps the note's Lifetime.
-      const newTagIds = [...tagIds.value, lifetimeOf(existing)];
+      // Editing keeps the note's Lifetime, unless it's made Waiting with "Wait now".
+      const madeWaiting = options.waitNow === true && lifetimeOf(existing) !== LIFETIME_WAITING;
+      const newTagIds = [...tagIds.value, madeWaiting ? LIFETIME_WAITING : lifetimeOf(existing)];
       const note: Note = {
         id,
         ...title,
@@ -808,7 +813,7 @@ export class NoteStore {
           : reminderChanged
             ? `Turned ${note.noReminder ? "off" : "on"} the reminder for ${label(note)}`
             : `Turned ${note.returnWhenDue ? "on" : "off"} returning from Waiting when due for ${label(note)}`;
-      const summary =
+      const baseSummary =
         parentId === existing.parentId
           ? sameContent && (reminderChanged || returnChanged)
             ? optionsSummary
@@ -816,9 +821,11 @@ export class NoteStore {
           : onlyMoved
             ? this.moveSummary(label(note), existing.parentId, parentId)
             : `${edited}, and ${this.moveSummary("it", existing.parentId, parentId).replace(/^M|^T/, (first) => first.toLowerCase())}`;
+      const summary = madeWaiting ? `${baseSummary}, and made it Waiting` : baseSummary;
       await this.save(now, { notes: this.notes.map((n) => (n.id === id ? note : n)) }, {
         record: { summary },
-        longFormUpdateId: longForm ? id : undefined,
+        // Made Waiting: a change of its own, not joined to the long note's earlier autosaves.
+        longFormUpdateId: longForm && !madeWaiting ? id : undefined,
       });
       return note;
     });

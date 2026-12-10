@@ -53,6 +53,7 @@ A note is due
   - Below the tabs, a "Remind me?" tickbox: ticked for a new due date, otherwise as the note has it. Unticked, the note has a due date but no reminder (see "No reminder" below).
     - For a note being added, a new due date's tickbox starts as it was last set for a note being added on this device (kept in the browser's storage as `nwsnotes.newNoteRemind`, "off" while unticked). Notes already added, and long notes, aren't affected and don't change it.
   - Below it, a "Note returns from 'Waiting' when due?" tickbox: ticked for a new due date, otherwise as the note has it (see "Returning from Waiting" below).
+  - Below that, set in under it, a "Wait now" tickbox, only while "Note returns from 'Waiting' when due?" is ticked and the note isn't Waiting already. Unticked when the pop-up opens, unless it was ticked for the note being added or edited and not saved yet. See "Wait now" below.
   - Buttons: "Set Date" (the green main button), "Set & Save" (see below), "Clear Date" (only if the note has a due date) and "Cancel". Escape counts as Cancel. Each label stays on one line; the four fit in one row on a phone.
   - **Set & Save:** only for a regular note being added or edited, when the pop-up is opened from the add area's due-date button. It sets the due date and saves the note straight away, as Add or Update would (so the add area is cleared, or the edit finished). It's greyed out ("Give the note a title first") until the note has a title (typed, or written in stylus mode). It isn't shown when the pop-up is opened by tapping a date in the list, including the date of the note being edited, or in the long editor.
 - **Saved with the note:** the chosen date is only saved when Add or Update is tapped. Cancelling an edit drops it.
@@ -85,6 +86,16 @@ A note is due
 - **It's independent of the reminder:** a note can have either, both or neither.
 - **Shared notes:** only the owner turns it on or off, as for the due date.
 - **By text message or Alexa:** "Due <when>" sets a due date without it (turning it off if it was on). Due dates from Google Calendar don't have it, and changes made in Google keep it as it is.
+
+### Wait now
+- **What it does:** with "Wait now" ticked, "Set Date" (or "Set & Save") also makes the note Waiting, so it's put aside until it's due and then returns.
+  - **A note in the list** (its date tapped) and **a long note** (its editor's button): straight away, as the due date is saved then.
+  - **A note being added or edited in the add area:** when it's saved (Add, Update, or Set & Save), since the due date is only saved then too. A new note is added as Waiting instead of New.
+- **One change:** the note is sent with `waitNow: true` (with `dueDateTime` and `returnWhenDue: true`; without them it's ignored, and anything but true or false is refused) in `POST /api/notes` or `PUT /api/notes/:id`. The server makes it Waiting in the same save as the due date, so it's one change in the History ("Added "Chase the plumber" as Waiting", or "Edited "Buy milk", and made it Waiting") and one Undo. A long note's save that makes it Waiting isn't joined to its earlier autosaves.
+- **Sent once:** it isn't stored on the note. The app sends it only with the save that sets it, so later saves (a long note's autosaves, say) don't make the note Waiting again after it's been reinstated.
+- **Offline:** the note shows as Waiting straight away, and `waitNow` is kept when a queued add or edit is replaced by a later version of the note.
+- **Shared notes:** only the owner sets due dates, so only the owner can use it; it's refused on someone else's note ("Only <owner> can change the due dates of their notes.").
+- **Tests:** in `duedates.spec.ts` ("Wait now").
 
 ### Long notes
 - **The button:** in the long editor's bottom row, an `fa-alarm-clock` button (outline, 40px like the row's other buttons), just after Export (4px) for handwritten details, or in Export's place for typed ones, then the usual 24px gap before Cancel and Finish. Its accessible label is "Set the long note's due date", or "Change the long note's due date" while it has one. Like the regular button, it's filled in green while the note has a due date, with the tooltip e.g. "Due 12/11 20:00", otherwise "Set due date". It opens the same "Due date" pop-up.

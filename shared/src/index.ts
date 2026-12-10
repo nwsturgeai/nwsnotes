@@ -562,7 +562,8 @@ export type NoteDetails =
  * Both: tagsChangedDateTime, when the tags were changed offline (used the same way), and
  * dueDateTime (leaving it out of a PUT clears it), with noReminder: true for a due date without a reminder
  * (leaving it out of a PUT turns the reminder on) and returnWhenDue: true for a Waiting note to go back to
- * Active when it's due (leaving it out of a PUT turns that off).
+ * Active when it's due (leaving it out of a PUT turns that off). waitNow: true, with returnWhenDue, also makes
+ * the note Waiting in the same change (the due-date pop-up's "Wait now"); it's only sent once, by that save.
  */
 export type NewNoteRequest = NoteTitle & {
   tagIds: number[];
@@ -570,6 +571,7 @@ export type NewNoteRequest = NoteTitle & {
   dueDateTime?: string;
   noReminder?: boolean;
   returnWhenDue?: boolean;
+  waitNow?: boolean;
   clientId?: string;
   createdDateTime?: string;
   tagsChangedDateTime?: string;
@@ -1195,9 +1197,9 @@ function checkDetailsPage(raw: unknown, what: string): Check<string> {
  */
 export function validateDueDate(
   body: unknown,
-): { ok: true; dueDateTime?: string; noReminder?: true; returnWhenDue?: true } | { ok: false; error: string } {
-  const { dueDateTime, noReminder, returnWhenDue } = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
-  for (const [name, value] of [["noReminder", noReminder], ["returnWhenDue", returnWhenDue]] as const) {
+): { ok: true; dueDateTime?: string; noReminder?: true; returnWhenDue?: true; waitNow?: true } | { ok: false; error: string } {
+  const { dueDateTime, noReminder, returnWhenDue, waitNow } = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
+  for (const [name, value] of [["noReminder", noReminder], ["returnWhenDue", returnWhenDue], ["waitNow", waitNow]] as const) {
     if (value !== undefined && value !== null && typeof value !== "boolean") return { ok: false, error: `"${name}" must be true or false.` };
   }
   if (dueDateTime === undefined || dueDateTime === null) return { ok: true };
@@ -1208,6 +1210,8 @@ export function validateDueDate(
     dueDateTime: new Date(ms).toISOString(),
     ...(noReminder === true && { noReminder: true as const }),
     ...(returnWhenDue === true && { returnWhenDue: true as const }),
+    // "Wait now" only comes with a due date that returns the note from Waiting.
+    ...(waitNow === true && returnWhenDue === true && { waitNow: true as const }),
   };
 }
 

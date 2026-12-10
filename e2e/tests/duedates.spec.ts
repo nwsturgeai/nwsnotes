@@ -540,3 +540,105 @@ test("converting a note with a due date to long keeps the due date", async ({ pa
   await editor.getByRole("button", { name: "Finish" }).click();
   await expect(noteRow(page, "Buy milk").locator("time")).toHaveText(`Due ${due.shown} 12:00`);
 });
+
+test.describe("\"Wait now\"", () => {
+  const WAITING = -5;
+
+  /** The note with this title's tags, as the server has it. */
+  async function tagIdsOf(page: Page, title: string): Promise<number[] | undefined> {
+    const data = (await (await page.request.get("/api/notes")).json()) as { notes: { titleText?: string; tagIds: number[] }[] };
+    return data.notes.find((note) => note.titleText === title)?.tagIds;
+  }
+
+  async function latestHistory(page: Page): Promise<string> {
+    const data = (await (await page.request.get("/api/history")).json()) as { changes: { summary: string }[] };
+    return data.changes[0]!.summary;
+  }
+
+  test("shows only while the note returns from Waiting, and makes a note in the list Waiting straight away", async ({ page }) => {
+    await openNotes(page);
+    const row = noteRow(page, "Buy milk");
+    const dialog = page.getByRole("dialog", { name: "Due date" });
+    const returns = dialog.getByRole("checkbox", { name: "Note returns from 'Waiting' when due?" });
+    const waitNow = dialog.getByRole("checkbox", { name: "Wait now" });
+
+    await row.getByText("Cr.").click();
+    // Unticked to start with, and only there while "Note returns from 'Waiting' when due?" is ticked.
+    await expect(returns).toBeChecked();
+    await expect(waitNow).not.toBeChecked();
+    await returns.uncheck();
+    await expect(waitNow).toHaveCount(0);
+    await returns.check();
+    await waitNow.check();
+    const due = dayFromNow(3);
+    await pickerTab(dialog);
+    await dialog.getByLabel("Due date").fill(due.input);
+    await dialog.getByLabel("Due time").fill("09:00");
+    await dialog.getByRole("button", { name: "Set Date" }).click();
+
+    // Waiting, with its due date, in one change.
+    await expect(row.getByRole("button", { name: "Reinstate" })).toBeVisible();
+    await expect(row.locator(".note-returns")).toBeVisible();
+    await expect(row.locator("time")).toHaveText(`Due ${due.shown} 09:00`);
+    expect(await tagIdsOf(page, "Buy milk")).toContain(WAITING);
+    expect(await latestHistory(page)).toBe('Edited "Buy milk", and made it Waiting');
+
+    // A note that's Waiting already has no "Wait now".
+    await row.locator("time").click();
+    await expect(returns).toBeChecked();
+    await expect(waitNow).toHaveCount(0);
+  });
+
+  test("a note being added with it is added as Waiting", async ({ page }) => {
+    await openNotes(page);
+    await page.getByRole("button", { name: "Show all tags" }).click();
+    await page.getByRole("textbox", { name: "New note" }).fill("Chase the plumber");
+    await addArea(page).getByRole("button", { name: "Set due date" }).click();
+    const dialog = page.getByRole("dialog", { name: "Due date" });
+    await dialog.getByRole("checkbox", { name: "Wait now" }).check();
+    await pickerTab(dialog);
+    await dialog.getByLabel("Due date").fill(dayFromNow(2).input);
+    await dialog.getByLabel("Due time").fill("10:00");
+    await dialog.getByRole("button", { name: "Set Date" }).click();
+    // Set Date keeps the choice until the note is added.
+    await addArea(page).getByRole("button", { name: "Change due date" }).click();
+    await expect(dialog.getByRole("checkbox", { name: "Wait now" })).toBeChecked();
+    await dialog.getByRole("button", { name: "Set Date" }).click();
+    await page.getByRole("textbox", { name: "New note" }).press("Enter");
+
+    const row = noteRow(page, "Chase the plumber");
+    await expect(row.getByRole("button", { name: "Reinstate" })).toBeVisible();
+    expect(await tagIdsOf(page, "Chase the plumber")).toContain(WAITING);
+    expect(await latestHistory(page)).toBe('Added "Chase the plumber" as Waiting');
+  });
+
+  test("in the long editor, it's saved straight away, and later saves don't send it again", async ({ page }) => {
+    const sentWaitNow: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "PUT" && /\/api\/notes\/\d+$/.test(request.url()) && request.postData()?.includes('"waitNow"')) {
+        sentWaitNow.push(request.url());
+      }
+    });
+    await openNotes(page);
+    await page.getByRole("button", { name: "Show all tags" }).click();
+    await addArea(page).getByRole("button", { name: "Create long note" }).click();
+    const editor = longFormEditor(page);
+    await editor.getByRole("textbox", { name: "Long note title" }).fill("Boiler service");
+    await editor.getByRole("textbox", { name: "Long note title" }).press("Enter");
+    await editor.getByRole("button", { name: "Set the long note's due date" }).click();
+    const dialog = page.getByRole("dialog", { name: "Due date" });
+    await dialog.getByRole("checkbox", { name: "Wait now" }).check();
+    await chooseDue(page, dayFromNow(5).input, "08:30");
+    await expect.poll(() => tagIdsOf(page, "Boiler service")).toContain(WAITING);
+
+    // Now Waiting: the pop-up has no "Wait now", and the later saves don't send it.
+    await editor.getByRole("button", { name: "Change the long note's due date" }).click();
+    await expect(dialog.getByRole("checkbox", { name: "Wait now" })).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await editor.getByRole("textbox", { name: "Details" }).fill("Book for the spring");
+    await editor.getByRole("button", { name: "Finish" }).click();
+    await expect(editor).toHaveCount(0);
+    expect(await savedNote(page, "Boiler service")).toMatchObject({ detailsText: "Book for the spring" });
+    expect(sentWaitNow).toHaveLength(1);
+  });
+});

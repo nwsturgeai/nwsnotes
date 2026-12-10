@@ -1556,6 +1556,11 @@ body:has(.note-list li.dragging) {
   cursor: pointer;
 }
 
+/* "Wait now" belongs to the tickbox above it, so it's set in under it. */
+.due-date-options .due-date-wait-now {
+  padding-left: 1.5rem;
+}
+
 /* Smaller buttons than other pop-ups', close under the options. */
 .due-date-dialog .form-buttons {
   flex-wrap: wrap;
