@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { binExpired, LIFETIME_ACTIVE, LIFETIME_BIN, validBinDays, withBinnedTime, type Note } from "../src/index";
+import { binExpired, LIFETIME_ACTIVE, LIFETIME_BIN, LIFETIME_NEW, newExpired, validBinDays, validNewDays, withBinnedTime, type Note } from "../src/index";
 
 function note(lifetime: number, binnedDateTime?: string): Note {
   return {
@@ -74,5 +74,24 @@ describe("binExpired", () => {
   it("never deletes a note that isn't in the Bin, or has no time", () => {
     expect(binExpired(note(LIFETIME_ACTIVE, EARLIER), 1, new Date(NOW))).toBe(false);
     expect(binExpired(note(LIFETIME_BIN), 1, new Date(NOW))).toBe(false);
+  });
+});
+
+describe("validNewDays", () => {
+  it("takes whole numbers from 1 to 30, and refuses anything else", () => {
+    for (const days of [1, 7, 30]) expect(validNewDays(days)).toBe(days);
+    for (const raw of [0, 31, 1.5, "7", null, undefined]) expect(validNewDays(raw)).toBeUndefined();
+  });
+});
+
+describe("newExpired", () => {
+  it("is due once a New note was created the number of days ago", () => {
+    const fresh = { ...note(LIFETIME_NEW), createdDateTime: "2026-02-22T12:00:00.000Z" };
+    expect(newExpired(fresh, 7, new Date("2026-03-01T11:59:59.999Z"))).toBe(false);
+    expect(newExpired(fresh, 7, new Date("2026-03-01T12:00:00.000Z"))).toBe(true);
+  });
+
+  it("leaves notes that aren't New", () => {
+    for (const lifetime of [LIFETIME_ACTIVE, LIFETIME_BIN]) expect(newExpired(note(lifetime), 1, new Date(NOW))).toBe(false);
   });
 });

@@ -9,7 +9,10 @@ import {
   BIN_DAYS_MAX,
   BIN_DAYS_MIN,
   BIN_DAYS_RULE,
-  validBinDays,
+  NEW_DAYS_DEFAULT,
+  NEW_DAYS_MAX,
+  NEW_DAYS_MIN,
+  NEW_DAYS_RULE,
   formatPhoneNumber,
   lifetimeOf,
   CATEGORIES_MAX,
@@ -157,11 +160,36 @@ function moved<T extends { id: number }>(items: T[], id: number, by: -1 | 1): T[
 type BulkAction = "reset-new" | "archived-to-bin" | "empty-bin";
 
 /**
- * The Lifetime section's "Notes in the Bin are deleted after [30] days": a number from BIN_DAYS_MIN to
- * BIN_DAYS_MAX, saved with its Save button (or Enter), which shows once the number has been changed.
+ * A Lifetime section setting with a number of days in its sentence, e.g. "Notes in the Bin are deleted after
+ * [30] days.": a whole number from `min` to `max`, saved with its Save button (or Enter), which shows once
+ * the number has been changed.
  */
-function BinDaysSetting({ me, onMeChanged, onSessionExpired }: { me: Me; onMeChanged: (me: Me) => void; onSessionExpired: () => void }) {
-  const saved = me.binDays ?? BIN_DAYS_DEFAULT;
+function DaysSetting({
+  id,
+  label,
+  saved,
+  min,
+  max,
+  rule,
+  send,
+  done,
+  onMeChanged,
+  onSessionExpired,
+}: {
+  id: string;
+  /** The sentence up to the number, which labels the box. */
+  label: string;
+  saved: number;
+  min: number;
+  max: number;
+  /** Shown when the number isn't allowed. */
+  rule: string;
+  send: (days: number) => Promise<Me>;
+  /** Shown once it's saved. */
+  done: (days: number) => string;
+  onMeChanged: (me: Me) => void;
+  onSessionExpired: () => void;
+}) {
   const [days, setDays] = useState(String(saved));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; error?: boolean }>();
@@ -175,18 +203,17 @@ function BinDaysSetting({ me, onMeChanged, onSessionExpired }: { me: Me; onMeCha
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    const binDays = validBinDays(Number(days.trim() === "" ? Number.NaN : days));
-    if (binDays === undefined) {
-      setMessage({ text: BIN_DAYS_RULE, error: true });
+    const number = Number(days.trim() === "" ? Number.NaN : days);
+    if (!Number.isInteger(number) || number < min || number > max) {
+      setMessage({ text: rule, error: true });
       return;
     }
     setBusy(true);
     setMessage(undefined);
     try {
-      const me = await api.setBinDays({ binDays });
-      onMeChanged(me);
-      setDays(String(me.binDays ?? binDays));
-      setMessage({ text: `Notes will be deleted after ${plural(binDays, "day")} in the bin.` });
+      onMeChanged(await send(number));
+      setDays(String(number));
+      setMessage({ text: done(number) });
     } catch (error) {
       if (error instanceof ApiError && error.isUnauthorized) {
         onSessionExpired();
@@ -199,14 +226,14 @@ function BinDaysSetting({ me, onMeChanged, onSessionExpired }: { me: Me; onMeCha
   }
 
   return (
-    <form className="bin-days" onSubmit={(event) => void save(event)}>
-      <label htmlFor="bin-days">Notes in the Bin are deleted after</label>{" "}
+    <form className="lifetime-days" onSubmit={(event) => void save(event)}>
+      <label htmlFor={id}>{label}</label>
       <input
-        id="bin-days"
+        id={id}
         type="number"
         inputMode="numeric"
-        min={BIN_DAYS_MIN}
-        max={BIN_DAYS_MAX}
+        min={min}
+        max={max}
         step={1}
         required
         value={days}
@@ -215,7 +242,7 @@ function BinDaysSetting({ me, onMeChanged, onSessionExpired }: { me: Me; onMeCha
           setDays(event.target.value);
           setMessage(undefined);
         }}
-      />{" "}
+      />
       days.
       {changed && (
         <button type="submit" className="button" disabled={busy}>
@@ -629,7 +656,30 @@ export function SettingsPage({
             {result.text}
           </p>
         )}
-        <BinDaysSetting me={me} onMeChanged={onMeChanged} onSessionExpired={onSessionExpired} />
+        <DaysSetting
+          id="new-days"
+          label="New notes become Active after"
+          saved={me.newDays ?? NEW_DAYS_DEFAULT}
+          min={NEW_DAYS_MIN}
+          max={NEW_DAYS_MAX}
+          rule={NEW_DAYS_RULE}
+          send={(newDays) => api.setNewDays({ newDays })}
+          done={(days) => `New notes will become Active after ${plural(days, "day")}.`}
+          onMeChanged={onMeChanged}
+          onSessionExpired={onSessionExpired}
+        />
+        <DaysSetting
+          id="bin-days"
+          label="Notes in the Bin are deleted after"
+          saved={me.binDays ?? BIN_DAYS_DEFAULT}
+          min={BIN_DAYS_MIN}
+          max={BIN_DAYS_MAX}
+          rule={BIN_DAYS_RULE}
+          send={(binDays) => api.setBinDays({ binDays })}
+          done={(days) => `Notes will be deleted after ${plural(days, "day")} in the bin.`}
+          onMeChanged={onMeChanged}
+          onSessionExpired={onSessionExpired}
+        />
         {confirming && (
           <ConfirmDialog
             message={confirming.message}

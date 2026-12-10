@@ -4050,17 +4050,17 @@ body:has(.dragging) {
   color: var(--text);
 }
 
-/* "Notes in the Bin are deleted after [30] days." under the Lifetime buttons. */
-.bin-days {
+/* "New notes become Active after [7] days." and "Notes in the Bin are deleted after [30] days." under the Lifetime buttons. */
+.lifetime-days {
   margin-top: 0.75rem;
 }
 
-.bin-days input {
+.lifetime-days input {
   width: 4.5em;
   margin: 0 0.4rem;
 }
 
-.bin-days .button {
+.lifetime-days .button {
   margin-left: 0.5rem;
 }
 

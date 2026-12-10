@@ -195,3 +195,60 @@ test.describe("clearing out the Bin", () => {
     expect(await clearOut(page, 6 * DAY_MS)).toBe(0);
   });
 });
+
+test.describe("New notes becoming Active", () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  /** The daily check of New notes, as if it ran `ms` from now. Returns how many notes it made Active. */
+  async function check(page: Page, ms: number): Promise<number> {
+    const response = await page.request.post("/api/test/new-to-active", { data: { now: new Date(Date.now() + ms).toISOString() } });
+    expect(response.ok()).toBe(true);
+    return ((await response.json()) as { count: number }).count;
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await openNotes(page);
+  });
+
+  test("the number of days is set in Settings, from 1 to 30", async ({ page }) => {
+    await openSettings(page);
+    const days = page.getByLabel("New notes become Active after");
+    await expect(days).toHaveValue("7");
+    await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
+    await days.fill("3");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("status")).toHaveText("New notes will become Active after 3 days.");
+    await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByLabel("New notes become Active after")).toHaveValue("3");
+    // The Bin's number is its own.
+    await expect(page.getByLabel("Notes in the Bin are deleted after")).toHaveValue("30");
+
+    for (const newDays of [0, 31, 1.5]) {
+      const response = await page.request.put("/api/me/new-days", { data: { newDays } });
+      expect(response.status()).toBe(400);
+      expect(((await response.json()) as { error: string }).error).toBe("The number of days must be a whole number from 1 to 30.");
+    }
+  });
+
+  test("a New note becomes Active once it was added the number of days ago", async ({ page }) => {
+    const box = page.getByRole("textbox", { name: "New note" });
+    await box.fill("Call the bank");
+    await box.press("Enter");
+    const added = noteRow(page, "Call the bank");
+    await expect(added.getByRole("button", { name: "New" })).toBeVisible();
+
+    // "Buy milk" was added weeks ago; "Call the bank" only now.
+    expect(await check(page, 6 * DAY_MS)).toBe(1);
+    await expect(noteRow(page, "Buy milk").getByRole("button", { name: "New" })).toHaveCount(0);
+    await expect(added.getByRole("button", { name: "New" })).toBeVisible();
+    expect(await check(page, 7 * DAY_MS + 60_000)).toBe(1);
+    await expect(added.getByRole("button", { name: "New" })).toHaveCount(0);
+    await expect(added.getByRole("button", { name: "Waiting" })).toBeVisible();
+
+    const history = (await (await page.request.get("/api/history")).json()) as { changes: { summary: string }[] };
+    expect(history.changes[0]!.summary).toBe("Made 1 note Active after 7 days as New");
+    // Nothing left to change.
+    expect(await check(page, 7 * DAY_MS + 60_000)).toBe(0);
+  });
+});

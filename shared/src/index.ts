@@ -311,6 +311,28 @@ export function withBinnedTime(note: Note, before: Note | undefined, now: string
   return note.binnedDateTime === binned ? note : { ...note, binnedDateTime: binned };
 }
 
+/** How many days notes stay New before they become Active: each user's setting, from 1 to 30, 7 until they change it. */
+export const NEW_DAYS_DEFAULT = 7;
+export const NEW_DAYS_MIN = 1;
+export const NEW_DAYS_MAX = 30;
+
+/** A number of days for notes to stay New, if `raw` is valid (a whole number from NEW_DAYS_MIN to NEW_DAYS_MAX). */
+export function validNewDays(raw: unknown): number | undefined {
+  return typeof raw === "number" && Number.isInteger(raw) && raw >= NEW_DAYS_MIN && raw <= NEW_DAYS_MAX ? raw : undefined;
+}
+
+export const NEW_DAYS_RULE = `The number of days must be a whole number from ${NEW_DAYS_MIN} to ${NEW_DAYS_MAX}.`;
+
+/**
+ * Whether a New note has been New for `days` days or more by `now`. A note is only ever New from when it's
+ * created (nothing else makes a note New), so that's counted from its created time.
+ */
+export function newExpired(note: Note, days: number, now: Date): boolean {
+  if (lifetimeOf(note) !== LIFETIME_NEW) return false;
+  const created = Date.parse(note.createdDateTime);
+  return !Number.isNaN(created) && now.getTime() - created >= days * 24 * 60 * 60 * 1000;
+}
+
 /** Whether a Bin note has been in the Bin for `days` days or more by `now`. A note without its time isn't due yet. */
 export function binExpired(note: Note, days: number, now: Date): boolean {
   if (lifetimeOf(note) !== LIFETIME_BIN || note.binnedDateTime === undefined) return false;
@@ -700,6 +722,8 @@ export interface Me {
   admin: boolean;
   /** How many days their notes stay in the Bin before they're deleted (BIN_DAYS_MIN to BIN_DAYS_MAX). Missing in a copy saved offline by an older version. */
   binDays?: number;
+  /** How many days their new notes stay New before they become Active (NEW_DAYS_MIN to NEW_DAYS_MAX). Missing in a copy saved offline by an older version. */
+  newDays?: number;
   /** Admins only: how many account requests are waiting to be confirmed (from GET /api/me; missing elsewhere). */
   accountsWaiting?: number;
 }
@@ -756,6 +780,11 @@ export interface PasswordChangeRequest {
 /** Body of PUT /api/me/bin-days: how many days your notes stay in the Bin before they're deleted. */
 export interface BinDaysRequest {
   binDays: number;
+}
+
+/** Body of PUT /api/me/new-days: how many days your new notes stay New before they become Active. */
+export interface NewDaysRequest {
+  newDays: number;
 }
 
 /** Body of PUT /api/me/name: changing your own display name. */

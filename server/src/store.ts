@@ -10,6 +10,7 @@ import {
   isStylusNote,
   lifetimeOf,
   binExpired,
+  newExpired,
   withBinnedTime,
   LIFETIME_ACTIVE,
   LIFETIME_ARCHIVED,
@@ -1079,6 +1080,26 @@ export class NoteStore {
         });
       }
       return count;
+    });
+  }
+
+  /**
+   * The daily check of New notes: those created `days` days ago or more become Active, as one change in the
+   * History. Returns how many changed.
+   */
+  newToActive(days: number, now = new Date()): Promise<number> {
+    return this.enqueue(async () => {
+      const due = new Set(this.notes.filter((n) => newExpired(n, days, now)).map((n) => n.id));
+      if (due.size === 0) return 0;
+      const saveTime = this.nextSaveTime();
+      const timestamp = saveTime.toISOString();
+      const notes = this.notes.map((n) =>
+        due.has(n.id) ? { ...n, lastModifiedDateTime: timestamp, tagsChangedDateTime: timestamp, tagIds: withLifetime(n, LIFETIME_ACTIVE) } : n,
+      );
+      await this.save(saveTime, { notes }, {
+        record: { summary: `Made ${plural(due.size, "note")} Active after ${plural(days, "day")} as New` },
+      });
+      return due.size;
     });
   }
 

@@ -26,6 +26,7 @@ In **Settings**, under **Lifetime**:
 - **Reset New** makes every New note Active. You can also tap any "New" pill to do this.
 - **Archived to Bin** moves every archived note to the Bin.
 - **Empty Bin** deletes the notes in the Bin for good. The app asks first.
+- **New notes become Active after 7 days.** Once a day, the app makes Active the New notes that were added that many days ago. You can change the number to anything from 1 to 30 days, then press **Save**.
 - **Notes in the Bin are deleted after 30 days.** Once a day, the app deletes the notes that have been in the Bin for that many days. You can change the number to anything from 1 to 90 days, then press **Save**. Taking a note out of the Bin stops its clock; putting it back in starts it again.
 
 Even after notes are deleted from the Bin (by you or by the daily clear-out), you can get them back with [History](history.md), for up to 30 days (as long as they are within your last 500 changes). Notes brought back this way start their days in the Bin again.
