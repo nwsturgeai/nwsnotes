@@ -20,6 +20,7 @@ import {
   faEraser,
   faHighlighter,
   faPen,
+  faPrint,
   faScissors,
   faShareFromSquare,
   faLock,
@@ -68,6 +69,7 @@ import { flashIgnoredTap } from "./ignoredTap";
 import { StylusPad, type StylusPadHandle } from "./StylusPad";
 import { BLACK_PEN, HIGHLIGHTER_COLOURS, PEN_WIDTHS, useHighlighterColour, usePenColour, usePenWidth } from "./stylusMode";
 import { PenColourDialog } from "./PenColourDialog";
+import { usePrintView } from "./PrintView";
 import { selectedTagIds, TagPickers, type TagSelection } from "./TagPickers";
 import { useWarnBeforeLeaving } from "./unsavedWork";
 
@@ -974,6 +976,13 @@ function LongFormEditorBody({
 
   /** Outside stylus mode, Ctrl+Enter, Alt+Enter or Cmd+Enter (Mac) anywhere in the editor does the same as Finish. */
   function onEditorKeyDown(event: ReactKeyboardEvent) {
+    // Ctrl+P (Cmd+P) prints this note on its own, rather than the whole page.
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "p") {
+      event.preventDefault();
+      event.stopPropagation();
+      printNote();
+      return;
+    }
     if (pinned || stylusMode || event.key !== "Enter" || !(event.ctrlKey || event.altKey || event.metaKey)) return;
     // Not a new line in the details, and not "accept title".
     event.preventDefault();
@@ -1403,6 +1412,20 @@ function LongFormEditorBody({
     return joined.toDataURL("image/png");
   }
 
+  const printView = usePrintView();
+
+  /** Prints the note's title and details (every handwritten page with writing, packed together). */
+  function printNote() {
+    if (kind === "text") printView.print({ title, text: detailsText });
+    else
+      printView.print({
+        title,
+        pages: pagePads()
+          .filter((pad) => pad?.hasInk())
+          .map((pad) => pad!.toCanvas("#fff")),
+      });
+  }
+
   /**
    * Exports the handwritten details (every page) as a PNG: through the device's share sheet where the
    * browser can share files (Android), otherwise as a download.
@@ -1666,6 +1689,19 @@ function LongFormEditorBody({
         >
           <FontAwesomeIcon icon={faTags} />
         </button>
+        {/* Prints the title and details on their own. */}
+        <button
+          type="button"
+          className="note-button lf-print"
+          aria-label="Print"
+          title="Print"
+          onClick={(event) => {
+            if (!ignoredTap(stylusMode, event)) printNote();
+          }}
+        >
+          <FontAwesomeIcon icon={faPrint} />
+        </button>
+        {printView.view}
       </div>
 
       {/* A tinted, labelled band, so the note's tags stand out between the title and the details. */}

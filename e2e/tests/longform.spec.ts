@@ -550,3 +550,51 @@ test("the tags band starts shown only when the window is taller than wide and at
   await noteRow(page, /^Holiday plans/).getByRole("button", { name: "Edit note" }).click();
   await expect(editor(page).getByRole("button", { name: "Show tags" })).toHaveAttribute("aria-pressed", "true");
 });
+
+/** Keeps the browser's print dialog from opening: the print view then stays in the page to be checked. */
+async function stubPrint(page: Page) {
+  await page.evaluate(() => {
+    const counter = window as unknown as { printed: number };
+    counter.printed = 0;
+    window.print = () => {
+      counter.printed++;
+    };
+  });
+}
+
+test("Print prints only the title and all the typed details, formatted, with Ctrl+P doing the same", async ({ page }) => {
+  await openNotes(page);
+  await stubPrint(page);
+  await startLongForm(page, "Trip to Rome");
+  const lines = Array.from({ length: 80 }, (_, index) => `Line ${index + 1}`);
+  await editor(page).getByRole("textbox", { name: "Details" }).fill(`*Bold* words\n[ ] Pack\n${lines.join("\n")}`);
+
+  const view = page.getByTestId("print-view");
+  // Not on screen.
+  await expect(view).toHaveCount(0);
+  await editor(page).getByRole("button", { name: "Print" }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(1);
+  await expect(view).toBeHidden();
+
+  // Printed: the note alone, in full, with its formatting applied rather than its markers.
+  await page.emulateMedia({ media: "print" });
+  await expect(view).toBeVisible();
+  await expect(view.getByRole("heading", { name: "Trip to Rome" })).toBeVisible();
+  await expect(view.locator(".fmt-bold")).toHaveText("Bold");
+  await expect(view.locator(".fmt-tickbox")).toHaveCount(1);
+  await expect(view).not.toContainText("*Bold*");
+  await expect(view).toContainText("Line 80");
+  await expect(view.getByText("Line 80")).toBeVisible();
+  await expect(page.locator("#root")).toBeHidden();
+
+  // Done printing: it goes, and the page prints as it is again.
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await expect(view).toHaveCount(0);
+  await expect(page.locator("#root")).toBeVisible();
+  await page.emulateMedia({ media: "screen" });
+
+  // Ctrl+P in the editor prints the note too, not the page.
+  await editor(page).getByRole("textbox", { name: "Details" }).press("Control+p");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(2);
+  await expect(view.locator(".print-title")).toHaveText("Trip to Rome");
+});

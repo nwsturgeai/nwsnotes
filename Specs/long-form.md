@@ -94,6 +94,13 @@ In the long note editor's tag dropdowns bar (just under the title), there is no 
 A new long note starts with the tags that match the tab it was created from: within this Tab, any filters that have single values cause that Tag to be selected within the corresponding Category dropdown. (There used to be an fa-tags button at the far right of the bar that did this on demand; it's gone.)
 Just right of the accept-title / edit-title button there is a small fa-tags toggle button. While it's on, the tag dropdowns bar is shown; while it's off, the bar is hidden. When the editor opens (creating or editing a long note) it starts on only when the window is taller than it is wide (portrait) and the editor is at least 500px wide (the whole window, or side by side its column); otherwise it starts off.
 
+### Printing a long note
+Just right of the tags toggle there is a small Print button (`fa-print`, the same style as the tags toggle; tooltip and accessible label "Print"). It opens the browser's print dialog with only the note's title and details: not the editor's buttons, the tags, the headers, the note list or the create-note section, and not its child notes. Ctrl+P (Cmd+P on a Mac) while the editor has the focus does the same.
+- **Typed details:** printed in full (not just the part that fits the text box), with their formatting applied and the markers hidden, tickboxes drawn as boxes, in black on white in a serif font. Long details run on over as many sheets as they need.
+- **Handwritten details:** every page with writing (blank pages left out), each cropped to its ink as for Export, packed one under another at the size it was written (narrowed to fit the sheet if wider). A page is kept whole on one sheet where it fits.
+- The title prints as written in the title box, even if it hasn't been accepted yet. In stylus mode finger taps on Print are ignored and flash red, as for Finish.
+- The browser's own Print menu (rather than the button or Ctrl+P in the editor) prints the page as it is.
+
 ### Regular notes whilst creating / editing a long note
 Whilst a long note is being created / edited, after the long-form-note title has been set for the first time, then new regular notes can be created, using the standard new note area at the bottom of the screen.
 New regular notes created whilst creating/editing a long note can have any Tags.  By default, when a long note is being created/edited, the new-regular-note tags should be preselected to match the currently-active Tab, but they can subsequently be clicked to be changed to any different set of Tags.
