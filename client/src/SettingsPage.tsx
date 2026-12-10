@@ -13,6 +13,10 @@ import {
   NEW_DAYS_MAX,
   NEW_DAYS_MIN,
   NEW_DAYS_RULE,
+  RECENT_HOURS_DEFAULT,
+  RECENT_HOURS_MAX,
+  RECENT_HOURS_MIN,
+  RECENT_HOURS_RULE,
   formatPhoneNumber,
   lifetimeOf,
   CATEGORIES_MAX,
@@ -173,6 +177,7 @@ function DaysSetting({
   rule,
   send,
   done,
+  unit = "days",
   onMeChanged,
   onSessionExpired,
 }: {
@@ -187,6 +192,8 @@ function DaysSetting({
   send: (days: number) => Promise<Me>;
   /** Shown once it's saved. */
   done: (days: number) => string;
+  /** The word after the box: "days" unless it's another unit, e.g. "hours". */
+  unit?: string;
   onMeChanged: (me: Me) => void;
   onSessionExpired: () => void;
 }) {
@@ -243,7 +250,7 @@ function DaysSetting({
           setMessage(undefined);
         }}
       />
-      days.
+      {unit}.
       {changed && (
         <button type="submit" className="button" disabled={busy}>
           Save
@@ -688,6 +695,24 @@ export function SettingsPage({
             onCancel={() => setConfirming(undefined)}
           />
         )}
+      </section>
+
+      <section>
+        <h2>Filters</h2>
+        <p>How far back the &quot;Created recently&quot; and &quot;Modified recently&quot; Properties filters look.</p>
+        <DaysSetting
+          id="recent-hours"
+          label="Recently means within the last"
+          unit="hours"
+          saved={me.recentHours ?? RECENT_HOURS_DEFAULT}
+          min={RECENT_HOURS_MIN}
+          max={RECENT_HOURS_MAX}
+          rule={RECENT_HOURS_RULE}
+          send={(recentHours) => api.setRecentHours({ recentHours })}
+          done={(hours) => `Recently now means within the last ${plural(hours, "hour")}.`}
+          onMeChanged={onMeChanged}
+          onSessionExpired={onSessionExpired}
+        />
       </section>
 
       <section ref={categoriesRef}>

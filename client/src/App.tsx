@@ -350,6 +350,8 @@ export function App() {
   /** Whether the built-in "All" tab is in the left strip (data saved offline before this existed counts as top). */
   const allOnLeft = state.screen === "notes" && state.data.allTabPlacement === "left";
   const notes = state.screen === "notes" ? state.data.notes : undefined;
+  /** How many hours back the "Created recently" and "Modified recently" filters look. */
+  const recentHours = state.screen === "notes" ? state.me.recentHours : undefined;
   /**
    * With the Tab counts setting on: each tab's number of notes, by its own filters only (the filter row
    * and search don't change them). Bin notes count only where a tab's own filters include Bin.
@@ -357,11 +359,11 @@ export function App() {
   const tabCounts = useMemo(() => {
     if (!showTabCounts || !notes) return undefined;
     const counts = new Map<number | "all", number>([["all", notes.filter((note) => noteMatchesFilters(note, [])).length]]);
-    const context = propertyContextOf(notes);
+    const context = propertyContextOf(notes, Date.now(), recentHours);
     // A pinned note's tab lists no notes, so it has no count.
     for (const tab of tabs) if (tab.noteId === undefined) counts.set(tab.id, notes.filter((note) => noteMatchesTab(note, tab, context)).length);
     return counts;
-  }, [showTabCounts, notes, tabs]);
+  }, [showTabCounts, notes, tabs, recentHours]);
   const selectedTab = tabs.find((tab) => tab.id === selectedTabId);
 
   // Side-by-side tabs (see Specs/tabs.md): the Active column is the selected tab.
@@ -768,6 +770,7 @@ export function App() {
               onNoteUpdated={updateNote}
               onWhiteboardPlaced={whiteboardPlaced}
               onWhiteboardBenched={whiteboardBenched}
+              recentHours={recentHours}
               onNotesChanged={() => void refreshNotes()}
               reloadNotes={refreshNotes}
               noteOrder={state.data.noteOrder ?? []}

@@ -2251,8 +2251,10 @@ body:has(.note-list li.dragging) {
  */
 .lf-tags {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.6rem;
+  /* The same spacing as between the dropdowns anywhere else. */
+  gap: 0.5rem 1rem;
   /* Out to the editor's edges. */
   margin: 0 -4px;
   padding: 0.45rem 0.6rem;
@@ -2261,9 +2263,9 @@ body:has(.note-list li.dragging) {
   background: var(--bg);
 }
 
+/* One flowing row: the dropdowns and the Parent line wrap together, left-aligned, rather than as two blocks. */
 .lf-tags .tag-pickers {
-  flex: 0 1 auto;
-  min-width: 0;
+  display: contents;
 }
 
 /* 2px rather than 1.5px, which ordinary (non-high-density) screens round down to 1px. */
@@ -3277,8 +3279,6 @@ a.note-button {
   flex: none;
   align-items: center;
   gap: 0.3rem;
-  /* With the band's gap, the same 1rem as between the dropdowns. */
-  margin-left: 0.4rem;
 }
 
 /* The Parent pop-up's sort choice, above the list. */

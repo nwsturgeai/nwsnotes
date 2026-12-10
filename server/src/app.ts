@@ -260,6 +260,13 @@ export function createApp(
     res.json(users.me(user));
   });
 
+  // How many hours back your "Created recently" and "Modified recently" filters look.
+  meRouter.put("/recent-hours", async (req, res) => {
+    const user = await users.changeOwnRecentHours(userOf(res).id, req.body);
+    live.notifyChanged(user.id, req.get(CONNECTION_ID_HEADER));
+    res.json(users.me(user));
+  });
+
   // Asking to change your own login email: a link is emailed to the new one, and nothing changes until it's opened.
   meRouter.post("/email", emailChanges.askLimiter(), async (req, res) => {
     const loginName = await emailChanges.ask(req, userOf(res));

@@ -160,6 +160,8 @@ interface Props {
   onWhiteboardPlaced: (place: WhiteboardNote) => void;
   /** A note was taken off a whiteboard tab's board, back onto its bench. */
   onWhiteboardBenched: (tabId: number, noteId: number) => void;
+  /** How many hours back the "Created recently" and "Modified recently" filters look (the user's setting). */
+  recentHours: number | undefined;
   /** Several notes changed at once (resetting the New tags); reload them. */
   onNotesChanged: () => void;
   /** Reloads the notes, resolving when that's done: for taking a long note over from another window. */
@@ -277,6 +279,7 @@ export function NotesPage({
   onNoteUpdated,
   onWhiteboardPlaced,
   onWhiteboardBenched,
+  recentHours,
   onNotesChanged,
   reloadNotes,
   noteOrder,
@@ -579,6 +582,7 @@ export function NotesPage({
     sideCollapsed,
     searchWords,
     now,
+    recentHours,
   });
   /** Ticks or unticks a long note in the filter (ticking it ticks the notes under it too). */
   function tickLongForm(noteId: number, tick: boolean) {

@@ -14,6 +14,23 @@ export const PROPERTY_DUE_TODAY = 3;
 export const PROPERTY_OVERDUE = 4;
 export const PROPERTY_HAS_PARENT = 5;
 export const PROPERTY_HAS_CHILDREN = 6;
+export const PROPERTY_CREATED_RECENTLY = 7;
+export const PROPERTY_MODIFIED_RECENTLY = 8;
+
+/**
+ * How many hours back "Created recently" and "Modified recently" look: each user's setting, from 1 to
+ * 720 (30 days), 24 until they change it.
+ */
+export const RECENT_HOURS_DEFAULT = 24;
+export const RECENT_HOURS_MIN = 1;
+export const RECENT_HOURS_MAX = 720;
+
+/** A number of hours for "recently", if `raw` is valid (a whole number from RECENT_HOURS_MIN to RECENT_HOURS_MAX). */
+export function validRecentHours(raw: unknown): number | undefined {
+  return typeof raw === "number" && Number.isInteger(raw) && raw >= RECENT_HOURS_MIN && raw <= RECENT_HOURS_MAX ? raw : undefined;
+}
+
+export const RECENT_HOURS_RULE = `The number of hours must be a whole number from ${RECENT_HOURS_MIN} to ${RECENT_HOURS_MAX}.`;
 
 export const PROPERTIES_CATEGORY: Category = {
   id: PROPERTIES_CATEGORY_ID,
@@ -26,6 +43,8 @@ export const PROPERTIES_CATEGORY: Category = {
     { id: PROPERTY_DUE_SET, name: "Due date set" },
     { id: PROPERTY_DUE_TODAY, name: "Due today" },
     { id: PROPERTY_OVERDUE, name: "Overdue" },
+    { id: PROPERTY_CREATED_RECENTLY, name: "Created recently" },
+    { id: PROPERTY_MODIFIED_RECENTLY, name: "Modified recently" },
   ],
 };
 
@@ -37,10 +56,22 @@ function nextMidnight(now: number): number {
 }
 
 /**
- * What the rules are checked against: the time (ms), the ids of the notes that have child notes, and
- * every note's parent (undefined for none), by its id, so a tab's parent notes can be followed down.
+ * What the rules are checked against: the time (ms), the ids of the notes that have child notes, every
+ * note's parent (undefined for none), by its id, so a tab's parent notes can be followed down, and how
+ * many hours back "recently" goes (RECENT_HOURS_DEFAULT when missing).
  */
-export type PropertyContext = { now: number; parentIds: ReadonlySet<number>; parentOf: ReadonlyMap<number, number | undefined> };
+export type PropertyContext = {
+  now: number;
+  parentIds: ReadonlySet<number>;
+  parentOf: ReadonlyMap<number, number | undefined>;
+  recentHours?: number;
+};
+
+/** Whether an ISO time is within the last `hours` hours of `now` (a time ahead of `now`, from a clock a little fast, counts). */
+function isRecent(dateTime: string, now: number, hours: number): boolean {
+  const time = Date.parse(dateTime);
+  return !Number.isNaN(time) && time >= now - hours * 3_600_000;
+}
 
 /** The ids of the notes some other note in `notes` sits inside (for "Has any child notes"). */
 export function parentNoteIds(notes: readonly Note[]): Set<number> {
@@ -48,7 +79,7 @@ export function parentNoteIds(notes: readonly Note[]): Set<number> {
 }
 
 /** Whether a note passes one property rule. */
-export function noteHasProperty(note: Note, property: number, { now, parentIds }: PropertyContext): boolean {
+export function noteHasProperty(note: Note, property: number, { now, parentIds, recentHours = RECENT_HOURS_DEFAULT }: PropertyContext): boolean {
   const due = note.dueDateTime === undefined ? undefined : Date.parse(note.dueDateTime);
   switch (property) {
     case PROPERTY_LONG_FORM:
@@ -63,6 +94,10 @@ export function noteHasProperty(note: Note, property: number, { now, parentIds }
       return due !== undefined && due < nextMidnight(now);
     case PROPERTY_OVERDUE:
       return due !== undefined && due < now;
+    case PROPERTY_CREATED_RECENTLY:
+      return isRecent(note.createdDateTime, now, recentHours);
+    case PROPERTY_MODIFIED_RECENTLY:
+      return isRecent(note.lastModifiedDateTime, now, recentHours);
     default:
       return false;
   }
@@ -83,9 +118,12 @@ export function noteMatchesProperties(note: Note, properties: number[], context:
   );
 }
 
-/** What the rules are checked against, for `notes` (all of them, so it's known which have child notes). */
-export function propertyContextOf(notes: readonly Note[], now = Date.now()): PropertyContext {
-  return { now, parentIds: parentNoteIds(notes), parentOf: new Map(notes.map((note) => [note.id, note.parentId])) };
+/**
+ * What the rules are checked against, for `notes` (all of them, so it's known which have child notes),
+ * with the user's hours for "recently".
+ */
+export function propertyContextOf(notes: readonly Note[], now = Date.now(), recentHours = RECENT_HOURS_DEFAULT): PropertyContext {
+  return { now, parentIds: parentNoteIds(notes), parentOf: new Map(notes.map((note) => [note.id, note.parentId])), recentHours };
 }
 
 /**

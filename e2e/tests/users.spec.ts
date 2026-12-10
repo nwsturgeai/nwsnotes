@@ -420,8 +420,8 @@ test("a user who isn't the admin sees no Users section, and the users API refuse
   expect((await pat.request.put("/api/users/1", { data: { disabled: true } })).status()).toBe(403);
   expect((await pat.request.post("/api/users/1/reset-password")).status()).toBe(403);
   // Who they are.
-  expect(await (await pat.request.get("/api/me")).json()).toEqual({ id, loginName: "pat@example.com", displayName: "Pat", admin: false, binDays: 30, newDays: 7 });
-  expect(await (await page.request.get("/api/me")).json()).toEqual({ id: 1, loginName: ADMIN, displayName: "Admin", admin: true, binDays: 30, newDays: 7, accountsWaiting: 0 });
+  expect(await (await pat.request.get("/api/me")).json()).toEqual({ id, loginName: "pat@example.com", displayName: "Pat", admin: false, binDays: 30, newDays: 7, recentHours: 24 });
+  expect(await (await page.request.get("/api/me")).json()).toEqual({ id: 1, loginName: ADMIN, displayName: "Admin", admin: true, binDays: 30, newDays: 7, recentHours: 24, accountsWaiting: 0 });
   await pat.context().close();
 });
 
