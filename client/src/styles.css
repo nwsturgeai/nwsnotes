@@ -2221,7 +2221,8 @@ body:has(.note-list li.dragging) {
 }
 
 /* The small tags toggle, after the accept / edit-title button: shows or hides the tags band. */
-.lf-title-row .lf-tags-toggle {
+.lf-title-row .lf-tags-toggle,
+.lf-title-row .lf-print {
   flex: none;
   align-self: center;
 }
@@ -5017,4 +5018,72 @@ button.note-caret:disabled {
 /* A crossed ("not") tag in a tab's filter, in the Settings list: struck through. */
 .pills li.crossed {
   text-decoration: line-through;
+}
+
+/*
+ * Printing a long note (see PrintView.tsx): while its print-only copy is in the page, the printout is
+ * that copy alone (title and details), in black on white; on screen it's never shown.
+ */
+.print-view {
+  display: none;
+}
+
+@media print {
+  body:has(> .print-view) > :not(.print-view) {
+    display: none !important;
+  }
+
+  /* The app keeps itself to the window; the printout runs on over as many sheets as it needs. */
+  html:has(> body > .print-view),
+  body:has(> .print-view) {
+    height: auto;
+    overflow: visible !important;
+  }
+
+  .print-view {
+    --text: #000;
+    --surface: #fff;
+    --bg: #fff;
+    /* Ticked boxes in black, so they show on any printer. */
+    --accent: #000;
+    --accent-text: #fff;
+    display: block;
+    color: #000;
+    background: #fff;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 11pt;
+    line-height: 1.4;
+  }
+
+  /* Kept, though browsers leave backgrounds out by default: the yellow highlight and ticked boxes need them. */
+  .print-view * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-title {
+    margin: 0 0 10pt;
+    font-size: 18pt;
+    line-height: 1.2;
+    overflow-wrap: break-word;
+  }
+
+  .print-details {
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    tab-size: 4;
+  }
+
+  /* The handwritten pages packed one under another, each kept whole on a sheet where it fits. */
+  .print-pages canvas {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin-bottom: 8pt;
+    break-inside: avoid;
+  }
+
+  @page {
+    margin: 15mm;
+  }
 }

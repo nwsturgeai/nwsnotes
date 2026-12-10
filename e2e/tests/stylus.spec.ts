@@ -1000,3 +1000,34 @@ test("the page menu adds a page before, switches pages, and extracts a page to a
   await expect.poll(async () => (await savedNotes(page)).find((n) => n.titleText === "Extracted")?.detailsMorePages).toHaveLength(2);
   await expect.poll(async () => (await savedNotes(page)).find((n) => n.titleText === "Source pages")?.detailsImage).toBe("");
 });
+
+test("Print prints the title and every handwritten page with writing, packed together", async ({ page }) => {
+  const editor = await newHandwrittenLongForm(page, "Garden print");
+  await page.evaluate(() => {
+    window.print = () => {};
+  });
+  await draw(page, editor.getByRole("img", { name: "Details of the long note" }), 0.2, 0.6);
+  // A blank second page, then a third with writing.
+  await editor.getByRole("button", { name: "Next page" }).click();
+  await editor.getByRole("button", { name: "Next page" }).click();
+  await expect(pageCount(page)).toHaveText("3/3");
+  await draw(page, editor.getByRole("img", { name: "Details of the long note" }), 0.3, 0.5);
+
+  await editor.getByRole("button", { name: "Print" }).click();
+  await page.emulateMedia({ media: "print" });
+  const view = page.getByTestId("print-view");
+  await expect(view.getByRole("heading", { name: "Garden print" })).toBeVisible();
+  const pages = view.locator("canvas");
+  await expect(pages).toHaveCount(2);
+  for (const printed of await pages.all()) {
+    await expect(printed).toBeVisible();
+    expect(await inkPixels(printed)).toBeGreaterThan(0);
+  }
+  // One under the other, with no sheet each.
+  const first = (await pages.nth(0).boundingBox())!;
+  const second = (await pages.nth(1).boundingBox())!;
+  expect(second.y).toBeGreaterThan(first.y + first.height - 1);
+  expect(second.y - (first.y + first.height)).toBeLessThan(30);
+  // The editor itself isn't printed.
+  await expect(editor).toBeHidden();
+});
