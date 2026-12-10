@@ -112,3 +112,86 @@ test.describe("the Settings page's buttons", () => {
     expect(data.notes.map((note) => note.titleText)).not.toContain("Broken lamp");
   });
 });
+
+test.describe("clearing out the Bin", () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  interface ApiNote {
+    id: number;
+    titleText?: string;
+    binnedDateTime?: string;
+  }
+
+  async function apiNotes(page: Page): Promise<ApiNote[]> {
+    const response = await page.request.get("/api/notes");
+    return ((await response.json()) as { notes: ApiNote[] }).notes;
+  }
+
+  /** The daily clear-out, as if it ran `ms` from now. Returns how many notes it deleted. */
+  async function clearOut(page: Page, ms: number): Promise<number> {
+    const response = await page.request.post("/api/test/empty-expired-bin", { data: { now: new Date(Date.now() + ms).toISOString() } });
+    expect(response.ok()).toBe(true);
+    return ((await response.json()) as { count: number }).count;
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await openNotes(page);
+  });
+
+  test("the number of days is set in Settings, from 1 to 90", async ({ page }) => {
+    await openSettings(page);
+    const days = page.getByLabel("Notes in the Bin are deleted after");
+    await expect(days).toHaveValue("30");
+    // Save only shows once the number is changed.
+    await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
+    await days.fill("7");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("status")).toHaveText("Notes will be deleted after 7 days in the bin.");
+    await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByLabel("Notes in the Bin are deleted after")).toHaveValue("7");
+
+    // The server refuses numbers out of range.
+    for (const binDays of [0, 91, 2.5]) {
+      const response = await page.request.put("/api/me/bin-days", { data: { binDays } });
+      expect(response.status()).toBe(400);
+      expect(((await response.json()) as { error: string }).error).toBe("The number of days must be a whole number from 1 to 90.");
+    }
+  });
+
+  test("notes are deleted once they've been in the Bin for the number of days, and can be brought back from the History", async ({ page }) => {
+    await page.request.put("/api/me/bin-days", { data: { binDays: 7 } });
+    await noteRow(page, "Old invoice").getByRole("button", { name: "Move to bin" }).click();
+    await expect(noteRow(page, "Old invoice")).toHaveCount(0);
+    // A note put in the Bin and taken out again isn't deleted.
+    const garden = (await apiNotes(page)).find((note) => note.titleText === "Garden ideas")!;
+    await page.request.put(`/api/notes/${garden.id}/lifetime`, { data: { lifetime: "Bin" } });
+    await page.request.put(`/api/notes/${garden.id}/lifetime`, { data: { lifetime: "Active" } });
+
+    // Each Bin note knows when it went in; others don't.
+    const notes = await apiNotes(page);
+    const invoice = notes.find((note) => note.titleText === "Old invoice")!;
+    expect(Date.now() - Date.parse(invoice.binnedDateTime!)).toBeLessThan(60_000);
+    expect(notes.find((note) => note.id === garden.id)!.binnedDateTime).toBeUndefined();
+
+    // Not yet after 6 days.
+    expect(await clearOut(page, 6 * DAY_MS)).toBe(0);
+    // After 7, both Bin notes ("Broken lamp" was in it already) go, and nothing else.
+    expect(await clearOut(page, 7 * DAY_MS + 60_000)).toBe(2);
+    const titles = (await apiNotes(page)).map((note) => note.titleText);
+    expect(titles).not.toContain("Old invoice");
+    expect(titles).not.toContain("Broken lamp");
+    expect(titles).toContain("Garden ideas");
+    expect(titles).toContain("Plan the team meeting");
+
+    // In the History, as one change that can be undone.
+    const history = (await (await page.request.get("/api/history")).json()) as { changes: { id: number; summary: string }[] };
+    expect(history.changes[0]!.summary).toBe("Deleted 2 notes from the bin after 7 days");
+    await page.request.post("/api/history/revert", { data: { toChangeId: history.changes[1]!.id } });
+    // Back in the Bin, with their days starting again (so the next clear-out doesn't take them straight away).
+    const back = (await apiNotes(page)).filter((note) => note.titleText === "Old invoice" || note.titleText === "Broken lamp");
+    expect(back).toHaveLength(2);
+    for (const note of back) expect(Date.now() - Date.parse(note.binnedDateTime!)).toBeLessThan(60_000);
+    expect(await clearOut(page, 6 * DAY_MS)).toBe(0);
+  });
+});

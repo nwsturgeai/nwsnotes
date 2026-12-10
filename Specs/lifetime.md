@@ -45,6 +45,10 @@ Reset New:  Clicking this button will update all notes tagged as "New" to switch
 Archived to Bin: Clicking this button will update all notes tagged as "Archived" to instead be tagged "Bin".  There should be a confirmation modal asking if the user is sure, saying how many notes will be put in the bin.
 Empty Bin: Clicking this button will delete all notes with the "Bin" tag.  There should be a confirmation modal asking if the user is sure, saying how many notes will be deleted.
 
+### Auto-deleting from the Bin
+
+Notes in the Bin should be automatically deleted after 30 days.  The number of days (30 by default) should be configurable for each user, in the Settings page.  Checking for notes to auto-delete: do this once per day.
+
 ## Agreed technical decisions
 
 ### Note lifetime
@@ -67,9 +71,20 @@ Empty Bin: Clicking this button will delete all notes with the "Bin" tag.  There
   - "Reset New" changes every New note to Active straight away, then reports how many ("3 notes changed to Active").
   - "Archived to Bin" first asks "Move 5 archived notes to the bin?".
   - "Empty Bin" first asks "Permanently delete 4 notes in the bin?".
+  - Below the buttons: "Notes in the Bin are deleted after [30] days." (see "Auto-deleting from the Bin" below).
   - Each button ends with the number of notes it would change, in brackets: "Reset New (3)", "Archived to Bin (5)", "Empty Bin (4)". The counts come from the notes the page has loaded, so they update after each change, made here or on another page. A count of 0 shows as "(0)".
   - The confirmations are the app's own pop-up windows (not the browser's), with the count. If there's nothing to change, the button says so (e.g. "There are no archived notes.") instead of asking.
   - Emptied notes are gone from the app, but can be brought back from the History page for 30 days, within the last 500 changes (see "History and revert" in [data.md](data.md)).
 - **Note ids are never reused:** new notes get their id from the database's note-id sequence, shared by all users (see "Global note and tag ids" in [sharing.md](sharing.md)).
 - **Live updates:** every lifetime change reloads other open pages, as for other changes.
 - **Live updates:** if another page changes the note being edited, the last Update wins; the open edit isn't changed by live updates.
+
+### The daily Bin clear-out
+- **The setting:** each user's `binDays` (in their `users` row, like the note limit), a whole number from 1 to 90 (`BIN_DAYS_MIN`, `BIN_DAYS_MAX`); 30 (`BIN_DAYS_DEFAULT`) until they change it. There's no "never". `GET /api/me` includes it; `PUT /api/me/bin-days` with `{ "binDays": 14 }` changes it (400 "The number of days must be a whole number from 1 to 90." otherwise) and returns the same as `GET /api/me`. It isn't in the History or the backups, as the user's other account settings aren't.
+- **Settings:** in the Lifetime section, under the buttons: "Notes in the Bin are deleted after [30] days." A Save button shows once the number is changed (Enter saves too), then "Notes will be deleted after 14 days in the bin." Changing it deletes nothing itself: the next daily clear-out uses the new number.
+- **When a note went into the Bin:** each Bin note has `binnedDateTime` (ISO 8601, UTC), and no other note has it. The server sets it whenever a note is saved in the Bin and wasn't in it before, by any route (the bin button, Archived to Bin, a tab move, Google Calendar, Undo, History, a note shared with someone who may delete): the time it's saved, so a note binned offline starts its days when the change arrives. A note that stays in the Bin keeps it (editing it doesn't restart it); a note that leaves the Bin loses it, so putting it back starts again. A time sent by the app is ignored.
+- **Notes already in the Bin** when this was introduced had no time: the first clear-out gives them the time it runs (not recorded in the History), so their days start from the release and nothing was deleted straight away.
+- **The daily clear-out** runs with the other daily jobs (and when the server starts), for every user, after their daily backup file is written (so it still has the notes): every note whose `binnedDateTime` is `binDays` days ago or more is deleted, in one change, as Empty Bin does (child notes lose their parent, tabs lose it as a parent note). As the check is daily, a note can stay up to a day longer.
+- **History:** the clear-out is one change, "Deleted 3 notes from the bin after 30 days", so the notes can be brought back from the History page like any other change (for 30 days, within the last 500 changes). Notes that come back from the History in the Bin start their days again, so the next clear-out doesn't delete them at once.
+- **Shared notes** are in their owner's notebook, so the owner's number of days applies.
+- **Tests:** `POST /api/test/empty-expired-bin` with `{ "now": "<ISO time>" }` runs the logged-in user's clear-out as if it were that time, and returns `{ "count": n }`. Unit tests in `shared/test/binDays.test.ts`; end-to-end tests in `lifetime.spec.ts` ("clearing out the Bin").

@@ -9,6 +9,8 @@ import {
   isLongForm,
   isStylusNote,
   lifetimeOf,
+  binExpired,
+  withBinnedTime,
   LIFETIME_ACTIVE,
   LIFETIME_ARCHIVED,
   LIFETIME_BIN,
@@ -974,7 +976,8 @@ export class NoteStore {
       await this.save(now, { notes: this.notes.map((n) => (n.id === id ? note : n)) }, {
         record: { summary: LIFETIME_SUMMARIES[raw as LifetimeChange](label(note)) },
       });
-      return note;
+      // As saved (with the time it went into the Bin, if it did).
+      return this.notes.find((n) => n.id === id) ?? note;
     });
   }
 
@@ -1069,6 +1072,28 @@ export class NoteStore {
         });
       }
       return count;
+    });
+  }
+
+  /**
+   * The daily clear-out of the Bin: deletes the notes that have been in it for `days` days or more, as one
+   * change in the History (so they can be brought back from there). First, any Bin note without the time it
+   * went in (binned before the time was kept) is given the time now, so its days start then. Returns how
+   * many notes were deleted.
+   */
+  emptyExpiredBin(days: number, now = new Date()): Promise<number> {
+    return this.enqueue(async () => {
+      if (this.notes.some((n) => lifetimeOf(n) === LIFETIME_BIN && n.binnedDateTime === undefined)) {
+        // save() gives them the time; not a change anyone made, so not in the History.
+        await this.save(this.nextSaveTime(), { notes: [...this.notes] });
+      }
+      const expired = new Set(this.notes.filter((n) => binExpired(n, days, now)).map((n) => n.id));
+      if (expired.size === 0) return 0;
+      const kept = this.withoutParents(this.notes.filter((n) => !expired.has(n.id)));
+      await this.save(this.nextSaveTime(), { notes: kept, noteOrder: this.orderKeepingNotes(kept), ...this.tabsKeepingParents(kept) }, {
+        record: { summary: `Deleted ${plural(expired.size, "note")} from the bin after ${plural(days, "day")}` },
+      });
+      return expired.size;
     });
   }
 
@@ -1636,6 +1661,8 @@ export class NoteStore {
       options = { ...options, record: { ...options.record, summary: `${options.record.summary} (by ${acting.displayName})` } };
     }
     const before = this.snapshot();
+    // Every Bin note has the time it went in (see withBinnedTime), whichever change put it there.
+    if (change.notes) change = { ...change, notes: withBinnedTimes(change.notes, before.notes, now) };
     const merged: Snapshot = { ...before, ...change };
     const after: Snapshot = { ...merged, whiteboards: keptWhiteboards(before, merged) };
     // Moving notes on a whiteboard isn't in the History, and isn't seen by anyone the notebook is shared with.
@@ -1680,6 +1707,19 @@ function keptWhiteboards(before: Snapshot, after: Snapshot): WhiteboardNote[] {
   return after.whiteboards
     .filter((row) => tabIds.has(row.tabId) && !gone.has(row.noteId))
     .sort((a, b) => a.tabId - b.tabId || a.z - b.z || a.noteId - b.noteId);
+}
+
+/** `notes` (about to be saved) with their Bin times brought up to date from `before` (see withBinnedTime). */
+function withBinnedTimes(notes: Note[], before: readonly Note[], now: Date): Note[] {
+  const previous = new Map(before.map((note) => [note.id, note]));
+  const time = now.toISOString();
+  let changed = false;
+  const result = notes.map((note) => {
+    const next = withBinnedTime(note, previous.get(note.id), time);
+    if (next !== note) changed = true;
+    return next;
+  });
+  return changed ? result : notes;
 }
 
 /** A note without its parent (taken out, or about to be given a new one). */

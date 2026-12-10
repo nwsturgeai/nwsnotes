@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Db } from "./db.js";
 import { emptyNotebook, pruneHistory } from "./persist.js";
 import { HISTORY_DAYS, NoteStore } from "./store.js";
-import { ADMIN_ID, type Users } from "./users.js";
+import { ADMIN_ID, binDaysOf, type Users } from "./users.js";
 
 /** How many daily backup files are kept for each user. */
 const BACKUPS_KEPT = 7;
@@ -90,7 +90,9 @@ export class Notebooks {
   /**
    * Once a day, for all users: one small query, so Supabase sees the database as in use (free projects are
    * paused after a week without activity); each user's backup file in `backups/<user id>/`, keeping the last
-   * seven; and every user's history older than 30 days deleted. Failures are logged, and tried again the next day.
+   * seven; each user's notes that have been in the Bin for their number of days deleted (after the backup, so
+   * it still has them); and every user's history older than 30 days deleted. Failures are logged, and tried
+   * again the next day.
    */
   async daily(): Promise<void> {
     try {
@@ -104,6 +106,13 @@ export class Notebooks {
         await store.writeDailyBackup(this.backupDir(user.id), BACKUPS_KEPT);
       } catch (error) {
         console.error(`Couldn't write user ${user.id}'s daily backup file:`, error);
+      }
+      try {
+        const store = await this.for(user.id);
+        const deleted = await store.emptyExpiredBin(binDaysOf(user));
+        if (deleted > 0) console.log(`Deleted ${deleted} note(s) of user ${user.id} that had been in the bin for ${binDaysOf(user)} days.`);
+      } catch (error) {
+        console.error(`Couldn't clear out user ${user.id}'s bin:`, error);
       }
     }
     try {

@@ -34,7 +34,7 @@ import type { FakeGoogle } from "./fakeGoogle.js";
 import { actingUser, type ActingUser } from "./context.js";
 import type { NoteStore } from "./store.js";
 import type { Sharing } from "./sharing.js";
-import { ADMIN_ID, noteStatsOf, type User } from "./users.js";
+import { ADMIN_ID, binDaysOf, noteStatsOf, type User } from "./users.js";
 import { serverLog } from "./serverLog.js";
 
 /** The logged-in user's notebook (after requireSession and withNotebook). */
@@ -241,6 +241,13 @@ export function createApp(
     const user = await users.changeOwnName(userOf(res).id, req.body);
     live.notifyChanged(user.id, req.get(CONNECTION_ID_HEADER));
     notifyUsers(sharing.recipientsOf(user.id));
+    res.json(users.me(user));
+  });
+
+  // How many days your notes stay in the Bin before they're deleted (the daily clear-out uses it).
+  meRouter.put("/bin-days", async (req, res) => {
+    const user = await users.changeOwnBinDays(userOf(res).id, req.body);
+    live.notifyChanged(user.id, req.get(CONNECTION_ID_HEADER));
     res.json(users.me(user));
   });
 
@@ -830,6 +837,11 @@ export function createApp(
     app.post("/api/test/reload", ...testSession, async (_req, res) => {
       await notebookOf(res).reloadForTests();
       res.json({ ok: true });
+    });
+    // The daily clear-out of the logged-in user's Bin, now, as if it were `now` (an ISO time; default: really now).
+    app.post("/api/test/empty-expired-bin", ...testSession, async (req: Request<object, object, { now?: unknown } | undefined>, res) => {
+      const now = typeof req.body?.now === "string" ? new Date(req.body.now) : new Date();
+      res.json({ count: await notebookOf(res).emptyExpiredBin(binDaysOf(userOf(res)), now) });
     });
     // Sends the reminders of notes that have fallen due now, rather than at the next minute's check.
     app.post("/api/test/check-reminders", async (_req, res) => {
