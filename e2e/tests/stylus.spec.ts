@@ -95,6 +95,19 @@ test("in stylus mode, a button a finger tap is ignored on flashes red for half a
   await expect(eraser).not.toHaveClass(/ignored-tap/, { timeout: 2000 });
 });
 
+test("in stylus mode, the collapsed add area has room for Create long note under Add and Clear", async ({ page }) => {
+  await turnOnStylusMode(page);
+  const buttons = addArea(page).locator(".new-note-buttons > button");
+  await expect(buttons).toHaveCount(3);
+  expect(await buttons.evaluateAll((all) => all.map((button) => button.getAttribute("aria-label")))).toEqual([
+    "Add",
+    "Clear",
+    "Create long note",
+  ]);
+  const lefts = await buttons.evaluateAll((all) => all.map((button) => button.getBoundingClientRect().left));
+  expect(new Set(lefts).size).toBe(1);
+});
+
 test("in stylus mode, the expanded add area's five buttons are in one column", async ({ page }) => {
   await turnOnStylusMode(page);
   await page.getByRole("button", { name: "Show all tags" }).click();

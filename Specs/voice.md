@@ -12,11 +12,11 @@ The speech-to-text conversion should use the browser's built-in speech recogniti
 
 ### Where the button appears
 - **Icon:** `fa-microphone`, as an outlined 40px square icon button like Cancel and Clear, with only an icon. Its tooltip and screen-reader label are "Speak the note title".
-- **Only in the expanded area** (full-tag-list mode, 180px or taller; see [tags.md](tags.md)), and only in these two cases:
+- **Where there's room:** in the expanded area (full-tag-list mode, 180px or taller; see [tags.md](tags.md)), and in the collapsed area when there's room for it in the one column of buttons. It's the first of the extra buttons, so at the standard 150px it's shown under Add or Update. Only in these two cases:
   - **Adding a typed note** (not in stylus mode). The buttons are then Add · Microphone · Create long note · Select notes · Due date.
   - **Editing a typed regular note**, including a child note and a note shared with you. The buttons are then Update · Microphone · Cancel · Convert to long note · Due date (or without Due date, for a note shared with you).
 - **Not shown:**
-  - in the collapsed area (below 180px)
+  - in a collapsed area too short for it under the core buttons (see "How the buttons stack" in [tags.md](tags.md))
   - in stylus mode, or while editing a handwritten note, where the canvas replaces the text box
   - in multi-select
   - in the long-note editor (that may come later)
@@ -42,7 +42,7 @@ The speech-to-text conversion should use the browser's built-in speech recogniti
 - **Stopping and discarding:** listening is cancelled, and any words from it are removed from the box, when:
   - Cancel is pressed
   - the tab changes
-  - the area is collapsed below 180px
+  - the area is made too short for the button
   - an edit starts or ends
   - multi-select starts
   - the page is hidden (switching app or tab)
@@ -68,7 +68,7 @@ The speech-to-text conversion should use the browser's built-in speech recogniti
 - **The code:** joining the words to the box's text and the error messages are in `shared/src/voice.ts`. The recognition itself and the microphone button are in `client/src/voiceInput.tsx`.
 - **Unit tests** (`shared/test/voice.test.ts`): adding a space, capitalising, cutting at 500 characters, and the error messages.
 - **End to end (`voice.spec.ts`):** headless Chromium can't hear speech, so the tests replace `window.SpeechRecognition` with a fake (via `page.addInitScript`). The fake records how it was started, and the test makes it send results, end of speech and errors. The tests cover:
-  - The button shows only when adding a typed note and when editing a typed note, directly under Add or Update. It's not in the collapsed area, stylus mode, handwritten edits or multi-select.
+  - The button shows only when adding a typed note and when editing a typed note, directly under Add or Update. It's not in a collapsed area too short for it, stylus mode, handwritten edits or multi-select.
   - The button doesn't show when the browser has no speech recognition.
   - Starting sets `en-GB` and interim results.
   - The listening look: red button, "Stop listening", placeholder, read-only box.
