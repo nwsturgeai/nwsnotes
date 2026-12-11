@@ -806,6 +806,8 @@ interface BulkProps {
   disabled: boolean;
   /** Your own shared tags show the sharing icon after their names. */
   showSharing?: boolean;
+  /** A line after the categories: the Parent line. */
+  lastRow?: ReactNode;
 }
 
 /**
@@ -814,8 +816,8 @@ interface BulkProps {
  * pill chooses it, and a chosen one unchooses it. In a single-select category, choosing a tag also
  * unchooses the category's other tags (all counting as clicked). Tab rules don't apply.
  */
-export function BulkTagPicker({ categories, notes, changes, onChange, disabled, showSharing }: BulkProps) {
-  if (categories.length === 0) return null;
+export function BulkTagPicker({ categories, notes, changes, onChange, disabled, showSharing, lastRow }: BulkProps) {
+  if (categories.length === 0 && !lastRow) return null;
 
   function stateOf(tagId: number): "chosen" | "mixed" | "none" {
     const changed = changes.get(tagId);
@@ -860,6 +862,7 @@ export function BulkTagPicker({ categories, notes, changes, onChange, disabled, 
           </div>
         );
       })}
+      {lastRow}
     </div>
   );
 }

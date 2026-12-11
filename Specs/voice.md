@@ -12,7 +12,7 @@ The speech-to-text conversion should use the browser's built-in speech recogniti
 
 ### Where the button appears
 - **Icon:** `fa-microphone`, as an outlined 40px square icon button like Cancel and Clear, with only an icon. Its tooltip and screen-reader label are "Speak the note title".
-- **Where there's room:** in the expanded area (full-tag-list mode, 180px or taller; see [tags.md](tags.md)), and in the collapsed area when there's room for it in the one column of buttons. It's the first of the extra buttons, so at the standard 150px it's shown under Add or Update. Only in these two cases:
+- **Where there's room:** in the expanded area (full-tag-list mode, 180px or taller; see [tags.md](tags.md)), and in the collapsed area when there's room for it in the one column of buttons, or the window is wide enough for every button (see [tags.md](tags.md)). It's the first of the extra buttons, so at the standard 150px it's shown under Add or Update. Only in these two cases:
   - **Adding a typed note** (not in stylus mode). The buttons are then Add · Microphone · Create long note · Select notes · Due date.
   - **Editing a typed regular note**, including a child note and a note shared with you. The buttons are then Update · Microphone · Cancel · Convert to long note · Due date (or without Due date, for a note shared with you).
 - **Not shown:**

@@ -414,11 +414,16 @@ export interface NoteOrderResponse {
   note?: Note;
 }
 
-/** Body of PUT /api/notes/bulk-tags: tags to add to and remove from every listed note (multi-select). */
+/**
+ * Body of PUT /api/notes/bulk-tags: tags to add to and remove from every listed note (multi-select), and
+ * optionally a new parent for them all: a long note's id, or null to take them out of their parents.
+ * Left out, each note keeps its own parent.
+ */
 export interface BulkTagsRequest {
   noteIds: number[];
   addTagIds: number[];
   removeTagIds: number[];
+  parentId?: number | null;
 }
 
 /** Notes in the shared order: those in `noteOrder` first (in that order), then the rest as given (creation order). */

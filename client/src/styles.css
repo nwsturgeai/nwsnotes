@@ -2689,8 +2689,16 @@ body:has(.note-list li.dragging) {
 }
 
 /* The "…" menu, just before Finish: Print, Export, Open a tab alongside and the due date. It opens above its button, lined up with its right edge. */
-.lf-more-menu-list {
-  min-width: 14rem;
+/* No wider than the room from the editor's left edge to the "…" button (--menu-room), so in a narrow column the items' text wraps. */
+.tag-dropdown-list.lf-more-menu-list {
+  min-width: min(14rem, var(--menu-room, 14rem));
+  max-width: var(--menu-room, none);
+  box-sizing: border-box;
+}
+
+.lf-more-menu-list .lf-more-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .lf-more-menu-list .tag-option:disabled {

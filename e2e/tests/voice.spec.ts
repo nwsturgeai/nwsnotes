@@ -110,6 +110,8 @@ async function shrinkArea(page: Page, by: number) {
 }
 
 test("the collapsed area shows as many extra buttons as fit in one column, in order of priority", async ({ page }) => {
+  // Narrow enough that the add area's form fills it, so buttons that don't fit are dropped.
+  await page.setViewportSize({ width: 768, height: 800 });
   await openNotes(page);
   const height = async () => Math.round((await addArea(page).boundingBox())!.height);
   const buttonLefts = () =>
@@ -138,6 +140,8 @@ test("the collapsed area shows as many extra buttons as fit in one column, in or
 });
 
 test("the microphone is under Add or Update in the expanded area, only for typed notes", async ({ page }) => {
+  // Narrow enough that the add area's form fills it, so buttons that don't fit are dropped.
+  await page.setViewportSize({ width: 768, height: 800 });
   await openNotes(page);
   // In the collapsed area it's the first extra button under Add, as there's room.
   expect(await buttonLabels(page)).toEqual(["Add", "Speak the note title", "Create long note"]);
@@ -261,6 +265,8 @@ test("adding while listening saves the words heard so far", async ({ page }) => 
 });
 
 test("collapsing the area, changing tab or cancelling an edit takes this time's words out", async ({ page }) => {
+  // Narrow enough that the add area's form fills it, so buttons that don't fit are dropped.
+  await page.setViewportSize({ width: 768, height: 800 });
   await openNotes(page);
   await expand(page);
   await titleBox(page).fill("Keep");

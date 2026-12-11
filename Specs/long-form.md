@@ -104,7 +104,7 @@ Just right of the accept-title / edit-title button there is a small fa-tags togg
 
 ### The … menu
 - **The button:** a 40px icon button (`fa-ellipsis`, tooltip and accessible label "More options") in the bottom row, immediately left of Finish (after Cancel and the padlock, when they're shown). On a pinned note's tab, which has no Finish, it's last in the row.
-- **The menu** opens above the button, lined up with its right edge, like the page menu, and closes on choosing an option, tapping elsewhere, Escape or a resize. Each option has its icon. In this order, each only where it applies:
+- **The menu** opens above the button, lined up with its right edge, like the page menu, and closes on choosing an option, tapping elsewhere, Escape or a resize. Each option has its icon. It's at least 14rem wide, but never wider than the editor from its left edge to the button's right: in a narrow column (side by side) it stays inside the column and the options' text wraps onto more lines. In this order, each only where it applies:
   - **Print** (`fa-print`): see "Printing a long note" above. Always there.
   - **Export as image** (`fa-share-from-square`): handwritten details only (see "Export" below). Greyed out until the title is accepted ("Accept the title first"), and while nothing has been written ("Nothing has been written yet").
   - **Open a tab alongside** (`fa-table-columns`): see "Opening a tab alongside".
@@ -155,7 +155,7 @@ When adding or editing a regular note (not while a long note is being created or
 For new notes the pill starts as "(none)". When the note being added or edited has a parent, the pill is the same as the note's parent pill in the list.
 Tapping the pill opens a pop-up for setting, changing or removing the note's parent: every long note in the system (not just those in the tab), with tickboxes laid out like the "Long" filter. Zero or one can be ticked.
 When creating or editing a long note, the same "Parent" title and pill appear in the band between the title and the details, alongside the tag dropdowns, with the same pop-up.
-Changing the parent isn't offered when bulk-editing tags.
+In multi-select, the Parent line sets one parent for every selected note: see "Multi-select" in [tags.md](tags.md).
 
 ## Agreed technical decisions
 

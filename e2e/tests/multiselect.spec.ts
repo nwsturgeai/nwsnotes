@@ -35,7 +35,7 @@ test("selected notes all get a tag", async ({ page }) => {
 
   await bulkPill(page, "Topic", "Reading").click();
   await addArea(page).getByRole("button", { name: "Accept bulk tag updates" }).click();
-  await expect(page.getByRole("status")).toHaveText("Tags updated on 2 notes.");
+  await expect(page.getByRole("status")).toHaveText("2 notes updated.");
   await expect(addArea(page).getByRole("button", { name: "Select notes to change their tags" })).toBeVisible();
 
   await page.reload();
@@ -110,7 +110,7 @@ test("a pill some notes have can be removed from all of them", async ({ page }) 
   await shopping.click();
   await expect(shopping).toHaveAttribute("aria-pressed", "false");
   await addArea(page).getByRole("button", { name: "Accept bulk tag updates" }).click();
-  await expect(page.getByRole("status")).toHaveText("Tags updated on 2 notes.");
+  await expect(page.getByRole("status")).toHaveText("2 notes updated.");
   await expect(pills(noteRow(page, "Buy milk"))).toHaveText(["Home", "New"]);
   await expect(pills(noteRow(page, "Garden ideas"))).toHaveText(["Home", "Ideas"]);
 });
@@ -129,6 +129,6 @@ test("a single-select tag replaces the category's other tag, and stopping change
   await tapNote(page, "Plan the team meeting");
   await bulkPill(page, "Area", "Home").click();
   await addArea(page).getByRole("button", { name: "Accept bulk tag updates" }).click();
-  await expect(page.getByRole("status")).toHaveText("Tags updated on 1 note.");
+  await expect(page.getByRole("status")).toHaveText("1 note updated.");
   await expect(pills(noteRow(page, "Plan the team meeting"))).toHaveText(["Home"]);
 });

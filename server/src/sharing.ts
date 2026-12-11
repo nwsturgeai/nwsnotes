@@ -549,13 +549,15 @@ export class Sharing {
     }
   }
 
-  /** Multi-select: only the user's own notes' tags can be changed. */
+  /** Multi-select: only the user's own notes' tags (and parents) can be changed, and only inside their own long notes. */
   async bulkTags(user: User, raw: unknown): Promise<Note[]> {
-    const noteIds = (raw as { noteIds?: unknown } | undefined)?.noteIds;
+    const body = raw as { noteIds?: unknown; parentId?: unknown } | undefined;
+    const noteIds = body?.noteIds;
     if (Array.isArray(noteIds)) {
       const shared = await this.sharedNoteIds(user.id);
       if (noteIds.some((id) => shared.has(id as number))) throw new RequestError(400, "The tags of notes shared with you can't be changed.");
     }
+    await this.checkOwnParent(user, body?.parentId);
     return (await this.notebooks.for(user.id)).bulkTags(raw);
   }
 

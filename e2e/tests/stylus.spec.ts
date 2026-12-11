@@ -96,6 +96,8 @@ test("in stylus mode, a button a finger tap is ignored on flashes red for half a
 });
 
 test("in stylus mode, the collapsed add area has room for Create long note under Add and Clear", async ({ page }) => {
+  // Narrow enough that the add area's form fills it, so buttons that don't fit are dropped.
+  await page.setViewportSize({ width: 768, height: 800 });
   await turnOnStylusMode(page);
   const buttons = addArea(page).locator(".new-note-buttons > button");
   await expect(buttons).toHaveCount(3);

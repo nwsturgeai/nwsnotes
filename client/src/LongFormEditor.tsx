@@ -476,7 +476,8 @@ function LongFormEditorBody({
   const pageMenuRef = useRef<HTMLDivElement>(null);
   const pageMenuButton = useRef<HTMLButtonElement>(null);
   /** Where the open "…" menu sits on the window (above its button, lined up with its right edge), if it's open. */
-  const [moreMenu, setMoreMenu] = useState<{ bottom: number; right: number }>();
+  /** The "…" menu's place on the window, and `--menu-room`: the width from the editor's left edge to the button's right (px). */
+  const [moreMenu, setMoreMenu] = useState<{ bottom: number; right: number; "--menu-room": string }>();
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const moreMenuButton = useRef<HTMLButtonElement>(null);
   /** Where the open pen-thickness menu sits on the window (above its button), if it's open. */
@@ -1394,7 +1395,11 @@ function LongFormEditorBody({
     if (ignoredTap(stylusMode, event)) return;
     const rect = moreMenuButton.current?.getBoundingClientRect();
     if (moreMenu || !rect) setMoreMenu(undefined);
-    else setMoreMenu({ bottom: window.innerHeight - rect.top + 4, right: window.innerWidth - rect.right });
+    else {
+      // In a narrow column the menu is no wider than the editor (and never past the window's left edge), so its text wraps.
+      const editorLeft = Math.max(0, moreMenuButton.current?.closest(".lf-finish")?.getBoundingClientRect().left ?? 0);
+      setMoreMenu({ bottom: window.innerHeight - rect.top + 4, right: window.innerWidth - rect.right, "--menu-room": `${rect.right - editorLeft}px` });
+    }
   }
 
   useCloseOnOutside(moreMenu !== undefined, moreMenuRef, () => setMoreMenu(undefined));

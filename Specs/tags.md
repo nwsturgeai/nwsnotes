@@ -215,6 +215,7 @@ Archived tags should have background using the selected hue and: Value 55%, Satu
 - The buttons (Add/Update, Cancel, Clear, long) have their own column at the right of the area. The text box or canvas, any message, and the dropdowns (or the pills in full-tag-list mode) share the column to its left, so the dropdowns and pills start straight under the title rather than below the last button. The title text box is 40px high, the same as the Add button beside it.
 - **How the buttons stack:** one column. The core buttons come first: Accept or Add/Update, Cancel while editing, Clear while the canvas shows (and in multi-select, the list-check button to stop). Then the extra buttons, in order of priority: microphone (see [voice.md](voice.md)), Create long note (or Convert to long note while editing), due date, multi-select. Each is only offered where it applies (e.g. no microphone with the canvas, no multi-select while editing).
   - **Collapsed area (below 180px):** only as many as fit one under another (40px each with 2px gaps, inside the area's border and padding): three at the standard 150px, two from about 102px, one below that. The core buttons always show; the extras fill the room left under them, highest priority first, so as the area is made shorter the lowest priority goes first. Adding a typed note at 150px: Add · Microphone · Create long note. In stylus mode: Add · Clear · Create long note. Editing a typed note: Update · Microphone · Cancel. Editing a handwritten note: Update · Cancel · Clear. If there are more core buttons than room, they start a second column.
+  - **Collapsed area on a wide window:** when the window is wide enough that the area's form (at most 48rem, centred) no longer fills its width, every extra that applies shows, as in the expanded area. Those that don't fit under the core buttons go on into more columns to the right, and the form widens by those columns (42px each) into the spare room at the sides, so the title box or canvas keeps its width. On a narrower window (a phone, a portrait tablet, or a side-by-side column) the extras are dropped as above.
   - **Expanded area (180px or taller):** every extra that applies, up to five high in one column at the tall height (208px of about 230px), wrapping into another column when shorter. Five is the most there can be: stylus mode adds Clear to Add, long, list-check and due date, and editing a handwritten note shows Update, Cancel, Clear, Convert to long note and due date. The microphone is the fifth when adding or editing a typed note, under Add or Update; it's never shown with Clear.
 - Changing tab resets every dropdown (see "Tabs on the notes page" in [tabs.md](tabs.md)); adding a note still keeps the selections.
 
@@ -256,13 +257,13 @@ The expanded area. It no longer decides between pills and dropdowns (see above):
 - **While it's on, the page is held still, as during an edit:** the tabs and the expand/collapse toggle are blocked. So selected notes can't disappear from the list, and the pills can't be collapsed away.
 - **The filter row** keeps its filters as they are, but hides its dropdowns and "reset filters" button. In their place are two small text buttons, "All" and "None". The Edit order button stays at the far right, greyed out.
   - "All" selects every note listed (the notes in the tab, as narrowed by the filters), and "None" unselects them all.
-  - Like tapping rows, they only work until a pill has been clicked. Then they're greyed out, with the hint "Selection is fixed once a tag has been clicked".
+  - Like tapping rows, they only work until a pill has been clicked or a parent chosen. Then they're greyed out, with the hint "Selection is fixed once a tag has been clicked".
   - Turning list-check off brings the dropdowns back, with the same choices.
 - **Selecting notes:**
   - Every note in the list shows a circle at its left: `fa-circle` when unselected, `fa-circle-check` (accent colour) when selected.
   - Tapping anywhere on a note row, or its circle, toggles it. Any listed note can be selected, long notes included.
   - The note buttons (edit, waiting, archive, reinstate, bin) stay in place but are greyed out and do nothing. The creation date still shows.
-  - Once any pill has been clicked, selection is locked: the rows stop responding and the circles are dimmed.
+  - Once any pill has been clicked, or a parent chosen, selection is locked: the rows stop responding and the circles are dimmed.
 - **Pills:**
   - Before any note is selected, they're greyed out and can't be clicked.
   - Once notes are selected, each pill shows whether all, some or none of the selected notes have that tag: chosen (dark), partly (a pale accent tint with an accent border, announced as "mixed"), or not chosen (light).
@@ -270,8 +271,12 @@ The expanded area. It no longer decides between pills and dropdowns (see above):
   - **Single-select categories:** choosing a tag also makes the category's other tags not chosen, all counting as clicked. Unchoosing the chosen tag just removes it.
   - **Tab rules:** a tab's locked and required tags don't apply here, as when editing a note. Notes may leave the tab after Accept.
   - **Stylus mode:** the canvas is hidden in this mode, so finger taps work normally on the pills, the buttons and the note rows.
-- **Accept** (`fa-check`, accent colour, "Accept bulk tag updates") appears above the list-check button once any pill has been clicked.
-  - It sends `PUT /api/notes/bulk-tags` with `{ noteIds, addTagIds, removeTagIds }`: the clicked tags that ended chosen are added, and the clicked tags that ended not chosen are removed. Untouched tags, including partly ones, are left as each note has them.
-  - The server checks the ids, applies everything in one save, and tells other pages to reload. Adding a single-select tag removes that category's other tags from the note. Lifetime tags can't be sent, and each note's Lifetime isn't touched.
-  - **On success:** list-check turns off, the list shows the new tags, and a short notice says "Tags updated on 3 notes".
+- **The Parent line:** after the categories, as when adding a note, but only when there's at least one long note to choose (see [long-form.md](long-form.md)). Its one pill shows the selected notes' parent: its title, or "(none)", when they all share it (with nothing selected, "(none)"), and "(mixed)" when they differ.
+  - Tapping it opens the Parent pop-up. The selected notes, and every note inside them, are greyed out there, as a note can't go inside itself.
+  - Setting a parent (or unticking everything, for none) shows it on the pill, makes Accept appear and locks the selection, as clicking a pill does. Every selected note will go inside that parent, or be taken out of its parent for none.
+  - Left untouched (including "(mixed)"), each note keeps its own parent.
+- **Accept** (`fa-check`, accent colour, "Accept bulk tag updates") appears above the list-check button once any pill has been clicked or a parent chosen.
+  - It sends `PUT /api/notes/bulk-tags` with `{ noteIds, addTagIds, removeTagIds, parentId }`: the clicked tags that ended chosen are added, and the clicked tags that ended not chosen are removed. Untouched tags, including partly ones, are left as each note has them. `parentId` is sent only when a parent was chosen: a long note's id, or `null` for none.
+  - The server checks the ids, applies everything in one save (one History entry, so one Undo puts tags and parents back), and tells other pages to reload. A parent must be one of the user's own long notes, and not one of the notes or a note inside them: otherwise nothing is changed and the error says why. Adding a single-select tag removes that category's other tags from the note. Lifetime tags can't be sent, and each note's Lifetime isn't touched.
+  - **On success:** list-check turns off, the list shows the new tags, and a short notice says "3 notes updated."
   - **On failure:** the mode stays on with the selections and clicks kept, and the error shows in the area.
