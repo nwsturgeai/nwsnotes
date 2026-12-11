@@ -1254,3 +1254,22 @@ test("a pinned note's \"Expand this note across all columns\" shows its tab on i
   await expect(page.getByRole("tab", { name: "Holiday", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("dialog", { name: "Long note" })).toBeVisible();
 });
+
+test("in a narrow column the long editor's \"…\" menu stays inside the column, its items' text wrapping", async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 800 });
+  await turnOn(page);
+  await chooseColumnTab(page, 1, "Home");
+  await openEditor(page, 1, "Holiday plans");
+  const holiday = columnEditor(page, 1);
+  await holiday.getByRole("button", { name: "More options" }).click();
+  const menu = holiday.getByRole("menu", { name: "More options" });
+  await expect(menu).toBeVisible();
+  const box = (await menu.boundingBox())!;
+  const columnBox = (await column(page, 1).boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(columnBox.x);
+  expect(box.x + box.width).toBeLessThanOrEqual(columnBox.x + columnBox.width);
+  // The longest item wraps onto a second line rather than running past the menu's edge.
+  const expand = menu.getByRole("menuitem", { name: "Expand this note across all columns" });
+  expect((await expand.boundingBox())!.height).toBeGreaterThan((await menu.getByRole("menuitem", { name: "Print" }).boundingBox())!.height * 1.4);
+  expect(await expand.evaluate((item) => item.scrollWidth <= item.clientWidth)).toBe(true);
+});
