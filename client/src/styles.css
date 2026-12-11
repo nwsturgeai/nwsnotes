@@ -2031,8 +2031,9 @@ body:has(.note-list li.dragging) {
 .new-note-buttons {
   display: grid;
   flex: none;
-  /* "auto" so the second row takes no room when there's only one button (typing a note). */
-  grid-template-rows: repeat(2, auto);
+  /* One column, as many rows as the area's height has room for (set on the element); "auto" so rows
+     with no button take no room. */
+  grid-template-rows: auto;
   grid-auto-columns: 40px;
   grid-auto-flow: column;
   gap: 2px;

@@ -13,6 +13,19 @@ const MIN_AREA_HEIGHT = 60;
 const MIN_LIST_ROOM = 120;
 /** Dragged to within this many px of a standard height, the area snaps to it. */
 const AREA_SNAP = 8;
+/** The collapsed area's top border and its padding above and below (0.6rem each, at 16px), round its contents (px). */
+const COLLAPSED_AREA_FRAME = 1 + 2 * 9.6;
+/** An add/edit area button's height and the gap between two of them (px). */
+const BUTTON_SIZE = 40;
+const BUTTON_GAP = 2;
+
+/**
+ * How many buttons fit one under another in the collapsed add/edit area at this height (at least one):
+ * three at the standard 150px. The expanded area's buttons wrap into more columns instead, so all show.
+ */
+export function collapsedButtonSlots(areaHeight: number): number {
+  return Math.max(1, Math.floor((areaHeight - COLLAPSED_AREA_FRAME + BUTTON_GAP) / (BUTTON_SIZE + BUTTON_GAP)));
+}
 
 export interface AreaHeight {
   /** The add/edit area's height just now (px). */

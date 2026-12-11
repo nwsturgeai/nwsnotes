@@ -102,10 +102,45 @@ async function expand(page: Page) {
   await page.getByRole("button", { name: "Show all tags" }).click();
 }
 
+/** Makes the add area this much shorter (negative: taller) with the divider's arrow keys, 10px a press. */
+async function shrinkArea(page: Page, by: number) {
+  const handle = page.getByRole("separator", { name: "Resize the add/edit area" });
+  await handle.focus();
+  for (let moved = 0; moved !== by; moved += Math.sign(by) * 10) await handle.press(by > 0 ? "ArrowDown" : "ArrowUp");
+}
+
+test("the collapsed area shows as many extra buttons as fit in one column, in order of priority", async ({ page }) => {
+  await openNotes(page);
+  const height = async () => Math.round((await addArea(page).boundingBox())!.height);
+  const buttonLefts = () =>
+    addArea(page)
+      .locator(".new-note-buttons > button")
+      .evaluateAll((all) => new Set(all.map((button) => button.getBoundingClientRect().left)).size);
+
+  // The standard short height: three, so after Add come the microphone and Create long note.
+  await expect.poll(height).toBe(150);
+  await expect.poll(() => buttonLabels(page)).toEqual(["Add", "Speak the note title", "Create long note"]);
+  expect(await buttonLefts()).toBe(1);
+  // Shorter: the lowest priority goes first, down to Add on its own.
+  await shrinkArea(page, 10);
+  await expect.poll(height).toBe(140);
+  await expect.poll(() => buttonLabels(page)).toEqual(["Add", "Speak the note title"]);
+  await shrinkArea(page, 40);
+  await expect.poll(height).toBe(100);
+  await expect.poll(() => buttonLabels(page)).toEqual(["Add"]);
+
+  // Editing a typed note at 150px: Update and Cancel come first, leaving room for the microphone.
+  await shrinkArea(page, -50);
+  await expect.poll(height).toBe(150);
+  await noteRow(page, "Garden ideas").getByRole("button", { name: "Edit note" }).click();
+  await expect.poll(() => buttonLabels(page)).toEqual(["Update", "Speak the note title", "Cancel"]);
+  expect(await buttonLefts()).toBe(1);
+});
+
 test("the microphone is under Add or Update in the expanded area, only for typed notes", async ({ page }) => {
   await openNotes(page);
-  // Not in the collapsed area.
-  await expect(mic(page)).toHaveCount(0);
+  // In the collapsed area it's the first extra button under Add, as there's room.
+  expect(await buttonLabels(page)).toEqual(["Add", "Speak the note title", "Create long note"]);
 
   await expand(page);
   expect(await buttonLabels(page)).toEqual([
@@ -233,10 +268,16 @@ test("collapsing the area, changing tab or cancelling an edit takes this time's 
   await mic(page).click();
   await hear(page, "this goes");
   await expect(titleBox(page)).toHaveValue("Keep this goes");
+  // Collapsed to the short height, there's still room for the microphone, so listening goes on...
   await page.getByRole("button", { name: "Show tag dropdowns" }).click();
+  await expect(stopButton(page)).toBeVisible();
+  // ...but made too short for it, listening is cancelled.
+  await shrinkArea(page, 50);
+  await expect(mic(page)).toHaveCount(0);
   await expect(titleBox(page)).toHaveValue("Keep");
   expect((await lastRecognition(page)).aborted).toBe(true);
 
+  await shrinkArea(page, -50);
   await expand(page);
   await mic(page).click();
   await hear(page, "this goes too");

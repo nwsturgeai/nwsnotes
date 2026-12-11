@@ -334,18 +334,19 @@ test("the add area's height is dragged with the mouse, remembered, and chevrons 
   await expect(toggles).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Show all tags" })).toBeVisible();
 
-  // Between the two: one chevron to each. Below 180px the area isn't expanded yet...
+  // Between the two: one chevron to each. Below 180px the area isn't expanded yet, so the buttons that
+  // don't fit in one column (multi-select, the last) aren't shown...
   await dragBy(25);
   expect(await heightOf()).toBe(175);
   await expect(area).not.toHaveClass(/\bfull\b/);
   await expect(toggles).toHaveCount(2);
-  await expect(area.getByRole("button", { name: "Set due date" })).toHaveCount(0);
+  await expect(area.getByRole("button", { name: "Select notes to change their tags" })).toHaveCount(0);
 
-  // ...and from 180px it is, with the expanded area's buttons.
+  // ...and from 180px it is, with all the expanded area's buttons.
   await dragBy(5);
   expect(await heightOf()).toBe(180);
   await expect(area).toHaveClass(/\bfull\b/);
-  await expect(area.getByRole("button", { name: "Set due date" })).toBeVisible();
+  await expect(area.getByRole("button", { name: "Select notes to change their tags" })).toBeVisible();
   await dragBy(20);
   expect(await heightOf()).toBe(200);
   await expect(area).toHaveClass(/\bfull\b/);

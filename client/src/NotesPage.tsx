@@ -112,7 +112,7 @@ import {
 } from "./TagPickers";
 import {  } from "./TagPills";
 import { useListColumns } from "./useListColumns";
-import { AreaDivider, useAreaHeight } from "./AreaDivider";
+import { AreaDivider, collapsedButtonSlots, useAreaHeight } from "./AreaDivider";
 import { useNoteListing } from "./useNoteListing";
 import { NoteItem, type NoteItemContext, type NoteListView } from "./NoteItem";
 import { BulkSelectButtons, FilterControls, FilterRow, ListLifetimeButtons } from "./FilterRow";
@@ -487,13 +487,35 @@ export function NotesPage({
   const showCanvas = !bulkActive && (editingNote ? editingNote.titleImage !== undefined : stylusMode);
 
   /**
-   * Voice input (see Specs/voice.md): a microphone button under Add or Update, only in the expanded area
+   * Voice input (see Specs/voice.md): a microphone button under Add or Update, where there's room for it,
    * while the title box shows (adding or editing a typed note), and only where the browser has speech
    * recognition. Words heard go into the title box; the note is only saved by Add or Update.
    */
   const voice = useVoiceInput(title, setTitle);
-  const micShown = voice.supported && fullTagList && !bulkActive && !showCanvas;
-  // Collapsing the area, multi-select or changing tab cancels listening, taking its words out of the box.
+
+  /**
+   * The extra buttons under the core ones (Accept or Add/Update, Cancel, Clear), in order of priority. The
+   * expanded area shows every one that applies. The collapsed area shows them in one column, only as many as
+   * fit under the core buttons, dropping the lowest priority first as it gets shorter. In multi-select the
+   * list-check button (to stop) is a core button.
+   */
+  const extraButtons = (["mic", "long", "due", "multi"] as const).filter((button) => {
+    switch (button) {
+      case "mic":
+        return voice.supported && !bulkActive && !showCanvas;
+      case "long":
+        return !bulkActive;
+      case "due":
+        return !bulkActive && editingNote?.shared === undefined;
+      case "multi":
+        return !editingNote && !bulkActive;
+    }
+  });
+  const coreButtonCount = bulk ? (bulk.changes.size > 0 ? 2 : 1) : 1 + (editingNote ? 1 : 0) + (showCanvas ? 1 : 0);
+  const buttonSlots = fullTagList ? undefined : collapsedButtonSlots(areaHeight);
+  const shownExtras = new Set(buttonSlots === undefined ? extraButtons : extraButtons.slice(0, Math.max(0, buttonSlots - coreButtonCount)));
+  const micShown = shownExtras.has("mic");
+  // Losing the button (the area made too short for it), multi-select or changing tab cancels listening, taking its words out of the box.
   useEffect(() => {
     if (!micShown) voice.cancel();
   }, [micShown, voice.cancel]);
@@ -2497,7 +2519,10 @@ export function NotesPage({
                 className={voice.listening ? "listening" : undefined}
                 placeholder={voice.listening ? "Listening…" : "Type a note title and press Enter"}
                 autoComplete="off"
-                autoFocus
+                // Focused when it appears (page opened, bulk tagging or a handwritten note's edit ended) only
+                // where the main pointer is a mouse or trackpad: on a phone or tablet the focus would pop up
+                // the on-screen keyboard over the list. A browser can't tell if a keyboard is attached.
+                autoFocus={window.matchMedia("(pointer: fine)").matches}
                 // Read-only (not disabled) while saving: disabling it would take the focus away, and it
                 // should keep the focus so the next note can be typed straight away.
                 // Read-only while listening too, so typing can't get mixed up with the words heard.
@@ -2520,7 +2545,11 @@ export function NotesPage({
             {belowTitle}
             </div>
             {/* Icon-only buttons; Clear sits under Add, leaving more width for handwriting. */}
-            <div className="new-note-buttons">
+            <div
+              className="new-note-buttons"
+              // Collapsed: one column as high as the area has room for; more core buttons than that start another.
+              style={buttonSlots === undefined ? undefined : { gridTemplateRows: `repeat(${buttonSlots}, auto)` }}
+            >
               {/* Multi-select: Accept appears (above list-check) once a pill has been clicked. */}
               {bulk && bulk.changes.size > 0 && (
                 <button
@@ -2561,7 +2590,7 @@ export function NotesPage({
                   <FontAwesomeIcon icon={editingNote ? faCircleCheck : addHold.held ? faCircleUp : faCirclePlus} />
                 </button>
               )}
-              {/* In the expanded area, while typing (adding or editing): speak the title. */}
+              {/* Where there's room, while typing (adding or editing): speak the title. */}
               {micShown && <MicButton voice={voice} disabled={saving || addBlocked} offline={offline} />}
               {/* Drawn on the screen rather than in the add area, so they aren't cut off at its edges. */}
               {addHold.rings}
@@ -2595,8 +2624,8 @@ export function NotesPage({
                   <FontAwesomeIcon icon={faDeleteLeft} />
                 </button>
               )}
-              {/* In the expanded area: start a long note. With one open, it's finished first and the new one goes inside it. */}
-              {fullTagList && !editingNote && !bulk && (
+              {/* Where there's room (see shownExtras): start a long note. With one open, it's finished first and the new one goes inside it. */}
+              {shownExtras.has("long") && !editingNote && (
                 <button
                   type="button"
                   className="icon-button"
@@ -2614,8 +2643,8 @@ export function NotesPage({
                   <FontAwesomeIcon icon={faFileLines} />
                 </button>
               )}
-              {/* In the expanded area while editing: turn the note into a long note. */}
-              {fullTagList && editingNote && (
+              {/* Where there's room, while editing: turn the note into a long note. */}
+              {shownExtras.has("long") && editingNote && (
                 <button
                   type="button"
                   className="icon-button"
@@ -2627,8 +2656,8 @@ export function NotesPage({
                   <FontAwesomeIcon icon={faMaximize} />
                 </button>
               )}
-              {/* In the expanded area: multi-select notes to change their tags together. Inverted while on. Not while editing. */}
-              {fullTagList && !editingNote && (
+              {/* Where there's room (always while on, to stop): multi-select notes to change their tags together. Inverted while on. Not while editing. */}
+              {(bulk || shownExtras.has("multi")) && (
                 <button
                   type="button"
                   className={bulk ? "icon-button primary" : bulkHold.held ? "icon-button held" : "icon-button"}
@@ -2648,9 +2677,9 @@ export function NotesPage({
                   <FontAwesomeIcon icon={faListCheck} />
                 </button>
               )}
-              {/* In the expanded area: the due date of the note being added or edited. Filled in while it has one. */}
+              {/* Where there's room: the due date of the note being added or edited. Filled in while it has one. */}
               {/* Only a note's owner sets its due date. */}
-              {fullTagList && !bulk && !editingNote?.shared && (
+              {shownExtras.has("due") && (
                 <button
                   type="button"
                   className={dueDate ? "icon-button primary" : "icon-button"}
