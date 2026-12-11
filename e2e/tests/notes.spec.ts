@@ -4,6 +4,14 @@ test.beforeEach(async ({ page }) => {
   await openNotes(page);
 });
 
+test("the text box gets the focus when the page opens with a mouse or trackpad, but not on a touch screen", async ({ page }, testInfo) => {
+  // The tablet project's main pointer is a finger: focusing would pop up the on-screen keyboard.
+  const title = page.getByRole("textbox", { name: "New note" });
+  await expect(title).toBeVisible();
+  if (testInfo.project.name === "tablet") await expect(title).not.toBeFocused();
+  else await expect(title).toBeFocused();
+});
+
 test("Enter adds a typed note with its tags at the bottom of the list", async ({ page }) => {
   await chooseTag(page, "Area", "Work");
   await tickTag(page, "Topic", "Reading");

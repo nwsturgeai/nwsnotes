@@ -2497,7 +2497,10 @@ export function NotesPage({
                 className={voice.listening ? "listening" : undefined}
                 placeholder={voice.listening ? "Listening…" : "Type a note title and press Enter"}
                 autoComplete="off"
-                autoFocus
+                // Focused when it appears (page opened, bulk tagging or a handwritten note's edit ended) only
+                // where the main pointer is a mouse or trackpad: on a phone or tablet the focus would pop up
+                // the on-screen keyboard over the list. A browser can't tell if a keyboard is attached.
+                autoFocus={window.matchMedia("(pointer: fine)").matches}
                 // Read-only (not disabled) while saving: disabling it would take the focus away, and it
                 // should keep the focus so the next note can be typed straight away.
                 // Read-only while listening too, so typing can't get mixed up with the words heard.
