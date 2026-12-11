@@ -140,7 +140,7 @@ The "Long" pill is a different colour from the pill showing a child note's paren
 A long note with child notes (direct children only) shows another pill: the fa-chart-diagram icon, then the number of child notes. If some of them aren't shown in this tab (ignoring the filter row), the pill says "<icon> <shown in this tab> of <total>".
 
 ### Parent line and pop-up
-When adding or editing a regular note (not while a long note is being created or edited), with the add area expanded, and when there's at least one long note not in the Bin: the add area has a last line after the categories (after "Shared with me"), titled "Parent", with a single pill in the parent pill's colour.
+When adding or editing a regular note (not while a long note is being created or edited), at any add area height, and when there's at least one long note not in the Bin: the add area has a last line after the categories (after "Shared with me"), titled "Parent", with a single pill in the parent pill's colour. In the collapsed area (below 180px) it's there too; if the lines don't all fit, the area scrolls, as it does for the dropdowns.
 For new notes the pill starts as "(none)". When the note being added or edited has a parent, the pill is the same as the note's parent pill in the list.
 Tapping the pill opens a pop-up for setting, changing or removing the note's parent: every long note in the system (not just those in the tab), with tickboxes laid out like the "Long" filter. Zero or one can be ticked.
 When creating or editing a long note, the same "Parent" title and pill appear in the band between the title and the details, alongside the tag dropdowns, with the same pop-up.

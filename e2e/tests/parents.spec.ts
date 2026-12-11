@@ -223,6 +223,17 @@ test("the Parent line sets, changes and clears the parent of notes being added a
   expect(changes.map((change) => change.summary)).toContain('Took "Garden ideas" out of "Holiday plans"');
 });
 
+test("the Parent line is in the collapsed add area too", async ({ page }) => {
+  await openNotes(page);
+  await expect(addArea(page)).not.toHaveClass(/\bfull\b/);
+  await expect(addArea(page).getByRole("button", { name: /^Parent: / })).toHaveText("(none)");
+  await chooseParent(page, "Holiday plans");
+  const box = page.getByRole("textbox", { name: "New note" });
+  await box.fill("Pack bags");
+  await box.press("Enter");
+  await expect(pills(noteRow(page, "Pack bags"))).toHaveText(["New", "Holiday plans"]);
+});
+
 test("with one long note ticked in the filter, new notes start inside it", async ({ page }) => {
   await openNotes(page);
   await page.getByRole("button", { name: /^Long: / }).click();

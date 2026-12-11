@@ -1913,11 +1913,12 @@ export function NotesPage({
   });
 
   /**
-   * In the expanded area, the last line after the categories: the note's parent. Not while a long note
-   * is open (whose new notes go inside it), nor in multi-select, and only when there's a long note to choose.
+   * The last line after the categories, at any height: the note's parent. In the collapsed area it scrolls
+   * with the dropdowns if they don't all fit. Not while a long note is open (whose new notes go inside it),
+   * nor in multi-select, and only when there's a long note to choose.
    */
   const parentRow =
-    fullTagList && !parentEditor && hasPossibleParents ? (
+    !parentEditor && hasPossibleParents ? (
       <div className="tag-pill-row" role="group" aria-label="Parent">
         <span className="tag-pill-category">Parent</span>
         <ParentPill notes={notes} parentId={editingNote ? editParent : newParent} disabled={saving} onClick={() => setChoosingParent(true)} />
