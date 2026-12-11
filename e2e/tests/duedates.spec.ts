@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { addArea, expect, noteRow, openNotes, test } from "./fixtures";
+import { addArea, editorMenuItem, expect, noteRow, openNotes, test } from "./fixtures";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -467,29 +467,26 @@ test("a long note's due date is set in its editor, saved straight away, and kept
   await page.getByRole("button", { name: "Show all tags" }).click();
   await addArea(page).getByRole("button", { name: "Create long note" }).click();
   const editor = longFormEditor(page);
-  const setDue = editor.getByRole("button", { name: "Set the long note's due date" });
-  const changeDue = editor.getByRole("button", { name: "Change the long note's due date" });
+  // In the "…" menu by Finish.
+  const setDue = () => editorMenuItem(editor, "Set due date");
+  const changeDue = () => editorMenuItem(editor, /^Change due date/);
   // Greyed out until the title is accepted (the note doesn't exist yet).
-  await expect(setDue).toBeDisabled();
-  await expect(setDue).toHaveAttribute("title", "Accept the title first");
+  await expect(await setDue()).toBeDisabled();
+  await expect(await setDue()).toHaveAttribute("title", "Accept the title first");
+  await page.keyboard.press("Escape");
   await editor.getByRole("textbox", { name: "Long note title" }).fill("Garden plan");
   await editor.getByRole("textbox", { name: "Long note title" }).press("Enter");
-  await expect(setDue).toBeEnabled();
-  await expect(setDue).toHaveAttribute("title", "Set due date");
-
-  // With typed details there's no Export: it's just before Cancel and Finish, 24px from Cancel.
-  const dueBox = (await setDue.boundingBox())!;
-  const cancelBox = (await editor.getByRole("button", { name: "Cancel" }).boundingBox())!;
-  expect(Math.round(cancelBox.x - (dueBox.x + dueBox.width))).toBe(24);
+  await expect(await setDue()).toBeEnabled();
 
   // Saved as soon as it's set, without waiting for the 30-second window or Finish.
   const due = dayFromNow(9);
-  await setDue.click();
+  await (await setDue()).click();
   // Long notes save their due date anyway, so there's no "Set & Save".
   await expect(page.getByRole("dialog", { name: "Due date" }).getByRole("button", { name: "Set & Save" })).toHaveCount(0);
   await chooseDue(page, due.input, "19:15");
-  await expect(changeDue).toHaveAttribute("title", `Due ${due.shown} 19:15`);
-  await expect(changeDue).toHaveClass(/primary/);
+  // The date is shown under the option.
+  await expect(await changeDue()).toContainText(`Due ${due.shown} 19:15`);
+  await page.keyboard.press("Escape");
   await expect.poll(async () => (await savedNote(page, "Garden plan"))?.dueDateTime).toBeTruthy();
 
   // Writing the details and finishing keeps it.
@@ -503,11 +500,12 @@ test("a long note's due date is set in its editor, saved straight away, and kept
 
   // Opening it again starts from it; clearing it is saved too.
   await row.getByRole("button", { name: "Edit note" }).click();
-  await changeDue.click();
+  await (await changeDue()).click();
   await pickerTab(page.getByRole("dialog", { name: "Due date" }));
   await expect(page.getByRole("dialog", { name: "Due date" }).getByLabel("Due time")).toHaveValue("19:15");
   await page.getByRole("dialog", { name: "Due date" }).getByRole("button", { name: "Clear Date" }).click();
-  await expect(setDue).toBeVisible();
+  await expect(await setDue()).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect.poll(async () => (await savedNote(page, "Garden plan"))?.dueDateTime).toBeUndefined();
   await editor.getByRole("button", { name: "Finish" }).click();
   await expect(row.locator("time")).toHaveText(/^Cr\. /);
@@ -535,7 +533,8 @@ test("converting a note with a due date to long keeps the due date", async ({ pa
   await expect(convert).toHaveAttribute("title", "Convert to long note");
   await convert.click();
   const editor = longFormEditor(page);
-  await expect(editor.getByRole("button", { name: "Change the long note's due date" })).toHaveAttribute("title", `Due ${due.shown} 12:00`);
+  await expect(await editorMenuItem(editor, /^Change due date/)).toContainText(`Due ${due.shown} 12:00`);
+  await page.keyboard.press("Escape");
   await editor.getByRole("textbox", { name: "Details" }).fill("Semi-skimmed");
   await editor.getByRole("button", { name: "Finish" }).click();
   await expect(noteRow(page, "Buy milk").locator("time")).toHaveText(`Due ${due.shown} 12:00`);
@@ -625,14 +624,14 @@ test.describe("\"Wait now\"", () => {
     const editor = longFormEditor(page);
     await editor.getByRole("textbox", { name: "Long note title" }).fill("Boiler service");
     await editor.getByRole("textbox", { name: "Long note title" }).press("Enter");
-    await editor.getByRole("button", { name: "Set the long note's due date" }).click();
+    await (await editorMenuItem(editor, "Set due date")).click();
     const dialog = page.getByRole("dialog", { name: "Due date" });
     await dialog.getByRole("checkbox", { name: "Wait now" }).check();
     await chooseDue(page, dayFromNow(5).input, "08:30");
     await expect.poll(() => tagIdsOf(page, "Boiler service")).toContain(WAITING);
 
     // Now Waiting: the pop-up has no "Wait now", and the later saves don't send it.
-    await editor.getByRole("button", { name: "Change the long note's due date" }).click();
+    await (await editorMenuItem(editor, /^Change due date/)).click();
     await expect(dialog.getByRole("checkbox", { name: "Wait now" })).toHaveCount(0);
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await editor.getByRole("textbox", { name: "Details" }).fill("Book for the spring");

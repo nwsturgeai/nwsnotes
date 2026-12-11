@@ -244,7 +244,8 @@ export interface SideBySideView {
   tabEntries: TabEntry[];
   onActivate: (index: number) => void;
   onChoose: (index: number, tabId: number | undefined) => void;
-  onExpand: (index: number) => void;
+  /** Side by side goes off, showing column `index`'s tab; with `noteId`, that long note's editor stays open in one tab. */
+  onExpand: (index: number, noteId?: number) => void;
   /** With two columns and room for a third: the "…" menu's "Show a third tab". */
   onShowThird?: () => void;
   /** Why Settings (in the last column's "…" menu) can't be opened just now, if it can't. */
@@ -2088,6 +2089,16 @@ export function NotesPage({
         }}
         finishRef={finisherFor(editor.key)}
         alongside={inColumn ? undefined : alongsideFor(editor.id)}
+        // Side by side: the "…" menu's "Expand this note across all columns". The other editors are finished (as
+        // Expand does), then side by side goes off and this editor goes to one tab as it is.
+        expand={
+          inColumn && sideBySide
+            ? {
+                hint: editor.id === undefined ? "Accept the title first" : undefined,
+                onExpand: () => void backToOneTab(editor.id, () => sideBySide.onExpand(editor.column, editor.id)),
+              }
+            : undefined
+        }
         offline={offline}
         onReload={reloadNotes}
         onNotice={(text) => setNotice({ text })}
@@ -2475,6 +2486,8 @@ export function NotesPage({
             onNoteAdded={onNoteAdded}
             onSessionExpired={onSessionExpired}
             alongside={place === "one-tab" ? alongsideFor(noteId) : undefined}
+            // In a column: Expand that column (its tab is this pinned note's, so the editor goes to one tab as it is).
+            expand={place === "one-tab" || !sideBySide ? undefined : { onExpand: () => void finishAllThen(() => sideBySide.onExpand(place)) }}
           />,
           pinnedHost(noteId),
           String(noteId),

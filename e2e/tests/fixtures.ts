@@ -188,3 +188,19 @@ export async function showLongFormTags(page: Page) {
   if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
 }
+
+/**
+ * A long editor's "…" menu (by Finish: Print, Export, Open a tab alongside, Expand, the due date), opened if
+ * it isn't already. Its items are `menuitem`s.
+ */
+export async function editorMenu(editor: Locator): Promise<Locator> {
+  const menu = editor.getByRole("menu", { name: "More options" });
+  if (!(await menu.isVisible())) await editor.getByRole("button", { name: "More options" }).click();
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+/** An item in a long editor's "…" menu (see `editorMenu`), with the menu opened. */
+export async function editorMenuItem(editor: Locator, name: string | RegExp): Promise<Locator> {
+  return (await editorMenu(editor)).getByRole("menuitem", { name });
+}

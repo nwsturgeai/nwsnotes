@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, noteRow, openNotes, selectTab, test } from "./fixtures";
+import { editorMenu, editorMenuItem, expect, noteRow, openNotes, selectTab, test } from "./fixtures";
 
 /*
  * "Open tab alongside" (Specs/long-form.md, "Opening a tab alongside"): from a one-tab long editor
@@ -9,7 +9,8 @@ import { expect, noteRow, openNotes, selectTab, test } from "./fixtures";
  */
 
 const editor = (page: Page) => page.getByRole("dialog", { name: "Long note" });
-const alongsideButton = (page: Page) => editor(page).getByRole("button", { name: "Open a tab alongside" });
+/** "Open a tab alongside" in the editor's "…" menu, with the menu opened. */
+const alongsideItem = (page: Page) => editorMenuItem(editor(page), "Open a tab alongside");
 const alongsideDialog = (page: Page) => page.getByRole("dialog", { name: "Open a tab alongside" });
 
 /** The side-by-side column at `index` (from 0). */
@@ -33,7 +34,7 @@ async function markEditor(page: Page) {
 }
 
 async function openAlongside(page: Page, tab: string) {
-  await alongsideButton(page).click();
+  await (await alongsideItem(page)).click();
   await alongsideDialog(page).getByRole("radio", { name: tab, exact: true }).check();
   await alongsideDialog(page).getByRole("button", { name: "Open tab alongside" }).click();
   await expect(page.locator(".side-column")).toHaveCount(2);
@@ -52,52 +53,54 @@ test.beforeEach(async ({ page }) => {
   await openNotes(page);
 });
 
-test("the button is in the one-tab editor's bottom row, next to Export's place, only while side by side would fit", async ({ page }) => {
+test("the option is in the one-tab editor's \"…\" menu, after Print, only while side by side would fit", async ({ page }) => {
   await openHoliday(page);
-  await expect(alongsideButton(page)).toBeVisible();
-  // Typed details have no Export: it's where Export would be, just before the due date.
-  expect(await alongsideButton(page).evaluate((button) => button.nextElementSibling?.classList.contains("lf-due"))).toBe(true);
-  // Too narrow for two columns: hidden; wide enough again: back.
+  // Typed details have no Export: it's straight after Print, before the due date.
+  await expect((await editorMenu(editor(page))).getByRole("menuitem")).toHaveText(["Print", "Open a tab alongside", "Set due date"]);
+  // Too narrow for two columns: not there; wide enough again: back.
+  await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 550, height: 800 });
-  await expect(alongsideButton(page)).toHaveCount(0);
+  await expect(await alongsideItem(page)).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(alongsideButton(page)).toBeVisible();
+  await expect(await alongsideItem(page)).toBeVisible();
 });
 
-test("the button isn't shown with fewer than two tabs besides All, nor in an editor side by side", async ({ page }) => {
+test("the option isn't shown with fewer than two tabs besides All, nor in an editor side by side", async ({ page }) => {
   await openHoliday(page);
-  await alongsideButton(page).click();
+  await (await alongsideItem(page)).click();
   await alongsideDialog(page).getByRole("button", { name: "Open tab alongside" }).click();
   await expect(page.locator(".side-column")).toHaveCount(2);
-  await expect(alongsideButton(page)).toHaveCount(0);
+  await expect(await editorMenuItem(editor(page), "Open a tab alongside")).toHaveCount(0);
   await page.goto("/");
   await page.evaluate(() => localStorage.removeItem("nwsnotes.sideBySide"));
   for (const id of [1, 3]) expect((await page.request.delete(`/api/tabs/${id}`)).ok()).toBe(true);
   await openNotes(page);
   await openHoliday(page);
-  await expect(alongsideButton(page)).toHaveCount(0);
+  await expect(await alongsideItem(page)).toHaveCount(0);
 });
 
-test("a new note's button is greyed out until its title is accepted", async ({ page }) => {
+test("a new note's option is greyed out until its title is accepted", async ({ page }) => {
   await page.getByRole("button", { name: "Show all tags" }).click();
   await page.getByRole("button", { name: "Create long note" }).click();
-  await expect(alongsideButton(page)).toBeDisabled();
-  await expect(alongsideButton(page)).toHaveAttribute("title", "Accept the title first");
+  await expect(await alongsideItem(page)).toBeDisabled();
+  await expect(await alongsideItem(page)).toHaveAttribute("title", "Accept the title first");
+  await page.keyboard.press("Escape");
   await editor(page).getByRole("textbox", { name: "Long note title" }).fill("Trip to Rome");
   await editor(page).getByRole("textbox", { name: "Long note title" }).press("Enter");
-  await expect(alongsideButton(page)).toBeEnabled();
+  await expect(await alongsideItem(page)).toBeEnabled();
 });
 
 test("the dialog lists every tab, starting on the current one; Cancel and Escape leave everything as it was", async ({ page }) => {
   await openHoliday(page);
-  await alongsideButton(page).click();
+  await (await alongsideItem(page)).click();
   const radios = alongsideDialog(page).getByRole("radio");
   await expect(radios).toHaveCount(4);
   await expect(alongsideDialog(page).locator("label")).toHaveText(["All", "Work", "Home", "On hold"]);
   await expect(alongsideDialog(page).getByRole("radio", { name: "Home", exact: true })).toBeChecked();
   await alongsideDialog(page).getByRole("button", { name: "Cancel" }).click();
   await expect(alongsideDialog(page)).toHaveCount(0);
-  await alongsideButton(page).click();
+  await (await alongsideItem(page)).click();
   await page.keyboard.press("Escape");
   await expect(alongsideDialog(page)).toHaveCount(0);
   await expect(page.locator(".side-column")).toHaveCount(0);
@@ -138,7 +141,8 @@ test("Back goes back to one tab with the editor as it is, and Forward side by si
   await expect(editor(page)).toHaveAttribute("data-marked", "yes");
   await expect(editor(page)).not.toHaveClass(/in-column/);
   await expect(editor(page).getByRole("textbox", { name: "Details" })).toHaveValue("Flights\nHotel\nVisa");
-  await expect(alongsideButton(page)).toBeVisible();
+  await expect(await alongsideItem(page)).toBeVisible();
+  await page.keyboard.press("Escape");
 
   await page.goForward();
   await expect(page.locator(".side-column")).toHaveCount(2);
@@ -176,7 +180,7 @@ test("from a pseudo-tab, its own tab is greyed out and the one before it chosen;
   await selectTab(page, "Holiday");
   await expect(editor(page)).toBeVisible();
   await markEditor(page);
-  await alongsideButton(page).click();
+  await (await alongsideItem(page)).click();
   await expect(alongsideDialog(page).getByRole("radio", { name: "Holiday", exact: true })).toBeDisabled();
   await expect(alongsideDialog(page).getByRole("radio", { name: "On hold", exact: true })).toBeChecked();
   await alongsideDialog(page).getByRole("button", { name: "Open tab alongside" }).click();
@@ -195,21 +199,29 @@ test("opened from a list, the note's own pseudo-tab is greyed out too", async ({
   expect((await page.request.post("/api/tabs", { data: { name: "Holiday", categories: [], noteId: 7 } })).ok()).toBe(true);
   await openNotes(page);
   await openHoliday(page);
-  await alongsideButton(page).click();
+  await (await alongsideItem(page)).click();
   await expect(alongsideDialog(page).getByRole("radio", { name: "Holiday", exact: true })).toBeDisabled();
   await expect(alongsideDialog(page).getByRole("radio", { name: "Home", exact: true })).toBeChecked();
 });
 
-test("in stylus mode, a finger tap on the button is ignored (it flashes red); a stylus or mouse works", async ({ page, isMobile }) => {
+test("in stylus mode, finger taps on the \"…\" button and the option are ignored (they flash red); a stylus or mouse works", async ({ page, isMobile }) => {
   test.skip(!isMobile, "needs a touch screen");
   await page.getByRole("link", { name: "Settings" }).click();
   await page.locator("label.switch").filter({ hasText: "Stylus mode" }).click();
   await page.getByRole("link", { name: "← Notes" }).click();
   await openHoliday(page);
-  const box = (await alongsideButton(page).boundingBox())!;
-  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-  await expect(alongsideButton(page)).toHaveClass(/ignored-tap/);
+  const tap = async (target: Locator) => {
+    const box = (await target.boundingBox())!;
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  };
+  const more = editor(page).getByRole("button", { name: "More options" });
+  await tap(more);
+  await expect(more).toHaveClass(/ignored-tap/);
+  await expect(editor(page).getByRole("menu", { name: "More options" })).toHaveCount(0);
+  const item = await alongsideItem(page);
+  await tap(item);
+  await expect(item).toHaveClass(/ignored-tap/);
   await expect(alongsideDialog(page)).toHaveCount(0);
-  await alongsideButton(page).click();
+  await item.click();
   await expect(alongsideDialog(page)).toBeVisible();
 });

@@ -98,10 +98,10 @@ A note is due
 - **Tests:** in `duedates.spec.ts` ("Wait now").
 
 ### Long notes
-- **The button:** in the long editor's bottom row, an `fa-alarm-clock` button (outline, 40px like the row's other buttons), just after Export (4px) for handwritten details, or in Export's place for typed ones, then the usual 24px gap before Cancel and Finish. Its accessible label is "Set the long note's due date", or "Change the long note's due date" while it has one. Like the regular button, it's filled in green while the note has a due date, with the tooltip e.g. "Due 12/11 20:00", otherwise "Set due date". It opens the same "Due date" pop-up.
+- **The option:** in the long editor's "…" menu, by Finish (see "The … menu" in [long-form.md](long-form.md)): "Set due date", or "Change due date" while the note has one, with the date shown under it (e.g. "Due 12/11 20:00"), and the outline `fa-alarm-clock` icon. It opens the same "Due date" pop-up.
   - **Greyed out** until the title is first accepted (the note doesn't exist yet), with the tooltip "Accept the title first", and while a save is under way.
   - **Only the owner** sets it: it isn't shown on a note shared with you. Someone a tag is shared with who edits a long note keeps the owner's due date; sending a different one, or none, is refused ("Only <owner> can change the due dates of their notes.").
-  - In stylus mode, finger taps on it work (it only opens the pop-up).
+  - In stylus mode, finger taps on the "…" button and its options are ignored, as for the editor's other menus; a stylus or mouse works.
 - **Saved straight away** when "Set Date" or "Clear Date" is chosen, with any pending details and tag changes, rather than at the end of the 30-second window. Every later save of the note sends it too, since leaving it out would clear it.
 - **In the list,** a long note's date can be tapped to set it, as for a regular note; the note is saved with its details unchanged.
 - **By text message,** "Due <when>" counts a long note just added, like any other.
