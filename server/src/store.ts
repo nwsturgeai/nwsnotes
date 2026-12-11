@@ -908,6 +908,7 @@ export class NoteStore {
   /**
    * Multi-select: adds and removes tags on several notes in one save. Adding a single-select tag
    * removes that category's other tags from the note. Lifetime tags can't be changed this way.
+   * With `parentId`, every note is also put inside that long note (null: taken out of its parent).
    * Returns the updated notes.
    */
   bulkTags(raw: unknown): Promise<Note[]> {
@@ -925,6 +926,10 @@ export class NoteStore {
       if (noteIds.length === 0) throw new RequestError(400, "Choose at least one note.");
       const missing = noteIds.find((id) => !this.notes.some((n) => n.id === id));
       if (missing !== undefined) throw new RequestError(404, `There is no note with id ${missing}.`);
+      // A new parent for them all: checked against each note, so none goes inside itself or a note inside it.
+      const parentChange = body.parentId !== undefined;
+      const parentId =
+        body.parentId === undefined || body.parentId === null ? undefined : noteIds.reduce((id, noteId) => this.parentFor(id, noteId), body.parentId as number);
       // Only user categories' tags: Lifetime isn't among this.categories.
       const categoryOf = (tagId: number) => this.categories.find((c) => c.tags.some((t) => t.id === tagId));
       const unknown = [...add, ...remove].find((id) => !categoryOf(id));
@@ -950,8 +955,10 @@ export class NoteStore {
         // The Lifetime tag stays last, as everywhere else.
         const lifetime = lifetimeOf(note);
         const newTagIds = [...tagIds.filter((id) => id !== lifetime), lifetime];
+        const kept = parentChange ? withoutParent(note) : note;
         const next: Note = {
-          ...note,
+          ...kept,
+          ...(parentChange && parentId !== undefined && { parentId }),
           lastModifiedDateTime: now.toISOString(),
           tagsChangedDateTime: this.tagsChangedTime(note, newTagIds, now),
           tagIds: newTagIds,
@@ -960,7 +967,18 @@ export class NoteStore {
         return next;
       });
       const which = updated.length === 1 ? label(updated[0]!) : plural(updated.length, "note");
-      await this.save(now, { notes }, { record: { summary: `Changed the tags on ${which}` } });
+      const tagsChanged = add.length > 0 || remove.length > 0;
+      const moved = !parentChange
+        ? undefined
+        : parentId !== undefined
+          ? `moved ${tagsChanged ? (updated.length === 1 ? "it" : "them") : which} under ${label(this.notes.find((n) => n.id === parentId)!)}`
+          : `took ${tagsChanged ? (updated.length === 1 ? "it" : "them") : which} out of ${updated.length === 1 ? "its parent note" : "their parent notes"}`;
+      const summary = !moved
+        ? `Changed the tags on ${which}`
+        : tagsChanged
+          ? `Changed the tags on ${which}, and ${moved}`
+          : moved.charAt(0).toUpperCase() + moved.slice(1);
+      await this.save(now, { notes }, { record: { summary } });
       return updated;
     });
   }

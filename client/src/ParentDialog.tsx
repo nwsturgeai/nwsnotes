@@ -24,6 +24,8 @@ interface PillProps {
   /** Every note the user can see, to find the parent's title. */
   notes: Note[];
   parentId: number | undefined;
+  /** Multi-select: the selected notes have different parents (and none has been chosen for them): "(mixed)". */
+  mixed?: boolean;
   disabled?: boolean;
   onClick: () => void;
 }
@@ -32,15 +34,21 @@ interface PillProps {
  * The "Parent" line's pill, when adding or editing a note: the parent's title (cut short, as on the
  * note's own pill in the list), or "(none)". Tapping it opens the Parent pop-up.
  */
-export function ParentPill({ notes, parentId, disabled, onClick }: PillProps) {
+export function ParentPill({ notes, parentId, mixed, disabled, onClick }: PillProps) {
   const parent = parentId === undefined ? undefined : notes.find((note) => note.id === parentId);
-  const text = parent ? shortTitle(parent, 20) : "(none)";
+  const text = mixed ? "(mixed)" : parent ? shortTitle(parent, 20) : "(none)";
   return (
     <button
       type="button"
       className="tag-pill parent-pill"
-      aria-label={`Parent: ${parent ? withoutMarkers(parent.titleText ?? "") : "none"}. Change the parent note`}
-      title={parent ? `${withoutMarkers(parent.titleText ?? "")} (tap to change the parent note)` : "Choose a parent note"}
+      aria-label={mixed ? "Parent: mixed. Choose a parent note for the selected notes" : `Parent: ${parent ? withoutMarkers(parent.titleText ?? "") : "none"}. Change the parent note`}
+      title={
+        mixed
+          ? "The selected notes have different parent notes: tap to choose one for them all"
+          : parent
+            ? `${withoutMarkers(parent.titleText ?? "")} (tap to change the parent note)`
+            : "Choose a parent note"
+      }
       disabled={disabled}
       onClick={onClick}
     >
@@ -60,6 +68,8 @@ interface Props {
   parentId: number | undefined;
   /** The note being edited (it and the notes under it can't be its parent), or undefined for a new note. */
   childId?: number;
+  /** Multi-select: the selected notes, all getting the parent (none of them, nor the notes under them, can be it). */
+  childIds?: number[];
   /**
    * Whose notebook the note is in: a note shared with you is its owner's, and so is a new note with their
    * shared tags. Undefined for your own. A parent must be in the same notebook.
@@ -84,7 +94,7 @@ interface Props {
  * The app's own pop-up for setting, changing or removing a note's parent: every long note that isn't
  * in the Bin, as a tree (each one's long child notes indented under it), with at most one ticked.
  */
-export function ParentDialog({ notes, categories, noteOrder, parentId, childId, owner, within, forTab, onSet, onCancel }: Props) {
+export function ParentDialog({ notes, categories, noteOrder, parentId, childId, childIds, owner, within, forTab, onSet, onCancel }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const [chosen, setChosen] = useState(parentId);
   /**
@@ -134,8 +144,10 @@ export function ParentDialog({ notes, categories, noteOrder, parentId, childId, 
     () => (sort === "alphabetical" ? longFormTree([...listed].sort(byTitle), []) : longFormTree(listed, noteOrder)),
     [listed, noteOrder, sort],
   );
-  /** The note itself and everything under it: choosing one of them would make a loop. */
-  const inside = useMemo(() => (childId === undefined ? new Set<number>() : new Set([childId, ...descendantIds(notes, childId)])), [notes, childId]);
+  /** The notes being changed. */
+  const children = useMemo(() => new Set(childIds ?? (childId === undefined ? [] : [childId])), [childId, childIds]);
+  /** The notes being changed and everything under them: choosing one of them would make a loop. */
+  const inside = useMemo(() => new Set([...children].flatMap((id) => [id, ...descendantIds(notes, id)])), [notes, children]);
 
   /**
    * The rows shown, each with whether it has children in the list (so a caret to fold them): every entry
@@ -162,7 +174,10 @@ export function ParentDialog({ notes, categories, noteOrder, parentId, childId, 
   /** Why a note can't be the parent, if it can't. */
   function unavailable(note: Note): string | undefined {
     if (matching && !matching.has(note.id) && note.id !== chosen) return "Doesn't have the ticked tags: shown because a note inside it has them";
-    if (inside.has(note.id)) return note.id === childId ? "A note can't be its own parent" : "This note is inside the note being changed";
+    if (inside.has(note.id)) {
+      if (childIds) return children.has(note.id) ? "This is one of the selected notes: a note can't be its own parent" : "This note is inside one of the selected notes";
+      return note.id === childId ? "A note can't be its own parent" : "This note is inside the note being changed";
+    }
     if (within && !within.has(note.id)) return "Not inside this tab's parent notes: a new note here must go inside one of them";
     if (forTab) return forTab.already.has(note.id) ? "Already one of this tab's parent notes" : undefined;
     const noteOwner = note.shared?.ownerId;

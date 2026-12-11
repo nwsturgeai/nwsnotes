@@ -79,7 +79,7 @@ export interface NoteItemContext {
   /** All categories, including the built-in Lifetime one. */
   categories: Category[];
   /** Multi-select: the selected notes and the pills clicked so far. Undefined when it's off. */
-  bulk: { noteIds: number[]; changes: BulkTagChanges } | undefined;
+  bulk: { noteIds: number[]; changes: BulkTagChanges; parent?: number | null } | undefined;
   /** The note being edited in the add area, if any. */
   editingNote: Note | undefined;
   /** Notes open in a long editor: a note can only be open in one column at a time. */
@@ -188,7 +188,7 @@ export function NoteItem({ note, list, ctx }: { note: Note; list: NoteListView; 
     !coloured && lifetime === LIFETIME_ARCHIVED && "archived",
     lifetime === LIFETIME_BIN && "binned",
     selected && "selected",
-    bulk && (bulk.changes.size > 0 || note.shared ? "selection-locked" : "selectable"),
+    bulk && (bulk.changes.size > 0 || bulk.parent !== undefined || note.shared ? "selection-locked" : "selectable"),
   ].filter(Boolean);
   /** A note can only be open in one column at a time: its copies in the others have every button greyed out. */
   const openElsewhere = openNoteIds.has(note.id);

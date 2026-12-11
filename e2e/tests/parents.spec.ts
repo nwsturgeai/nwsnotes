@@ -552,3 +552,117 @@ test("the Parent pop-up folds away the notes inside a long note, at every depth"
   await addArea(page).getByRole("button", { name: /^Parent: / }).click();
   await expect(titles()).toHaveCount(4);
 });
+
+/** Turns on multi-select and selects these notes. */
+async function selectNotes(page: Page, titles: (string | RegExp)[]) {
+  await page.getByRole("button", { name: "Show all tags" }).click();
+  await addArea(page).getByRole("button", { name: "Select notes to change their tags" }).click();
+  for (const title of titles) await noteRow(page, title).locator(".note-body").click();
+}
+
+const bulkParentPill = (page: Page) => addArea(page).getByRole("group", { name: "Parent" }).getByRole("button");
+const undoButton = (page: Page) => page.getByRole("banner").locator(".undo-button");
+
+test("multi-select sets one parent for every selected note, in one change that Undo reverses", async ({ page }) => {
+  await openNotes(page);
+  await selectNotes(page, ["Garden ideas", "Buy milk"]);
+  // Neither has a parent; adding Book flights (inside Holiday plans) makes them differ.
+  await expect(bulkParentPill(page)).toHaveText("(none)");
+  await noteRow(page, "Book flights").locator(".note-body").click();
+  await expect(bulkParentPill(page)).toHaveText("(mixed)");
+  await expect(bulkParentPill(page)).toHaveAccessibleName("Parent: mixed. Choose a parent note for the selected notes");
+  await expect(addArea(page).getByRole("button", { name: "Accept bulk tag updates" })).toHaveCount(0);
+
+  await bulkParentPill(page).click();
+  // Escape closes only the pop-up: multi-select stays on.
+  await page.keyboard.press("Escape");
+  await expect(parentDialog(page)).toHaveCount(0);
+  await expect(addArea(page).getByRole("button", { name: "Stop selecting notes" })).toBeVisible();
+
+  await bulkParentPill(page).click();
+  await parentDialog(page).getByRole("checkbox", { name: "Holiday plans", exact: true }).check();
+  await parentDialog(page).getByRole("button", { name: "Set Parent" }).click();
+  await expect(bulkParentPill(page)).toHaveText("Holiday plans");
+  // Choosing a parent locks the selection, as clicking a tag pill does.
+  await noteRow(page, "Plan the team meeting").locator(".note-body").click();
+  await expect(noteRow(page, "Plan the team meeting")).not.toHaveAttribute("aria-selected", "true");
+
+  await addArea(page).getByRole("button", { name: "Accept bulk tag updates" }).click();
+  await expect(page.getByRole("status")).toHaveText("3 notes updated.");
+  await expect(undoButton(page)).toHaveAccessibleName('Undo: Moved 3 notes under "Holiday plans"');
+  for (const title of ["Garden ideas", "Buy milk", "Book flights"]) expect((await savedNote(page.request, title))?.parentId).toBe(HOLIDAY_PLANS);
+  // The tags are untouched.
+  expect((await savedNote(page.request, "Buy milk"))?.tagIds).toContain(HOME);
+
+  await undoButton(page).click();
+  await expect.poll(async () => (await savedNote(page.request, "Garden ideas"))?.parentId).toBeUndefined();
+  expect((await savedNote(page.request, "Buy milk"))?.parentId).toBeUndefined();
+  expect((await savedNote(page.request, "Book flights"))?.parentId).toBe(HOLIDAY_PLANS);
+});
+
+test("multi-select's Parent pop-up greys out the selected notes and the notes inside them, and (none) takes notes out", async ({ page }) => {
+  await addNote(page.request, "Flight options", { long: true, parentId: HOLIDAY_PLANS });
+  await addNote(page.request, "Packing list", { long: true });
+  await openNotes(page);
+  await selectNotes(page, [/^Holiday plans/, "Garden ideas"]);
+  await bulkParentPill(page).click();
+  await expect(parentDialog(page).getByRole("checkbox", { name: "Holiday plans", exact: true })).toBeDisabled();
+  await expect(parentDialog(page).getByRole("checkbox", { name: "Flight options", exact: true })).toBeDisabled();
+  await expect(parentDialog(page).getByRole("checkbox", { name: "Packing list", exact: true })).toBeEnabled();
+  await parentDialog(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(bulkParentPill(page)).toHaveText("(none)");
+  await addArea(page).getByRole("button", { name: "Stop selecting notes" }).click();
+
+  // Both inside Holiday plans: choosing (none) takes them out, with a tag change in the same step.
+  await addArea(page).getByRole("button", { name: "Select notes to change their tags" }).click();
+  await noteRow(page, "Book flights").locator(".note-body").click();
+  await noteRow(page, /^Flight options/).locator(".note-body").click();
+  await expect(bulkParentPill(page)).toHaveText("Holiday plans");
+  await addArea(page).getByRole("group", { name: "Topic" }).getByRole("button", { name: "Reading", exact: true }).click();
+  await bulkParentPill(page).click();
+  await parentDialog(page).getByRole("checkbox", { name: "Holiday plans", exact: true }).uncheck();
+  await parentDialog(page).getByRole("button", { name: "Set Parent" }).click();
+  await expect(bulkParentPill(page)).toHaveText("(none)");
+  await addArea(page).getByRole("button", { name: "Accept bulk tag updates" }).click();
+  await expect(page.getByRole("status")).toHaveText("2 notes updated.");
+  await expect(undoButton(page)).toHaveAccessibleName("Undo: Changed the tags on 2 notes, and took them out of their parent notes");
+  for (const title of ["Book flights", "Flight options"]) expect((await savedNote(page.request, title))?.parentId).toBeUndefined();
+});
+
+test("multi-select shows no Parent line when there's no long note to choose", async ({ page }) => {
+  await page.request.put(`/api/notes/${HOLIDAY_PLANS}/lifetime`, { data: { lifetime: "Bin" } });
+  await openNotes(page);
+  await selectNotes(page, ["Garden ideas"]);
+  await expect(addArea(page).getByRole("group", { name: "Topic" })).toBeVisible();
+  await expect(addArea(page).getByRole("group", { name: "Parent" })).toHaveCount(0);
+});
+
+test("the server's bulk change checks the parent against every note, and refuses one in someone else's notebook", async ({ page, baseURL }) => {
+  const admin = page.request;
+  const flights = await addNote(admin, "Flight options", { long: true, parentId: HOLIDAY_PLANS });
+  const garden = (await savedNote(admin, "Garden ideas"))!;
+  const bulk = (context: APIRequestContext, data: Record<string, unknown>) => context.put("/api/notes/bulk-tags", { data });
+  // Not inside one of the notes being moved, nor a note inside one of them; only a long note.
+  expect((await bulk(admin, { noteIds: [garden.id, HOLIDAY_PLANS], parentId: HOLIDAY_PLANS })).status()).toBe(400);
+  expect((await bulk(admin, { noteIds: [garden.id, HOLIDAY_PLANS], parentId: flights.id })).status()).toBe(400);
+  expect((await bulk(admin, { noteIds: [garden.id], parentId: BOOK_FLIGHTS })).status()).toBe(400);
+  expect((await savedNote(admin, "Garden ideas"))?.parentId).toBeUndefined();
+  // Left out, each note keeps its own parent.
+  expect((await bulk(admin, { noteIds: [garden.id, BOOK_FLIGHTS], addTagIds: [] })).ok()).toBe(true);
+  expect((await savedNote(admin, "Book flights"))?.parentId).toBe(HOLIDAY_PLANS);
+  expect((await bulk(admin, { noteIds: [garden.id, BOOK_FLIGHTS], parentId: flights.id })).ok()).toBe(true);
+  expect((await savedNote(admin, "Garden ideas"))?.parentId).toBe(flights.id);
+  expect((await savedNote(admin, "Book flights"))?.parentId).toBe(flights.id);
+  const history = (await (await admin.get("/api/history")).json()) as { changes: { summary: string }[] };
+  expect(history.changes[0]!.summary).toBe('Moved 2 notes under "Flight options"');
+
+  // Sam's own notes can't go inside the admin's Holiday plans, though Sam can see it.
+  const made = await admin.post("/api/users", { data: { displayName: "Sam Smith", loginName: "sam@example.com" } });
+  const { password } = (await made.json()) as { password: string };
+  const sam = await newRequest.newContext({ baseURL });
+  expect((await sam.post("/api/login", { data: { loginName: "sam@example.com", password } })).ok()).toBe(true);
+  await shareTag(admin, HOME, [{ loginName: "sam@example.com", permission: "edit" }]);
+  const samsNote = await addNote(sam, "Sam's note", { tagIds: [] });
+  expect((await bulk(sam, { noteIds: [samsNote.id], parentId: HOLIDAY_PLANS })).status()).toBe(400);
+  await sam.dispose();
+});

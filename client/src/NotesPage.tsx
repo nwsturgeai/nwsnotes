@@ -338,8 +338,15 @@ export function NotesPage({
    * Multi-select (list-check) mode, for bulk tag editing: the selected notes and the pills clicked so
    * far. Undefined when it's off. It never overlaps editing, a long note or edit-order mode.
    */
-  const [bulk, setBulk] = useState<{ noteIds: number[]; changes: BulkTagChanges }>();
+  const [bulk, setBulk] = useState<{
+    noteIds: number[];
+    changes: BulkTagChanges;
+    /** The parent chosen for every selected note: undefined if none was chosen (each keeps its own), null for no parent. */
+    parent?: number | null;
+  }>();
   const bulkActive = bulk !== undefined;
+  /** In multi-select, something has been changed, so the selection is locked and Accept shows. */
+  const bulkChanged = bulk !== undefined && (bulk.changes.size > 0 || bulk.parent !== undefined);
   /** Whether the new-note canvas has writing on it, so list-check can't start over an unsaved note. */
   const [padInked, setPadInked] = useState(false);
   /** While a handwritten note is being edited: its writing has been changed (written on, rubbed out or cleared). */
@@ -512,7 +519,7 @@ export function NotesPage({
         return !editingNote && !bulkActive;
     }
   });
-  const coreButtonCount = bulk ? (bulk.changes.size > 0 ? 2 : 1) : 1 + (editingNote ? 1 : 0) + (showCanvas ? 1 : 0);
+  const coreButtonCount = bulk ? (bulkChanged ? 2 : 1) : 1 + (editingNote ? 1 : 0) + (showCanvas ? 1 : 0);
   const buttonSlots = fullTagList ? undefined : collapsedButtonSlots(areaHeight);
   const shownExtras = new Set(buttonSlots === undefined ? extraButtons : extraButtons.slice(0, Math.max(0, buttonSlots - coreButtonCount)));
   const micShown = shownExtras.has("mic");
@@ -1860,14 +1867,14 @@ export function NotesPage({
 
   /** Selects or unselects a note, until a pill has been clicked. */
   function toggleBulkNote(noteId: number) {
-    if (!bulk || bulk.changes.size > 0 || notes.find((note) => note.id === noteId)?.shared) return;
+    if (!bulk || bulkChanged || notes.find((note) => note.id === noteId)?.shared) return;
     const noteIds = bulk.noteIds.includes(noteId) ? bulk.noteIds.filter((id) => id !== noteId) : [...bulk.noteIds, noteId];
     setBulk({ ...bulk, noteIds });
   }
 
   /** The filter row's "All" and "None": selects exactly these notes, until a pill has been clicked. */
   function selectBulkNotes(noteIds: number[]) {
-    if (!bulk || bulk.changes.size > 0) return;
+    if (!bulk || bulkChanged) return;
     const shared = new Set(notes.filter((note) => note.shared).map((note) => note.id));
     setBulk({ ...bulk, noteIds: noteIds.filter((id) => !shared.has(id)) });
   }
@@ -1883,18 +1890,19 @@ export function NotesPage({
         noteIds: bulk.noteIds,
         addTagIds: changes.filter(([, chosen]) => chosen).map(([id]) => id),
         removeTagIds: changes.filter(([, chosen]) => !chosen).map(([id]) => id),
+        ...(bulk.parent !== undefined && { parentId: bulk.parent }),
       });
       offerUndo(updated);
       for (const note of updated) onNoteUpdated(note);
       setBulk(undefined);
-      setNotice({ text: `Tags updated on ${updated.length} ${updated.length === 1 ? "note" : "notes"}.` });
+      setNotice({ text: `${updated.length} ${updated.length === 1 ? "note" : "notes"} updated.` });
     } catch (error) {
       if (error instanceof ApiError && error.isUnauthorized) {
         onSessionExpired();
         return;
       }
       // The selections and clicks are kept, to try again.
-      setSaveError(`The tags weren't updated: ${error instanceof Error ? error.message : String(error)}`);
+      setSaveError(`The notes weren't updated: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       setSaving(false);
     }
@@ -1904,7 +1912,8 @@ export function NotesPage({
   useEffect(() => {
     if (!bulk) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !saving) {
+      // Escape in the parent pop-up only closes the pop-up.
+      if (event.key === "Escape" && !saving && !choosingParent) {
         setBulk(undefined);
         setSaveError(undefined);
       }
@@ -1916,8 +1925,22 @@ export function NotesPage({
   /**
    * The last line after the categories, at any height: the note's parent. In the collapsed area it scrolls
    * with the dropdowns if they don't all fit. Not while a long note is open (whose new notes go inside it),
-   * nor in multi-select, and only when there's a long note to choose.
+   * and only when there's a long note to choose. In multi-select it's the selected notes' parent: theirs if
+   * they share one, "(mixed)" if not, until one is chosen for them all.
    */
+  const bulkParent = (() => {
+    if (!bulk) return undefined;
+    if (bulk.parent !== undefined) return { parentId: bulk.parent ?? undefined, mixed: false };
+    const parents = new Set(notes.filter((note) => bulk.noteIds.includes(note.id)).map((note) => note.parentId));
+    return parents.size > 1 ? { parentId: undefined, mixed: true } : { parentId: [...parents][0], mixed: false };
+  })();
+  const bulkParentRow =
+    bulkParent && hasPossibleParents ? (
+      <div className="tag-pill-row" role="group" aria-label="Parent">
+        <span className="tag-pill-category">Parent</span>
+        <ParentPill notes={notes} parentId={bulkParent.parentId} mixed={bulkParent.mixed} disabled={saving} onClick={() => setChoosingParent(true)} />
+      </div>
+    ) : undefined;
   const parentRow =
     !parentEditor && hasPossibleParents ? (
       <div className="tag-pill-row" role="group" aria-label="Parent">
@@ -1948,7 +1971,7 @@ export function NotesPage({
           changes={bulk.changes}
           onChange={(changes) => setBulk({ ...bulk, changes })}
           disabled={saving}
-          showSharing
+          showSharing  lastRow={bulkParentRow}
         />
       ) : editingNote ? (
         // A note shared with you keeps its tags: only its owner changes them.
@@ -2272,7 +2295,7 @@ export function NotesPage({
             {bulk ? (
               // Multi-select: the filters stay as they are (hidden), and these select every listed note, or none.
               <BulkSelectButtons
-                fixed={bulk.changes.size > 0}
+                fixed={bulkChanged}
                 onSelectAll={() => selectBulkNotes(visibleNotes.map((note) => note.id))}
                 onSelectNone={() => selectBulkNotes([])}
               />
@@ -2423,13 +2446,15 @@ export function NotesPage({
           notes={notes}
           categories={userCategories}
           noteOrder={noteOrder}
-          parentId={editingNote ? editParent : newParent}
+          parentId={bulk ? bulkParent?.parentId : editingNote ? editParent : newParent}
           childId={editingNote?.id}
-          owner={editingNote ? noteOwner(editingNote) : tagsOwner(selectedTagIds(userCategories, tagSelection, newNoteConstraints, newNoteExcluded), userCategories)}
+          childIds={bulk?.noteIds}
+          owner={bulk ? undefined : editingNote ? noteOwner(editingNote) : tagsOwner(selectedTagIds(userCategories, tagSelection, newNoteConstraints, newNoteExcluded), userCategories)}
           // A new note on a tab with parent notes must go inside one of them, so it shows in the tab.
           within={editingNote || parentEditor ? undefined : tabParentTree}
           onSet={(parentId) => {
-            if (editingNote) setEditParent(parentId);
+            if (bulk) setBulk({ ...bulk, parent: parentId ?? null });
+            else if (editingNote) setEditParent(parentId);
             else setNewParentChoice(parentId ?? null);
             setChoosingParent(false);
           }}
@@ -2565,7 +2590,7 @@ export function NotesPage({
               style={buttonSlots === undefined ? undefined : { gridTemplateRows: `repeat(${buttonSlots}, auto)` }}
             >
               {/* Multi-select: Accept appears (above list-check) once a pill has been clicked. */}
-              {bulk && bulk.changes.size > 0 && (
+              {bulk && bulkChanged && (
                 <button
                   type="button"
                   className="icon-button primary"

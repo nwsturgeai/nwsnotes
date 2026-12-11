@@ -155,7 +155,7 @@ When adding or editing a regular note (not while a long note is being created or
 For new notes the pill starts as "(none)". When the note being added or edited has a parent, the pill is the same as the note's parent pill in the list.
 Tapping the pill opens a pop-up for setting, changing or removing the note's parent: every long note in the system (not just those in the tab), with tickboxes laid out like the "Long" filter. Zero or one can be ticked.
 When creating or editing a long note, the same "Parent" title and pill appear in the band between the title and the details, alongside the tag dropdowns, with the same pop-up.
-Changing the parent isn't offered when bulk-editing tags.
+In multi-select, the Parent line sets one parent for every selected note: see "Multi-select" in [tags.md](tags.md).
 
 ## Agreed technical decisions
 
