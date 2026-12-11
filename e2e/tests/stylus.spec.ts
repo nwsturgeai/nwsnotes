@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { addArea, expect, noteRow, noteTitles, openNotes, selectTab, test } from "./fixtures";
+import { addArea, editorMenu, editorMenuItem, expect, noteRow, noteTitles, openNotes, selectTab, test } from "./fixtures";
 
 /** Turns stylus mode on in Settings (it's remembered on this device) and goes back to the notes. */
 async function turnOnStylusMode(page: Page) {
@@ -222,11 +222,12 @@ test("the long editor has a pen-thickness menu beside the eraser, sharing the se
   expect(previousBox.height).toBeGreaterThan(previousBox.width * 3);
   expect(nextBox.height).toBeGreaterThan(nextBox.width * 3);
   await expect(pages.getByRole("button", { name: "Page options" })).toBeVisible();
-  // Export is over at the right too, then the due date just after it, a little way before Cancel.
-  const exportBox = (await editor.getByRole("button", { name: "Export as image" }).boundingBox())!;
-  const dueBox = (await editor.getByRole("button", { name: "Set the long note's due date" }).boundingBox())!;
-  expect(Math.round(dueBox.x - (exportBox.x + exportBox.width))).toBe(4);
-  expect(Math.round(cancel.x - (dueBox.x + dueBox.width))).toBe(24);
+  // Print, Export, Open a tab alongside and the due date are in the "…" menu, just before Finish.
+  const more = (await editor.getByRole("button", { name: "More options" }).boundingBox())!;
+  expect(Math.round(finish.x - (more.x + more.width))).toBe(4);
+  expect(cancel.x).toBeLessThan(more.x);
+  await expect((await editorMenu(editor)).getByRole("menuitem")).toHaveText(["Print", "Export as image", "Open a tab alongside", "Set due date"]);
+  await page.keyboard.press("Escape");
 
   // Choosing a thickness closes the menu, turns the eraser off, and draws at it.
   await eraser.click();
@@ -452,11 +453,14 @@ test("handwritten long details can be exported as an image, shared or downloaded
   const editor = page.getByRole("dialog", { name: "Long note" });
   await editor.getByRole("textbox", { name: "Long note title" }).fill("Garden: plan?");
   await editor.getByRole("button", { name: "Accept title" }).click();
-  const exportButton = editor.getByRole("button", { name: "Export as image" });
+  const exportItem = () => editorMenuItem(editor, "Export as image");
   // Nothing written yet.
-  await expect(exportButton).toBeDisabled();
+  await expect(await exportItem()).toBeDisabled();
+  await expect(await exportItem()).toHaveAttribute("title", "Nothing has been written yet");
+  await page.keyboard.press("Escape");
   await draw(page, editor.getByRole("img", { name: "Details of the long note" }), 0.2, 0.6);
-  await expect(exportButton).toBeEnabled();
+  await expect(await exportItem()).toBeEnabled();
+  await page.keyboard.press("Escape");
 
   const today = await page.evaluate(() => {
     const now = new Date();
@@ -479,7 +483,7 @@ test("handwritten long details can be exported as an image, shared or downloaded
       shared.shared = { name: file.name, type: file.type, corner: Array.from(pixels.slice(0, 4)), inked };
     };
   });
-  await exportButton.click();
+  await (await exportItem()).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { shared?: unknown }).shared)).toEqual({
     name: `Garden plan ${today}.png`,
     type: "image/png",
@@ -493,7 +497,7 @@ test("handwritten long details can be exported as an image, shared or downloaded
     (navigator as { canShare?: unknown }).canShare = undefined;
   });
   const download = page.waitForEvent("download");
-  await exportButton.click();
+  await (await exportItem()).click();
   expect((await download).suggestedFilename()).toBe(`Garden plan ${today}.png`);
 });
 
@@ -647,7 +651,7 @@ test("handwritten long details have at most 10 pages", async ({ page }) => {
   expect((await response.json()).error).toBe("The handwritten details have 11 pages; the most is 10.");
 });
 
-test("on a narrow screen, Export and the due date are hidden, then the pen thickness button", async ({ page }) => {
+test("on a narrow screen, the pen thickness button is hidden, and Finish stays on the screen", async ({ page }) => {
   const editor = await newHandwrittenLongForm(page, "Narrow");
   await expect(editor.getByRole("button", { name: "Next page" })).toBeVisible();
   const pens = editor.getByRole("button", { name: "Pen thickness" });
@@ -657,16 +661,13 @@ test("on a narrow screen, Export and the due date are hidden, then the pen thick
   await expect(editor.getByRole("button", { name: "Previous page" })).toBeVisible();
   await expect(editor.getByRole("button", { name: "Page options" })).toBeVisible();
   await expect(pens).toBeVisible();
-  const exportButton = editor.getByRole("button", { name: "Export as image" });
-  const due = editor.getByRole("button", { name: "Set the long note's due date" });
-  await expect(exportButton).toBeVisible();
-  await expect(due).toBeVisible();
+  const more = editor.getByRole("button", { name: "More options" });
+  await expect(more).toBeVisible();
   const finishWide = (await editor.getByRole("button", { name: "Finish" }).boundingBox())!;
   expect(finishWide.x + finishWide.width).toBeLessThanOrEqual(520);
-  // Narrower still (a phone): Export and the due date go, before the pens do.
+  // Narrower still (a phone): the pens and the "…" menu stay.
   await page.setViewportSize({ width: 420, height: 800 });
-  await expect(exportButton).toBeHidden();
-  await expect(due).toBeHidden();
+  await expect(more).toBeVisible();
   await expect(pens).toBeVisible();
   const finishPhone = (await editor.getByRole("button", { name: "Finish" }).boundingBox())!;
   expect(finishPhone.x + finishPhone.width).toBeLessThanOrEqual(420);
@@ -697,15 +698,15 @@ test("in stylus mode, a typed long note's details are locked by a padlock left o
   await editor.getByRole("button", { name: "Finish" }).click();
   await expect(editor).toHaveCount(0);
 
-  // In stylus mode: closed to start with, just left of Finish, and the details can't be typed in.
+  // In stylus mode: closed to start with, just left of the "…" menu and Finish, and the details can't be typed in.
   await turnOnStylusMode(page);
   await noteRow(page, "Shopping list").getByRole("button", { name: "Edit note" }).click();
   await expect(padlock).toHaveAttribute("aria-pressed", "false");
   await expect(padlock.locator("svg")).toHaveClass(/fa-lock\b/);
   const padlockBox = (await padlock.boundingBox())!;
-  const finishBox = (await editor.getByRole("button", { name: "Finish" }).boundingBox())!;
-  expect(padlockBox.x + padlockBox.width).toBeLessThanOrEqual(finishBox.x);
-  expect(finishBox.x - (padlockBox.x + padlockBox.width)).toBeLessThan(10);
+  const moreBox = (await editor.getByRole("button", { name: "More options" }).boundingBox())!;
+  expect(padlockBox.x + padlockBox.width).toBeLessThanOrEqual(moreBox.x);
+  expect(moreBox.x - (padlockBox.x + padlockBox.width)).toBeLessThan(10);
   await expect(details).toHaveAttribute("readonly", "");
   await details.click();
   await page.keyboard.type(" and milk");
@@ -738,18 +739,18 @@ test("exporting several pages gives one long image, with blank pages left out", 
   });
   const heights = () => page.evaluate(() => (window as unknown as { heights: number[] }).heights);
   await draw(page, details, 0.2, 0.6);
-  await editor.getByRole("button", { name: "Export as image" }).click();
+  await (await editorMenuItem(editor, "Export as image")).click();
   await expect.poll(heights).toHaveLength(1);
   const [one] = await heights();
 
   // A blank page adds nothing; a second written page goes underneath the first.
   await pageMenu(page, "Add page after this one");
-  await editor.getByRole("button", { name: "Export as image" }).click();
+  await (await editorMenuItem(editor, "Export as image")).click();
   await expect.poll(heights).toHaveLength(2);
   expect((await heights())[1]).toBe(one);
   await pageMenu(page, "Add page after this one");
   await draw(page, details, 0.2, 0.6);
-  await editor.getByRole("button", { name: "Export as image" }).click();
+  await (await editorMenuItem(editor, "Export as image")).click();
   await expect.poll(heights).toHaveLength(3);
   expect((await heights())[2]).toBe(one! * 2 + 32);
 });
@@ -1026,7 +1027,7 @@ test("Print prints the title and every handwritten page with writing, packed tog
   await expect(pageCount(page)).toHaveText("3/3");
   await draw(page, editor.getByRole("img", { name: "Details of the long note" }), 0.3, 0.5);
 
-  await editor.getByRole("button", { name: "Print" }).click();
+  await (await editorMenuItem(editor, "Print")).click();
   await page.emulateMedia({ media: "print" });
   const view = page.getByTestId("print-view");
   await expect(view.getByRole("heading", { name: "Garden print" })).toBeVisible();

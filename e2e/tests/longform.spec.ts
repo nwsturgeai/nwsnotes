@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { addArea, expect, noteRow, openNotes, pills, selectTab, showLongFormTags, test } from "./fixtures";
+import { addArea, editorMenuItem, expect, noteRow, openNotes, pills, selectTab, showLongFormTags, test } from "./fixtures";
 
 const editor = (page: Page) => page.getByRole("dialog", { name: "Long note" });
 
@@ -572,7 +572,7 @@ test("Print prints only the title and all the typed details, formatted, with Ctr
   const view = page.getByTestId("print-view");
   // Not on screen.
   await expect(view).toHaveCount(0);
-  await editor(page).getByRole("button", { name: "Print" }).click();
+  await (await editorMenuItem(editor(page), "Print")).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(1);
   await expect(view).toBeHidden();
 

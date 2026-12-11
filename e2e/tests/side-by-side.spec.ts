@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, filterRow, openNotes, pills, selectTab, test } from "./fixtures";
+import { addArea, editorMenuItem, expect, filterRow, noteRow, openNotes, pills, selectTab, test } from "./fixtures";
 
 /*
  * Side-by-side tabs (Specs/tabs.md, "Side-by-side tabs"): on a wide window, a column per tab.
@@ -1037,9 +1037,9 @@ test("the bottom row has room for the parent button: the page counter moves into
   await turnOn(page, true);
   await openEditor(page, 0, "Sketchbook");
   const editor = columnEditor(page, 0);
-  // About 292px wide: no counter in the row, no pen button, and Export is hidden.
+  // About 292px wide: no counter in the row and no pen button; the "…" menu stays.
   await expect(editor.locator(".lf-page-count")).toBeHidden();
-  await expect(editor.getByRole("button", { name: "Export as image" })).toBeHidden();
+  await expect(editor.getByRole("button", { name: "More options" })).toBeVisible();
   await expect(parentButton(page, 0)).toBeVisible();
   await expect(editor.getByRole("button", { name: "Finish" })).toBeVisible();
   await editor.getByRole("button", { name: "Page options" }).click();
@@ -1183,4 +1183,74 @@ test("in a column with Show in hierarchy, dragging sideways sets the note's pare
   await expect(column(page, 1).locator(".tree-gap")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.mouse.up();
+});
+
+test("\"Expand this note across all columns\" finishes the other editors and leaves side by side, keeping this one open as it is", async ({ page }) => {
+  const agenda = await page.request.post("/api/notes", { data: { titleText: "Agenda", tagIds: [1], detailsText: "Items" } });
+  expect(agenda.ok()).toBe(true);
+  await openNotes(page);
+  // Not offered in one tab.
+  await noteRow(page, /^Holiday plans/).getByRole("button", { name: "Edit note" }).click();
+  const oneTab = page.getByRole("dialog", { name: "Long note" });
+  await expect(await editorMenuItem(oneTab, "Expand this note across all columns")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await oneTab.getByRole("button", { name: "Finish" }).click();
+  await expect(oneTab).toHaveCount(0);
+
+  await turnOn(page);
+  await chooseColumnTab(page, 0, "Work");
+  await chooseColumnTab(page, 1, "Home");
+  await openEditor(page, 0, "Agenda");
+  await openEditor(page, 1, "Holiday plans");
+  const holiday = columnEditor(page, 1);
+  await holiday.getByRole("textbox", { name: "Details" }).fill("Flights\nHotel\nVisa");
+  await holiday.evaluate((element) => {
+    (element as HTMLElement).dataset.marked = "yes";
+  });
+  await (await editorMenuItem(holiday, "Expand this note across all columns")).click();
+
+  // One tab, on the column's tab, with the same editor (what was typed still there) and the note in the address.
+  await expect(page.locator(".side-column")).toHaveCount(0);
+  const editor = page.getByRole("dialog", { name: "Long note" });
+  await expect(editor).toHaveCount(1);
+  await expect(editor).toHaveAttribute("data-marked", "yes");
+  await expect(editor).not.toHaveClass(/in-column/);
+  await expect(editor.getByRole("textbox", { name: "Details" })).toHaveValue("Flights\nHotel\nVisa");
+  await expect(page.getByRole("tab", { name: "Home", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page).toHaveURL(/\?tab=2&note=7$/);
+  // The other editor was finished, saving it.
+  await expect.poll(async () => {
+    const data = (await (await page.request.get("/api/notes")).json()) as { notes: { titleText?: string; detailsText?: string }[] };
+    return data.notes.find((note) => note.titleText === "Agenda")?.detailsText;
+  }).toBe("Items");
+  await editor.getByRole("button", { name: "Finish" }).click();
+  await expect(editor).toHaveCount(0);
+});
+
+test("a new note's \"Expand this note across all columns\" is greyed out until its title is accepted", async ({ page }) => {
+  await openNotes(page);
+  await turnOn(page);
+  await page.getByRole("button", { name: "Show all tags" }).click();
+  await addArea(page).getByRole("button", { name: /^Create long note/ }).click();
+  const editor = page.getByRole("dialog", { name: "Long note" });
+  const expand = () => editorMenuItem(editor, "Expand this note across all columns");
+  await expect(await expand()).toBeDisabled();
+  await expect(await expand()).toHaveAttribute("title", "Accept the title first");
+  await page.keyboard.press("Escape");
+  await editor.getByRole("textbox", { name: "Long note title" }).fill("Packing");
+  await editor.getByRole("textbox", { name: "Long note title" }).press("Enter");
+  await expect(await expand()).toBeEnabled();
+});
+
+test("a pinned note's \"Expand this note across all columns\" shows its tab on its own", async ({ page }) => {
+  expect((await page.request.post("/api/tabs", { data: { name: "Holiday", categories: [], noteId: 7 } })).ok()).toBe(true);
+  await openNotes(page);
+  await turnOn(page);
+  await chooseColumnTab(page, 1, "Holiday");
+  const pinned = column(page, 1).getByRole("dialog", { name: "Long note" });
+  await expect(pinned).toBeVisible();
+  await (await editorMenuItem(pinned, "Expand this note across all columns")).click();
+  await expect(page.locator(".side-column")).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Holiday", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("dialog", { name: "Long note" })).toBeVisible();
 });

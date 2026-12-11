@@ -2222,8 +2222,7 @@ body:has(.note-list li.dragging) {
 }
 
 /* The small tags toggle, after the accept / edit-title button: shows or hides the tags band. */
-.lf-title-row .lf-tags-toggle,
-.lf-title-row .lf-print {
+.lf-title-row .lf-tags-toggle {
   flex: none;
   align-self: center;
 }
@@ -2565,13 +2564,6 @@ body:has(.note-list li.dragging) {
   cursor: default;
 }
 
-/* Narrower still, Export and the due date go from a handwritten note's row, before the pen-thickness button does. */
-@container (max-width: 484px) {
-  .lf-finish:has(.lf-pen-menu) :is(.lf-export, .lf-due) {
-    display: none;
-  }
-}
-
 /* Narrowest of all, the pen-thickness button goes too (Settings has the thicknesses), so Cancel and Finish stay on the screen. */
 @container (max-width: 300px) {
   .lf-finish .lf-pen-menu {
@@ -2583,12 +2575,6 @@ body:has(.note-list li.dragging) {
  * Side by side, the parent button takes a button's room (44px) from the row, so everything that goes when the
  * row is too narrow goes about that much sooner, and below 300px the page counter goes too (it's in the page menu).
  */
-@container (max-width: 528px) {
-  .lf-finish:has(.lf-parent-button):has(.lf-pen-menu) :is(.lf-export, .lf-due) {
-    display: none;
-  }
-}
-
 @container (max-width: 344px) {
   .lf-finish:has(.lf-parent-button) .lf-pen-menu {
     display: none;
@@ -2702,45 +2688,37 @@ body:has(.note-list li.dragging) {
   outline-offset: 2px;
 }
 
-/* Export, pushed over to the right: a 24px gap (with the row's own 4px) before Cancel and Finish. */
-.lf-export {
-  margin-left: auto;
-  margin-right: 20px;
+/* The "…" menu, just before Finish: Print, Export, Open a tab alongside and the due date. It opens above its button, lined up with its right edge. */
+.lf-more-menu-list {
+  min-width: 14rem;
 }
 
-/* Export has already taken the free space, so Cancel and Finish sit just after it. */
-.lf-export + .lf-finish-end {
-  margin-left: 0;
+.lf-more-menu-list .tag-option:disabled {
+  color: var(--muted);
+  cursor: default;
 }
 
-/* The due date: just after Export (4px), or pushed over to the right when there's no Export (typed details). */
-.lf-due {
-  margin-left: auto;
-  margin-right: 20px;
+.lf-more-menu-list .tag-option:disabled:hover {
+  background: none;
 }
 
-/* With the due date after it, Export's gap before Cancel and Finish moves to the due date. */
-.lf-export:has(+ .lf-due) {
-  margin-right: 0;
+.lf-more-icon {
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  width: 1rem;
+  color: var(--muted);
 }
 
-.lf-export + .lf-due,
-.lf-due + .lf-finish-end {
-  margin-left: 0;
+/* The due date, when there is one, in small grey text under "Change due date". */
+.lf-more-label {
+  display: flex;
+  flex-direction: column;
 }
 
-/*
- * "Open tab alongside" (one-tab mode, wide enough for side by side): just left of Export, or of the due date
- * where there's no Export (typed details), taking the free space itself so the two stay 4px apart.
- */
-.lf-alongside {
-  margin-left: auto;
-}
-
-.lf-alongside + .lf-export,
-.lf-alongside + .lf-due,
-.lf-live + .lf-alongside {
-  margin-left: 0;
+.lf-more-detail {
+  color: var(--muted);
+  font-size: 0.85rem;
 }
 
 /* Its dialog: the tabs, as a list to pick one from. */
@@ -4902,33 +4880,6 @@ button.note-caret:disabled {
   }
 }
 
-/* With "Open tab alongside" in the row, the line shortens 44px sooner (that button's room). */
-@container (max-width: 603px) {
-  .lf-finish:has(.lf-alongside):not(:has(.lf-pen-menu)) .lf-live-long {
-    display: none;
-  }
-
-  .lf-finish:has(.lf-alongside):not(:has(.lf-pen-menu)) .lf-live-medium {
-    display: inline;
-  }
-}
-
-@container (max-width: 1023px) {
-  .lf-finish:has(.lf-alongside):has(.lf-pen-menu) .lf-live-long {
-    display: none;
-  }
-
-  .lf-finish:has(.lf-alongside):has(.lf-pen-menu) .lf-live-medium {
-    display: inline;
-  }
-}
-
-@container (max-width: 813px) {
-  .lf-finish:has(.lf-alongside):has(.lf-pen-menu) .lf-live-medium {
-    display: none;
-  }
-}
-
 /* With the scissors in the row (typed details), the line shortens 44px sooner again (that button's room). */
 @container (max-width: 603px) {
   .lf-finish:has(.lf-scissors) .lf-live-long {
@@ -4946,25 +4897,7 @@ button.note-caret:disabled {
   }
 }
 
-@container (max-width: 647px) {
-  .lf-finish:has(.lf-scissors):has(.lf-alongside) .lf-live-long {
-    display: none;
-  }
-
-  .lf-finish:has(.lf-scissors):has(.lf-alongside) .lf-live-medium {
-    display: inline;
-  }
-}
-
-@container (max-width: 467px) {
-  .lf-finish:has(.lf-scissors):has(.lf-alongside) .lf-live-medium {
-    display: none;
-  }
-}
-
 /* The line has taken the free space: the button after it follows straight on. */
-.lf-live + .lf-export,
-.lf-live + .lf-due,
 .lf-live + .lf-finish-end {
   margin-left: 0;
 }

@@ -17,6 +17,8 @@ import {
   faChevronLeft,
   faChevronRight,
   faCircleCheck,
+  faEllipsis,
+  faUpRightAndDownLeftFromCenter,
   faEraser,
   faHighlighter,
   faPen,
@@ -160,6 +162,11 @@ interface Props {
    * pressed just now (a new note before its title is accepted). See Specs/long-form.md, "Opening a tab alongside".
    */
   alongside?: { choices: AlongsideChoice[]; initial: number | undefined; hint?: string; onOpen: (tabId: number | undefined) => void };
+  /**
+   * Side by side: the "…" menu's "Expand this note across all columns", which leaves side by side with this
+   * editor open in one tab. `hint` is why it can't be chosen just now (a new note before its title is accepted).
+   */
+  expand?: { hint?: string; onExpand: () => void };
 }
 
 /** Why an editor can only be read: see the `readOnly` prop. */
@@ -379,6 +386,7 @@ function LongFormEditorBody({
   onSessionExpired,
   finishRef,
   alongside,
+  expand,
 }: Props) {
   const [noteId, setNoteId] = useState(note?.id);
   /** A new note in stylus mode starts with a suggested title (selected once shown, so typing replaces it). */
@@ -467,6 +475,10 @@ function LongFormEditorBody({
   const [pageMenu, setPageMenu] = useState<{ bottom: number; left: number }>();
   const pageMenuRef = useRef<HTMLDivElement>(null);
   const pageMenuButton = useRef<HTMLButtonElement>(null);
+  /** Where the open "…" menu sits on the window (above its button, lined up with its right edge), if it's open. */
+  const [moreMenu, setMoreMenu] = useState<{ bottom: number; right: number }>();
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+  const moreMenuButton = useRef<HTMLButtonElement>(null);
   /** Where the open pen-thickness menu sits on the window (above its button), if it's open. */
   const [penMenu, setPenMenu] = useState<{ bottom: number; left: number }>();
   const penMenuRef = useRef<HTMLDivElement>(null);
@@ -1378,6 +1390,15 @@ function LongFormEditorBody({
 
   useCloseOnOutside(pageMenu !== undefined, pageMenuRef, () => setPageMenu(undefined));
 
+  function toggleMoreMenu(event: ReactMouseEvent) {
+    if (ignoredTap(stylusMode, event)) return;
+    const rect = moreMenuButton.current?.getBoundingClientRect();
+    if (moreMenu || !rect) setMoreMenu(undefined);
+    else setMoreMenu({ bottom: window.innerHeight - rect.top + 4, right: window.innerWidth - rect.right });
+  }
+
+  useCloseOnOutside(moreMenu !== undefined, moreMenuRef, () => setMoreMenu(undefined));
+
   /** A page menu item: ignores finger taps in stylus mode, like the buttons. */
   function menuAction(action: () => void) {
     return (event: ReactMouseEvent) => {
@@ -1499,6 +1520,7 @@ function LongFormEditorBody({
     extracting !== undefined ||
     movingSelection !== undefined ||
     pageMenu !== undefined ||
+    moreMenu !== undefined ||
     penMenu !== undefined ||
     selectionMenu !== undefined;
 
@@ -1604,21 +1626,6 @@ function LongFormEditorBody({
     locked && <UpdatedLine taking={lock.status === "taking"} connected={lock.connected} since={updatedAt} updates={updateCount} />
   );
 
-  /** "Open tab alongside": next to Export (or where Export would be, for typed details). In stylus mode, finger taps are ignored. */
-  const alongsideButton = alongside && (
-    <button
-      type="button"
-      className="icon-button lf-alongside"
-      aria-label="Open a tab alongside"
-      title={alongside.hint ?? "Open a tab alongside"}
-      disabled={busy || alongside.hint !== undefined}
-      onClick={(event) => {
-        if (!ignoredTap(stylusMode, event)) setChoosingAlongside(true);
-      }}
-    >
-      <FontAwesomeIcon icon={faTableColumns} />
-    </button>
-  );
 
   return (
     <div
@@ -1689,18 +1696,7 @@ function LongFormEditorBody({
         >
           <FontAwesomeIcon icon={faTags} />
         </button>
-        {/* Prints the title and details on their own. */}
-        <button
-          type="button"
-          className="note-button lf-print"
-          aria-label="Print"
-          title="Print"
-          onClick={(event) => {
-            if (!ignoredTap(stylusMode, event)) printNote();
-          }}
-        >
-          <FontAwesomeIcon icon={faPrint} />
-        </button>
+        {/* Print is in the "…" menu, by Finish. */}
         {printView.view}
       </div>
 
@@ -2060,17 +2056,6 @@ function LongFormEditorBody({
             </div>
           </div>
           {statusLine}
-          {alongsideButton}
-          <button
-            type="button"
-            className="icon-button lf-export"
-            aria-label="Export as image"
-            title="Export as image"
-            disabled={busy || !titleDone || !padHasInk}
-            onClick={onExportClick}
-          >
-            <FontAwesomeIcon icon={faShareFromSquare} />
-          </button>
           </>
         )}
         {/* Typed details: the scissors, at the far left, for copying or cutting the selected text into another note. */}
@@ -2122,22 +2107,8 @@ function LongFormEditorBody({
             )}
           </div>
         )}
-        {/* Typed details: the "updated" line goes before the due date (handwriting has it before Export). */}
+        {/* Typed details: the "updated" line, just before Cancel, the padlock, "…" and Finish. */}
         {kind === "text" && statusLine}
-        {kind === "text" && alongsideButton}
-        {/* The note's due date: after Export (or in its place, for typed details). Only its owner sets it. */}
-        {!note?.shared && (
-          <button
-            type="button"
-            className={dueDate ? "icon-button primary lf-due" : "icon-button lf-due"}
-            aria-label={dueDate ? "Change the long note's due date" : "Set the long note's due date"}
-            title={noteId === undefined ? "Accept the title first" : dueDate ? dueTitle(dueDate) : "Set due date"}
-            disabled={busy || locked || noteId === undefined}
-            onClick={() => setChoosingDueDate(true)}
-          >
-            <FontAwesomeIcon icon={faAlarmClock} />
-          </button>
-        )}
         <div className="lf-finish-end">
         {/* Side by side: whether new regular notes go inside this note. */}
         {parentButton && (
@@ -2230,6 +2201,114 @@ function LongFormEditorBody({
             </button>
           )
         )}
+        {/* The "…" menu: Print, Export, Open a tab alongside and the due date. */}
+        <div className="lf-more-menu" ref={moreMenuRef}>
+          <button
+            ref={moreMenuButton}
+            type="button"
+            className="icon-button"
+            aria-label="More options"
+            title="More options"
+            aria-haspopup="menu"
+            aria-expanded={moreMenu !== undefined}
+            onClick={toggleMoreMenu}
+          >
+            <FontAwesomeIcon icon={faEllipsis} />
+          </button>
+          {moreMenu && (
+            <div className="tag-dropdown-list lf-more-menu-list" role="menu" aria-label="More options" style={moreMenu}>
+              {/* Prints the title and details on their own. */}
+              <button type="button" role="menuitem" className="tag-option" onClick={menuAction(() => {
+                setMoreMenu(undefined);
+                printNote();
+              })}>
+                <span className="lf-more-icon" aria-hidden>
+                  <FontAwesomeIcon icon={faPrint} />
+                </span>
+                Print
+              </button>
+              {kind === "image" && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="tag-option"
+                  disabled={busy || !titleDone || !padHasInk}
+                  title={!titleDone ? "Accept the title first" : !padHasInk ? "Nothing has been written yet" : undefined}
+                  onClick={(event) => {
+                    if (ignoredTap(stylusMode, event)) return;
+                    setMoreMenu(undefined);
+                    onExportClick(event);
+                  }}
+                >
+                  <span className="lf-more-icon" aria-hidden>
+                    <FontAwesomeIcon icon={faShareFromSquare} />
+                  </span>
+                  Export as image
+                </button>
+              )}
+              {/* One-tab mode, wide enough for side by side. */}
+              {alongside && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="tag-option"
+                  disabled={busy || alongside.hint !== undefined}
+                  title={alongside.hint}
+                  onClick={menuAction(() => {
+                    setMoreMenu(undefined);
+                    setChoosingAlongside(true);
+                  })}
+                >
+                  <span className="lf-more-icon" aria-hidden>
+                    <FontAwesomeIcon icon={faTableColumns} />
+                  </span>
+                  Open a tab alongside
+                </button>
+              )}
+              {/* Side by side: leave it, with this note open in one tab. */}
+              {expand && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="tag-option"
+                  disabled={busy || expand.hint !== undefined}
+                  title={expand.hint}
+                  onClick={menuAction(() => {
+                    setMoreMenu(undefined);
+                    expand.onExpand();
+                  })}
+                >
+                  <span className="lf-more-icon" aria-hidden>
+                    <FontAwesomeIcon icon={faUpRightAndDownLeftFromCenter} />
+                  </span>
+                  Expand this note across all columns
+                </button>
+              )}
+              {/* Only its owner sets the note's due date. With one set, it's shown under the option. */}
+              {!note?.shared && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="tag-option"
+                  disabled={busy || locked || noteId === undefined}
+                  title={noteId === undefined ? "Accept the title first" : undefined}
+                  onClick={menuAction(() => {
+                    setMoreMenu(undefined);
+                    setChoosingDueDate(true);
+                  })}
+                >
+                  <span className="lf-more-icon" aria-hidden>
+                    <FontAwesomeIcon icon={faAlarmClock} />
+                  </span>
+                  <span className="lf-more-label">
+                    {dueDate ? "Change due date" : "Set due date"}
+                    {dueDate && <span className="lf-more-detail">{dueTitle(dueDate)}</span>}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
         {!pinned && (
           <button
             type="button"

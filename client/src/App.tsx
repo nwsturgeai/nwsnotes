@@ -740,10 +740,13 @@ export function App() {
                         rememberColumns(true, chooseColumnTab(shownColumns, index, id ?? null), index);
                         selectTab(id, true);
                       },
-                      onExpand: (index) => {
+                      onExpand: (index, noteId) => {
                         setThirdColumn(false);
                         rememberColumns(false, shownColumns, index);
-                        selectTab(shownColumns[index] ?? undefined, true);
+                        const id = shownColumns[index] ?? undefined;
+                        // A long note's "Expand this note across all columns": its editor stays open in one tab, so the address names it.
+                        if (noteId !== undefined) navigate({ name: "notes", tab: id, note: noteId }, { replace: true });
+                        else selectTab(id, true);
                       },
                       settingsBlocked: offlineState.offline ? OFFLINE_HINT : tabsBlocked ? BLOCKED_HINT : undefined,
                       onSettings: () => navigate({ name: "settings" }),

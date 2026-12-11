@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, noteRow, openNotes, test } from "./fixtures";
+import { editorMenuItem, expect, noteRow, openNotes, test } from "./fixtures";
 
 /*
  * One editor per long note across windows (Specs/long-form.md, "Editing the same note in two
@@ -85,7 +85,8 @@ test("a locked editor can't change anything, and Finish closes it without saving
   await expect(editor(page).getByRole("textbox", { name: "Long note title" })).toBeDisabled();
   await expect(details(page)).not.toBeEditable();
   await expect(editor(page).getByRole("button", { name: "Edit title" })).toBeDisabled();
-  await expect(editor(page).getByRole("button", { name: /due date/ })).toBeDisabled();
+  await expect(await editorMenuItem(editor(page), /due date/)).toBeDisabled();
+  await page.keyboard.press("Escape");
   // The tags button still works, as does Finish.
   await expect(editor(page).getByRole("button", { name: "Show tags" })).toBeEnabled();
   await editor(page).getByRole("button", { name: "Finish" }).click();
@@ -286,11 +287,14 @@ test("a handwritten note locked by another window can be paged through, but not 
   await expect(editor(page).getByText("2/2")).toBeVisible();
   // On the last page, Next page would add one: not while locked.
   await expect(editor(page).getByRole("button", { name: "Next page" })).toBeDisabled();
-  // The "updated" line goes before Export, so the two stay together.
+  // The "updated" line goes before the padlock, the "…" menu and Finish.
   const live = editor(page).locator(".lf-live");
   await expect(live).toBeVisible();
-  const [liveBox, exportBox] = await Promise.all([live.boundingBox(), editor(page).getByRole("button", { name: "Export as image" }).boundingBox()]);
-  expect(liveBox!.x + liveBox!.width).toBeLessThanOrEqual(exportBox!.x);
+  const [liveBox, padlockBox] = await Promise.all([live.boundingBox(), editor(page).getByRole("button", { name: "Edit the note here" }).boundingBox()]);
+  expect(liveBox!.x + liveBox!.width).toBeLessThanOrEqual(padlockBox!.x);
+  // Export can still be chosen.
+  await expect(await editorMenuItem(editor(page), "Export as image")).toBeEnabled();
+  await page.keyboard.press("Escape");
 });
 
 test("a pinned note's editor is locked by another window too", async ({ page, context }) => {
