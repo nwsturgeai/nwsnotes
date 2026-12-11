@@ -301,18 +301,33 @@ test.describe(() => {
   });
 });
 
-test("on a wide screen the new-note area is at most 768px wide and centred", async ({ page }) => {
+test("on a wide screen the new-note area is centred, its title box as wide as in a 768px form, with every button", async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 800 });
   const area = (await page.locator(".new-note").boundingBox())!;
   const form = (await page.locator(".new-note form").boundingBox())!;
-  expect(form.width).toBeLessThanOrEqual(768);
   const left = form.x - area.x;
   const right = area.x + area.width - (form.x + form.width);
   expect(Math.abs(left - right)).toBeLessThan(2);
+
+  // Collapsed at 150px, the four extras don't fit under Add: they go on into a second column of buttons,
+  // which widens the form by 42px rather than narrowing the title box (768px less one column and its gap).
+  await expect(page.locator(".new-note")).not.toHaveClass(/\bfull\b/);
+  const buttons = page.locator(".new-note .new-note-buttons > button");
+  await expect(buttons).toHaveCount(5);
+  const lefts = await buttons.evaluateAll((all) => new Set(all.map((button) => button.getBoundingClientRect().left)).size);
+  expect(lefts).toBe(2);
+  expect(Math.round((await page.locator(".new-note form").boundingBox())!.width)).toBe(768 + 42);
+  expect(Math.round((await page.locator(".new-note-main").boundingBox())!.width)).toBe(768 - 44);
+
+  // Once the form fills the area, the lowest-priority extras are dropped again.
+  await page.setViewportSize({ width: 768, height: 800 });
+  await expect(buttons).toHaveCount(3);
 });
 
 
 test("the add area's height is dragged with the mouse, remembered, and chevrons go back to the standard heights", async ({ page }) => {
+  // Narrow enough that the add area's form fills it, so buttons that don't fit are dropped.
+  await page.setViewportSize({ width: 768, height: 800 });
   const area = addArea(page);
   const handle = page.getByRole("separator", { name: "Resize the add/edit area" });
   const heightOf = async () => Math.round((await area.boundingBox())!.height);

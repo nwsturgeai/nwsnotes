@@ -484,6 +484,22 @@ export function NotesPage({
     pageRef: notesPageRef,
   });
   const { areaHeight, fullTagList } = area;
+  /** Whether the add/edit area is wider than its form's 48rem, so the form doesn't fill it (worked out as it resizes). */
+  const [areaElement, setAreaElement] = useState<HTMLDivElement | null>(null);
+  const [areaWide, setAreaWide] = useState(false);
+  useEffect(() => {
+    if (!areaElement) return;
+    const measure = () => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const style = getComputedStyle(areaElement);
+      const inner = areaElement.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      setAreaWide(inner > 48 * rem);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(areaElement);
+    return () => observer.disconnect();
+  }, [areaElement]);
 
   /** The add/edit area's categories shown as dropdowns rather than pills, for this tab (remembered on this device). */
   const [collapsedCategories, setCollapsedCategories] = useCollapsedCategories(selectedTab?.id);
@@ -521,7 +537,18 @@ export function NotesPage({
   });
   const coreButtonCount = bulk ? (bulkChanged ? 2 : 1) : 1 + (editingNote ? 1 : 0) + (showCanvas ? 1 : 0);
   const buttonSlots = fullTagList ? undefined : collapsedButtonSlots(areaHeight);
-  const shownExtras = new Set(buttonSlots === undefined ? extraButtons : extraButtons.slice(0, Math.max(0, buttonSlots - coreButtonCount)));
+  /**
+   * On a window wide enough that the area's 48rem form doesn't fill it, the collapsed area keeps every extra
+   * button too: they go on into more columns, which widen the form into the spare room at the sides rather
+   * than narrowing the title box or canvas.
+   */
+  const fittedExtras = buttonSlots === undefined ? extraButtons.length : Math.min(extraButtons.length, Math.max(0, buttonSlots - coreButtonCount));
+  const shownExtraCount = buttonSlots !== undefined && areaWide ? extraButtons.length : fittedExtras;
+  const shownExtras = new Set(extraButtons.slice(0, shownExtraCount));
+  const addedButtonColumns =
+    buttonSlots === undefined
+      ? 0
+      : Math.ceil((coreButtonCount + shownExtraCount) / buttonSlots) - Math.ceil((coreButtonCount + fittedExtras) / buttonSlots);
   const micShown = shownExtras.has("mic");
   // Losing the button (the area made too short for it), multi-select or changing tab cancels listening, taking its words out of the box.
   useEffect(() => {
@@ -2521,9 +2548,15 @@ export function NotesPage({
 
       <AreaDivider area={area} overEditor={oneTabEditor !== undefined} />
 
-      <div className={["new-note", editingNote && "editing", fullTagList && "full"].filter(Boolean).join(" ")} style={{ height: areaHeight }}>
+      <div
+        ref={setAreaElement}
+        className={["new-note", editingNote && "editing", fullTagList && "full"].filter(Boolean).join(" ")}
+        style={{ height: areaHeight }}
+      >
         <form
           ref={noteFormRef}
+          // The extra columns of buttons a wide window has room for widen the form, not the title box's share.
+          style={addedButtonColumns > 0 ? { maxWidth: `calc(48rem + ${addedButtonColumns * 42}px)` } : undefined}
           onSubmit={submit}
           onPointerDownCapture={(event) => {
             lastPointerType.current = event.pointerType;
