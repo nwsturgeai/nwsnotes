@@ -88,7 +88,7 @@ const HEARD_AS: Record<string, string> = { tap: "tab", taps: "tabs" };
 const WHOLE_COMMANDS: [string[], ConversationCommand][] = [
   ...(["list tabs", "tabs"].map((words) => [words.split(" "), { command: "list-tabs" }]) as [string[], ConversationCommand][]),
   [["current", "tab"], { command: "current-tab" }],
-  ...(["current note", "read current", "read current note", "read"].map((words) => [words.split(" "), { command: "current" }]) as [string[], ConversationCommand][]),
+  ...(["current", "current note", "read current", "read current note", "read"].map((words) => [words.split(" "), { command: "current" }]) as [string[], ConversationCommand][]),
   ...(["next", "next note", "read next", "read next note"].map((words) => [words.split(" "), { command: "next" }]) as [string[], ConversationCommand][]),
   ...(["previous", "previous note", "read previous", "read previous note", "back"].map((words) => [words.split(" "), { command: "previous" }]) as [string[], ConversationCommand][]),
   ...(["top", "start", "beginning", "first", "first note"].map((words) => [words.split(" "), { command: "first" }]) as [string[], ConversationCommand][]),
@@ -317,7 +317,7 @@ const HELP_SHORT =
 /** "Help <topic>": the topic's words (normalised) and what's said for them. */
 const HELP_TOPICS: [string[], string][] = [
   [["tab", "tabs", "list tabs"], 'Say "list tabs" to hear every tab. Say "tab" and a tab\'s name to make it the current tab, or "current tab" to hear which it is. You can also say "select tab", "go to tab" or "switch to tab".'],
-  [["current", "current note", "read"], 'Say "current note" or "read" to hear the current note: its title, its tags and its due date.'],
+  [["current", "current note", "read"], 'Say "current", "current note" or "read" to hear the current note: its title, its tags and its due date.'],
   [["next", "previous", "back"], 'Say "next" or "previous" to move to the next or previous note in the tab and hear it.'],
   [["first", "last", "top", "end", "start"], 'Say "first" or "last" to move to the first or last note in the tab.'],
   [["position", "remaining", "left"], 'Say "position" to hear which note you are on, and how many notes the tab has.'],

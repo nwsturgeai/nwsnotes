@@ -75,6 +75,7 @@ describe("readConversationCommand", () => {
     ["List tabs", "list-tabs"],
     ["tabs", "list-tabs"],
     ["Current tab", "current-tab"],
+    ["Current", "current"],
     ["Current note", "current"],
     ["Read current", "current"],
     ["Read current note", "current"],
