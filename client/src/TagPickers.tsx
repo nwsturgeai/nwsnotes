@@ -13,6 +13,7 @@ export const NONE_TAG_ID = FILTER_ROW_NONE_ID;
 export {
   noneChoiceCategories as noneCategories,
   hasNoTagIn,
+  passesNoneChoices,
   choicesToFilters as selectionToFilters,
 } from "@nwsnotes/shared";
 
@@ -293,10 +294,10 @@ function TagDropdown({
   const withNone = checkList && noneOption === true;
   /** Check-lists: a first line of small links ("select all" and "clear selection", or just the latter). */
   const withLinks = checkList && (selectAll === true || clearSelection === true);
-  const names =
-    withNone && noneChosen
-      ? ["(None)"]
-      : category.tags.flatMap((tag) => (chosen.includes(tag.id) ? [tagLabel(tag)] : triState && chosen.includes(-tag.id) ? [`not ${tagLabel(tag)}`] : []));
+  const names = [
+    ...category.tags.flatMap((tag) => (chosen.includes(tag.id) ? [tagLabel(tag)] : triState && chosen.includes(-tag.id) ? [`not ${tagLabel(tag)}`] : [])),
+    ...(withNone && noneChosen ? ["(None)"] : []),
+  ];
   const listId = `tag-dropdown-${category.id}`;
 
   /** A one-tag tab filter fixes this tag. */
@@ -381,9 +382,10 @@ function TagDropdown({
     buttonRef.current?.focus();
   }
 
-  /** Ticking a tag unticks "(None)" (it's never in `chosen`, which only holds tags). */
+  /** "(None)" isn't in `chosen`, which only holds tags: ticking a tag keeps it ticked (notes with none of the tags, or with a ticked one). */
+  const keptNone = withNone && noneChosen ? [NONE_TAG_ID] : [];
   function toggle(tagId: number, checked: boolean) {
-    onChange(checked ? [...chosen, tagId] : chosen.filter((id) => id !== tagId));
+    onChange([...(checked ? [...chosen, tagId] : chosen.filter((id) => id !== tagId)), ...keptNone]);
   }
 
   /** Tri-state lists: empty, then ticked, then crossed (chosen as its negative id), then empty again. */
@@ -463,7 +465,7 @@ function TagDropdown({
                   type="button"
                   className="tag-dropdown-select-all"
                   disabled={category.tags.every((tag) => chosen.includes(tag.id))}
-                  onClick={() => onChange(category.tags.map((tag) => tag.id))}
+                  onClick={() => onChange([...category.tags.map((tag) => tag.id), ...keptNone])}
                 >
                   select all
                 </button>
@@ -566,13 +568,13 @@ function TagDropdown({
               ))}
             </>
           )}
-          {/* Notes with none of this category's tags. Ticking it unticks every tag. */}
+          {/* Notes with none of this category's tags (as well as those with a ticked tag). */}
           {withNone && (
             <label className="tag-dropdown-none">
               <input
                 type="checkbox"
                 checked={noneChosen === true}
-                onChange={(event) => onChange(event.target.checked ? [NONE_TAG_ID] : [])}
+                onChange={(event) => onChange(event.target.checked ? [...chosen, NONE_TAG_ID] : chosen)}
               />
               (None)
               <TagCount count={counts?.byNone?.get(category.id)} />

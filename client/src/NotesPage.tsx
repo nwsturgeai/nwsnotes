@@ -106,7 +106,7 @@ import {
   missingRequiredCategory,
   selectedTagIds,
   MixedTagPicker,
-  hasNoTagIn,
+  passesNoneChoices,
   type BulkTagChanges,
   type TagSelection,
 } from "./TagPickers";
@@ -1848,7 +1848,7 @@ export function NotesPage({
           setNotice({ text: "Note added, but it doesn't match this tab's properties, so it isn't shown here." });
         } else if (!noteUnderParents(note, tabParents, propertyContextOf([...notes, note]))) {
           setNotice({ text: "Note added, but it isn't inside this tab's parent notes, so it isn't shown here." });
-        } else if (!hasNoTagIn(note, noneFilters)) {
+        } else if (!passesNoneChoices(note, noneFilters, extraSelection)) {
           setNotice({ text: "Note added, but it has a tag that a \"(None)\" filter hides." });
         } else if (!noteMatchesProperties(note, properties, { ...propertyContext, now: Date.now() })) {
           setNotice({ text: "Note added, but it doesn't match the Properties filter." });

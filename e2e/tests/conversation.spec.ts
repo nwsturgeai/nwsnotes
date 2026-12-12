@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, noteRow, openNotes, selectTab, test } from "./fixtures";
+import { expect, expectTitles, filterRow, noteRow, openNotes, selectTab, test } from "./fixtures";
 
 /**
  * The Conversation page (Specs/conversation.md). Headless Chromium can neither hear nor speak, so the
@@ -332,4 +332,42 @@ test("after a reply it listens again by itself, until a stop word, a silence or 
   await finishSpeaking(page);
   await expect(mic(page)).toHaveAccessibleName("Tap to speak");
   expect(await made()).toBe(listens + 3);
+});
+
+test("the filter commands set the tab's filter row, as the notes page shows it", async ({ page }) => {
+  await openConversation(page);
+  expect(
+    await converse(
+      page,
+      "filter out work",
+      "clear filters",
+      "tab work",
+      "filter out archived",
+      "filter down to reading",
+      "filter out shopping",
+      "tab home",
+      "tab work",
+    ),
+  ).toEqual([
+    // Area is single-select: every other tag and "(None)" are ticked.
+    "Tab All now filtered to 5 from a total of 8 notes. The current note was filtered out. The new current note has title Buy milk.",
+    "Filters cleared. Tab All has 8 notes.",
+    "Current tab is now Work, which has 3 notes.",
+    "Tab Work now filtered to 2 from a total of 3 notes.",
+    "Tab Work now filtered to 1 from a total of 3 notes. The current note was filtered out. The new current note has title Read the quarterly report.",
+    "Filter out is not supported for category Topic.",
+    "Current tab is now Home, which has 5 notes.",
+    "Current tab is now Work, filtered to 1 from a total of 3 notes.",
+  ]);
+
+  // The notes page shows the same filters.
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await expectTitles(page, ["Read the quarterly report"]);
+  await expect(filterRow(page)).toHaveClass(/\bfiltered\b/);
+
+  await page.getByRole("tablist", { name: "Tabs", exact: true }).locator(".tab-more-button").click();
+  await page.getByRole("menuitem", { name: "Conversation" }).click();
+  expect(await converse(page, "clear filters")).toEqual(["Filters cleared. Tab Work has 3 notes."]);
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await expectTitles(page, ["Plan the team meeting", "Read the quarterly report", "Old invoice"]);
 });

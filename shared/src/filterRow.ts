@@ -57,9 +57,13 @@ export function filterRowCategories(categories: Category[], tab: Pick<Tab, "cate
   });
 }
 
-/** The row's ticked tags, as filters (one per category with a tag ticked). */
+/**
+ * The row's ticked tags, as filters (one per category with a tag ticked). A category with "(None)" ticked
+ * too is left out: `passesNoneChoices` checks it, as its notes may have none of its tags instead.
+ */
 export function choicesToFilters(categories: Category[], choices: FilterRowChoices): TabFilter[] {
   return categories
+    .filter((category) => !(choices[category.id] ?? []).includes(FILTER_ROW_NONE_ID))
     .map((category) => ({
       categoryId: category.id,
       tagIds: category.tags.filter((tag) => (choices[category.id] ?? []).includes(tag.id)).map((tag) => tag.id),
@@ -75,6 +79,16 @@ export function noneChoiceCategories(categories: Category[], choices: FilterRowC
 /** Whether a note has none of the tags of any of these categories. */
 export function hasNoTagIn(note: Note, categories: Category[]): boolean {
   return categories.every((category) => !category.tags.some((tag) => note.tagIds.includes(tag.id)));
+}
+
+/**
+ * Whether a note passes the dropdowns with "(None)" ticked (`noneCategories`): in each, it has none of the
+ * category's tags, or one of the tags ticked with "(None)".
+ */
+export function passesNoneChoices(note: Note, noneCategories: Category[], choices: FilterRowChoices): boolean {
+  return noneCategories.every(
+    (category) => hasNoTagIn(note, [category]) || category.tags.some((tag) => (choices[category.id] ?? []).includes(tag.id) && note.tagIds.includes(tag.id)),
+  );
 }
 
 /**
@@ -122,7 +136,7 @@ export function filterRowNotes(
   const listed = notes.filter(
     (note) =>
       noteMatchesFilters(note, filters) &&
-      hasNoTagIn(note, none) &&
+      passesNoneChoices(note, none, choices) &&
       inTabRules(note) &&
       noteMatchesProperties(note, properties, context) &&
       (longShown === undefined || longShown.has(note.id)),

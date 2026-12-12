@@ -23,7 +23,7 @@ import {
   type Tab,
 } from "@nwsnotes/shared";
 import { collapseTree, hierarchyTree, LONG_FORM_COLLAPSED_ID, LONG_FORM_FILTER_ID, longFormTree, treeNoteIds } from "./parents";
-import { hasNoTagIn, noneCategories, selectionToFilters, type TagSelection } from "./TagPickers";
+import { hasNoTagIn, noneCategories, passesNoneChoices, selectionToFilters, type TagSelection } from "./TagPickers";
 import { sideCollapsedKey } from "./extraFilters";
 import { aloneTagIds, matchesSearch, treeDepths } from "./notesPageHelpers";
 import type { SideBySideView } from "./NotesPage";
@@ -144,7 +144,7 @@ export function useNoteListing({
     const matching = notes.filter(
       (note) =>
         noteMatchesFilters(note, allFilters) &&
-        hasNoTagIn(note, noneFilters) &&
+        passesNoneChoices(note, noneFilters, extraSelection) &&
         inTabProperties(note) &&
         noteMatchesProperties(note, properties, propertyContext) &&
         inLongFormTree(note) &&
@@ -244,7 +244,7 @@ export function useNoteListing({
     for (const category of extraCategories) {
       const others = [...tabFilters, ...extraFilters.filter((filter) => filter.categoryId !== category.id)];
       const otherNones = noneFilters.filter((none) => none.id !== category.id);
-      const rest = withProperties.filter((note) => hasNoTagIn(note, otherNones));
+      const rest = withProperties.filter((note) => passesNoneChoices(note, otherNones, extraSelection));
       for (const tag of category.tags) {
         // The tag's filter goes with the others, not after them: ticking Bin is what lets Bin notes through.
         const filters = [...others, { categoryId: category.id, tagIds: [tag.id] }];
@@ -256,7 +256,7 @@ export function useNoteListing({
     }
     // Properties' rules aren't tags, so they have their own map (their ids would clash with tag ids).
     const byProperty = new Map<number, number>();
-    const tagged = searched.filter((note) => noteMatchesFilters(note, allFilters) && hasNoTagIn(note, noneFilters));
+    const tagged = searched.filter((note) => noteMatchesFilters(note, allFilters) && passesNoneChoices(note, noneFilters, extraSelection));
     // A crossed rule's count (under its negative id) is of the notes it doesn't match.
     for (const rule of PROPERTIES_CATEGORY.tags) {
       byProperty.set(rule.id, tagged.filter((note) => noteMatchesProperties(note, [rule.id], propertyContext)).length);
@@ -265,7 +265,7 @@ export function useNoteListing({
     // The Long dropdown's: the notes listed if that long note were the only one ticked.
     const byLongForm = new Map<number, number>();
     const others = searchedAnywhere.filter(
-      (note) => noteMatchesFilters(note, allFilters) && hasNoTagIn(note, noneFilters) && noteMatchesProperties(note, properties, propertyContext),
+      (note) => noteMatchesFilters(note, allFilters) && passesNoneChoices(note, noneFilters, extraSelection) && noteMatchesProperties(note, properties, propertyContext),
     );
     for (const { note } of longFormOptions) {
       const tree = treeNoteIds(notes, [note.id]);
