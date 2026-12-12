@@ -482,10 +482,10 @@ describe("help, stopping and not understood", () => {
   it("reads the short list of commands, or one command's help", () => {
     expect(reply("help", at(1, 4)).reply).toBe("You can say: tab and a tab name, current, next, previous, and add note and a title. Say help topics to hear what help there is.");
     expect(reply("help topics", at(1, 4)).reply).toBe(
-      "Help topics: tabs, current, moving, adding, title, due dates, tags, filters and stopping. Say help and a topic, for example help filters.",
+      "Help topics: tabs, current, moving, adding and editing, due dates, tags, filters and stopping. Say help and a topic, for example help filters.",
     );
     // Each topic named there finds its help.
-    for (const topic of ["tabs", "current", "moving", "adding", "title", "due dates", "tags", "filters", "stopping"]) {
+    for (const topic of ["tabs", "current", "moving", "adding", "editing", "adding and editing", "due dates", "tags", "filters", "stopping"]) {
       expect(reply(`help ${topic}`, at(1, 4)).reply).not.toMatch(/^There's no help/);
     }
     expect(reply("help tags", at(1, 4)).reply).toMatch(/^Say "set tag" and a tag's name/);
@@ -651,6 +651,8 @@ describe("changing the title", () => {
   });
 
   it("has help", () => {
-    expect(reply("help title", at(1, 4)).reply).toMatch(/^Say "change title to" and the new title/);
+    // With adding notes.
+    expect(reply("help title", at(1, 4)).reply).toMatch(/^Say "add note" .* Say "change title to" and the new title/);
+    expect(reply("help edit", at(1, 4)).reply).toBe(reply("help add", at(1, 4)).reply);
   });
 });
