@@ -383,3 +383,29 @@ test("changing the title saves it, by voice in the History", async ({ page }) =>
   await page.getByRole("link", { name: "← Notes" }).click();
   await expectTitles(page, ["Plan the away day", "Read the quarterly report", "Old invoice"]);
 });
+
+test("searching by voice is the notes page's search", async ({ page }) => {
+  await openConversation(page);
+  expect(await converse(page, "tab work", "search for report")).toEqual([
+    "Current tab is now Work, which has 3 notes.",
+    "Searching for report. Tab Work now filtered to 1 from a total of 3 notes. The current note isn't found by the search. The new current note has title Read the quarterly report.",
+  ]);
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await expect(page.getByRole("searchbox", { name: "Search notes" })).toHaveValue("report");
+  // Opened by voice, it doesn't take the focus (on a phone, that would bring up the keyboard).
+  await expect(page.getByRole("searchbox", { name: "Search notes" })).not.toBeFocused();
+  await expectTitles(page, ["Read the quarterly report"]);
+
+  // Changed on the notes page, Conversation follows it.
+  await page.getByRole("searchbox", { name: "Search notes" }).fill("invoice");
+  await page.getByRole("tablist", { name: "Tabs", exact: true }).locator(".tab-more-button").click();
+  await page.getByRole("menuitem", { name: "Conversation" }).click();
+  expect(await converse(page, "current", "find notes containing plan", "clear search")).toEqual([
+    "Old invoice. This note is Archived.",
+    "Searching for plan. Tab Work now filtered to 1 from a total of 3 notes. The current note isn't found by the search. The new current note has title Plan the team meeting.",
+    "Search cleared. Tab Work now has 3 notes.",
+  ]);
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await expect(page.getByRole("searchbox", { name: "Search notes" })).toHaveCount(0);
+  await expectTitles(page, ["Plan the team meeting", "Read the quarterly report", "Old invoice"]);
+});

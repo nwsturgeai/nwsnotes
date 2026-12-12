@@ -64,6 +64,8 @@ export async function saveConversationChange(change: ConversationChange, data: C
   }
 
   // The filter row's choices are kept on this device, not on the server: nothing to undo.
+  // The search is the app's, set by the page itself.
+  if (change.kind === "search") return {};
   if (change.kind === "filter") {
     saveExtraFilters(change.tabId, change.choices);
     return {};

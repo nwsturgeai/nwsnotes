@@ -144,3 +144,19 @@ export function filterRowNotes(
   const sortCategory = tab?.sortCategoryId === undefined ? undefined : categories.find((category) => category.id === tab.sortCategoryId);
   return sortByCategory(orderNotes(listed, noteOrder), sortCategory);
 }
+
+/** The search box's text as the words a note must have (lower case). */
+export function searchWordsOf(text: string): string[] {
+  return text.toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+/**
+ * Search: whether every word appears (ignoring case) in the note's typed title or typed long
+ * details. With words to find, a handwritten title never matches. No words: every note matches.
+ */
+export function matchesSearch(note: Note, words: string[]): boolean {
+  if (words.length === 0) return true;
+  if (note.titleText === undefined) return false;
+  const text = `${note.titleText}\n${note.detailsText ?? ""}`.toLowerCase();
+  return words.every((word) => text.includes(word));
+}

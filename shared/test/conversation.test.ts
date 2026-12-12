@@ -482,10 +482,10 @@ describe("help, stopping and not understood", () => {
   it("reads the short list of commands, or one command's help", () => {
     expect(reply("help", at(1, 4)).reply).toBe("You can say: tab and a tab name, current, next, previous, and add note and a title. Say help topics to hear what help there is.");
     expect(reply("help topics", at(1, 4)).reply).toBe(
-      "Help topics: tabs, current, moving, adding and editing, due dates, tags, filters and stopping. Say help and a topic, for example help filters.",
+      "Help topics: tabs, current, moving, adding and editing, due dates, tags, filters, search and stopping. Say help and a topic, for example help filters.",
     );
     // Each topic named there finds its help.
-    for (const topic of ["tabs", "current", "moving", "adding", "editing", "adding and editing", "due dates", "tags", "filters", "stopping"]) {
+    for (const topic of ["tabs", "current", "moving", "adding", "editing", "adding and editing", "due dates", "tags", "filters", "search", "stopping"]) {
       expect(reply(`help ${topic}`, at(1, 4)).reply).not.toMatch(/^There's no help/);
     }
     expect(reply("help tags", at(1, 4)).reply).toMatch(/^Say "set tag" and a tag's name/);
@@ -654,5 +654,47 @@ describe("changing the title", () => {
     // With adding notes.
     expect(reply("help title", at(1, 4)).reply).toMatch(/^Say "add note" .* Say "change title to" and the new title/);
     expect(reply("help edit", at(1, 4)).reply).toBe(reply("help add", at(1, 4)).reply);
+  });
+});
+
+describe("search", () => {
+  it.each([
+    ["Search for report", "report"],
+    ["search for notes containing quarterly report", "quarterly report"],
+    ["Find report please", "report"],
+    ["find notes containing: Pat", "Pat"],
+    ["search for", ""],
+  ])('reads "%s"', (heard, words) => {
+    expect(readConversationCommand(heard)).toEqual({ command: "search", words });
+  });
+
+  it("searches the tab's notes as the notes page does, moving the current note if it isn't found", () => {
+    expect(reply("search for report", at(1, 4))).toEqual({
+      reply: "Searching for report. Tab Work now filtered to 1 from a total of 4 notes.",
+      place: at(1, 4),
+      change: { kind: "search", text: "report" },
+    });
+    // Every word, in any order, ignoring case; a handwritten title is never found.
+    expect(reply("find notes containing PAT email", at(1, 4))).toEqual({
+      reply: "Searching for PAT email. Tab Work now filtered to 1 from a total of 4 notes. The current note isn't found by the search. The new current note has title Email Pat.",
+      place: at(1, 2),
+      change: { kind: "search", text: "PAT email" },
+    });
+    expect(reply("find nothing like this", at(1, 4)).reply).toBe(
+      "Searching for nothing like this. Tab Work now filtered to 0 from a total of 4 notes. No notes are found.",
+    );
+    expect(reply("search for", at(1, 4)).reply).toBe('Say the words to search for after "search for".');
+  });
+
+  it("goes through the notes found, on every tab, until it's cleared", () => {
+    const searching: ConversationData = { ...data, searchText: "pat" };
+    expect(reply("tab office", at(undefined, 1), searching)).toEqual({ reply: "Current tab is now Work, filtered to 1 from a total of 4 notes.", place: at(1, 2) });
+    expect(reply("next", at(1, 2), searching).reply).toBe("There are no further notes.");
+    expect(reply("clear search", at(1, 2), searching)).toEqual({
+      reply: "Search cleared. Tab Work now has 4 notes.",
+      place: at(1, 2),
+      change: { kind: "search", text: "" },
+    });
+    expect(reply("stop searching", at(1, 4)).reply).toBe("There's no search to clear.");
   });
 });

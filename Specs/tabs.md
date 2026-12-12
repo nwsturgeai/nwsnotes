@@ -215,7 +215,7 @@ If any text is typed into the search box, the list of notes shown in the main ar
   - Empty or blank text doesn't filter at all.
 - **On top of the other filters:** search only narrows what the tab and the filter row already show, so Bin notes stay hidden unless the filters show them. When nothing matches, the list says "No notes match the search." A new note that doesn't match is still added, with the notice "Note added, but it doesn't match the search."
 - **Turning it off:** clicking the button again, or Escape while in the search box, clears the text and closes the box.
-- **Not remembered:** while it's on, the search and its text stay as they are when switching tabs. It isn't saved on the device, so it's off when the app opens.
+- **Not remembered:** while it's on, the search and its text stay as they are when switching tabs. It also stays on when moving to another page of the app and back: it's kept by the app, which the Conversation page shares, so a search by voice shows here. It isn't saved on the device, so it's off when the app opens.
 - **Offline:** it works offline, since all the notes are already on the device.
 
 ### Tabs on the left

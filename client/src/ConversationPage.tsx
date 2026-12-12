@@ -15,6 +15,7 @@ import {
 import { ApiError } from "./api";
 import { useKeepScreenOn } from "./keepScreenOn";
 import { loadExtraFilters, useExtraFilters } from "./extraFilters";
+import type { NotesSearch } from "./NotesPage";
 import { saveConversationChange, type SavedHandlers } from "./conversationSave";
 import { recognitionClass, VOICE_OFFLINE_HINT, type Recognition } from "./voiceInput";
 
@@ -55,6 +56,8 @@ const SPEAKING_CHECK_MS = 500;
 let nextLineId = 1;
 
 export function ConversationPage({
+  search,
+  onSearchChange,
   lines,
   onLinesChange,
   offline,
@@ -67,6 +70,9 @@ export function ConversationPage({
   saved,
   onSessionExpired,
 }: {
+  /** The notes page's search, which the commands follow and "Search for" sets. */
+  search: NotesSearch;
+  onSearchChange: (search: NotesSearch) => void;
   /** The conversation so far: kept by the app, so it's still there after going to the notes and back (until a reload). */
   lines: ConversationLine[];
   onLinesChange: Dispatch<SetStateAction<ConversationLine[]>>;
@@ -114,13 +120,15 @@ export function ConversationPage({
     },
     [tabId, rowChoices],
   );
+  /** The search's text, when it's on (an open box with nothing typed doesn't narrow the list). */
+  const searchText = search.on ? search.text : "";
   const listedIds = useMemo(
     () =>
       conversationTabNotes(
-        { tabs: data.tabs, categories: data.categories, notes: data.notes, noteOrder: data.noteOrder ?? [], now: new Date(), recentHours, filterChoices },
+        { tabs: data.tabs, categories: data.categories, notes: data.notes, noteOrder: data.noteOrder ?? [], now: new Date(), recentHours, filterChoices, searchText },
         tab,
       ).map((note) => note.id),
-    [data, tab, recentHours, filterChoices],
+    [data, tab, recentHours, filterChoices, searchText],
   );
   /** The tab's notes as they were last time, to find the next one when the current note goes. */
   const previousIds = useRef(listedIds);
@@ -144,11 +152,15 @@ export function ConversationPage({
       now: new Date(),
       recentHours,
       filterChoices,
+      searchText,
     };
     const result = conversationReply(heard, conversationData, { tabId, noteId });
     let place = result.place;
     let reply = result.reply;
-    if (result.change) {
+    if (result.change?.kind === "search") {
+      // The search is the app's, as for the notes page's box: on with the words, or closed.
+      onSearchChange({ on: result.change.text !== "", text: result.change.text });
+    } else if (result.change) {
       try {
         const outcome = await saveConversationChange(result.change, conversationData, tab, saved);
         if (outcome.added && result.change.kind === "add" && result.change.becomesCurrent) place = { tabId: place.tabId, noteId: outcome.added.id };
