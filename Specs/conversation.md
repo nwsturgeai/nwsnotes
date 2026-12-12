@@ -22,20 +22,20 @@ The upper part of the page shows the conversation: everything I said, and everyt
 | "Current note", "Read current", "Read current note", "Read" | Reads the title of the current note, then if any tags show for this note in this tab in the notes list, then read out "Tagged with {tag-1}, {tag-2}" and so on.  Don't read out the parent. |
 | "Next", "Next note", "Read next", "Read next note" | Moves to the next note in the list then reads out the title in the same way as for the "Current note" command.  If no next note then say "There are no further notes". |
 | "Previous", "Previous note", "Read previous", "Read previous note", "Back" | Moves to the previous note in the list then reads out the title in the same way as for the "Current note" command.  If no previous note then say "There are no earlier notes". |
-| "Top", "Start", "Beginning", "First", "First note" | Moves what is the current selected note to be the first note in this tab.  Does not read out the note, instead say "Moved to the start of {number} notes in this tab". |
-| "End", "Last", "Last note" | Moves what is the current selected note to be the last note in this tab.  Does not read out the note, instead say "Moved to the end of {number} notes in this tab" |
+| "Top", "Start", "Beginning", "First", "First note" | Makes the first note in this tab the current note (the notes' order doesn't change).  Does not read out the note, instead say "Moved to the start of {number} notes in this tab". |
+| "End", "Last", "Last note" | Makes the last note in this tab the current note (the notes' order doesn't change).  Does not read out the note, instead say "Moved to the end of {number} notes in this tab" |
 | "Position", "Remaining", "Left", "How many notes left" | "You are on {number} of {total} notes in tab {tab-name}" |
 | "Insert note {title-content}" | Inserts the note above the current note in the order.  Replies: "Inserted a note with title {title-content}. This is now the current note." |
 | "Add note {title-content}" | Adds the note without setting the order, so usually it will appear at the end of the list of notes in this tab.  Replies: "Added a note to the end of this tab with title {title-content}. This is now the current note." |
 | "Set due date {due-date-description}" | "Due date for this note set to {due-date-description}" |
+| "Clear due date" | "Due date for this note cleared" |
 | "List categories", "Categories" | Reads out a list of all categories |
 | "Tags in category {category-name}", "List tags in category {category-name}", "Tags in {category-name}", "List tags in {category-name}" | "Category {category-name} contains tags {tag-1-name}, {tag-2-name}" or "Category {category-name} not found" |
 | "Set tag {tag-name}" | "The current note is now tagged with {tag-name}".  If this category was single-select, then if necessary also say "Tag {old-tag-name} was removed". Optionally then "The current note moved out of this tab.  The new current note has title {note-title}." (new current-selected note should be the next one in the list if possible, otherwise the previous one, otherwise "There are no notes left in this tab") OR "Tag {tag-name} not found".  OR "Tag {tag-name} is ambiguous between {category-1-name} and {category-2-name}". |
 | "Set waiting", "Make waiting", "Set to waiting" | "The current note is now Waiting"  Optionally then "The current note moved out of this tab. The new current note has title {note-title}." (similar to when setting a tag.) |
-| "Set archived", "Make archived", "Set to archived", "archive" | "The current note is now Waiting"  Optionally then "The current note moved out of this tab. The new current note has title {note-title}." (similar to when setting a tag.) |
-| "Set active", "Make active", "Set to active" | "The current note is now Waiting"  Optionally then "The current note moved out of this tab. The new current note has title {note-title}." (similar to when setting a tag.) |
-
-
+| "Set archived", "Make archived", "Set to archived", "archive" | "The current note is now Archived"  Optionally then "The current note moved out of this tab. The new current note has title {note-title}." (similar to when setting a tag.) |
+| "Set active", "Make active", "Set to active" | "The current note is now Active"  Optionally then "The current note moved out of this tab. The new current note has title {note-title}." (similar to when setting a tag.) |
+| "Help" | Reads out a short list of the commands |
 
 ## Agreed technical decisions
 
@@ -60,11 +60,34 @@ The upper part of the page shows the conversation: everything I said, and everyt
 - **Listening** uses the browser's speech recognition, set up as for a note's title (see [voice.md](voice.md)): `en-GB`, interim results, not continuous. The first time on each device the browser asks for microphone permission.
 - While listening, the words heard so far show as my newest line, faded. Listening stops by itself after a pause, or when the button is tapped (keeping the words heard so far).
 - **When it stops,** what I said becomes a line of the conversation, nwsnotes's reply is added under it, and the reply is spoken with the browser's speech synthesis (`speechSynthesis`, the phone's own text-to-speech voice, `en-GB`). Tapping the button while it speaks stops it.
-- **After speaking** it goes back to ready: the next command needs another tap. (Listening again by itself after replying is possible, once the commands are agreed.)
+- **After speaking** it listens again by itself, so several commands ("next", "next", "next") need only one tap. It goes back to ready after a listen that hears nothing (no error message for that one), when I say "stop", or when I tap the button. (Built before the commands: for now it goes back to ready after each reply.)
 - **The reply** is worked out by `conversationReply` in `shared/src/conversation.ts`. For now it's "I heard: {words}. Voice commands aren't set up yet."
 - **Errors** (the same messages as voice input's, e.g. "Didn't catch anything. Try again.") are added as nwsnotes lines in the error colours, and aren't spoken. Nothing heard and no error adds nothing.
 - **Switching app or tab, or leaving the page,** stops listening (dropping its words) and stops speaking.
 - **Chrome on Android** doesn't always say when it's finished speaking, so the page also checks `speechSynthesis.speaking` every half second.
+
+### Voice commands
+- **Matching what I say:** case and punctuation are ignored, and a leading "please", or a trailing "please", "thanks" or "thank you", is allowed. Otherwise the whole of what I said must be one of the commands: "next note please" works, "read me the next note" doesn't. "Tab" can also be heard as "tap".
+- **Not understood:** "Sorry, I didn't understand '{words}'. Say help to hear the commands."
+- **The current tab** is the app's selected tab: when the page opens, the tab I was last on in the notes page. Changing it by voice changes the notes page's tab too, so "← Notes" goes to it.
+- **Only regular tabs for now:** a whiteboard tab or a pinned long-note tab can't be chosen by voice (the reply says so), and on one of them the note commands say they aren't available there.
+- **Naming a tab:** by its name or spoken name, with small slips allowed, the longest name winning, as for text messages (see [text-messages.md](text-messages.md)). "Tab all" is the All tab.
+- **A tab's notes** are those its own filters show (as the tab counts work: the filter row's choices and search aren't used, and Bin notes only where the tab ticks Bin), in the tab's order. "{number} notes" is that count.
+- **"List tabs":** "{n} tabs: All, Work, Home…", names only, "All" first, in the usual order.
+- **"List categories":** every category in the usual order, Lifetime included, "Shared with me" only when something is shared with me. A category with no tags: "Category {category-name} has no tags".
+- **The current note:**
+  - Switching tab (or opening the page) makes the tab's first (top) note current. With no notes, the note commands reply "There are no notes in this tab".
+  - It's shown only on the Conversation page, not highlighted on the notes page.
+  - If it disappears (deleted, or changed elsewhere so the tab no longer shows it), the next note becomes current, else the previous one.
+  - It's kept in memory only, like the conversation: a reload starts again at the tab's first note (the tab itself is kept).
+- **Position:** all four variants reply "You are on {number} of {total} notes in tab {tab-name}".
+- **Reading a note:** formatted text is read without its formatting markers; a handwritten note is "a handwritten note"; a long note is "Long note: {title}". Then the tags: exactly the pills the notes list shows for that note on that tab (New included; not the parent pill or the Long pill). Then its due date, if it has one, e.g. "Due Tuesday at 3pm".
+- **Adding a note ("Insert note", "Add note"):** the note gets the tab's tags as for text messages (each category's first ticked tag; crossed tags ignored), it's New, and its first letter is a capital. "Insert note" with no current note (an empty tab) adds it at the top. In a tab sorted by a category, "Insert note" puts it as close above the current note as its group allows, with the same reply.
+- **Due dates:** read as for text messages and Alexa (`readSpokenDue`), and the reply says the date and time understood, not the words heard, e.g. "Due date for this note set to Tuesday 25 November at 3pm". When it can't be set, the reply says why, as for text messages: not understood, already passed, or a long note (which can't have one).
+- **Setting a tag:** tag names are matched ignoring case, with small slips allowed, across every category, Lifetime included ("Set tag waiting" works). A tag name in more than one category gets the "ambiguous" reply; there's no way to name the category for now.
+- **Notes I can't change** (shared with me without permission to edit): "You can't change this note: it's in {owner}'s notebook".
+- **Changes** are saved as any other change, so they're in the History and the notes page's Undo button undoes them.
+- **Not for now:** "Remove tag", "Set new", "Bin", an "Undo" command, naming a tag's category, whiteboard and pinned tabs.
 
 ### Keeping the conversation
 - The conversation is kept in the app's memory while moving around the app (to the notes and back), until the page is reloaded or closed. It isn't saved on the server or the device, and isn't part of the History or Undo.
