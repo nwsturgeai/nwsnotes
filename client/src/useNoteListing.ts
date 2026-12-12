@@ -5,6 +5,7 @@
  */
 import { useCallback, useMemo } from "react";
 import {
+  filterRowCategories,
   isLongForm,
   noteMatchesFilters,
   noteMatchesProperties,
@@ -16,6 +17,7 @@ import {
   PROPERTIES_CATEGORY_ID,
   sortByCategory,
   validProperties,
+  withRowFilters,
   type Category,
   type Note,
   type Tab,
@@ -78,30 +80,11 @@ export function useNoteListing({
    * The filter row's categories: those the tab doesn't tick tags in. A category the tab only crosses tags
    * in stays, without the crossed tags (its notes can't have them).
    */
-  const extraCategories = useMemo(
-    () =>
-      categories.flatMap((category) => {
-        const filter = tabFilters.find((f) => f.categoryId === category.id);
-        if (!filter) return [category];
-        if (filter.tagIds.length > 0) return [];
-        const crossed = filter.notTagIds ?? [];
-        return [{ ...category, tags: category.tags.filter((tag) => !crossed.includes(tag.id)) }];
-      }),
-    [categories, tabFilters],
-  );
+  const extraCategories = useMemo(() => filterRowCategories(categories, selectedTab), [categories, selectedTab]);
   /** The tab's crossed tags: new notes can't have them (greyed out in the add area). */
   const excludedTagIds = useMemo(() => new Set(tabFilters.flatMap((filter) => filter.notTagIds ?? [])), [tabFilters]);
   /** The tab's filters and the row's, one per category: the row's ticks in a category the tab only crosses go with its crosses. */
-  const allFilters = useMemo(() => {
-    const row = selectionToFilters(extraCategories, extraSelection);
-    return [
-      ...tabFilters.map((filter) => {
-        const ticked = row.find((other) => other.categoryId === filter.categoryId);
-        return ticked ? { ...filter, tagIds: ticked.tagIds } : filter;
-      }),
-      ...row.filter((filter) => !tabFilters.some((other) => other.categoryId === filter.categoryId)),
-    ];
-  }, [tabFilters, extraCategories, extraSelection]);
+  const allFilters = useMemo(() => withRowFilters(tabFilters, selectionToFilters(extraCategories, extraSelection)), [tabFilters, extraCategories, extraSelection]);
   /** The filter row's dropdowns with "(None)" ticked: listed notes have none of their tags. */
   const noneFilters = useMemo(() => noneCategories(extraCategories, extraSelection), [extraCategories, extraSelection]);
 

@@ -8,6 +8,7 @@ import {
   type ConversationData,
   type ConversationPlace,
 } from "../src/conversation";
+import { FILTER_ROW_NONE_ID, type FilterRowChoices } from "../src/filterRow";
 import {
   LIFETIME_ACTIVE,
   LIFETIME_ARCHIVED,
@@ -77,6 +78,8 @@ describe("readConversationCommand", () => {
     ["List tabs", "list-tabs"],
     ["tabs", "list-tabs"],
     ["Current tab", "current-tab"],
+    ["Clear filters", "clear-filters"],
+    ["Reset filters", "clear-filters"],
     ["Tags in this tab", "tags-in-tab"],
     ["Tags in tab", "tags-in-tab"],
     ["List tags in this tab", "tags-in-tab"],
@@ -515,5 +518,79 @@ describe("insertedNoteOrder", () => {
     // A High note above Fix gate goes last among the High ones.
     const high = { ...added, tagIds: [HIGH, LIFETIME_NEW] };
     expect(insertedNoteOrder(data, tabs[2], high, 3)).toEqual([4, 2, 60, 1, 3, 5, 6, 7, 8, 100]);
+  });
+});
+
+describe("filters", () => {
+  /** The data with these filter-row choices for tabs (by id; "all" for All). */
+  const withChoices = (choices: Record<string, FilterRowChoices>): ConversationData => ({ ...data, filterChoices: (tabId) => choices[tabId ?? "all"] ?? {} });
+
+  it("reads the filter commands", () => {
+    expect(readConversationCommand("Filter out high")).toEqual({ command: "filter", out: true, named: "high" });
+    expect(readConversationCommand("Exclude, high.")).toEqual({ command: "filter", out: true, named: "high" });
+    expect(readConversationCommand("Filter down to high")).toEqual({ command: "filter", out: false, named: "high" });
+    expect(readConversationCommand("filter to keep High please")).toEqual({ command: "filter", out: false, named: "High" });
+  });
+
+  it("filters down to a tag, moving the current note if it's filtered out", () => {
+    expect(reply("filter down to high", at(1, 4), withChoices({}))).toEqual({
+      reply: "Tab Work now filtered to 1 from a total of 4 notes. The current note was filtered out. The new current note has title Email Pat.",
+      place: at(1, 2),
+      change: { kind: "filter", tabId: 1, choices: { 1: [HIGH] } },
+    });
+    // Ticked with others: a note can have any of them, as in the filter row.
+    expect(reply("filter down to low", at(1, 2), withChoices({ 1: { 1: [HIGH] } }))).toEqual({
+      reply: "Tab Work now filtered to 1 from a total of 4 notes.",
+      place: at(1, 2),
+      change: { kind: "filter", tabId: 1, choices: { 1: [HIGH, LOW] } },
+    });
+    expect(reply("filter down to high", at(1, 2), withChoices({ 1: { 1: [HIGH] } })).reply).toBe("Tab Work is already filtered to High.");
+    // Already ticked with others: left ticked alone.
+    expect(reply("filter down to low", at(1, 4), withChoices({ 1: { 1: [LOW, URGENT_PRIORITY, FILTER_ROW_NONE_ID] } }))).toEqual({
+      reply: "Tab Work now filtered to 0 from a total of 4 notes. The current note was filtered out. No notes are left.",
+      place: at(1, undefined),
+      change: { kind: "filter", tabId: 1, choices: { 1: [LOW] } },
+    });
+  });
+
+  it("filters out a tag of a single-select category by ticking its other tags and (None)", () => {
+    expect(reply("filter out high", at(1, 4), withChoices({}))).toEqual({
+      reply: "Tab Work now filtered to 3 from a total of 4 notes.",
+      place: at(1, 4),
+      change: { kind: "filter", tabId: 1, choices: { 1: [LOW, URGENT_PRIORITY, FILTER_ROW_NONE_ID] } },
+    });
+    // Lifetime: no (None), and Bin isn't ticked.
+    expect(reply("exclude new", at(1, 4), withChoices({})).change).toEqual({ kind: "filter", tabId: 1, choices: { [LIFETIME_CATEGORY_ID]: [LIFETIME_ACTIVE, LIFETIME_WAITING, LIFETIME_ARCHIVED] } });
+    // With tags ticked, it's unticked.
+    expect(reply("filter out high", at(1, 2), withChoices({ 1: { 1: [HIGH, LOW] } })).change).toEqual({ kind: "filter", tabId: 1, choices: { 1: [LOW] } });
+    expect(reply("filter out low", at(1, 2), withChoices({ 1: { 1: [HIGH] } })).reply).toBe("Tab Work already leaves out notes with tag Low.");
+    expect(reply("filter out high", at(1, 2), withChoices({ 1: { 1: [HIGH] } })).reply).toBe("Tab Work is filtered to High only, so filtering it out would leave no notes.");
+    expect(reply("filter out bin", at(1, 2), withChoices({})).reply).toBe("Tab Work already leaves out notes with tag Bin.");
+  });
+
+  it("says why a tag can't filter the tab", () => {
+    expect(reply("filter out home", at(undefined, 1), withChoices({})).reply).toBe("Filter out is not supported for category Place.");
+    expect(reply("filter down to home", at(1, 4), withChoices({})).reply).toBe("Tab Work already filters on Place, so its tags can't filter it further.");
+    expect(reply("filter out urgent", at(1, 4), withChoices({})).reply).toBe("Tag Urgent is ambiguous between Priority and Colour.");
+    expect(reply("filter out purple", at(1, 4), withChoices({})).reply).toBe("Tag purple not found.");
+    expect(reply("filter out", at(1, 4), withChoices({})).reply).toBe('Say a tag\'s name after "filter out".');
+    expect(reply("clear filters", at(1, 4)).reply).toBe("Filters can't be used here.");
+  });
+
+  it("clears the filters", () => {
+    expect(reply("reset filters", at(1, 2), withChoices({ 1: { 1: [HIGH] } }))).toEqual({
+      reply: "Filters cleared. Tab Work has 4 notes.",
+      place: at(1, 2),
+      change: { kind: "filter", tabId: 1, choices: {} },
+    });
+    expect(reply("clear filters", at(1, 2), withChoices({}))).toEqual({ reply: "Tab Work has no filters. It has 4 notes.", place: at(1, 2) });
+  });
+
+  it("goes through the filtered notes, and says when a tab is filtered", () => {
+    const filtered = withChoices({ 1: { 1: [HIGH, LOW] } });
+    expect(reply("tab office", at(undefined, 1), filtered)).toEqual({ reply: "Current tab is now Work, filtered to 1 from a total of 4 notes.", place: at(1, 2) });
+    expect(reply("current tab", at(1, 2), filtered).reply).toBe("You are currently on tab Work, filtered to 1 from a total of 4 notes.");
+    expect(reply("next", at(1, 2), filtered).reply).toBe("There are no further notes.");
+    expect(reply("tab office", at(undefined, 1), withChoices({})).reply).toBe("Current tab is now Work, which has 4 notes.");
   });
 });

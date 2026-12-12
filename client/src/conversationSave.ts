@@ -1,5 +1,6 @@
 import { insertedNoteOrder, type ConversationChange, type ConversationData, type Note, type NoteDetails, type NoteTitle, type Tab } from "@nwsnotes/shared";
 import { api, byVoice } from "./api";
+import { saveExtraFilters } from "./extraFilters";
 import { extendUndo, offerUndo } from "./undo";
 
 /**
@@ -60,6 +61,12 @@ export async function saveConversationChange(change: ConversationChange, data: C
     } catch (error) {
       return { added, notPlaced: error instanceof Error ? error.message : String(error) };
     }
+  }
+
+  // The filter row's choices are kept on this device, not on the server: nothing to undo.
+  if (change.kind === "filter") {
+    saveExtraFilters(change.tabId, change.choices);
+    return {};
   }
 
   const note = data.notes.find((n) => n.id === change.noteId);

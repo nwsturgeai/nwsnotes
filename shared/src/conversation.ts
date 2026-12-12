@@ -27,6 +27,7 @@ import {
   type Tag,
 } from "./index";
 import { propertyContextOf } from "./properties";
+import { filterRowCategories, filterRowFiltering, filterRowNotes, FILTER_ROW_NONE_ID, type FilterRowChoices } from "./filterRow";
 import { emailTabTarget, matchSpokenTab, normaliseSpoken } from "./sms";
 import { spokenDueForSpeech } from "./alexa";
 import { readSpokenDue } from "./spokenDue";
@@ -56,6 +57,9 @@ export type ConversationCommand =
   | { command: "clear-due" }
   | { command: "list-categories" }
   | { command: "tags-in-tab" }
+  | { command: "clear-filters" }
+  /** `named`: the tag's name, as heard. "Filter out" (`out`) or "Filter down to" a tag. */
+  | { command: "filter"; out: boolean; named: string }
   /** `named`: the category's name, as heard. */
   | { command: "tags-in"; named: string }
   /** `named`: the tag's name, as heard. */
@@ -97,6 +101,7 @@ const WHOLE_COMMANDS: [string[], ConversationCommand][] = [
   ...(["position", "remaining", "left", "how many notes left"].map((words) => [words.split(" "), { command: "position" }]) as [string[], ConversationCommand][]),
   [["clear", "due", "date"], { command: "clear-due" }],
   ...(["tags in this tab", "tags in tab", "list tags in this tab"].map((words) => [words.split(" "), { command: "tags-in-tab" }]) as [string[], ConversationCommand][]),
+  ...(["clear filters", "reset filters", "clear filter", "reset filter"].map((words) => [words.split(" "), { command: "clear-filters" }]) as [string[], ConversationCommand][]),
   ...(["list categories", "categories"].map((words) => [words.split(" "), { command: "list-categories" }]) as [string[], ConversationCommand][]),
   ...(["set waiting", "make waiting", "set to waiting"].map((words) => [words.split(" "), { command: "lifetime", to: "Waiting" }]) as [string[], ConversationCommand][]),
   ...(["set archived", "make archived", "set to archived", "archive"].map((words) => [words.split(" "), { command: "lifetime", to: "Archived" }]) as [string[], ConversationCommand][]),
@@ -117,6 +122,12 @@ const LEADING_COMMANDS: [string[], (rest: string) => ConversationCommand][] = [
     (words) => [words.split(" "), (rest: string) => ({ command: "tags-in", named: rest })] as [string[], (rest: string) => ConversationCommand],
   ),
   [["set", "tag"], (rest) => ({ command: "set-tag", named: rest })],
+  ...["filter out", "exclude"].map(
+    (words) => [words.split(" "), (rest: string) => ({ command: "filter", out: true, named: rest })] as [string[], (rest: string) => ConversationCommand],
+  ),
+  ...["filter down to", "filter to keep"].map(
+    (words) => [words.split(" "), (rest: string) => ({ command: "filter", out: false, named: rest })] as [string[], (rest: string) => ConversationCommand],
+  ),
   [["help"], (rest) => ({ command: "help", topic: normaliseSpoken(rest) })],
 ];
 
@@ -178,6 +189,11 @@ export interface ConversationData {
   now: Date;
   /** How many hours back "Created recently" looks (the user's setting). */
   recentHours?: number;
+  /**
+   * The filter row's choices for a tab (by its id; undefined for "All"), as the notes page has them on
+   * this device. The tab's notes are then those the row lets through. Without it, the row is ignored.
+   */
+  filterChoices?: (tabId: number | undefined) => FilterRowChoices;
 }
 
 /** The current tab (undefined for "All") and note (undefined when the tab has none). */
@@ -207,11 +223,22 @@ function tabName(tab: Tab | undefined): string {
 }
 
 /**
- * A tab's notes as the commands go through them: those its own filters show (not the filter row's
- * choices or search; Bin notes only where it ticks Bin), in the shared order, sorted by its category
- * if it has one. The hierarchy setting is ignored: they're a flat list.
+ * A tab's notes as the commands go through them: those its own filters and the filter row's choices (if
+ * given) show, not the search; Bin notes only where they tick Bin. In the shared order, sorted by the
+ * tab's category if it has one. The hierarchy setting is ignored: they're a flat list.
  */
 export function conversationTabNotes(data: ConversationData, tab: Tab | undefined, notes: Note[] = data.notes): Note[] {
+  const choices = data.filterChoices?.(tab?.id);
+  return choices ? notesWithChoices(data, tab, choices, notes) : tabOwnNotes(data, tab, notes);
+}
+
+/** A tab's notes with these filter-row choices. */
+function notesWithChoices(data: ConversationData, tab: Tab | undefined, choices: FilterRowChoices, notes: Note[] = data.notes): Note[] {
+  return filterRowNotes(notes, data.categories, tab, choices, data.noteOrder, propertyContextOf(notes, data.now.getTime(), data.recentHours));
+}
+
+/** A tab's notes by its own filters alone (the filter row ignored): what its count in the tab strip counts. */
+function tabOwnNotes(data: ConversationData, tab: Tab | undefined, notes: Note[] = data.notes): Note[] {
   const context = propertyContextOf(notes, data.now.getTime(), data.recentHours);
   const shown = orderNotes(
     notes.filter((note) => noteMatchesTab(note, tab, context)),
@@ -326,7 +353,9 @@ export type ConversationChange =
   | { kind: "due"; noteId: number; dueDateTime: string | null }
   /** The note's tags (Lifetime left as it is) replaced with these. */
   | { kind: "tags"; noteId: number; tagIds: number[] }
-  | { kind: "lifetime"; noteId: number; to: LifetimeChange };
+  | { kind: "lifetime"; noteId: number; to: LifetimeChange }
+  /** The filter row's choices for the tab (by its id; undefined for "All") replaced with these. */
+  | { kind: "filter"; tabId: number | undefined; choices: FilterRowChoices };
 
 /** What a command comes to: the reply to speak, the place after it, and any change to save. */
 export interface ConversationResult {
@@ -351,6 +380,7 @@ const HELP_TOPICS: [string[], string][] = [
   [["due", "due date", "set due date"], 'Say "set due date" and when, for example "set due date tomorrow at 3pm", to set the current note\'s due date. Say "clear due date" to take it off.'],
   [["tag", "tags", "set tag", "categories"], 'Say "set tag" and a tag\'s name to tag the current note. Say "list categories" to hear the categories, and "tags in" and a category\'s name to hear its tags. Say "tags in this tab" to hear how many of the tab\'s notes have each tag.'],
   [["waiting", "archived", "archive", "active", "lifetime"], 'Say "set waiting", "set archived" or "set active" to change the current note\'s lifetime.'],
+  [["filter", "filters", "filter out", "exclude", "clear filters", "reset filters"], 'Say "filter down to" and a tag\'s name to list only the tab\'s notes with that tag, or "filter out" and a tag\'s name to leave out its notes (for single-select categories). Each adds to the filters already set, as the notes page\'s filter row does. Say "clear filters" to remove them all.'],
   [["stop", "bye", "done"], 'Say "stop", "bye" or "done" to stop listening.'],
 ];
 
@@ -452,10 +482,10 @@ export function conversationReply(heard: string, data: ConversationData, place: 
       if (why) return same(why);
       const listed = conversationTabNotes(data, chosen);
       const noteId = chosen?.id === tab?.id && listed.some((note) => note.id === place.noteId) ? place.noteId : listed[0]?.id;
-      return { reply: `Current tab is now ${tabName(chosen)}, which has ${count(listed.length, "note")}.`, place: { tabId: chosen?.id, noteId } };
+      return { reply: `Current tab is now ${tabName(chosen)}, ${howMany(data, chosen)}.`, place: { tabId: chosen?.id, noteId } };
     }
     case "current-tab":
-      return same(`You are currently on tab ${tabName(tab)}, which has ${count(conversationTabNotes(data, tab).length, "note")}.`);
+      return same(`You are currently on tab ${tabName(tab)}, ${howMany(data, tab)}.`);
     case "list-categories": {
       const categories = listedCategories(data.categories);
       return same(`${count(categories.length, "category").replace(/ys$/, "ies")}: ${categories.map((c) => c.name).join(", ")}.`);
@@ -519,6 +549,7 @@ export function conversationReply(heard: string, data: ConversationData, place: 
   }
 
   if (command.command === "tags-in-tab") return same(tagsInTab(listed, tab, data.categories));
+  if (command.command === "clear-filters" || command.command === "filter") return filterChange(command, data, tab, listed, place);
 
   if (!current) return same("There are no notes in this tab.");
 
@@ -592,6 +623,88 @@ export function conversationReply(heard: string, data: ConversationData, place: 
     }
   }
   return same(`Sorry, I didn't understand '${heard.trim()}'. Say help to hear the commands.`);
+}
+
+/** How many notes a tab has: "which has 5 notes", or "filtered to 2 from a total of 5 notes" while its filter row filters. */
+function howMany(data: ConversationData, tab: Tab | undefined): string {
+  const listed = conversationTabNotes(data, tab).length;
+  const choices = data.filterChoices?.(tab?.id);
+  if (choices && filterRowFiltering(choices)) return `filtered to ${listed} from a total of ${count(tabOwnNotes(data, tab).length, "note")}`;
+  return `which has ${count(listed, "note")}`;
+}
+
+/**
+ * "Clear filters", "Filter out {tag}" and "Filter down to {tag}": the filter row's new choices for the tab,
+ * as the notes page's row would hold them, and how many notes it then lists. Filtering out a tag ticks
+ * every other tag of its category, and "(None)": only for single-select categories, where that leaves out
+ * exactly the notes with the tag. Filtering down to a tag ticks it too (so with others ticked in its
+ * category, a note can have any of them); if it's already ticked with others, it's left ticked alone.
+ */
+function filterChange(
+  command: { command: "clear-filters" } | { command: "filter"; out: boolean; named: string },
+  data: ConversationData,
+  tab: Tab | undefined,
+  listed: Note[],
+  place: ConversationPlace,
+): ConversationResult {
+  const same = (reply: string): ConversationResult => ({ reply, place });
+  const choices = data.filterChoices?.(tab?.id);
+  if (!choices) return same("Filters can't be used here.");
+  const name = tabName(tab);
+  let next: FilterRowChoices;
+  if (command.command === "clear-filters") {
+    if (!filterRowFiltering(choices)) return same(`Tab ${name} has no filters. It has ${count(listed.length, "note")}.`);
+    next = {};
+  } else {
+    const words = command.out ? "filter out" : "filter down to";
+    if (normaliseSpoken(command.named) === "") return same(`Say a tag's name after "${words}".`);
+    const found = tagsNamed(command.named, data.categories);
+    if (found.length === 0) return same(`Tag ${command.named} not found.`);
+    const categoryNames = [...new Set(found.map(({ category }) => category.name))];
+    if (categoryNames.length > 1) return same(`Tag ${found[0]!.tag.name} is ambiguous between ${andList(categoryNames)}.`);
+    const { tag, category } = found[0]!;
+    const row = filterRowCategories(data.categories, tab).find((other) => other.id === category.id);
+    if (!row) return same(`Tab ${name} already filters on ${category.name}, so its tags can't filter it further.`);
+    const leftOut = `Tab ${name} already leaves out notes with tag ${tag.name}.`;
+    if (!row.tags.some((other) => other.id === tag.id)) return same(leftOut);
+    const ticked = choices[category.id] ?? [];
+    let tags: number[];
+    if (command.out) {
+      if (category.multiSelect) return same(`Filter out is not supported for category ${category.name}.`);
+      if (ticked.length === 0) {
+        // Bin notes are hidden anyway, unless Bin is ticked.
+        if (tag.id === LIFETIME_BIN) return same(leftOut);
+        tags = [...row.tags.filter((other) => other.id !== tag.id && other.id !== LIFETIME_BIN).map((other) => other.id), ...(category.system ? [] : [FILTER_ROW_NONE_ID])];
+      } else {
+        if (!ticked.includes(tag.id)) return same(leftOut);
+        tags = ticked.filter((id) => id !== tag.id);
+        if (tags.length === 0) return same(`Tab ${name} is filtered to ${tag.name} only, so filtering it out would leave no notes.`);
+      }
+    } else {
+      if (ticked.length === 1 && ticked[0] === tag.id) return same(`Tab ${name} is already filtered to ${tag.name}.`);
+      tags = ticked.includes(tag.id) ? [tag.id] : [...ticked, tag.id];
+    }
+    next = { ...choices, [category.id]: tags };
+  }
+
+  const after = notesWithChoices(data, tab, next);
+  const ids = after.map((note) => note.id);
+  const noteId = followCurrentNote(
+    listed.map((note) => note.id),
+    ids,
+    place.noteId,
+  );
+  let reply =
+    command.command === "clear-filters"
+      ? `Filters cleared. Tab ${name} has ${count(after.length, "note")}.`
+      : `Tab ${name} now filtered to ${after.length} from a total of ${count(tabOwnNotes(data, tab).length, "note")}.`;
+  if (place.noteId !== undefined && !ids.includes(place.noteId)) {
+    const nextNote = after.find((note) => note.id === noteId);
+    reply += nextNote
+      ? ` The current note was filtered out. The new current note has title ${sentence(spokenNoteTitle(nextNote))}`
+      : " The current note was filtered out. No notes are left.";
+  }
+  return { reply, place: { tabId: place.tabId, noteId }, change: { kind: "filter", tabId: tab?.id, choices: next } };
 }
 
 function lifetimeChange(data: ConversationData, tab: Tab | undefined, current: Note, to: "Waiting" | "Archived" | "Active", place: ConversationPlace): ConversationResult {

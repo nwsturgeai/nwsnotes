@@ -7,6 +7,21 @@ function storageKey(tabId: number | undefined): string {
   return `nwsnotes.extraFilters.${tabId ?? "all"}`;
 }
 
+/** A tab's filter-row choices, as saved on this device. */
+export function loadExtraFilters(tabId: number | undefined): TagSelection {
+  return load(tabId);
+}
+
+/**
+ * Saves a tab's filter-row choices made elsewhere (by a voice command), keeping its collapsed notes
+ * unless every choice is cleared (as the reset button does); the notes page picks them up.
+ */
+export function saveExtraFilters(tabId: number | undefined, selection: TagSelection) {
+  const collapsed = load(tabId)[LONG_FORM_COLLAPSED_ID];
+  const cleared = Object.keys(selection).length === 0;
+  save(tabId, cleared || !collapsed ? selection : { ...selection, [LONG_FORM_COLLAPSED_ID]: collapsed });
+}
+
 function load(tabId: number | undefined): TagSelection {
   try {
     const stored = window.localStorage.getItem(storageKey(tabId));

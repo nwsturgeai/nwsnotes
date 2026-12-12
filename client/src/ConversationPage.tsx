@@ -1,17 +1,20 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faMicrophone, faStop, faVolumeHigh } from "@fortawesome/free-solid-svg-icons";
 import {
   conversationReply,
   conversationTabNotes,
+  FILTER_ROW_COLLAPSED_ID,
   followCurrentNote,
   voiceErrorMessage,
+  type FilterRowChoices,
   type ConversationData,
   type ConversationSpeaker,
   type NotesData,
 } from "@nwsnotes/shared";
 import { ApiError } from "./api";
 import { useKeepScreenOn } from "./keepScreenOn";
+import { loadExtraFilters, useExtraFilters } from "./extraFilters";
 import { saveConversationChange, type SavedHandlers } from "./conversationSave";
 import { recognitionClass, VOICE_OFFLINE_HINT, type Recognition } from "./voiceInput";
 
@@ -101,12 +104,23 @@ export function ConversationPage({
 
   // ---- The current note: the tab's first, until a command moves it; it follows the tab's notes as they change ----
   const tab = data.tabs.find((t) => t.id === tabId);
+  // The filter row's choices, as the notes page has them on this device: the commands go through the
+  // notes it lets through. Collapsed notes are left out, as the hierarchy is ignored here.
+  const [rowChoices] = useExtraFilters(tabId);
+  const filterChoices = useCallback(
+    (id: number | undefined): FilterRowChoices => {
+      const { [FILTER_ROW_COLLAPSED_ID]: _collapsed, ...choices } = id === tabId ? rowChoices : loadExtraFilters(id);
+      return choices;
+    },
+    [tabId, rowChoices],
+  );
   const listedIds = useMemo(
     () =>
-      conversationTabNotes({ tabs: data.tabs, categories: data.categories, notes: data.notes, noteOrder: data.noteOrder ?? [], now: new Date(), recentHours }, tab).map(
-        (note) => note.id,
-      ),
-    [data, tab, recentHours],
+      conversationTabNotes(
+        { tabs: data.tabs, categories: data.categories, notes: data.notes, noteOrder: data.noteOrder ?? [], now: new Date(), recentHours, filterChoices },
+        tab,
+      ).map((note) => note.id),
+    [data, tab, recentHours, filterChoices],
   );
   /** The tab's notes as they were last time, to find the next one when the current note goes. */
   const previousIds = useRef(listedIds);
@@ -129,6 +143,7 @@ export function ConversationPage({
       noteOrder: data.noteOrder ?? [],
       now: new Date(),
       recentHours,
+      filterChoices,
     };
     const result = conversationReply(heard, conversationData, { tabId, noteId });
     let place = result.place;

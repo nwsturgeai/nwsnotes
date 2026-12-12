@@ -1,0 +1,132 @@
+/*
+ * The notes page's filter row (Specs/tabs.md, "Additional tab filters"): which categories it has on a tab,
+ * and which notes a tab lists with some choices in it. The notes page and the Conversation page's voice
+ * commands both use these, so they agree.
+ */
+import {
+  descendantIds,
+  isLongForm,
+  noteMatchesFilters,
+  noteMatchesProperties,
+  noteUnderParents,
+  orderNotes,
+  PROPERTIES_CATEGORY_ID,
+  sortByCategory,
+  validProperties,
+  type Category,
+  type Note,
+  type PropertyContext,
+  type Tab,
+  type TabFilter,
+} from "./index";
+
+/**
+ * The filter row's choices for a tab: category id -> the tag ids ticked in its dropdown. Made-up ids
+ * keep its other choices: Properties (`PROPERTIES_CATEGORY_ID`), the Long filter (`FILTER_ROW_LONG_ID`)
+ * and collapsed notes (`FILTER_ROW_COLLAPSED_ID`).
+ */
+export type FilterRowChoices = Record<number, number[]>;
+
+/**
+ * The "(None)" choice, kept in a category's choices in place of tag ids: only notes with none of the
+ * category's tags. Tag ids start at 1 (and Lifetime's are negative), so 0 can't clash.
+ */
+export const FILTER_ROW_NONE_ID = 0;
+
+/**
+ * The "Long" dropdown's ticked long notes are kept under this id, which is never a real category's (user
+ * categories start at 1, Lifetime is -1, Properties is -1000).
+ */
+export const FILTER_ROW_LONG_ID = -1001;
+
+/** With Show in hierarchy: the notes whose caret hides the notes under them, kept under this id. */
+export const FILTER_ROW_COLLAPSED_ID = -1002;
+
+/**
+ * The filter row's categories on a tab: those the tab doesn't tick tags in. A category the tab only
+ * crosses tags in stays, without the crossed tags (its notes can't have them).
+ */
+export function filterRowCategories(categories: Category[], tab: Pick<Tab, "categories"> | undefined): Category[] {
+  const tabFilters = tab?.categories ?? [];
+  return categories.flatMap((category) => {
+    const filter = tabFilters.find((f) => f.categoryId === category.id);
+    if (!filter) return [category];
+    if (filter.tagIds.length > 0) return [];
+    const crossed = filter.notTagIds ?? [];
+    return [{ ...category, tags: category.tags.filter((tag) => !crossed.includes(tag.id)) }];
+  });
+}
+
+/** The row's ticked tags, as filters (one per category with a tag ticked). */
+export function choicesToFilters(categories: Category[], choices: FilterRowChoices): TabFilter[] {
+  return categories
+    .map((category) => ({
+      categoryId: category.id,
+      tagIds: category.tags.filter((tag) => (choices[category.id] ?? []).includes(tag.id)).map((tag) => tag.id),
+    }))
+    .filter((filter) => filter.tagIds.length > 0);
+}
+
+/** The categories whose dropdown has "(None)" ticked. Lifetime has no "(None)": every note has one. */
+export function noneChoiceCategories(categories: Category[], choices: FilterRowChoices): Category[] {
+  return categories.filter((category) => !category.system && (choices[category.id] ?? []).includes(FILTER_ROW_NONE_ID));
+}
+
+/** Whether a note has none of the tags of any of these categories. */
+export function hasNoTagIn(note: Note, categories: Category[]): boolean {
+  return categories.every((category) => !category.tags.some((tag) => note.tagIds.includes(tag.id)));
+}
+
+/**
+ * The tab's filters and the row's, one per category: the row's ticks in a category the tab only crosses
+ * go with its crosses.
+ */
+export function withRowFilters(tabFilters: TabFilter[], rowFilters: TabFilter[]): TabFilter[] {
+  return [
+    ...tabFilters.map((filter) => {
+      const ticked = rowFilters.find((other) => other.categoryId === filter.categoryId);
+      return ticked ? { ...filter, tagIds: ticked.tagIds } : filter;
+    }),
+    ...rowFilters.filter((filter) => !tabFilters.some((other) => other.categoryId === filter.categoryId)),
+  ];
+}
+
+/** Whether the row has anything chosen that narrows the list (collapsed notes aside). */
+export function filterRowFiltering(choices: FilterRowChoices): boolean {
+  return Object.entries(choices).some(([id, chosen]) => Number(id) !== FILTER_ROW_COLLAPSED_ID && chosen.length > 0);
+}
+
+/**
+ * The notes a tab lists with these filter-row choices, as a flat list (no hierarchy, so collapsed notes
+ * hide nothing; no search): in the shared order, sorted by the tab's category if it has one.
+ */
+export function filterRowNotes(
+  notes: Note[],
+  categories: Category[],
+  tab: Tab | undefined,
+  choices: FilterRowChoices,
+  noteOrder: number[],
+  context: PropertyContext,
+): Note[] {
+  const tabFilters = tab?.categories ?? [];
+  const rowCategories = filterRowCategories(categories, tab);
+  const filters = withRowFilters(tabFilters, choicesToFilters(rowCategories, choices));
+  const none = noneChoiceCategories(rowCategories, choices);
+  const tabProperties = validProperties(tab?.properties);
+  const inTabRules = (note: Note) => noteMatchesProperties(note, tabProperties, context) && noteUnderParents(note, tab?.parents, context);
+  const properties = validProperties(choices[PROPERTIES_CATEGORY_ID]);
+  // The Long filter: only the ticked long notes (if they're still options) and the notes under them.
+  const longOptions = new Set(notes.filter((note) => isLongForm(note) && noteMatchesFilters(note, tabFilters) && inTabRules(note)).map((note) => note.id));
+  const longTicks = (choices[FILTER_ROW_LONG_ID] ?? []).filter((id) => longOptions.has(id));
+  const longShown = longTicks.length > 0 ? new Set(longTicks.flatMap((id) => [id, ...descendantIds(notes, id)])) : undefined;
+  const listed = notes.filter(
+    (note) =>
+      noteMatchesFilters(note, filters) &&
+      hasNoTagIn(note, none) &&
+      inTabRules(note) &&
+      noteMatchesProperties(note, properties, context) &&
+      (longShown === undefined || longShown.has(note.id)),
+  );
+  const sortCategory = tab?.sortCategoryId === undefined ? undefined : categories.find((category) => category.id === tab.sortCategoryId);
+  return sortByCategory(orderNotes(listed, noteOrder), sortCategory);
+}
