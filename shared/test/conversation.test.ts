@@ -10,10 +10,12 @@ import {
 } from "../src/conversation";
 import {
   LIFETIME_ACTIVE,
+  LIFETIME_ARCHIVED,
   LIFETIME_BIN,
   LIFETIME_CATEGORY,
   LIFETIME_CATEGORY_ID,
   LIFETIME_NEW,
+  LIFETIME_WAITING,
   SHARED_CATEGORY_ID,
   SHARED_CATEGORY_NAME,
   type Category,
@@ -236,6 +238,19 @@ describe("reading notes", () => {
     expect(reply("read", at(undefined, 2)).reply).toBe("Email Pat. Tagged with High, Work. Due Tuesday 15th December at 3pm.");
     expect(reply("read", at(1, 5)).reply).toBe("A handwritten note. Tagged with New.");
     expect(reply("read", at(1, 6)).reply).toBe("Long note: Plan.");
+  });
+
+  it("says when the note is Waiting or Archived, after its tags and before its due date", () => {
+    const later: ConversationData = {
+      ...data,
+      notes: [
+        ...notes,
+        note({ id: 9, titleText: "Chase invoice", tagIds: [WORK, LIFETIME_WAITING, HIGH], dueDateTime: "2026-12-15T15:00:00.000Z" }),
+        note({ id: 10, titleText: "Old report", tagIds: [WORK, LIFETIME_ARCHIVED] }),
+      ],
+    };
+    expect(reply("read", at(undefined, 9), later).reply).toBe("Chase invoice. Tagged with High, Work. This note is Waiting. Due Tuesday 15th December at 3pm.");
+    expect(reply("read", at(undefined, 10), later).reply).toBe("Old report. Tagged with Work. This note is Archived.");
   });
 
   it("moves to the next and previous notes, reading them", () => {

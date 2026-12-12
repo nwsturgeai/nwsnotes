@@ -234,10 +234,10 @@ test("the reading commands move through the current tab's notes, and choosing a 
   ).toEqual([
     "You are currently on tab Work, which has 3 notes.",
     "Plan the team meeting.",
-    "Read the quarterly report. Tagged with Reading.",
-    "Old invoice.",
+    "Read the quarterly report. Tagged with Reading. This note is Waiting.",
+    "Old invoice. This note is Archived.",
     "There are no further notes.",
-    "Read the quarterly report. Tagged with Reading.",
+    "Read the quarterly report. Tagged with Reading. This note is Waiting.",
     "Moved to the start of 3 notes in this tab.",
     "Moved to the end of 3 notes in this tab.",
     "You are on 3 of 3 notes in tab Work.",

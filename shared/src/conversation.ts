@@ -265,6 +265,10 @@ export function readNoteAloud(note: Note, tab: Tab | undefined, data: Conversati
   const parts = [sentence(spokenNoteTitle(note))];
   const tags = shownTags(note, tab, data.categories);
   if (tags.length > 0) parts.push(`Tagged with ${tags.map((tag) => tag.name).join(", ")}.`);
+  // Waiting and Archived never show as pills, so they're said here.
+  const lifetime = lifetimeOf(note);
+  if (lifetime === LIFETIME_WAITING) parts.push("This note is Waiting.");
+  else if (lifetime === LIFETIME_ARCHIVED) parts.push("This note is Archived.");
   if (note.dueDateTime) parts.push(`Due ${spokenDueForSpeech(note.dueDateTime, data.now)}.`);
   return parts.join(" ");
 }
