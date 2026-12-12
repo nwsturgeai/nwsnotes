@@ -2496,6 +2496,11 @@ body:has(.note-list li.dragging) {
   opacity: 0.55;
 }
 
+/* A disabled text box swallows clicks, so they go to the details area instead (which accepts the title). */
+.lf-details.locked textarea {
+  pointer-events: none;
+}
+
 .lf-locked-hint {
   position: absolute;
   top: 50%;

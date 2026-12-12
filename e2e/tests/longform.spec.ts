@@ -54,6 +54,31 @@ test.describe("with the page loaded", () => {
     await expect(details).toHaveAttribute("placeholder", `Details${formatting}`);
   });
 
+  test("clicking the locked details accepts the title", async ({ page }) => {
+    await page.getByRole("button", { name: "Show all tags" }).click();
+    await addArea(page).getByRole("button", { name: "Create long note" }).click();
+    const title = editor(page).getByRole("textbox", { name: "Long note title" });
+    const details = editor(page).getByRole("textbox", { name: "Details" });
+    await title.fill("Clicked into the details");
+    await editor(page).locator(".lf-details").click();
+    await expect(editor(page).getByRole("button", { name: "Edit title" })).toBeVisible();
+    await expect(details).toBeEnabled();
+    await expect(details).toBeFocused();
+    await page.keyboard.type("Written straight away");
+    await editor(page).getByRole("button", { name: "Finish" }).click();
+    await expect.poll(async () => (await savedNote(page, "Clicked into the details"))?.detailsText).toBe("Written straight away");
+
+    // Editing the title of an existing note: clicking the details accepts the new title too.
+    await noteRow(page, "Clicked into the details").getByRole("button", { name: "Edit note" }).click();
+    await editor(page).getByRole("button", { name: "Edit title" }).click();
+    await expect(details).toBeDisabled();
+    await title.fill("Renamed by clicking the details");
+    await editor(page).locator(".lf-details").click();
+    await expect(details).toBeFocused();
+    await expect(title).toHaveValue("Renamed by clicking the details");
+    await waitForSavedNote(page, "Renamed by clicking the details");
+  });
+
   test("Tab types a tab character in the details instead of moving the focus", async ({ page }) => {
     await page.getByRole("button", { name: "Show all tags" }).click();
     await addArea(page).getByRole("button", { name: "Create long note" }).click();
