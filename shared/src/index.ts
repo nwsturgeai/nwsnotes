@@ -1009,6 +1009,12 @@ export const LIVE_LOGGED_OUT_CLOSE_CODE = 4001;
 export const CONNECTION_ID_HEADER = "X-Connection-Id";
 
 /**
+ * Header the Conversation page sends with the changes its voice commands make (value "voice"), so their
+ * History entries end "by voice" (see Specs/conversation.md).
+ */
+export const CHANGE_SOURCE_HEADER = "X-Change-Source";
+
+/**
  * Header the website sends with every request once it knows who is logged in: that user's id. Tabs in one
  * browser share the session cookie, so logging in as someone else in one tab changes who the others are
  * logged in as. A request whose header doesn't match the cookie's user is refused (401), so such a tab

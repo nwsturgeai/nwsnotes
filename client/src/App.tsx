@@ -608,6 +608,12 @@ export function App() {
               }}
               current={conversationNote}
               onCurrentChange={setConversationNote}
+              saved={{
+                onNoteAdded: addNote,
+                onNoteUpdated: updateNote,
+                onNoteOrderChanged: (noteOrder) => applySaved((data) => ({ ...data, noteOrder })),
+              }}
+              onSessionExpired={sessionExpired}
             />
           ) : offlineState.offline && page.name !== "notes" ? (
             // Settings (and category and tab editing) need the server.

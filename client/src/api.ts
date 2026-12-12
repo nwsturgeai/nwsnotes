@@ -1,5 +1,6 @@
 import {
   CHANGES_HEADER,
+  CHANGE_SOURCE_HEADER,
   CONNECTION_ID_HEADER,
   NOTE_CHANGED_STATUS,
   USER_ID_HEADER,
@@ -173,8 +174,25 @@ async function request<T>(method: string, url: string, body?: unknown, extraHead
   return parsed;
 }
 
-/** Changes send this page's connection id, so the server doesn't notify this page about them. */
-const changeHeaders = () => ({ [CONNECTION_ID_HEADER]: connectionId });
+/** Set only while `byVoice` starts its requests. */
+let voiceSource = false;
+
+/**
+ * Starts the requests `start` makes as a voice command's (the Conversation page's): their History
+ * entries end "by voice". Requests read it as they start (before their first await), so only those
+ * `start` makes straight away are marked.
+ */
+export function byVoice<T>(start: () => Promise<T>): Promise<T> {
+  voiceSource = true;
+  try {
+    return start();
+  } finally {
+    voiceSource = false;
+  }
+}
+
+/** Changes send this page's connection id, so the server doesn't notify this page about them (and a voice command says so). */
+const changeHeaders = () => ({ [CONNECTION_ID_HEADER]: connectionId, ...(voiceSource && { [CHANGE_SOURCE_HEADER]: "voice" }) });
 
 const PING_URL = "/api/notes/ping";
 /** One note (GET /api/notes/:id): opening a long note waits for it, so it times out (see CHANGE_TIMEOUT_MS). */

@@ -10,6 +10,8 @@ import {
   type ConversationSpeaker,
   type NotesData,
 } from "@nwsnotes/shared";
+import { ApiError } from "./api";
+import { saveConversationChange, type SavedHandlers } from "./conversationSave";
 import { recognitionClass, VOICE_OFFLINE_HINT, type Recognition } from "./voiceInput";
 
 /**
@@ -33,10 +35,15 @@ export interface ConversationNote {
   noteId: number | undefined;
 }
 
-type Activity = "idle" | "listening" | "speaking";
+/** "saving": a command's change is being saved, before its reply is spoken. */
+type Activity = "idle" | "listening" | "saving" | "speaking";
 
-/** What commands that change notes reply, until they're built (stage 3 of Specs/conversation.md). */
-const CHANGES_NOT_READY = "Changing notes by voice isn't ready yet.";
+/** What's said when a change couldn't be saved. */
+function notSavedReply(error: unknown): string {
+  if (error instanceof ApiError && error.isNoteChanged) return "Not saved: the note was changed somewhere else. Try again.";
+  if (error instanceof ApiError && error.isNetworkError) return "Not saved: nwsnotes can't be reached right now. Try again.";
+  return `Not saved: ${error instanceof Error ? error.message : String(error)}`;
+}
 
 /** How often to check that speaking has finished, as Chrome on Android doesn't always fire `end`. */
 const SPEAKING_CHECK_MS = 500;
@@ -53,6 +60,8 @@ export function ConversationPage({
   onTabChange,
   current,
   onCurrentChange,
+  saved,
+  onSessionExpired,
 }: {
   /** The conversation so far: kept by the app, so it's still there after going to the notes and back (until a reload). */
   lines: ConversationLine[];
@@ -69,6 +78,9 @@ export function ConversationPage({
   /** The current note, kept by the app (in memory only, like the conversation). */
   current: ConversationNote | undefined;
   onCurrentChange: (current: ConversationNote) => void;
+  /** What the app does with a change a command saved, as for changes made on the notes page. */
+  saved: SavedHandlers;
+  onSessionExpired: () => void;
 }) {
   const [activity, setActivity] = useState<Activity>("idle");
   /** The words heard so far while listening, shown greyed as my newest line. */
@@ -77,6 +89,13 @@ export function ConversationPage({
   const utterance = useRef<SpeechSynthesisUtterance>(undefined);
   const supported = recognitionClass() !== undefined;
   const listRef = useRef<HTMLDivElement>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   // ---- The current note: the tab's first, until a command moves it; it follows the tab's notes as they change ----
   const tab = data.tabs.find((t) => t.id === tabId);
@@ -95,9 +114,12 @@ export function ConversationPage({
     if (!current || current.tabId !== tabId || current.noteId !== noteId) onCurrentChange({ tabId, noteId });
   });
 
-  /** Works out the reply to what was heard, and moves to the tab and note it says (read at the time, as recognition ends later). */
-  const respond = useRef<(heard: string) => string>(() => "");
-  respond.current = (heard) => {
+  /**
+   * Works out the reply to what was heard, saves any change it makes, and moves to the tab and note it
+   * says (read at the time, as recognition ends later). Undefined when the session has expired.
+   */
+  const respond = useRef<(heard: string) => Promise<string | undefined>>(async () => "");
+  respond.current = async (heard) => {
     const conversationData: ConversationData = {
       tabs: data.tabs,
       categories: data.categories,
@@ -107,10 +129,24 @@ export function ConversationPage({
       recentHours,
     };
     const result = conversationReply(heard, conversationData, { tabId, noteId });
-    if (result.change) return CHANGES_NOT_READY;
-    if (result.place.tabId !== tabId) onTabChange(result.place.tabId);
-    onCurrentChange(result.place);
-    return result.reply;
+    let place = result.place;
+    let reply = result.reply;
+    if (result.change) {
+      try {
+        const outcome = await saveConversationChange(result.change, conversationData, tab, saved);
+        if (outcome.added && result.change.kind === "add" && result.change.becomesCurrent) place = { tabId: place.tabId, noteId: outcome.added.id };
+        if (outcome.notPlaced) reply += ` It's at the end of the tab, as it couldn't be moved there: ${outcome.notPlaced}`;
+      } catch (error) {
+        if (error instanceof ApiError && error.isUnauthorized) {
+          onSessionExpired();
+          return undefined;
+        }
+        return notSavedReply(error);
+      }
+    }
+    if (place.tabId !== tabId) onTabChange(place.tabId);
+    onCurrentChange(place);
+    return reply;
   };
 
   function addLine(speaker: ConversationSpeaker, text: string, error?: boolean) {
@@ -184,10 +220,15 @@ export function ConversationPage({
       recognition.current = undefined;
       setInterim("");
       if (heard) {
-        const reply = respond.current(heard);
         addLine("me", heard);
-        addLine("nwsnotes", reply);
-        speak(reply);
+        setActivity("saving");
+        void respond.current(heard).then((reply) => {
+          if (reply === undefined) return;
+          addLine("nwsnotes", reply);
+          // Saved after the page was left: the reply is in the conversation, but not spoken.
+          if (mounted.current) speak(reply);
+          else setActivity("idle");
+        });
         return;
       }
       if (errorMessage) addLine("nwsnotes", errorMessage, true);
@@ -206,7 +247,7 @@ export function ConversationPage({
   function onButton() {
     if (activity === "listening") recognition.current?.stop();
     else if (activity === "speaking") stopSpeaking();
-    else startListening();
+    else if (activity === "idle") startListening();
   }
 
   // Speaking has finished if the browser says it isn't speaking any more, even without an `end` event.
@@ -246,7 +287,13 @@ export function ConversationPage({
 
   const unavailable = !supported ? "This browser can't recognise speech" : offline ? VOICE_OFFLINE_HINT : undefined;
   const label =
-    activity === "listening" ? "Listening… tap to stop" : activity === "speaking" ? "Speaking… tap to stop" : (unavailable ?? "Tap to speak");
+    activity === "listening"
+      ? "Listening… tap to stop"
+      : activity === "saving"
+        ? "Saving…"
+        : activity === "speaking"
+          ? "Speaking… tap to stop"
+          : (unavailable ?? "Tap to speak");
 
   return (
     <main className="conversation-page">
@@ -271,7 +318,7 @@ export function ConversationPage({
           className={`conversation-mic ${activity}`}
           aria-label={label}
           title={label}
-          disabled={activity === "idle" && unavailable !== undefined}
+          disabled={activity === "saving" || (activity === "idle" && unavailable !== undefined)}
           onClick={onButton}
         >
           <FontAwesomeIcon icon={activity === "listening" ? faStop : activity === "speaking" ? faVolumeHigh : faMicrophone} />

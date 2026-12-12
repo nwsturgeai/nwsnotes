@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, openNotes, test } from "./fixtures";
+import { expect, noteRow, openNotes, selectTab, test } from "./fixtures";
 
 /**
  * The Conversation page (Specs/conversation.md). Headless Chromium can neither hear nor speak, so the
@@ -234,5 +234,45 @@ test("the reading commands move through the current tab's notes, and choosing a 
   // Back on the page, the current note is where it was.
   await page.getByRole("tablist", { name: "Tabs", exact: true }).locator(".tab-more-button").click();
   await page.getByRole("menuitem", { name: "Conversation" }).click();
-  expect(await converse(page, "next", "set waiting")).toEqual(["A handwritten note.", "Changing notes by voice isn't ready yet."]);
+  expect(await converse(page, "next")).toEqual(["A handwritten note."]);
+});
+
+test("the change commands save their changes, by voice in the History, and the notes page shows them", async ({ page }) => {
+  // Work's notes: Plan the team meeting, Read the quarterly report and Old invoice.
+  await openNotes(page, "/?tab=1");
+  await page.getByRole("tablist", { name: "Tabs", exact: true }).locator(".tab-more-button").click();
+  await page.getByRole("menuitem", { name: "Conversation" }).click();
+
+  expect(await converse(page, "add note buy stamps", "read", "insert note call the bank", "position")).toEqual([
+    "Added a note to the end of this tab with title Buy stamps. This is now the current note.",
+    "Buy stamps. Tagged with New.",
+    "Inserted a note with title Call the bank. This is now the current note.",
+    "You are on 4 of 5 notes in tab Work.",
+  ]);
+  const [due] = await converse(page, "set due date tomorrow at 3pm");
+  expect(due).toMatch(/^Due date for this note set to \w+day \d+(st|nd|rd|th) \w+( \d{4})? at 3pm\.$/);
+  expect(await converse(page, "read", "clear due date", "set tag ideas", "set waiting", "set tag home")).toEqual([
+    expect.stringMatching(/^Call the bank\. Tagged with New\. Due \w+day .* at 3pm\.$/),
+    "Due date for this note cleared.",
+    "The current note is now tagged with Ideas.",
+    "The current note is now Waiting.",
+    // Area is single-select, so Home replaces Work, and Work no longer shows it.
+    "The current note is now tagged with Home. Tag Work was removed. The current note moved out of this tab. The new current note has title Buy stamps.",
+  ]);
+
+  // Every change is in the History, by voice.
+  const history = (await (await page.request.get("/api/history")).json()) as { changes: { summary: string }[] };
+  const summaries = history.changes.map((change) => change.summary);
+  expect(summaries.filter((summary) => summary.endsWith(" by voice"))).toHaveLength(8);
+  expect(summaries).toContain('Added "Buy stamps" by voice');
+  expect(summaries).toContain('Set "Call the bank" to Waiting by voice');
+
+  // The notes page shows them: Call the bank is now on Home, inserted above where Buy stamps is.
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await expect(noteRow(page, "Buy stamps")).toBeVisible();
+  // The notes page's Undo offers the last of them.
+  await expect(page.locator(".header-corner button")).toHaveAccessibleName(/^Undo: Edited "Call the bank" by voice/);
+  await expect(noteRow(page, "Call the bank")).toHaveCount(0);
+  await selectTab(page, "Home");
+  await expect(noteRow(page, "Call the bank")).toBeVisible();
 });
