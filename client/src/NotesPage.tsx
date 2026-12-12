@@ -523,7 +523,7 @@ export function NotesPage({
    * fit under the core buttons, dropping the lowest priority first as it gets shorter. In multi-select the
    * list-check button (to stop) is a core button.
    */
-  const extraButtons = (["mic", "long", "due", "multi"] as const).filter((button) => {
+  const extraButtons = (["mic", "long", "due", "multi", "order"] as const).filter((button) => {
     switch (button) {
       case "mic":
         return voice.supported && !bulkActive && !showCanvas;
@@ -533,6 +533,10 @@ export function NotesPage({
         return !bulkActive && editingNote?.shared === undefined;
       case "multi":
         return !editingNote && !bulkActive;
+      case "order":
+        // Side by side only (one tab has the filter row's button), and only where the buttons have two columns: the
+        // expanded area, or a collapsed one wider than its form. Narrower, "Reorder notes" is in the "…" menu only.
+        return sideBySide !== undefined && !bulkActive && (fullTagList || areaWide);
     }
   });
   const coreButtonCount = bulk ? (bulkChanged ? 2 : 1) : 1 + (editingNote ? 1 : 0) + (showCanvas ? 1 : 0);
@@ -2054,8 +2058,10 @@ export function NotesPage({
   /** The tabs-like controls (filter row, expand/collapse) are held still during an edit or multi-select. */
   const rowBlocked = blocked || bulkActive;
   const rowHint = bulkActive ? "Finish selecting notes first" : "Finish or cancel the edit first";
+  /** Side by side: why edit-order mode can't be turned on now (it can always be turned off). Shared by the "…" menu's item and the new-note area's button. */
+  const sideOrderBlocked = offline ? OFFLINE_HINT : editBlocked ? rowHint : editors.length > 0 ? "Finish the long notes first" : undefined;
 
-  /** The edit-order button, in the filter row (side by side, it's "Reorder notes" in the last column's "…" menu instead). */
+  /** The edit-order button, in the filter row (side by side, it's "Reorder notes" in the last column's "…" menu and, where there's room, the new-note area instead). */
   const orderButton = whiteboardTab ? undefined : (
     <IconButton
       icon={ordering ? faFinishOrdering : faArrowDownWideShort}
@@ -2258,7 +2264,7 @@ export function NotesPage({
                   index === sideBySide.columns.length - 1
                     ? {
                         ordering,
-                        orderBlocked: offline ? OFFLINE_HINT : editBlocked ? rowHint : editors.length > 0 ? "Finish the long notes first" : undefined,
+                        orderBlocked: sideOrderBlocked,
                         onToggleOrder: () => setOrdering(!ordering),
                         onShowThird: sideBySide.onShowThird,
                         settingsBlocked: sideBySide.settingsBlocked,
@@ -2761,6 +2767,21 @@ export function NotesPage({
                   onClick={() => setChoosingDueDate("button")}
                 >
                   <FontAwesomeIcon icon={faAlarmClock} />
+                </button>
+              )}
+              {/* Side by side, where the buttons have two columns: edit-order mode for every column, as the "…" menu's "Reorder notes". Filled in while on. */}
+              {shownExtras.has("order") && (
+                <button
+                  type="button"
+                  className={ordering ? "icon-button primary" : "icon-button"}
+                  aria-label={ordering ? "Finish reordering notes" : "Reorder notes"}
+                  aria-pressed={ordering}
+                  title={ordering ? "Finish reordering notes" : (sideOrderBlocked ?? "Reorder notes")}
+                  data-saves-edit
+                  disabled={saving || (!ordering && sideOrderBlocked !== undefined)}
+                  onClick={() => setOrdering(!ordering)}
+                >
+                  <FontAwesomeIcon icon={ordering ? faFinishOrdering : faArrowDownWideShort} />
                 </button>
               )}
             </div>
