@@ -7,10 +7,20 @@ Most notes are a single line. A **long note** also has a page of details, for an
 With the area at the bottom expanded, tap the **page** button (under the + button). The long editor opens over your notes:
 
 1. Type a title and tap the **tick** next to it (or press Enter). In stylus mode the title starts filled in with the tab's name, the date and the time (for example "Work 20261208 14:37"): tap the tick to keep it and start writing straight away, or just type to replace it.
-2. Choose its Tags in the band below the title. A new long note starts with the current tab's Tags already chosen. The small **tags** button just right of the title's button shows or hides that band: it starts shown when the screen is taller than it's wide, and hidden when it's wider.
+2. Choose its Tags in the area at the bottom, under **Tags for this Long note:** (see "Its Tags, and adding ordinary notes" below). A new long note starts with the current tab's Tags already chosen.
 3. Write the details in the big box below.
 4. To give it a [due date](due-dates.md), tap the **alarm clock** at the bottom, next to Finish.
 5. Tap **Finish** (the tick at the bottom right) when you're done, or press Ctrl+Enter.
+
+## Its Tags, and adding ordinary notes
+
+While a long note is open, the area at the bottom shows *its* Tags and its **Parent**, under **Tags for this Long note:**, instead of the box for a new note. Tap the pills (or use the dropdowns) to change them. They're saved with the note.
+
+To add an ordinary note instead, tap **Add a regular note** next to that label. The usual box for a new note comes back, starting with the long note's Tags (changing them there doesn't change the long note's). Once you've added the note, or tapped **Clear**, the area goes back to the long note's Tags. For a new long note, the link works once you've accepted its title.
+
+With tabs side by side, the area at the bottom follows the Active column: a column with a long note open shows that note's Tags, labelled with its title (for example **Tags for 'Holiday plans':**), and a column showing a list of notes shows the usual box for a new note. If you've started typing or writing a note, it's kept when you move to another column.
+
+In stylus mode, finger taps on the long note's Tags in the area at the bottom are ignored, so a hand resting there while you write can't change them. Use the stylus to change them.
 
 The details are saved by themselves as you go, so nothing is lost if you're interrupted. If you close the browser tab or window (or reload it) before your latest changes have been saved, the browser asks first whether you want to leave. **Cancel** (the X, only while creating a new one) deletes the note, asking first if you've written anything.
 
@@ -32,7 +42,7 @@ Opening a long note is like opening a new page. The browser's **Back** button (o
 
 ## Printing it
 
-To print a long note, tap the **printer** button just right of the tags button at the top of the long editor (or press Ctrl+P, Cmd+P on a Mac, while you're in the editor). Only the title and details are printed, without the buttons, tags or other notes around them, and without the notes that belong to it. Typed details print in full, however long, with their formatting applied. Handwritten details print every page with writing on it, one under another.
+To print a long note, tap **…** at the bottom of the long editor and choose **Print** (or press Ctrl+P, Cmd+P on a Mac, while you're in the editor). Only the title and details are printed, without the buttons, tags or other notes around them, and without the notes that belong to it. Typed details print in full, however long, with their formatting applied. Handwritten details print every page with writing on it, one under another.
 
 ## Moving text to another note
 
@@ -63,10 +73,10 @@ Any note can belong to a long note, its **parent**, and that includes other long
 
 There are four ways to put a note inside a long note:
 
-- **While a long note is open**, any notes you add in the area at the bottom belong to it. It's a handy way to jot down the actions from a meeting while writing up the minutes.
-- **To start a long note inside the one that's open**, tap the long note button in the area at the bottom. The open note is saved and closed, as if you'd tapped Finish, and the new one opens, inside it.
+- **While a long note is open**, any notes you add in the area at the bottom (after tapping **Add a regular note**) belong to it. It's a handy way to jot down the actions from a meeting while writing up the minutes.
+- **To start a long note inside the one that's open**, tap **Add a regular note**, then the long note button in the area at the bottom. The open note is saved and closed, as if you'd tapped Finish, and the new one opens, inside it.
 - **The Parent line:** with the area at the bottom expanded, the last line under the Tags is **Parent**. Tap its pill to choose a parent for the note you're adding or editing, or to take it out of one. Notes you add keep the same parent until you change it.
-- **In the long editor,** the band of Tags has the same **Parent** pill, for the long note itself (tap the **tags** button beside the title if the band is hidden).
+- **For the long note itself,** the area at the bottom has the same **Parent** pill under its Tags, while it's open.
 
 The pop-up lists every long note that isn't in the Bin, each with the long notes inside it indented below. The buttons at the top sort them in **Note order** (as in your list) or **Alphabetical**; notes inside another stay under it either way. Tap the small triangle left of a note to hide the notes inside it, and again to show them. Long notes that are Waiting or Archived say so in a small grey pill after their title. To find one quickly, open **Filter by tag** and pick Tags, with pills or dropdowns as in the area at the bottom. Only long notes with those Tags can be ticked; the notes they're inside are shown greyed, so you can see where they are. Tick one, or none, and tap **Set Parent**. A note can't go inside itself or inside a note that's inside it, and a note can only go inside a long note belonging to the same person.
 

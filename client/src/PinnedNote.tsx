@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { isLongForm, lifetimeOf, LIFETIME_BIN, type Category, type Note } from "@nwsnotes/shared";
-import { LongFormEditor } from "./LongFormEditor";
+import { LongFormEditor, type TagsPanel } from "./LongFormEditor";
 import type { AlongsideChoice } from "./AlongsideDialog";
 
 const NO_TAGS: ReadonlyMap<number, number> = new Map();
@@ -13,8 +13,8 @@ interface Props {
   categories: Category[];
   stylusMode: boolean;
   offline: boolean;
-  /** Side by side: the column's width, for whether the tags band starts shown. */
-  width?: number;
+  /** While the add area shows this note's tags (see LongFormEditor). */
+  tagsPanel?: TagsPanel;
   onReload: () => Promise<void>;
   onNotice: (text: string) => void;
   onNoteUpdated: (note: Note) => void;
@@ -31,7 +31,7 @@ interface Props {
  * "Pinned notes"). It has no Finish button: it stays until another tab is chosen or Settings opened, which
  * unmounts it, and the editor saves what's unsaved as it goes.
  */
-export function PinnedNote({ noteId, notes, noteOrder, categories, stylusMode, offline, width, onReload, onNotice, onNoteUpdated, onNoteAdded, onSessionExpired, alongside, expand }: Props) {
+export function PinnedNote({ noteId, notes, noteOrder, categories, stylusMode, offline, tagsPanel, onReload, onNotice, onNoteUpdated, onNoteAdded, onSessionExpired, alongside, expand }: Props) {
   const note = notes.find((other) => other.id === noteId);
   /** Bumped when the editor closes itself (the other version was kept after a conflict), to open it afresh on the saved note. */
   const [reopened, setReopened] = useState(0);
@@ -55,7 +55,7 @@ export function PinnedNote({ noteId, notes, noteOrder, categories, stylusMode, o
       categories={categories}
       stylusMode={stylusMode}
       bottom={0}
-      width={width}
+      tagsPanel={tagsPanel}
       onSaved={(saved) => onNoteUpdated(saved)}
       onOtherNoteSaved={(other, created) => (created ? onNoteAdded(other) : onNoteUpdated(other))}
       onFinish={() => setReopened((n) => n + 1)}

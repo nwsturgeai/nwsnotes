@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { addArea, editorMenuItem, expect, noteRow, openNotes, pills, selectTab, showLongFormTags, test } from "./fixtures";
+import { addArea, addAreaPills, addRegularNote, chooseTag, editorMenuItem, expect, longNoteTags, noteRow, openNotes, pills, selectTab, test } from "./fixtures";
 
 const editor = (page: Page) => page.getByRole("dialog", { name: "Long note" });
 
@@ -73,9 +73,8 @@ test.describe("with the page loaded", () => {
 
   test("a new long note is saved with its title, tags and details", async ({ page }) => {
     await startLongForm(page, "Trip to Rome");
-    await showLongFormTags(page);
-    await editor(page).getByRole("button", { name: /^Area: / }).click();
-    await editor(page).getByRole("group", { name: "Area" }).getByRole("button", { name: "Home", exact: true }).click();
+    // Its tags are in the add area.
+    await chooseTag(page, "Area", "Home");
     await editor(page).getByRole("textbox", { name: "Details" }).fill("Pack\nBook the hotel");
     await editor(page).getByRole("button", { name: "Finish" }).click();
     await expect(editor(page)).toHaveCount(0);
@@ -110,12 +109,14 @@ test.describe("with the page loaded", () => {
     // A new note: still offered while it's open, and its details are saved as Finish would.
     await startLongForm(page, "Trip to Rome");
     await editor(page).getByRole("textbox", { name: "Details" }).fill("Pack");
+    // The add area shows the note's tags, with no buttons: Create long note is there once adding a regular note.
+    await expect(create).toHaveCount(0);
+    await addRegularNote(page);
     await create.click();
     await startTitle("Flights");
     const rome = await waitForSavedNote(page, "Trip to Rome");
     expect(rome?.detailsText).toBe("Pack");
-    await showLongFormTags(page);
-    await expect(editor(page).getByRole("button", { name: /^Parent: Trip to Rome/ })).toBeVisible();
+    await expect(longNoteTags(page).getByRole("button", { name: /^Parent: Trip to Rome/ })).toBeVisible();
     await editor(page).getByRole("button", { name: "Finish" }).click();
     await expect(editor(page)).toHaveCount(0);
     await expect.poll(async () => (await savedNote(page, "Flights"))?.parentId).toBe(rome?.id);
@@ -124,6 +125,7 @@ test.describe("with the page loaded", () => {
     await noteRow(page, /^Holiday plans/).getByRole("button", { name: "Edit note" }).click();
     await editor(page).getByRole("button", { name: "Edit title" }).click();
     await titleBox.fill("Summer holiday");
+    await addRegularNote(page);
     await create.click();
     await startTitle("Packing list");
     await editor(page).getByRole("button", { name: "Finish" }).click();
@@ -152,6 +154,7 @@ test.describe("with the page loaded", () => {
     // A long note started from it is a page too: its address gets the note's id once it has a title,
     // and Back goes to the one it was started from.
     await page.getByRole("button", { name: "Show all tags" }).click();
+    await addRegularNote(page);
     await addArea(page).getByRole("button", { name: "Create long note" }).click();
     await expect(titleBox).toHaveValue("");
     await expect(page).toHaveURL(/[?&]note=new$/);
@@ -221,10 +224,12 @@ test.describe("with the page loaded", () => {
   test("notes added while a long note is open are its children", async ({ page }) => {
     await noteRow(page, /^Holiday plans/).getByRole("button", { name: "Edit note" }).click();
     await expect(editor(page).getByRole("textbox", { name: "Details" })).toHaveValue("Flights\nHotel");
+    await addRegularNote(page);
     const title = page.getByRole("textbox", { name: "New note" });
     await title.fill("Book the hotel");
     await title.press("Enter");
-    await expect(title).toHaveValue("");
+    // Once it's added, the add area goes back to the long note's tags.
+    await expect(longNoteTags(page)).toBeVisible();
     await editor(page).getByRole("button", { name: "Finish" }).click();
 
     // A child shows its parent's title as a pill, like the seed's "Book flights".
@@ -259,15 +264,15 @@ test.describe("with the page loaded", () => {
   test("a new long note starts with the tags its tab fixes", async ({ page }) => {
     // Under "All", nothing is chosen.
     await startLongForm(page, "Unmatched");
-    await showLongFormTags(page);
-    await expect(editor(page).getByRole("button", { name: "Area: no tag" })).toBeVisible();
+    await expect(addAreaPills(page, "Area").getByRole("button", { pressed: true })).toHaveCount(0);
     await editor(page).getByRole("button", { name: "Cancel" }).click();
 
     await page.getByRole("button", { name: "Show tag dropdowns" }).click();
     await selectTab(page, "Work");
     await startLongForm(page, "Matched");
-    await showLongFormTags(page);
-    await expect(editor(page).getByRole("button", { name: "Area: Work" })).toBeVisible();
+    // Not locked, as a new regular note's would be.
+    await expect(addAreaPills(page, "Area").getByRole("button", { pressed: true })).toHaveText(["Work"]);
+    await expect(addAreaPills(page, "Area").getByRole("button", { name: "Work", exact: true })).toBeEnabled();
     await editor(page).getByRole("button", { name: "Finish" }).click();
     await expect(noteRow(page, "Matched")).toBeVisible();
     // (The list leaves the "Work" pill off, as every note in the tab has it.)
@@ -277,34 +282,51 @@ test.describe("with the page loaded", () => {
     await expect(editor(page).getByRole("button", { name: /match/i })).toHaveCount(0);
   });
 
-  test("the tags button beside the title shows and hides the tags, starting shown in portrait and hidden in landscape", async ({ page }) => {
-    const toggle = editor(page).getByRole("button", { name: "Show tags" });
-    const tagsBand = editor(page).getByRole("group", { name: "Tags", exact: true });
+  test("the add area shows a long note's tags, and adds a regular note from its link until one is added or Clear is pressed", async ({ page }) => {
+    const tags = longNoteTags(page);
+    const link = tags.getByRole("button", { name: "Add a regular note" });
+    const title = page.getByRole("textbox", { name: "New note" });
+    const clear = addArea(page).getByRole("button", { name: "Clear", exact: true });
 
-    // Landscape (wider than tall): hidden to start with.
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await startLongForm(page, "Landscape");
-    await expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await expect(tagsBand).toHaveCount(0);
-    // It's just right of the title's button.
-    const editTitle = (await editor(page).getByRole("button", { name: "Edit title" }).boundingBox())!;
-    const toggleBox = (await toggle.boundingBox())!;
-    expect(toggleBox.x).toBeGreaterThan(editTitle.x + editTitle.width - 1);
-    expect(toggleBox.width).toBeLessThan(editTitle.width);
-    await toggle.click();
-    await expect(toggle).toHaveAttribute("aria-pressed", "true");
-    await expect(tagsBand).toBeVisible();
-    await toggle.click();
-    await expect(tagsBand).toHaveCount(0);
-    await editor(page).getByRole("button", { name: "Finish" }).click();
-
-    // Portrait (taller than wide): shown to start with.
-    await page.setViewportSize({ width: 768, height: 1024 });
+    // A new note: its tags can be chosen at once, but a regular note only once its title is accepted.
+    await page.getByRole("button", { name: "Show all tags" }).click();
     await addArea(page).getByRole("button", { name: "Create long note" }).click();
-    await expect(toggle).toHaveAttribute("aria-pressed", "true");
-    await expect(tagsBand).toBeVisible();
-    await toggle.click();
-    await expect(tagsBand).toHaveCount(0);
+    await expect(tags).toContainText("Tags for this Long note:");
+    await expect(link).toBeDisabled();
+    await expect(link).toHaveAttribute("title", "Set the long note's title first");
+    // No title box, and the buttons' columns are empty (but keep their room).
+    await expect(title).toHaveCount(0);
+    await expect(addArea(page).locator(".new-note-buttons button")).toHaveCount(0);
+    expect((await addArea(page).locator(".new-note-buttons").boundingBox())!.width).toBeGreaterThanOrEqual(82);
+    await chooseTag(page, "Area", "Work");
+    await expect(tags.getByRole("button", { name: /^Parent: / })).toHaveText("(none)");
+    await editor(page).getByRole("textbox", { name: "Long note title" }).fill("Office move");
+    await editor(page).getByRole("textbox", { name: "Long note title" }).press("Enter");
+    await expect(link).toBeEnabled();
+    await expect.poll(async () => (await savedNote(page, "Office move"))?.tagIds.includes(1)).toBe(true);
+
+    // A regular note starts with the long note's tags, and Clear (with the box empty too) goes back to them.
+    await addRegularNote(page);
+    await expect(addAreaPills(page, "Area").getByRole("button", { pressed: true })).toHaveText(["Work"]);
+    await chooseTag(page, "Area", "Home");
+    await expect(clear).toBeEnabled();
+    await clear.click();
+    await expect(tags).toBeVisible();
+    // The long note's own tags weren't changed.
+    await expect(addAreaPills(page, "Area").getByRole("button", { pressed: true })).toHaveText(["Work"]);
+
+    // Adding one goes back to the long note's tags.
+    await addRegularNote(page);
+    await title.fill("Pack the boxes");
+    await title.press("Enter");
+    await expect(tags).toBeVisible();
+    await expect.poll(async () => (await savedNote(page, "Pack the boxes"))?.tagIds.includes(1)).toBe(true);
+    expect((await savedNote(page, "Pack the boxes"))?.parentId).toBe((await savedNote(page, "Office move"))?.id);
+
+    // Finishing goes back to the usual add area.
+    await editor(page).getByRole("button", { name: "Finish" }).click();
+    await expect(tags).toHaveCount(0);
+    await expect(title).toBeVisible();
   });
 
   test("typing [] and then text spaces the tickbox out, once the text starts", async ({ page }) => {
@@ -538,17 +560,6 @@ test("the screen is locked to its orientation while a long note is open, and unl
   await editor(page).getByRole("button", { name: "Finish" }).click();
   await expect(editor(page)).toHaveCount(0);
   await expect.poll(calls).toBe("1/1");
-});
-
-test("the tags band starts shown only when the window is taller than wide and at least 500px wide", async ({ page }) => {
-  await page.setViewportSize({ width: 480, height: 900 });
-  await openNotes(page);
-  await noteRow(page, /^Holiday plans/).getByRole("button", { name: "Edit note" }).click();
-  await expect(editor(page).getByRole("button", { name: "Show tags" })).toHaveAttribute("aria-pressed", "false");
-  await editor(page).getByRole("button", { name: "Finish" }).click();
-  await page.setViewportSize({ width: 600, height: 900 });
-  await noteRow(page, /^Holiday plans/).getByRole("button", { name: "Edit note" }).click();
-  await expect(editor(page).getByRole("button", { name: "Show tags" })).toHaveAttribute("aria-pressed", "true");
 });
 
 /** Keeps the browser's print dialog from opening: the print view then stays in the page to be checked. */
