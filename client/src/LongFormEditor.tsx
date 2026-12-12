@@ -1729,7 +1729,13 @@ function LongFormEditorBody({
           tagsPanel.host,
         )}
 
-      <div className={!titleDone ? "lf-details locked" : locked ? "lf-details elsewhere" : "lf-details"}>
+      <div
+        className={!titleDone ? "lf-details locked" : locked ? "lf-details elsewhere" : "lf-details"}
+        // Clicking the locked details while the title is being edited accepts the title (as its button does).
+        onClick={() => {
+          if (!titleLocked && !busy && !locked) void acceptTitle();
+        }}
+      >
         {kind === "text" ? (
           // Exactly overlapping layers: the formatted text underneath, the real text box on top with
           // invisible text, so typing, the cursor and selection work as usual, and above that only the
