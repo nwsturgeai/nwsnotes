@@ -84,7 +84,7 @@ import {
 } from "./parents";
 import { ParentDialog, ParentPill } from "./ParentDialog";
 import type { ExtraPill } from "./TagPills";
-import { LongFormEditor } from "./LongFormEditor";
+import { LongFormEditor, type TagsPanel } from "./LongFormEditor";
 import { PinnedNote } from "./PinnedNote";
 import { initialAlongside, type AlongsideChoice } from "./AlongsideDialog";
 import { pathFor, type Page } from "./route";
@@ -446,6 +446,76 @@ export function NotesPage({
     }
     return host;
   }
+  /**
+   * The long note whose tags the add area shows ("Tags for this Long note" mode, see Specs/long-form.md,
+   * "The long note's tags in the add area"): one-tab mode, the open editor's note or else the pinned note's;
+   * side by side, the Active column's (its editor's, or its pseudo-tab's).
+   */
+  const tagsEditor = sideBySide
+    ? editors.find((editor) => editor.side && editor.column === sideBySide.active && !isHeld(editor))
+    : oneTabEditor;
+  const tagsPinnedCandidate = tagsEditor ? undefined : sideBySide ? sideBySide.columns[sideBySide.active]?.tab?.noteId : pinnedNoteId;
+  const tagsPinned =
+    tagsPinnedCandidate !== undefined &&
+    notes.some((note) => note.id === tagsPinnedCandidate && isLongForm(note) && lifetimeOf(note) !== LIFETIME_BIN)
+      ? tagsPinnedCandidate
+      : undefined;
+  /** Which long note that is (by editor, or pinned note), so the area can tell when it changes. */
+  const tagsTargetKey = tagsEditor ? `editor-${tagsEditor.key}` : tagsPinned !== undefined ? `pinned-${tagsPinned}` : undefined;
+  /**
+   * "Add a regular note" was clicked: the add area is back to adding regular notes (with the long note's tags
+   * kept in its editor) until a note is added or Clear is pressed.
+   */
+  const [addingRegular, setAddingRegular] = useState(false);
+  // Another long note's tags to show (one opened, or another column made Active): its tags show, unless a
+  // regular note is part-way written (typed or handwritten), which is kept, with the area as it is.
+  const draftRef = useRef(false);
+  draftRef.current = title.trim() !== "" || padInked;
+  useEffect(() => {
+    setAddingRegular(draftRef.current);
+  }, [tagsTargetKey]);
+  /** The add area shows the long note's tags instead of the new-note controls (not while a note is being edited, or in multi-select). */
+  const tagsMode = tagsTargetKey !== undefined && !addingRegular && !editingNote && !bulk;
+  /** The add area's tags-mode label: side by side it names the note (as saved, cut to 20 characters). */
+  const tagsLabel = (() => {
+    const id = tagsEditor ? tagsEditor.id : tagsPinned;
+    const saved = id === undefined ? undefined : (notes.find((note) => note.id === id)?.titleText ?? tagsEditor?.note?.titleText);
+    if (!sideBySide || !saved) return "Tags for this Long note:";
+    return `Tags for '${saved.length > 20 ? `${saved.slice(0, 19)}…` : saved}':`;
+  })();
+  /** "Add a regular note" waits for a new long note's title to be accepted. */
+  const regularBlocked = tagsEditor !== undefined && tagsEditor.id === undefined;
+  /** Set by the editor whose tags show, to read them as they are now. */
+  const tagsSource = useRef<(() => TagSelection) | undefined>(undefined);
+  /** The element in the add area the long note's tags are drawn into (by its editor). */
+  const [tagsHost, setTagsHost] = useState<HTMLDivElement | null>(null);
+  /** The add area's tags-mode part, where finger taps are ignored in stylus mode. */
+  const [tagsArea, setTagsArea] = useState<HTMLDivElement | null>(null);
+  // In stylus mode, finger and palm taps on the long note's tags in the add area are ignored (a stylus or
+  // mouse works), so a hand resting there while writing can't change them. Fingers can still scroll.
+  useEffect(() => {
+    if (!tagsArea || !stylusMode) return;
+    let lastPointerType = "";
+    const onPointerDown = (event: PointerEvent) => {
+      lastPointerType = event.pointerType;
+    };
+    const onClick = (event: MouseEvent) => {
+      const pointerType = typeof PointerEvent !== "undefined" && event instanceof PointerEvent ? event.pointerType || (event.detail > 0 ? lastPointerType : "") : lastPointerType;
+      if (pointerType !== "touch") return;
+      event.preventDefault();
+      event.stopPropagation();
+      flashIgnoredTap(event.target);
+    };
+    tagsArea.addEventListener("pointerdown", onPointerDown, true);
+    tagsArea.addEventListener("click", onClick, true);
+    tagsArea.addEventListener("dblclick", onClick, true);
+    return () => {
+      tagsArea.removeEventListener("pointerdown", onPointerDown, true);
+      tagsArea.removeEventListener("click", onClick, true);
+      tagsArea.removeEventListener("dblclick", onClick, true);
+    };
+  }, [tagsArea, stylusMode]);
+
   /** A pinned note's editor is open: one-tab mode's, or in any side-by-side column. */
   const pinnedOpen = sideBySide ? sideBySide.columns.some((column) => column.tab?.noteId !== undefined) : pinnedNoteId !== undefined;
   const unsaved = editingNote !== undefined || editors.length > 0 || pinnedOpen || bulkActive || title.trim() !== "" || padInked;
@@ -518,12 +588,17 @@ export function NotesPage({
   const voice = useVoiceInput(title, setTitle);
 
   /**
-   * The extra buttons under the core ones (Accept or Add/Update, Cancel, Clear), in order of priority. The
+   * The extra buttons under the core ones (Accept or Add/Update, Cancel, Clear with the canvas), in order of priority. The
    * expanded area shows every one that applies. The collapsed area shows them in one column, only as many as
    * fit under the core buttons, dropping the lowest priority first as it gets shorter. In multi-select the
    * list-check button (to stop) is a core button.
    */
-  const extraButtons = (["mic", "long", "due", "multi"] as const).filter((button) => {
+  const extraButtons = (
+    // While a long note is open, Clear (back to its tags) comes first, so it's always there.
+    tagsTargetKey !== undefined ? (["clear", "mic", "long", "due", "multi", "order"] as const) : (["mic", "long", "clear", "due", "multi", "order"] as const)
+  ).filter((button) => {
+    // Showing a long note's tags, the button columns are left empty.
+    if (tagsMode) return false;
     switch (button) {
       case "mic":
         return voice.supported && !bulkActive && !showCanvas;
@@ -531,8 +606,15 @@ export function NotesPage({
         return !bulkActive;
       case "due":
         return !bulkActive && editingNote?.shared === undefined;
+      case "clear":
+        // Empties the title box. With the canvas, Clear is a core button instead (and while editing, Cancel is).
+        return !bulkActive && !showCanvas && !editingNote;
       case "multi":
-        return !editingNote && !bulkActive;
+        // Not available side by side, so no (greyed-out) button there.
+        return !editingNote && !bulkActive && sideBySide === undefined;
+      case "order":
+        // Side by side only (one tab has the filter row's button).
+        return sideBySide !== undefined && !bulkActive;
     }
   });
   const coreButtonCount = bulk ? (bulkChanged ? 2 : 1) : 1 + (editingNote ? 1 : 0) + (showCanvas ? 1 : 0);
@@ -542,13 +624,14 @@ export function NotesPage({
    * button too: they go on into more columns, which widen the form into the spare room at the sides rather
    * than narrowing the title box or canvas.
    */
-  const fittedExtras = buttonSlots === undefined ? extraButtons.length : Math.min(extraButtons.length, Math.max(0, buttonSlots - coreButtonCount));
+  /** The collapsed area always has (at least) two columns of buttons, so Clear is always there. */
+  const fittedExtras = buttonSlots === undefined ? extraButtons.length : Math.min(extraButtons.length, Math.max(0, 2 * buttonSlots - coreButtonCount));
   const shownExtraCount = buttonSlots !== undefined && areaWide ? extraButtons.length : fittedExtras;
   const shownExtras = new Set(extraButtons.slice(0, shownExtraCount));
   const addedButtonColumns =
     buttonSlots === undefined
       ? 0
-      : Math.ceil((coreButtonCount + shownExtraCount) / buttonSlots) - Math.ceil((coreButtonCount + fittedExtras) / buttonSlots);
+      : Math.max(2, Math.ceil((coreButtonCount + shownExtraCount) / buttonSlots)) - Math.max(2, Math.ceil((coreButtonCount + fittedExtras) / buttonSlots));
   const micShown = shownExtras.has("mic");
   // Losing the button (the area made too short for it), multi-select or changing tab cancels listening, taking its words out of the box.
   useEffect(() => {
@@ -1748,6 +1831,8 @@ export function NotesPage({
         const place = whiteboardTab ? await placeNewNote(whiteboardTab, note) : undefined;
         onNoteAdded(note);
         if (place) onWhiteboardPlaced(place);
+        // Added from a long note's "Add a regular note": back to its tags.
+        setAddingRegular(false);
         if (showCanvas) {
           padRef.current?.clear();
           setPadInked(false);
@@ -1976,6 +2061,29 @@ export function NotesPage({
       </div>
     ) : undefined;
 
+  /** Where the editor whose tags show draws them, in the add area (while it's in tags mode). */
+  const tagsPanel: TagsPanel | undefined =
+    tagsMode && tagsHost ? { host: tagsHost, collapsed: collapsedCategories, onCollapsedChange: setCollapsedCategories, current: tagsSource } : undefined;
+
+  /**
+   * "Add a regular note": the add area goes back to adding regular notes, starting with the long note's own
+   * tags (its tags stay as they are in its editor, for when the area goes back to them).
+   */
+  function startRegularNote() {
+    const current = tagsSource.current?.();
+    if (current) {
+      onTagSelectionChange(
+        Object.fromEntries(
+          userCategories.map((category) => [category.id, (current[category.id] ?? []).filter((tagId) => category.tags.some((tag) => tag.id === tagId))]),
+        ),
+      );
+    }
+    setSaveError(undefined);
+    setAddingRegular(true);
+    // As when the box first appears: focused only where the main pointer is a mouse or trackpad.
+    if (window.matchMedia("(pointer: fine)").matches) requestAnimationFrame(() => inputRef.current?.focus());
+  }
+
   /** Messages, then the dropdowns (or every tag as a pill in full-tag-list mode). Both share the same choices. */
   const belowTitle = (
     <>
@@ -2054,8 +2162,10 @@ export function NotesPage({
   /** The tabs-like controls (filter row, expand/collapse) are held still during an edit or multi-select. */
   const rowBlocked = blocked || bulkActive;
   const rowHint = bulkActive ? "Finish selecting notes first" : "Finish or cancel the edit first";
+  /** Side by side: why edit-order mode can't be turned on now (it can always be turned off). Shared by the "…" menu's item and the new-note area's button. */
+  const sideOrderBlocked = offline ? OFFLINE_HINT : editBlocked ? rowHint : editors.length > 0 ? "Finish the long notes first" : undefined;
 
-  /** The edit-order button, in the filter row (side by side, it's "Reorder notes" in the last column's "…" menu instead). */
+  /** The edit-order button, in the filter row (side by side, it's "Reorder notes" in the last column's "…" menu and, where there's room, the new-note area instead). */
   const orderButton = whiteboardTab ? undefined : (
     <IconButton
       icon={ordering ? faFinishOrdering : faArrowDownWideShort}
@@ -2118,7 +2228,7 @@ export function NotesPage({
         stylusMode={stylusMode}
         bottom={areaHeight}
         inColumn={inColumn}
-        width={inColumn ? columnLists.current[editor.column]?.clientWidth : undefined}
+        tagsPanel={tagsEditor?.key === editor.key ? tagsPanel : undefined}
         held={isHeld(editor)}
         column={isHeld(editor) ? undefined : editor.column}
         parentButton={
@@ -2258,7 +2368,7 @@ export function NotesPage({
                   index === sideBySide.columns.length - 1
                     ? {
                         ordering,
-                        orderBlocked: offline ? OFFLINE_HINT : editBlocked ? rowHint : editors.length > 0 ? "Finish the long notes first" : undefined,
+                        orderBlocked: sideOrderBlocked,
                         onToggleOrder: () => setOrdering(!ordering),
                         onShowThird: sideBySide.onShowThird,
                         settingsBlocked: sideBySide.settingsBlocked,
@@ -2279,7 +2389,7 @@ export function NotesPage({
                       categories={userCategories}
                       stylusMode={stylusMode}
                       offline={offline}
-                      width={columnLists.current[index]?.clientWidth}
+                      tagsPanel={tagsPinned === column.tab.noteId && index === sideBySide.active ? tagsPanel : undefined}
                       onReload={reloadNotes}
                       onNotice={(text) => setNotice({ text })}
                       onNoteUpdated={onNoteUpdated}
@@ -2531,7 +2641,7 @@ export function NotesPage({
             categories={userCategories}
             stylusMode={stylusMode}
             offline={offline}
-            width={place === "one-tab" ? undefined : columnLists.current[place]?.clientWidth}
+            tagsPanel={tagsPinned === noteId && (place === "one-tab" ? !sideBySide : place === sideBySide?.active) ? tagsPanel : undefined}
             onReload={reloadNotes}
             onNotice={(text) => setNotice({ text })}
             onNoteUpdated={onNoteUpdated}
@@ -2550,7 +2660,7 @@ export function NotesPage({
 
       <div
         ref={setAreaElement}
-        className={["new-note", editingNote && "editing", fullTagList && "full"].filter(Boolean).join(" ")}
+        className={["new-note", editingNote && "editing", fullTagList && "full", tagsMode && "long-tags"].filter(Boolean).join(" ")}
         style={{ height: areaHeight }}
       >
         <form
@@ -2565,6 +2675,28 @@ export function NotesPage({
           onDoubleClickCapture={ignoreTouchWhileWriting}
         >
           {/* No "New note" heading; the text box is labelled for screen readers instead. */}
+          {tagsMode ? (
+            // The long note's tags and parent (drawn here by its editor), and a link to add a regular note instead.
+            <div className="new-note-row">
+              <div className="new-note-main" ref={setTagsArea} role="group" aria-label="Long note tags">
+                <div className="long-tags-label">
+                  <span>{tagsLabel}</span>
+                  <button
+                    type="button"
+                    className="text-link"
+                    disabled={regularBlocked}
+                    title={regularBlocked ? LONG_FORM_TITLE_FIRST : undefined}
+                    onClick={startRegularNote}
+                  >
+                    Add a regular note
+                  </button>
+                </div>
+                <div className="long-tags-host" ref={setTagsHost} />
+              </div>
+              {/* The button columns keep their room, so nothing moves when the mode changes. */}
+              <div className="new-note-buttons" aria-hidden />
+            </div>
+          ) : (
           <div className="new-note-row">
             {/* The dropdowns or pills sit under the title, using the space beside the buttons. */}
             <div className="new-note-main">
@@ -2691,6 +2823,8 @@ export function NotesPage({
                     setPadInked(false);
                     editInkChanged.current = true;
                     setSaveError(undefined);
+                    // With a long note open, back to its tags (not while editing a note).
+                    if (!editingNote) setAddingRegular(false);
                   }}
                 >
                   <FontAwesomeIcon icon={faDeleteLeft} />
@@ -2728,6 +2862,28 @@ export function NotesPage({
                   <FontAwesomeIcon icon={faMaximize} />
                 </button>
               )}
+              {/* Where there's room, adding a typed note: empty the title box (with the canvas, Clear is the core button above). */}
+              {shownExtras.has("clear") && (
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Clear"
+                  title="Clear"
+                  // Always clickable (also with the box empty): with a long note open, it goes back to its tags.
+                  disabled={saving}
+                  onClick={() => {
+                    // Words being heard are dropped with the rest, and the box keeps the focus for the next note.
+                    voice.finish();
+                    voice.clearError();
+                    setTitle("");
+                    setSaveError(undefined);
+                    if (tagsTargetKey !== undefined) setAddingRegular(false);
+                    else inputRef.current?.focus();
+                  }}
+                >
+                  <FontAwesomeIcon icon={faDeleteLeft} />
+                </button>
+              )}
               {/* Where there's room (always while on, to stop): multi-select notes to change their tags together. Inverted while on. Not while editing. */}
               {(bulk || shownExtras.has("multi")) && (
                 <button
@@ -2763,8 +2919,24 @@ export function NotesPage({
                   <FontAwesomeIcon icon={faAlarmClock} />
                 </button>
               )}
+              {/* Side by side, where the buttons have two columns: edit-order mode for every column, as the "…" menu's "Reorder notes". Filled in while on. */}
+              {shownExtras.has("order") && (
+                <button
+                  type="button"
+                  className={ordering ? "icon-button primary" : "icon-button"}
+                  aria-label={ordering ? "Finish reordering notes" : "Reorder notes"}
+                  aria-pressed={ordering}
+                  title={ordering ? "Finish reordering notes" : (sideOrderBlocked ?? "Reorder notes")}
+                  data-saves-edit
+                  disabled={saving || (!ordering && sideOrderBlocked !== undefined)}
+                  onClick={() => setOrdering(!ordering)}
+                >
+                  <FontAwesomeIcon icon={ordering ? faFinishOrdering : faArrowDownWideShort} />
+                </button>
+              )}
             </div>
           </div>
+          )}
         </form>
       </div>
     </div>

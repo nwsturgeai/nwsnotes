@@ -87,8 +87,11 @@ test("a locked editor can't change anything, and Finish closes it without saving
   await expect(editor(page).getByRole("button", { name: "Edit title" })).toBeDisabled();
   await expect(await editorMenuItem(editor(page), /due date/)).toBeDisabled();
   await page.keyboard.press("Escape");
-  // The tags button still works, as does Finish.
-  await expect(editor(page).getByRole("button", { name: "Show tags" })).toBeEnabled();
+  // The note's tags and parent, in the add area, can't be changed either; "Add a regular note" and Finish still work.
+  const tags = page.locator(".new-note").getByRole("group", { name: "Long note tags" });
+  await expect(tags.getByRole("group", { name: "Area", exact: true }).getByRole("button", { name: "Home", exact: true })).toBeDisabled();
+  await expect(tags.getByRole("button", { name: /^Parent: / })).toBeDisabled();
+  await expect(tags.getByRole("button", { name: "Add a regular note" })).toBeEnabled();
   await editor(page).getByRole("button", { name: "Finish" }).click();
   await expect(editor(page)).toHaveCount(0);
   // The other window still holds it.

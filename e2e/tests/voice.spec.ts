@@ -109,7 +109,7 @@ async function shrinkArea(page: Page, by: number) {
   for (let moved = 0; moved !== by; moved += Math.sign(by) * 10) await handle.press(by > 0 ? "ArrowDown" : "ArrowUp");
 }
 
-test("the collapsed area shows as many extra buttons as fit in one column, in order of priority", async ({ page }) => {
+test("the collapsed area shows as many extra buttons as fit in two columns, in order of priority", async ({ page }) => {
   // Narrow enough that the add area's form fills it, so buttons that don't fit are dropped.
   await page.setViewportSize({ width: 768, height: 800 });
   await openNotes(page);
@@ -119,38 +119,39 @@ test("the collapsed area shows as many extra buttons as fit in one column, in or
       .locator(".new-note-buttons > button")
       .evaluateAll((all) => new Set(all.map((button) => button.getBoundingClientRect().left)).size);
 
-  // The standard short height: three, so after Add come the microphone and Create long note.
+  // The standard short height: three high in two columns, so six: every one that applies.
   await expect.poll(height).toBe(150);
-  await expect.poll(() => buttonLabels(page)).toEqual(["Add", "Speak the note title", "Create long note"]);
-  expect(await buttonLefts()).toBe(1);
-  // Shorter: the lowest priority goes first, down to Add on its own.
+  await expect.poll(() => buttonLabels(page)).toEqual(["Add", "Speak the note title", "Create long note", "Clear", "Select notes to change their tags", "Set due date"]);
+  expect(await buttonLefts()).toBe(2);
+  // Shorter: the lowest priority goes first, down to Add and the microphone.
   await shrinkArea(page, 10);
   await expect.poll(height).toBe(140);
-  await expect.poll(() => buttonLabels(page)).toEqual(["Add", "Speak the note title"]);
+  await expect.poll(() => buttonLabels(page)).toEqual(["Add", "Speak the note title", "Create long note", "Clear"]);
   await shrinkArea(page, 40);
   await expect.poll(height).toBe(100);
-  await expect.poll(() => buttonLabels(page)).toEqual(["Add"]);
+  await expect.poll(() => buttonLabels(page)).toEqual(["Add", "Speak the note title"]);
 
-  // Editing a typed note at 150px: Update and Cancel come first, leaving room for the microphone.
+  // Editing a typed note at 150px: Update and Cancel come first, with room for the rest.
   await shrinkArea(page, -50);
   await expect.poll(height).toBe(150);
   await noteRow(page, "Garden ideas").getByRole("button", { name: "Edit note" }).click();
-  await expect.poll(() => buttonLabels(page)).toEqual(["Update", "Speak the note title", "Cancel"]);
-  expect(await buttonLefts()).toBe(1);
+  await expect.poll(() => buttonLabels(page)).toEqual(["Update", "Speak the note title", "Cancel", "Convert to long note", "Set due date"]);
+  expect(await buttonLefts()).toBe(2);
 });
 
 test("the microphone is under Add or Update in the expanded area, only for typed notes", async ({ page }) => {
   // Narrow enough that the add area's form fills it, so buttons that don't fit are dropped.
   await page.setViewportSize({ width: 768, height: 800 });
   await openNotes(page);
-  // In the collapsed area it's the first extra button under Add, as there's room.
-  expect(await buttonLabels(page)).toEqual(["Add", "Speak the note title", "Create long note"]);
+  // In the collapsed area it's the first extra button under Add.
+  expect((await buttonLabels(page)).slice(0, 2)).toEqual(["Add", "Speak the note title"]);
 
   await expand(page);
   expect(await buttonLabels(page)).toEqual([
     "Add",
     "Speak the note title",
     "Create long note",
+    "Clear",
     "Select notes to change their tags",
     "Set due date",
   ]);
@@ -164,6 +165,28 @@ test("the microphone is under Add or Update in the expanded area, only for typed
   await addArea(page).getByRole("button", { name: "Select notes to change their tags" }).click();
   await expect(addArea(page).getByRole("button", { name: "Stop selecting notes" })).toBeVisible();
   await expect(mic(page)).toHaveCount(0);
+});
+
+test("typed notes have a Clear button that empties the title box, but not while editing", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 800 });
+  await openNotes(page);
+  await expand(page);
+  const clear = addArea(page).getByRole("button", { name: "Clear", exact: true });
+  // Always clickable, even with the box empty; it empties the box and keeps the focus there.
+  await expect(clear).toBeEnabled();
+  await titleBox(page).fill("Something half typed");
+  await clear.click();
+  await expect(titleBox(page)).toHaveValue("");
+  await expect(titleBox(page)).toBeFocused();
+  await expect(clear).toBeEnabled();
+  // While a note is edited, Cancel is there instead.
+  await noteRow(page, "Garden ideas").getByRole("button", { name: "Edit note" }).click();
+  await expect(addArea(page).getByRole("button", { name: "Cancel" })).toBeVisible();
+  await expect(clear).toHaveCount(0);
+  await addArea(page).getByRole("button", { name: "Cancel" }).click();
+  // The short area has it too (the buttons have two columns).
+  await page.getByRole("button", { name: "Show tag dropdowns" }).click();
+  await expect(clear).toBeVisible();
 });
 
 test("without speech recognition in the browser, there's no microphone", async ({ page }) => {
@@ -264,7 +287,7 @@ test("adding while listening saves the words heard so far", async ({ page }) => 
   await expect(mic(page)).toBeVisible();
 });
 
-test("collapsing the area, changing tab or cancelling an edit takes this time's words out", async ({ page }) => {
+test("changing tab or cancelling an edit takes this time's words out; collapsing the area doesn't", async ({ page }) => {
   // Narrow enough that the add area's form fills it, so buttons that don't fit are dropped.
   await page.setViewportSize({ width: 768, height: 800 });
   await openNotes(page);
@@ -274,19 +297,15 @@ test("collapsing the area, changing tab or cancelling an edit takes this time's 
   await mic(page).click();
   await hear(page, "this goes");
   await expect(titleBox(page)).toHaveValue("Keep this goes");
-  // Collapsed to the short height, there's still room for the microphone, so listening goes on...
+  // Collapsed, even to the shortest height, there's still room for the microphone, so listening goes on.
   await page.getByRole("button", { name: "Show tag dropdowns" }).click();
+  await shrinkArea(page, 90);
   await expect(stopButton(page)).toBeVisible();
-  // ...but made too short for it, listening is cancelled.
-  await shrinkArea(page, 50);
-  await expect(mic(page)).toHaveCount(0);
-  await expect(titleBox(page)).toHaveValue("Keep");
-  expect((await lastRecognition(page)).aborted).toBe(true);
 
-  await shrinkArea(page, -50);
+  await shrinkArea(page, -90);
   await expand(page);
-  await mic(page).click();
-  await hear(page, "this goes too");
+  await hear(page, "this goes", " too");
+  await expect(titleBox(page)).toHaveValue("Keep this goes too");
   await selectTab(page, "Home");
   await expect(titleBox(page)).not.toHaveValue(/goes/);
   expect((await lastRecognition(page)).aborted).toBe(true);

@@ -34,7 +34,7 @@ The order of notes should be: top to bottom in the first column, then continuing
 
 ## Setting the order of notes
 In the second header (with the additional filter dropdowns): to the far right of the screen, have a new button with icon fa-arrow-down-wide-short.  This is the "edit order" button.
-When this button is clicked, editing-order mode is activated.  The "edit order" button should change to icon fa-clipboard-check.  Clicking the button again deactivates editing-order mode.
+When this button is clicked, editing-order mode is activated.  The "edit order" button should change to the same arrow icon with a bold tick to its left (a custom icon, `faFinishOrdering` in `client/src/icons.ts`, wider than tall), white on the dark green accent background.  Clicking the button again deactivates editing-order mode.
 Whilst the notes-list page is in editing-order mode, each note should have an icon on its left: fa-grip-vertical.
 Whilst in editing-order mode, the edit / set-waiting / set-archived buttons on each note are hidden. In their place are two buttons: fa-angles-up and fa-angles-down. Clicking angles-up moves the note to the top of the list; clicking angles-down moves it to the bottom.
 Clicking and holding on one of the fa-grip-vertical icons causes that note to start dragging.  It can be dragged up or down.  When the note-being-dragged is hovered over the gap between two other notes, then a gap opens up between those notes ready to accept the note-being-dragged.  If the mouse/finger/stylus is then released, the note is dropped into this new location.  This updated ordering is then sent to the server and should be reflected in all other browsers that have this tab open.
@@ -94,7 +94,7 @@ Tag selections for a note can be updated in edit mode to have any new tag values
   - Notes in no tab's order aren't in the shared order, so they follow, oldest first.
   - This isn't a change in the History. The tab editor never changes the order, and a tab's `noteOrder` sent to the server is ignored.
 - **"All" can be ordered:** it has the edit-order button like any tab, and adding at the top works there.
-- **Edit-order button:** in the filter row, at the far right, the same 24px size as the note buttons. It shows `fa-arrow-down-wide-short` ("Edit order") when ordering is off and `fa-clipboard-check` ("Finish ordering") when it's on. If a tab already filters on every category, the row has no dropdowns. The row (and its reset button) is then still shown, just to hold the edit-order button. On "All", the row only shows its dropdowns and reset button.
+- **Edit-order button:** in the filter row, at the far right, the same 24px size as the note buttons. It shows `fa-arrow-down-wide-short` ("Edit order") when ordering is off and the arrow with a bold tick to its left, white on the accent green (a custom icon, `faFinishOrdering` in `client/src/icons.ts`; "Finish ordering"), when it's on. If a tab already filters on every category, the row has no dropdowns. The row (and its reset button) is then still shown, just to hold the edit-order button. On "All", the row only shows its dropdowns and reset button.
 - **Edit-order mode:**
   - It isn't remembered: it's off when the app opens.
   - It stays on when switching tabs, "All" included.

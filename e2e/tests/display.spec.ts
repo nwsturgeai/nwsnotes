@@ -309,19 +309,19 @@ test("on a wide screen the new-note area is centred, its title box as wide as in
   const right = area.x + area.width - (form.x + form.width);
   expect(Math.abs(left - right)).toBeLessThan(2);
 
-  // Collapsed at 150px, the four extras don't fit under Add: they go on into a second column of buttons,
-  // which widens the form by 42px rather than narrowing the title box (768px less one column and its gap).
+  // Collapsed at 150px, Add and the five extras (with Clear) fill the two columns of buttons the area always has,
+  // so the form stays 768px wide (the title box is 768px less two columns and their gaps).
   await expect(page.locator(".new-note")).not.toHaveClass(/\bfull\b/);
   const buttons = page.locator(".new-note .new-note-buttons > button");
-  await expect(buttons).toHaveCount(5);
+  await expect(buttons).toHaveCount(6);
   const lefts = await buttons.evaluateAll((all) => new Set(all.map((button) => button.getBoundingClientRect().left)).size);
   expect(lefts).toBe(2);
-  expect(Math.round((await page.locator(".new-note form").boundingBox())!.width)).toBe(768 + 42);
-  expect(Math.round((await page.locator(".new-note-main").boundingBox())!.width)).toBe(768 - 44);
+  expect(Math.round((await page.locator(".new-note form").boundingBox())!.width)).toBe(768);
+  expect(Math.round((await page.locator(".new-note-main").boundingBox())!.width)).toBe(768 - 86);
 
-  // Once the form fills the area, the lowest-priority extras are dropped again.
+  // Once the form fills the area, the two columns still hold them all.
   await page.setViewportSize({ width: 768, height: 800 });
-  await expect(buttons).toHaveCount(3);
+  await expect(buttons).toHaveCount(6);
 });
 
 
@@ -349,13 +349,13 @@ test("the add area's height is dragged with the mouse, remembered, and chevrons 
   await expect(toggles).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Show all tags" })).toBeVisible();
 
-  // Between the two: one chevron to each. Below 180px the area isn't expanded yet, so the buttons that
-  // don't fit in one column (multi-select, the last) aren't shown...
+  // Between the two: one chevron to each. Below 180px the area isn't expanded yet (its two columns of buttons
+  // have room for them all)...
   await dragBy(25);
   expect(await heightOf()).toBe(175);
   await expect(area).not.toHaveClass(/\bfull\b/);
   await expect(toggles).toHaveCount(2);
-  await expect(area.getByRole("button", { name: "Select notes to change their tags" })).toHaveCount(0);
+  await expect(area.getByRole("button", { name: "Select notes to change their tags" })).toBeVisible();
 
   // ...and from 180px it is, with all the expanded area's buttons.
   await dragBy(5);

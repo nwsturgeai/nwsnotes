@@ -180,13 +180,17 @@ export async function fingerHoldWithoutClick(page: Page, button: Locator) {
 }
 
 /**
- * Shows the long editor's tags band (its dropdowns and Parent pill), if it's hidden: it starts hidden
- * in landscape (the desktop project) and shown in portrait (the tablet project).
+ * The add area while it shows the open long note's tags and parent ("Tags for this Long note" mode, the
+ * default while a long note is open).
  */
-export async function showLongFormTags(page: Page) {
-  const toggle = page.getByRole("dialog", { name: "Long note" }).getByRole("button", { name: "Show tags" });
-  if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+export function longNoteTags(page: Page): Locator {
+  return addArea(page).getByRole("group", { name: "Long note tags" });
+}
+
+/** Switches the add area from the long note's tags to adding a regular note ("Add a regular note"). */
+export async function addRegularNote(page: Page) {
+  await longNoteTags(page).getByRole("button", { name: "Add a regular note" }).click();
+  await expect(longNoteTags(page)).toHaveCount(0);
 }
 
 /**
