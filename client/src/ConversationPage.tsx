@@ -11,6 +11,7 @@ import {
   type NotesData,
 } from "@nwsnotes/shared";
 import { ApiError } from "./api";
+import { useKeepScreenOn } from "./keepScreenOn";
 import { saveConversationChange, type SavedHandlers } from "./conversationSave";
 import { recognitionClass, VOICE_OFFLINE_HINT, type Recognition } from "./voiceInput";
 
@@ -90,6 +91,7 @@ export function ConversationPage({
   const supported = recognitionClass() !== undefined;
   const listRef = useRef<HTMLDivElement>(null);
   const mounted = useRef(true);
+  useKeepScreenOn();
   useEffect(() => {
     mounted.current = true;
     return () => {

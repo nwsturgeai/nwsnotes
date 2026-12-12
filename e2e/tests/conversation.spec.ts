@@ -64,6 +64,26 @@ test.beforeEach(async ({ page }) => {
       utterance?.onend?.();
     };
     w.SpeechSynthesisUtterance = FakeUtterance;
+
+    // Screen wake lock: records whether the page holds one.
+    const wake = { held: 0 };
+    w.__wake = wake;
+    Object.defineProperty(navigator, "wakeLock", {
+      value: {
+        request: async () => {
+          wake.held++;
+          const sentinel = {
+            released: false,
+            release: async () => {
+              if (!sentinel.released) wake.held--;
+              sentinel.released = true;
+            },
+          };
+          return sentinel;
+        },
+      },
+      configurable: true,
+    });
     Object.defineProperty(window, "speechSynthesis", { value: synthesis, configurable: true });
   });
 });
@@ -107,10 +127,14 @@ test("Conversation in the tabs' … menu opens its own page, with no tabs or add
   await expect(page.locator(".new-note")).toHaveCount(0);
   await expect(page.getByText("Tap the microphone and speak to nwsnotes.")).toBeVisible();
   await expect(mic(page)).toHaveAccessibleName("Tap to speak");
+  // It keeps the screen on, until it's left.
+  const wakeLocks = () => page.evaluate(() => (window as unknown as { __wake: { held: number } }).__wake.held);
+  await expect.poll(wakeLocks).toBe(1);
 
   // "← Notes" goes back to the tab it came from.
   await page.getByRole("link", { name: "← Notes" }).click();
   await expect(page).toHaveURL(/\/$/);
+  await expect.poll(wakeLocks).toBe(0);
   await expect(page.getByRole("tablist", { name: "Tabs", exact: true })).toBeVisible();
 
   // Its address opens it directly.
