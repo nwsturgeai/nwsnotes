@@ -5029,3 +5029,126 @@ button.note-caret:disabled {
     margin: 15mm;
   }
 }
+
+/* ---- Conversation page (see Specs/conversation.md) ----------------------- */
+
+/* The conversation fills the page above a microphone button a third of the page's height. */
+.conversation-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Everything said so far, the newest line at the bottom: older lines scroll up out of view. */
+.conversation-lines {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 1rem;
+}
+
+/* Pushes a short conversation down to sit just above the button (a margin, so a long one still scrolls). */
+.conversation-lines > :first-child {
+  margin-top: auto;
+}
+
+.conversation-empty {
+  margin-bottom: 0;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* Each line is a speech bubble: mine on the right, nwsnotes's on the left. */
+.conversation-line {
+  max-width: 85%;
+  margin: 0;
+  padding: 0.5rem 0.85rem;
+  border-radius: 14px;
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+}
+
+.conversation-line.me {
+  align-self: flex-end;
+  border-bottom-right-radius: 4px;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+/* The words heard so far, while still listening. */
+.conversation-line.me.interim {
+  opacity: 0.6;
+}
+
+.conversation-line.nwsnotes {
+  align-self: flex-start;
+  border: 1px solid var(--line);
+  border-bottom-left-radius: 4px;
+  background: var(--surface);
+}
+
+.conversation-line.nwsnotes.error {
+  border-color: var(--error-bg);
+  background: var(--error-bg);
+  color: var(--error);
+}
+
+.conversation-controls {
+  flex: none;
+  height: 33.3vh;
+  height: calc(100dvh / 3);
+  padding: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+/* The microphone button: the whole area, so it's easy to hit without looking. */
+.conversation-mic {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  width: 100%;
+  height: 100%;
+  border: none;
+  border-radius: 24px;
+  background: var(--accent);
+  color: var(--accent-text);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* Only where there's a real hover: on a phone a tapped button would keep it. */
+@media (hover: hover) {
+  .conversation-mic:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+}
+
+/* The icon: about a third of the button's height (which is a third of the page's). */
+.conversation-mic svg {
+  height: 1em;
+  font-size: 4.5rem;
+  font-size: clamp(2.5rem, 11dvh, 6rem);
+}
+
+.conversation-mic-label {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+/* Listening: red, like the note area's microphone button. */
+.conversation-mic.listening,
+.conversation-mic.listening:hover {
+  background: var(--error);
+}
+
+/* Speaking: a calm blue, with a speaker icon. */
+.conversation-mic.speaking,
+.conversation-mic.speaking:hover {
+  background: #2c5d8f;
+}

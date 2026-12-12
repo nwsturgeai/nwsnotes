@@ -3,6 +3,7 @@ import { ALL_TAB_NAME, noteMatchesFilters, noteMatchesTab, propertyContextOf, ty
 import { ApiError, api } from "./api";
 import { useUpdateReady } from "./appUpdate";
 import { CategoryEditPage } from "./CategoryEditPage";
+import { ConversationPage, type ConversationLine } from "./ConversationPage";
 import { ErrorPage } from "./ErrorPage";
 import { BLOCKED_HINT, Header, OFFLINE_HINT } from "./Header";
 import { useLiveUpdates } from "./live";
@@ -102,6 +103,8 @@ export function App() {
   const refreshInProgress = useRef(false);
 
   const offlineState = useOfflineState();
+  /** The Conversation page's lines: kept while moving around the app, until the page is reloaded. */
+  const [conversation, setConversation] = useState<ConversationLine[]>([]);
   /** A short message for the notes page after a sync ("3 offline changes saved"). */
   const [syncNotice, setSyncNotice] = useState<{ text: string; error?: boolean; key: number }>();
 
@@ -392,15 +395,17 @@ export function App() {
       ? undefined
       : page.name === "history"
         ? "History"
-        : page.name !== "notes"
-          ? "Settings"
-          : page.note === "new"
-            ? "New note"
-            : openNote
-              ? (openNote.titleText ?? "Note")
-              : sideBySide
-                ? "Side-by-side"
-                : (selectedTab?.name ?? ALL_TAB_NAME);
+        : page.name === "conversation"
+          ? "Conversation"
+          : page.name !== "notes"
+            ? "Settings"
+            : page.note === "new"
+              ? "New note"
+              : openNote
+                ? (openNote.titleText ?? "Note")
+                : sideBySide
+                  ? "Side-by-side"
+                  : (selectedTab?.name ?? ALL_TAB_NAME);
   useEffect(() => {
     document.title = pageTitle ? `${pageTitle} - nwsnotes` : "nwsnotes";
   }, [pageTitle]);
@@ -570,6 +575,7 @@ export function App() {
               setThirdColumn(false);
               rememberColumns(true, shownColumns, activeColumn);
             }}
+            onConversation={() => navigate({ name: "conversation" })}
             sideSlots={{ corner: sideCorner, icons: sideIcons }}
             notesPage={lastNotes.current}
             onNavigate={navigate}
@@ -583,7 +589,9 @@ export function App() {
             onUndone={() => void refreshNotes()}
             onSessionExpired={sessionExpired}
           />
-          {offlineState.offline && page.name !== "notes" ? (
+          {page.name === "conversation" ? (
+            <ConversationPage lines={conversation} onLinesChange={setConversation} offline={offlineState.offline} />
+          ) : offlineState.offline && page.name !== "notes" ? (
             // Settings (and category and tab editing) need the server.
             <main className="settings-page">
               <h1>Settings</h1>
