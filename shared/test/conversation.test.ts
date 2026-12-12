@@ -465,7 +465,7 @@ describe("notes shared with me", () => {
   const withShared = (permission: "read" | "edit"): ConversationData => ({ ...data, notes: [sharedNote(permission)] });
 
   it("can't be changed without permission to edit", () => {
-    for (const heard of ["set waiting", "set tag high", "set due date tomorrow", "clear due date"]) {
+    for (const heard of ["set waiting", "set tag high", "set due date tomorrow", "clear due date", "change title to Hello"]) {
       expect(reply(heard, at(undefined, 50), withShared("read")).reply).toBe("You can't change this note: it's in Pat's notebook.");
     }
   });
@@ -474,6 +474,7 @@ describe("notes shared with me", () => {
     expect(reply("set waiting", at(undefined, 50), withShared("edit")).change).toEqual({ kind: "lifetime", noteId: 50, to: "Waiting" });
     expect(reply("set tag high", at(undefined, 50), withShared("edit")).reply).toBe("Only Pat can change the tags of their notes.");
     expect(reply("clear due date", at(undefined, 50), withShared("edit")).reply).toBe("Only Pat can change the due dates of their notes.");
+    expect(reply("change title to Hello", at(undefined, 50), withShared("edit")).change).toEqual({ kind: "title", noteId: 50, titleText: "Hello" });
   });
 });
 
@@ -604,5 +605,45 @@ describe("filters", () => {
     expect(reply("current tab", at(1, 2), filtered).reply).toBe("You are currently on tab Work, filtered to 1 from a total of 4 notes.");
     expect(reply("next", at(1, 2), filtered).reply).toBe("There are no further notes.");
     expect(reply("tab office", at(undefined, 1), withChoices({})).reply).toBe("Current tab is now Work, which has 4 notes.");
+  });
+});
+
+describe("changing the title", () => {
+  it.each([
+    ["Change title to buy bread", "Buy bread"],
+    ["change title buy bread", "Buy bread"],
+    ["Update title to buy bread", "Buy bread"],
+    ["update title: buy bread", "Buy bread"],
+    ["Edit title to buy bread", "Buy bread"],
+    ["Amend title to buy bread please", "Buy bread"],
+    // Without "title", "to" is needed.
+    ["Change to buy bread", "Buy bread"],
+    ["edit to buy bread", "Buy bread"],
+    // "to" after "title" is taken as the command's, so a title starting "to" says it twice.
+    ["change title to to do list", "To do list"],
+    ["change title", ""],
+  ])('reads "%s"', (heard, title) => {
+    expect(readConversationCommand(heard)).toEqual({ command: "title", title });
+  });
+
+  it("needs \"title\" or \"to\"", () => {
+    expect(readConversationCommand("change buy bread").command).toBe("unknown");
+    expect(readConversationCommand("amend buy bread").command).toBe("unknown");
+  });
+
+  it("changes the current note's typed title", () => {
+    expect(reply("change title to report for Pat", at(1, 4))).toEqual({
+      reply: "The current note's title is now Report for Pat.",
+      place: at(1, 4),
+      change: { kind: "title", noteId: 4, titleText: "Report for Pat" },
+    });
+    expect(reply("change title to report", at(1, 4)).reply).toBe("The current note already has title Report.");
+    expect(reply("change title to", at(1, 4)).reply).toBe('Say the new title after "change title to".');
+    expect(reply("change title to scribbles", at(1, 5)).reply).toBe("The current note's title is handwritten, so it can't be changed by voice.");
+    expect(reply("change title to anything", at(1, undefined), { ...data, notes: [] }).reply).toBe("There are no notes in this tab.");
+  });
+
+  it("has help", () => {
+    expect(reply("help title", at(1, 4)).reply).toMatch(/^Say "change title to" and the new title/);
   });
 });

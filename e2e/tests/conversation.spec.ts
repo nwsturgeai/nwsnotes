@@ -371,3 +371,15 @@ test("the filter commands set the tab's filter row, as the notes page shows it",
   await page.getByRole("link", { name: "← Notes" }).click();
   await expectTitles(page, ["Plan the team meeting", "Read the quarterly report", "Old invoice"]);
 });
+
+test("changing the title saves it, by voice in the History", async ({ page }) => {
+  await openConversation(page);
+  expect(await converse(page, "tab work", "change title to plan the away day")).toEqual([
+    "Current tab is now Work, which has 3 notes.",
+    "The current note's title is now Plan the away day.",
+  ]);
+  const history = (await (await page.request.get("/api/history")).json()) as { changes: { summary: string }[] };
+  expect(history.changes.map((change) => change.summary).filter((summary) => summary.endsWith(" by voice"))).toHaveLength(1);
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await expectTitles(page, ["Plan the away day", "Read the quarterly report", "Old invoice"]);
+});

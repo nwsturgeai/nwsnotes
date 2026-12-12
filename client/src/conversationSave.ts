@@ -74,6 +74,10 @@ export async function saveConversationChange(change: ConversationChange, data: C
   let saved: Note;
   if (change.kind === "lifetime") {
     saved = await byVoice(() => api.setLifetime(note.id, change.to));
+  } else if (change.kind === "title") {
+    // Only typed titles are changed by voice, so the note has no title image to drop.
+    const { titleImage: _image, ...rest } = unchanged(note) as ReturnType<typeof unchanged> & { titleImage?: string };
+    saved = await byVoice(() => api.updateNote(note.id, { ...rest, titleText: change.titleText }, note.lastModifiedDateTime));
   } else if (change.kind === "tags") {
     saved = await byVoice(() => api.updateNote(note.id, { ...unchanged(note), tagIds: change.tagIds }, note.lastModifiedDateTime));
   } else {

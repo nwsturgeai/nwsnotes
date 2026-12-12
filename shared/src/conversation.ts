@@ -53,6 +53,8 @@ export type ConversationCommand =
   /** `title`: what follows "Insert note" or "Add note", as heard (first letter a capital); empty when nothing does. */
   | { command: "insert"; title: string }
   | { command: "add"; title: string }
+  /** `title`: the new title after "Change title to" (and so on), as heard (first letter a capital); empty when nothing follows. */
+  | { command: "title"; title: string }
   /** `when`: what follows "Set due date", as heard. */
   | { command: "due"; when: string }
   | { command: "clear-due" }
@@ -117,6 +119,12 @@ const LEADING_COMMANDS: [string[], (rest: string) => ConversationCommand][] = [
     (words) => [words.split(" "), (rest: string) => ({ command: "tab", named: rest })] as [string[], (rest: string) => ConversationCommand],
   ),
   [["insert", "note"], (rest) => ({ command: "insert", title: capitalised(rest) })],
+  // "Change title to …": "to" is optional after "title", and "title" is optional before "to".
+  ...["change", "update", "edit", "amend"].flatMap((verb) =>
+    [`${verb} title to`, `${verb} title`, `${verb} to`].map(
+      (words) => [words.split(" "), (rest: string) => ({ command: "title", title: capitalised(rest) })] as [string[], (rest: string) => ConversationCommand],
+    ),
+  ),
   [["add", "note"], (rest) => ({ command: "add", title: capitalised(rest) })],
   [["set", "due", "date"], (rest) => ({ command: "due", when: rest })],
   ...["tags in category", "list tags in category", "tags in", "list tags in"].map(
@@ -370,6 +378,8 @@ export type ConversationChange =
   | { kind: "due"; noteId: number; dueDateTime: string | null }
   /** The note's tags (Lifetime left as it is) replaced with these. */
   | { kind: "tags"; noteId: number; tagIds: number[] }
+  /** The note's typed title replaced with this. */
+  | { kind: "title"; noteId: number; titleText: string }
   | { kind: "lifetime"; noteId: number; to: LifetimeChange }
   /** The filter row's choices for the tab (by its id; undefined for "All") replaced with these. */
   | { kind: "filter"; tabId: number | undefined; choices: FilterRowChoices };
@@ -391,6 +401,7 @@ const HELP_TOPICS: [string[], string][] = [
   [["tab", "tabs", "list tabs"], 'Say "list tabs" to hear every tab. Say "tab" and a tab\'s name to make it the current tab, or "current tab" to hear which it is. You can also say "select tab", "go to tab" or "switch to tab".'],
   [["current", "current note", "read"], 'Say "current", "current note" or "read" to hear the current note: its title, its tags and its due date.'],
   [["next", "previous", "back", "first", "last", "top", "end", "start", "position", "remaining", "left", "moving"], 'Say "next" or "previous" to move to the next or previous note in the tab and hear it. Say "first" or "last" to move to the first or last note. Say "position" to hear which note you are on, and how many notes the tab has.'],
+  [["title", "change title", "change", "edit", "update", "amend"], 'Say "change title to" and the new title to change the current note\'s title. You can also say "update", "edit" or "amend" instead of "change", and leave out "title" or "to", but not both.'],
   [["add", "add note", "insert", "insert note"], 'Say "add note" and a title to add a note at the end of the tab, or "insert note" and a title to put it above the current note. The new note becomes the current note.'],
   [["due", "due date", "set due date"], 'Say "set due date" and when, for example "set due date tomorrow at 3pm", to set the current note\'s due date. Say "clear due date" to take it off.'],
   [["tag", "tags", "set tag", "categories", "waiting", "archived", "archive", "active", "lifetime"], 'Say "set tag" and a tag\'s name to tag the current note. Say "list categories" to hear the categories, and "tags in" and a category\'s name to hear its tags. Say "tags in this tab" to hear how many of the tab\'s notes have each tag. Say "set waiting", "set archived" or "set active" to change the current note\'s lifetime.'],
@@ -432,7 +443,7 @@ function lifetimeName(id: number): LifetimeChange | "New" | undefined {
 }
 
 /** Why a note can't be changed this way, or undefined if it can (`what`: the kind of change). */
-function cantChange(note: Note, what: "lifetime" | "tags" | "due"): string | undefined {
+function cantChange(note: Note, what: "lifetime" | "tags" | "due" | "title"): string | undefined {
   if (!note.shared) return undefined;
   if (note.shared.permission === "read") return `You can't change this note: it's in ${note.shared.ownerName}'s notebook.`;
   if (what === "tags") return `Only ${note.shared.ownerName} can change the tags of their notes.`;
@@ -610,6 +621,20 @@ export function conversationReply(heard: string, data: ConversationData, place: 
     }
     case "lifetime":
       return lifetimeChange(data, tab, current, command.to, place);
+    case "title": {
+      if (command.title === "") return same('Say the new title after "change title to".');
+      const refused = cantChange(current, "title");
+      if (refused) return same(refused);
+      if (current.titleImage !== undefined) return same("The current note's title is handwritten, so it can't be changed by voice.");
+      const titleText = command.title.slice(0, TITLE_MAX_LENGTH).trim();
+      if (titleText === current.titleText) return same(`The current note already has title ${sentence(titleText)}`);
+      const after = afterChange(data, tab, current, { ...current, titleText }, place);
+      return {
+        reply: `The current note's title is now ${sentence(titleText)}${after.more}`,
+        place: after.place,
+        change: { kind: "title", noteId: current.id, titleText },
+      };
+    }
     case "set-tag": {
       const found = tagsNamed(command.named, data.categories);
       if (found.length === 0) return same(`Tag ${command.named} not found.`);
