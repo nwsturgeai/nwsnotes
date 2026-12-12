@@ -55,6 +55,7 @@ export type ConversationCommand =
   | { command: "due"; when: string }
   | { command: "clear-due" }
   | { command: "list-categories" }
+  | { command: "tags-in-tab" }
   /** `named`: the category's name, as heard. */
   | { command: "tags-in"; named: string }
   /** `named`: the tag's name, as heard. */
@@ -95,6 +96,7 @@ const WHOLE_COMMANDS: [string[], ConversationCommand][] = [
   ...(["end", "last", "last note"].map((words) => [words.split(" "), { command: "last" }]) as [string[], ConversationCommand][]),
   ...(["position", "remaining", "left", "how many notes left"].map((words) => [words.split(" "), { command: "position" }]) as [string[], ConversationCommand][]),
   [["clear", "due", "date"], { command: "clear-due" }],
+  ...(["tags in this tab", "tags in tab", "list tags in this tab"].map((words) => [words.split(" "), { command: "tags-in-tab" }]) as [string[], ConversationCommand][]),
   ...(["list categories", "categories"].map((words) => [words.split(" "), { command: "list-categories" }]) as [string[], ConversationCommand][]),
   ...(["set waiting", "make waiting", "set to waiting"].map((words) => [words.split(" "), { command: "lifetime", to: "Waiting" }]) as [string[], ConversationCommand][]),
   ...(["set archived", "make archived", "set to archived", "archive"].map((words) => [words.split(" "), { command: "lifetime", to: "Archived" }]) as [string[], ConversationCommand][]),
@@ -260,6 +262,26 @@ export function shownTags(note: Note, tab: Tab | undefined, categories: Category
   );
 }
 
+/**
+ * "Tags in this tab": how many of the tab's notes show each tag (as pills, as when a note is read),
+ * the tag on the most notes first; tags on as many notes keep the categories' order.
+ */
+function tagsInTab(listed: Note[], tab: Tab | undefined, categories: Category[]): string {
+  if (listed.length === 0) return "There are no notes in this tab.";
+  const counts = new Map<number, { tag: Tag; notes: number }>();
+  for (const note of listed) {
+    for (const tag of shownTags(note, tab, categories)) {
+      const counted = counts.get(tag.id) ?? { tag, notes: 0 };
+      counted.notes++;
+      counts.set(tag.id, counted);
+    }
+  }
+  const order = categories.flatMap((category) => category.tags.map((tag) => tag.id));
+  const sorted = [...counts.values()].sort((a, b) => b.notes - a.notes || order.indexOf(a.tag.id) - order.indexOf(b.tag.id));
+  if (sorted.length === 0) return "None of the notes in this tab have tags.";
+  return sorted.map(({ tag, notes }) => `${count(notes, "note")} ${notes === 1 ? "has" : "have"} tag '${tag.name}'.`).join(" ");
+}
+
 /** A note read out: its title, then the tags it shows on the tab ("Tagged with …"), then its due date. */
 export function readNoteAloud(note: Note, tab: Tab | undefined, data: ConversationData): string {
   const parts = [sentence(spokenNoteTitle(note))];
@@ -327,7 +349,7 @@ const HELP_TOPICS: [string[], string][] = [
   [["position", "remaining", "left"], 'Say "position" to hear which note you are on, and how many notes the tab has.'],
   [["add", "add note", "insert", "insert note"], 'Say "add note" and a title to add a note at the end of the tab, or "insert note" and a title to put it above the current note. The new note becomes the current note.'],
   [["due", "due date", "set due date"], 'Say "set due date" and when, for example "set due date tomorrow at 3pm", to set the current note\'s due date. Say "clear due date" to take it off.'],
-  [["tag", "tags", "set tag", "categories"], 'Say "set tag" and a tag\'s name to tag the current note. Say "list categories" to hear the categories, and "tags in" and a category\'s name to hear its tags.'],
+  [["tag", "tags", "set tag", "categories"], 'Say "set tag" and a tag\'s name to tag the current note. Say "list categories" to hear the categories, and "tags in" and a category\'s name to hear its tags. Say "tags in this tab" to hear how many of the tab\'s notes have each tag.'],
   [["waiting", "archived", "archive", "active", "lifetime"], 'Say "set waiting", "set archived" or "set active" to change the current note\'s lifetime.'],
   [["stop", "bye", "done"], 'Say "stop", "bye" or "done" to stop listening.'],
 ];
@@ -495,6 +517,8 @@ export function conversationReply(heard: string, data: ConversationData, place: 
         : `Added a note to the end of this tab with title ${sentence(title)} This is now the current note.`;
     return { reply, place, change };
   }
+
+  if (command.command === "tags-in-tab") return same(tagsInTab(listed, tab, data.categories));
 
   if (!current) return same("There are no notes in this tab.");
 

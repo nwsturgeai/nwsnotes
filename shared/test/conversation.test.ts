@@ -77,6 +77,9 @@ describe("readConversationCommand", () => {
     ["List tabs", "list-tabs"],
     ["tabs", "list-tabs"],
     ["Current tab", "current-tab"],
+    ["Tags in this tab", "tags-in-tab"],
+    ["Tags in tab", "tags-in-tab"],
+    ["List tags in this tab", "tags-in-tab"],
     ["Current", "current"],
     ["Current note", "current"],
     ["Read current", "current"],
@@ -238,6 +241,17 @@ describe("reading notes", () => {
     expect(reply("read", at(undefined, 2)).reply).toBe("Email Pat. Tagged with High, Work. Due Tuesday 15th December at 3pm.");
     expect(reply("read", at(1, 5)).reply).toBe("A handwritten note. Tagged with New.");
     expect(reply("read", at(1, 6)).reply).toBe("Long note: Plan.");
+  });
+
+  it("counts the tags the tab's notes show, the tag on the most notes first", () => {
+    expect(reply("tags in this tab", at(undefined, 2)).reply).toBe(
+      "4 notes have tag 'Work'. 3 notes have tag 'Home'. 2 notes have tag 'New'. 1 note has tag 'High'. 1 note has tag 'Low'.",
+    );
+    // On Work the Work tag isn't shown, so it isn't counted.
+    expect(reply("tags in this tab", at(1, 4))).toEqual({ reply: "1 note has tag 'High'. 1 note has tag 'New'.", place: at(1, 4) });
+    const untagged: ConversationData = { ...data, notes: [note({ id: 4, titleText: "Report", tagIds: [WORK, LIFETIME_ACTIVE] })] };
+    expect(reply("tags in this tab", at(1, 4), untagged).reply).toBe("None of the notes in this tab have tags.");
+    expect(reply("tags in this tab", at(1, undefined), { ...data, notes: [] }).reply).toBe("There are no notes in this tab.");
   });
 
   it("says when the note is Waiting or Archived, after its tags and before its due date", () => {
