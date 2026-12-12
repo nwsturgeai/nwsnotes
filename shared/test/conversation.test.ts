@@ -5,6 +5,7 @@ import {
   followCurrentNote,
   insertedNoteOrder,
   readConversationCommand,
+  spokenNoteTitle,
   type ConversationData,
   type ConversationPlace,
 } from "../src/conversation";
@@ -255,6 +256,12 @@ describe("reading notes", () => {
     const untagged: ConversationData = { ...data, notes: [note({ id: 4, titleText: "Report", tagIds: [WORK, LIFETIME_ACTIVE] })] };
     expect(reply("tags in this tab", at(1, 4), untagged).reply).toBe("None of the notes in this tab have tags.");
     expect(reply("tags in this tab", at(1, undefined), { ...data, notes: [] }).reply).toBe("There are no notes in this tab.");
+  });
+
+  it("says a link in a title as a link to its domain", () => {
+    expect(spokenNoteTitle(note({ id: 9, titleText: "Read https://www.bbc.co.uk/news/articles/abc123?x=1 today" }))).toBe("Read a link to bbc.co.uk today");
+    expect(spokenNoteTitle(note({ id: 9, titleText: "www.example.com/page." }))).toBe("A link to example.com.");
+    expect(spokenNoteTitle(note({ id: 9, titleText: "Docs (see *http://docs.github.com/en*)" }))).toBe("Docs (see a link to docs.github.com)");
   });
 
   it("says when the note is Waiting or Archived, after its tags and before its due date", () => {

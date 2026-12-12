@@ -13,6 +13,7 @@ import {
   LIFETIME_NEW,
   LIFETIME_WAITING,
   lifetimeOf,
+  linkParts,
   noteMatchesTab,
   orderNotes,
   SHARED_CATEGORY_ID,
@@ -266,13 +267,29 @@ function lifetimeNotShown(): number[] {
 }
 
 /** A note's title as it's spoken: without formatting markers; "A handwritten note"; "Long note: …" for a long note. */
+/** Text with each web address in it said as "a link to {domain}" (without "www."), rather than in full. */
+function spokenLinks(text: string): string {
+  return linkParts(text)
+    .map((part) => {
+      if (part.href === undefined) return part.text;
+      let host: string;
+      try {
+        host = new URL(part.href).hostname;
+      } catch {
+        host = part.text.replace(/^(?:https?:\/\/)?/i, "").split(/[/?#:]/)[0] ?? "";
+      }
+      return `a link to ${host.replace(/^www\./i, "")}`;
+    })
+    .join("");
+}
+
 export function spokenNoteTitle(note: Note): string {
   const title =
     note.titleImage !== undefined
       ? "a handwritten note"
       : withoutMarkers(note.titleText ?? "")
           .split("\n")
-          .map((line) => line.trim())
+          .map((line) => spokenLinks(line).trim())
           .filter(Boolean)
           .join(". ");
   return isLongForm(note) ? `Long note: ${title}` : capitalised(title);
