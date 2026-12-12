@@ -309,11 +309,11 @@ test("on a wide screen the new-note area is centred, its title box as wide as in
   const right = area.x + area.width - (form.x + form.width);
   expect(Math.abs(left - right)).toBeLessThan(2);
 
-  // Collapsed at 150px, the four extras don't fit under Add: they go on into a second column of buttons,
+  // Collapsed at 150px, the five extras (with Clear) don't fit under Add: they go on into a second column of buttons,
   // which widens the form by 42px rather than narrowing the title box (768px less one column and its gap).
   await expect(page.locator(".new-note")).not.toHaveClass(/\bfull\b/);
   const buttons = page.locator(".new-note .new-note-buttons > button");
-  await expect(buttons).toHaveCount(5);
+  await expect(buttons).toHaveCount(6);
   const lefts = await buttons.evaluateAll((all) => new Set(all.map((button) => button.getBoundingClientRect().left)).size);
   expect(lefts).toBe(2);
   expect(Math.round((await page.locator(".new-note form").boundingBox())!.width)).toBe(768 + 42);

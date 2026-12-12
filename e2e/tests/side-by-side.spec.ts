@@ -320,9 +320,9 @@ test("on a window too narrow for two columns, one tab shows, and the columns com
 test("multi-select isn't available side by side", async ({ page }) => {
   await turnOn(page);
   await page.getByRole("button", { name: "Show all tags" }).click();
-  const listCheck = page.getByRole("button", { name: "Select notes to change their tags" });
-  await expect(listCheck).toBeDisabled();
-  await expect(listCheck).toHaveAttribute("title", "Not available side by side");
+  // The new-note area doesn't show the button at all (it would only ever be greyed out), and has Reorder notes instead.
+  await expect(page.locator(".new-note").getByRole("button", { name: "Select notes to change their tags" })).toHaveCount(0);
+  await expect(page.locator(".new-note").getByRole("button", { name: "Reorder notes" })).toBeVisible();
 });
 
 test("the column headers can't be used while a note being edited has no title", async ({ page }) => {
@@ -981,6 +981,35 @@ test("Reorder notes is greyed out while any editor is open, and turned off when 
   await expect(column(page, 1).getByTitle("Drag to reorder")).toHaveCount(0);
   await moreButton(page).click();
   await expect(moreMenu(page).getByRole("menuitemcheckbox", { name: "Reorder notes" })).toBeDisabled();
+});
+
+test("the new-note area has a Reorder notes button where its buttons have two columns, which toggles edit-order mode", async ({ page }) => {
+  await turnOn(page);
+  const button = page.locator(".new-note").getByRole("button", { name: "Reorder notes" });
+  // The window is wide, so the collapsed area's buttons go on into a second column.
+  await expect(button).toBeVisible();
+  await expect(button).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTitle("Drag to reorder")).toHaveCount(0);
+  await button.click();
+  // On: every column has its grips, the button is filled in and says to finish, and the "…" menu item is ticked.
+  for (const index of [0, 1]) await expect(column(page, index).getByTitle("Drag to reorder").first()).toBeVisible();
+  const finish = page.locator(".new-note").getByRole("button", { name: "Finish reordering notes" });
+  await expect(finish).toHaveAttribute("aria-pressed", "true");
+  await expect(finish).toHaveClass(/\bprimary\b/);
+  await moreButton(page).click();
+  await expect(moreMenu(page).getByRole("menuitemcheckbox", { name: "Reorder notes" })).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
+  await finish.click();
+  await expect(page.getByTitle("Drag to reorder")).toHaveCount(0);
+  // The expanded area has it too.
+  await page.getByRole("button", { name: "Show all tags" }).click();
+  await expect(button).toBeVisible();
+  // A window too narrow for the buttons' second column leaves it to the "…" menu.
+  await page.getByRole("button", { name: "Show tag dropdowns" }).click();
+  await page.setViewportSize({ width: 700, height: 800 });
+  await expect(page.locator(".new-note").getByRole("button", { name: /Reorder notes/ })).toHaveCount(0);
+  await moreButton(page).click();
+  await expect(moreMenu(page).getByRole("menuitemcheckbox", { name: "Reorder notes" })).toBeVisible();
 });
 
 test("opening, finishing and moving between editors leave the address and History alone, and a note= in the address is ignored", async ({ page }) => {

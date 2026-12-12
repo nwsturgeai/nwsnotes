@@ -518,12 +518,12 @@ export function NotesPage({
   const voice = useVoiceInput(title, setTitle);
 
   /**
-   * The extra buttons under the core ones (Accept or Add/Update, Cancel, Clear), in order of priority. The
+   * The extra buttons under the core ones (Accept or Add/Update, Cancel, Clear with the canvas), in order of priority. The
    * expanded area shows every one that applies. The collapsed area shows them in one column, only as many as
    * fit under the core buttons, dropping the lowest priority first as it gets shorter. In multi-select the
    * list-check button (to stop) is a core button.
    */
-  const extraButtons = (["mic", "long", "due", "multi"] as const).filter((button) => {
+  const extraButtons = (["mic", "long", "clear", "due", "multi", "order"] as const).filter((button) => {
     switch (button) {
       case "mic":
         return voice.supported && !bulkActive && !showCanvas;
@@ -531,8 +531,16 @@ export function NotesPage({
         return !bulkActive;
       case "due":
         return !bulkActive && editingNote?.shared === undefined;
+      case "clear":
+        // Empties the title box. With the canvas, Clear is a core button instead (and while editing, Cancel is).
+        return !bulkActive && !showCanvas && !editingNote;
       case "multi":
-        return !editingNote && !bulkActive;
+        // Not available side by side, so no (greyed-out) button there.
+        return !editingNote && !bulkActive && sideBySide === undefined;
+      case "order":
+        // Side by side only (one tab has the filter row's button), and only where the buttons have two columns: the
+        // expanded area, or a collapsed one wider than its form. Narrower, "Reorder notes" is in the "…" menu only.
+        return sideBySide !== undefined && !bulkActive && (fullTagList || areaWide);
     }
   });
   const coreButtonCount = bulk ? (bulkChanged ? 2 : 1) : 1 + (editingNote ? 1 : 0) + (showCanvas ? 1 : 0);
@@ -2054,8 +2062,10 @@ export function NotesPage({
   /** The tabs-like controls (filter row, expand/collapse) are held still during an edit or multi-select. */
   const rowBlocked = blocked || bulkActive;
   const rowHint = bulkActive ? "Finish selecting notes first" : "Finish or cancel the edit first";
+  /** Side by side: why edit-order mode can't be turned on now (it can always be turned off). Shared by the "…" menu's item and the new-note area's button. */
+  const sideOrderBlocked = offline ? OFFLINE_HINT : editBlocked ? rowHint : editors.length > 0 ? "Finish the long notes first" : undefined;
 
-  /** The edit-order button, in the filter row (side by side, it's "Reorder notes" in the last column's "…" menu instead). */
+  /** The edit-order button, in the filter row (side by side, it's "Reorder notes" in the last column's "…" menu and, where there's room, the new-note area instead). */
   const orderButton = whiteboardTab ? undefined : (
     <IconButton
       icon={ordering ? faFinishOrdering : faArrowDownWideShort}
@@ -2258,7 +2268,7 @@ export function NotesPage({
                   index === sideBySide.columns.length - 1
                     ? {
                         ordering,
-                        orderBlocked: offline ? OFFLINE_HINT : editBlocked ? rowHint : editors.length > 0 ? "Finish the long notes first" : undefined,
+                        orderBlocked: sideOrderBlocked,
                         onToggleOrder: () => setOrdering(!ordering),
                         onShowThird: sideBySide.onShowThird,
                         settingsBlocked: sideBySide.settingsBlocked,
@@ -2728,6 +2738,26 @@ export function NotesPage({
                   <FontAwesomeIcon icon={faMaximize} />
                 </button>
               )}
+              {/* Where there's room, adding a typed note: empty the title box (with the canvas, Clear is the core button above). */}
+              {shownExtras.has("clear") && (
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Clear"
+                  title="Clear"
+                  disabled={saving || addBlocked || (title === "" && !voice.listening)}
+                  onClick={() => {
+                    // Words being heard are dropped with the rest, and the box keeps the focus for the next note.
+                    voice.finish();
+                    voice.clearError();
+                    setTitle("");
+                    setSaveError(undefined);
+                    inputRef.current?.focus();
+                  }}
+                >
+                  <FontAwesomeIcon icon={faDeleteLeft} />
+                </button>
+              )}
               {/* Where there's room (always while on, to stop): multi-select notes to change their tags together. Inverted while on. Not while editing. */}
               {(bulk || shownExtras.has("multi")) && (
                 <button
@@ -2761,6 +2791,21 @@ export function NotesPage({
                   onClick={() => setChoosingDueDate("button")}
                 >
                   <FontAwesomeIcon icon={faAlarmClock} />
+                </button>
+              )}
+              {/* Side by side, where the buttons have two columns: edit-order mode for every column, as the "…" menu's "Reorder notes". Filled in while on. */}
+              {shownExtras.has("order") && (
+                <button
+                  type="button"
+                  className={ordering ? "icon-button primary" : "icon-button"}
+                  aria-label={ordering ? "Finish reordering notes" : "Reorder notes"}
+                  aria-pressed={ordering}
+                  title={ordering ? "Finish reordering notes" : (sideOrderBlocked ?? "Reorder notes")}
+                  data-saves-edit
+                  disabled={saving || (!ordering && sideOrderBlocked !== undefined)}
+                  onClick={() => setOrdering(!ordering)}
+                >
+                  <FontAwesomeIcon icon={ordering ? faFinishOrdering : faArrowDownWideShort} />
                 </button>
               )}
             </div>
