@@ -7,9 +7,11 @@ import {
   type ClipboardEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type MutableRefObject,
   type RefObject,
   type SyntheticEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faBullseye,
@@ -29,7 +31,6 @@ import {
   faLockOpen,
   faSpinner,
   faTableColumns,
-  faTags,
   faX,
 } from "@fortawesome/free-solid-svg-icons";
 import { faAlarmClock, faCopy } from "@fortawesome/free-regular-svg-icons";
@@ -65,14 +66,13 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { DueDateDialog, dueOf, dueRequest, dueTitle, sameDue, withoutWaitNow, type Due } from "./DueDateDialog";
 import { ParentDialog, ParentPill } from "./ParentDialog";
 import { NewNoteTitleDialog, PageTargetDialog, pageTargets, TextTargetDialog, textTargets } from "./ExtractPageDialogs";
-import { possibleParents } from "./parents";
 import { FormattedText, TickboxTargets } from "./FormattedText";
 import { flashIgnoredTap } from "./ignoredTap";
 import { StylusPad, type StylusPadHandle } from "./StylusPad";
 import { BLACK_PEN, HIGHLIGHTER_COLOURS, PEN_WIDTHS, useHighlighterColour, usePenColour, usePenWidth } from "./stylusMode";
 import { PenColourDialog } from "./PenColourDialog";
 import { usePrintView } from "./PrintView";
-import { selectedTagIds, TagPickers, type TagSelection } from "./TagPickers";
+import { MixedTagPicker, selectedTagIds, type TagSelection } from "./TagPickers";
 import { useWarnBeforeLeaving } from "./unsavedWork";
 
 /** Details and tag changes are sent at most this often (and once this long after the first change). */
@@ -101,10 +101,11 @@ interface Props {
    */
   pinned?: boolean;
   /**
-   * The width the editor has (its column's), for whether the tags band starts shown. Without it, the whole
-   * window's.
+   * While the add area is showing this note's tags ("Tags for this Long note", see Specs/long-form.md):
+   * where they're drawn (`host`, in the add area), which categories show as dropdowns there, and `current`,
+   * set to read the note's tags as they are now (a regular note added from there starts with them).
    */
-  width?: number;
+  tagsPanel?: TagsPanel;
   /** Side by side: its column is hidden (the window or screen turned), but the editor is kept as it is, unseen. */
   held?: boolean;
   /** Side by side: the column it covers, from 0 (it's placed over the columns). */
@@ -169,6 +170,14 @@ interface Props {
   expand?: { hint?: string; onExpand: () => void };
 }
 
+/** See the `tagsPanel` prop. */
+export interface TagsPanel {
+  host: HTMLElement;
+  collapsed: number[];
+  onCollapsedChange: (categoryIds: number[]) => void;
+  current: MutableRefObject<(() => TagSelection) | undefined>;
+}
+
 /** Why an editor can only be read: see the `readOnly` prop. */
 export type ReadOnly = { reason: "offline" } | { reason: "waiting" } | { reason: "error"; error: string };
 
@@ -181,9 +190,6 @@ export const OFFLINE_CLOSE_MS = 5 * 60_000;
 const OFFLINE_CHECK_MS = 15_000;
 /** How often an open editor asks the server whether it's there, while the app thinks it's online. */
 const SERVER_CHECK_MS = 60_000;
-
-/** The tags band starts shown only when the editor is at least this wide (px), and the window is taller than it's wide. */
-const TAGS_BAND_MIN_WIDTH = 500;
 
 const PAGE_LIMIT_HINT = `${MAX_DETAILS_PAGES} pages is the most a note can have`;
 
@@ -368,7 +374,7 @@ function LongFormEditorBody({
   bottom,
   inColumn,
   pinned,
-  width,
+  tagsPanel,
   held,
   column,
   parentButton,
@@ -398,12 +404,6 @@ function LongFormEditorBody({
   const savedTitle = useRef(note?.titleText ?? "");
   const [titleLocked, setTitleLocked] = useState(note !== undefined);
   const [selection, setSelection] = useState<TagSelection>(() => selectionFor(note, categories, tabTags));
-  /**
-   * Whether the tags band (the dropdowns and the Parent pill) shows, toggled by the tags button beside the
-   * title's button. It starts shown when the window is taller than it's wide and the editor (its column,
-   * side by side) is at least 500px wide; otherwise hidden.
-   */
-  const [tagsShown, setTagsShown] = useState(() => window.innerHeight > window.innerWidth && (width ?? window.innerWidth) >= TAGS_BAND_MIN_WIDTH);
   /**
    * Typed details in stylus mode: the padlock left of Finish, closed to start with. While it's closed the
    * details can't be typed in (tapping them doesn't bring up the on-screen keyboard); opening it allows typing.
@@ -508,6 +508,16 @@ function LongFormEditorBody({
   // The latest values, for saves that run from a timer.
   const latest = useRef({ selection, detailsText, parentId, dueDate });
   latest.current = { selection, detailsText, parentId, dueDate };
+  /** While the add area shows this note's tags, it can read them as they are now (for a regular note added from there). */
+  const tagsReader = tagsPanel?.current;
+  useLayoutEffect(() => {
+    if (!tagsReader) return;
+    const read = () => latest.current.selection;
+    tagsReader.current = read;
+    return () => {
+      if (tagsReader.current === read) tagsReader.current = undefined;
+    };
+  }, [tagsReader]);
   const dirty = useRef(false);
   /** When something was last changed here (or the editor opened): see "Offline for 5 minutes" below. */
   const lastEdit = useRef(Date.now());
@@ -1690,41 +1700,34 @@ function LongFormEditorBody({
             <FontAwesomeIcon icon={faCheck} />
           </button>
         )}
-        {/* Shows or hides the tags band below (it starts shown in portrait, hidden in landscape). */}
-        <button
-          type="button"
-          className={tagsShown ? "note-button lf-tags-toggle pressed" : "note-button lf-tags-toggle"}
-          aria-label="Show tags"
-          aria-pressed={tagsShown}
-          title={tagsShown ? "Hide tags" : "Show tags"}
-          onClick={() => setTagsShown(!tagsShown)}
-        >
-          <FontAwesomeIcon icon={faTags} />
-        </button>
         {/* Print is in the "…" menu, by Finish. */}
         {printView.view}
       </div>
 
-      {/* A tinted, labelled band, so the note's tags stand out between the title and the details. */}
-      {tagsShown && (
-      <div className="lf-tags" role="group" aria-label="Tags">
-        {/* A note shared with you keeps its tags: only its owner changes them. */}
-        <TagPickers
-          categories={categories}
-          selection={selection}
-          onChange={changeTags}
-          disabled={busy || locked || note?.shared !== undefined}
-          showSharing
-        />
-        {/* After the dropdowns: the note's parent, when there's a long note it could go inside. */}
-        {possibleParents(notes).some((other) => other.id !== noteId) && (
-          <div className="lf-parent" role="group" aria-label="Parent">
-            <span className="tag-pill-category">Parent</span>
-            <ParentPill notes={notes} parentId={parentId} disabled={busy || locked} onClick={() => setChoosingParent(true)} />
-          </div>
+      {/*
+        The note's tags and parent are shown in the add area, below the editor, while it's in "Tags for this
+        Long note" mode (see Specs/long-form.md): drawn there from here, so they stay this editor's.
+      */}
+      {tagsPanel &&
+        createPortal(
+          <MixedTagPicker
+            collapsed={tagsPanel.collapsed}
+            onCollapsedChange={tagsPanel.onCollapsedChange}
+            categories={categories}
+            selection={selection}
+            onChange={changeTags}
+            // A note shared with you keeps its tags: only its owner changes them.
+            disabled={busy || locked || note?.shared !== undefined}
+            showSharing
+            lastRow={
+              <div className="tag-pill-row" role="group" aria-label="Parent">
+                <span className="tag-pill-category">Parent</span>
+                <ParentPill notes={notes} parentId={parentId} disabled={busy || locked} onClick={() => setChoosingParent(true)} />
+              </div>
+            }
+          />,
+          tagsPanel.host,
         )}
-      </div>
-      )}
 
       <div className={!titleDone ? "lf-details locked" : locked ? "lf-details elsewhere" : "lf-details"}>
         {kind === "text" ? (

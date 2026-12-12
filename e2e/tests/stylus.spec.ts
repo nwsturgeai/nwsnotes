@@ -95,19 +95,47 @@ test("in stylus mode, a button a finger tap is ignored on flashes red for half a
   await expect(eraser).not.toHaveClass(/ignored-tap/, { timeout: 2000 });
 });
 
-test("in stylus mode, the collapsed add area has room for Create long note under Add and Clear", async ({ page }) => {
+test("in stylus mode, finger taps on a long note's tags in the add area are ignored; a stylus or mouse works", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "Finger taps need the touchscreen");
+  await turnOnStylusMode(page);
+  await page.getByRole("button", { name: "Show all tags" }).click();
+  await addArea(page).getByRole("button", { name: "Create long note" }).click();
+  const editor = page.getByRole("dialog", { name: "Long note" });
+  await editor.getByRole("textbox", { name: "Long note title" }).fill("Sketch");
+  await editor.getByRole("button", { name: "Accept title" }).click();
+  const tags = addArea(page).getByRole("group", { name: "Long note tags" });
+  const home = tags.getByRole("group", { name: "Area", exact: true }).getByRole("button", { name: "Home", exact: true });
+  const link = tags.getByRole("button", { name: "Add a regular note" });
+  // A finger (or palm) changes nothing, and the pill flashes red.
+  await home.tap();
+  await expect(home).toHaveClass(/ignored-tap/);
+  await expect(home).toHaveAttribute("aria-pressed", "false");
+  await link.tap();
+  await expect(link).toBeVisible();
+  await tags.getByRole("button", { name: /^Parent: / }).tap();
+  await expect(page.getByRole("dialog", { name: "Parent note" })).toHaveCount(0);
+  // A stylus or mouse works.
+  await home.click();
+  await expect(home).toHaveAttribute("aria-pressed", "true");
+  await link.click();
+  await expect(tags).toHaveCount(0);
+});
+
+test("in stylus mode, the collapsed add area has two columns: Add, Clear and Create long note, then the rest", async ({ page }) => {
   // Narrow enough that the add area's form fills it, so buttons that don't fit are dropped.
   await page.setViewportSize({ width: 768, height: 800 });
   await turnOnStylusMode(page);
   const buttons = addArea(page).locator(".new-note-buttons > button");
-  await expect(buttons).toHaveCount(3);
+  await expect(buttons).toHaveCount(5);
   expect(await buttons.evaluateAll((all) => all.map((button) => button.getAttribute("aria-label")))).toEqual([
     "Add",
     "Clear",
     "Create long note",
+    "Select notes to change their tags",
+    "Set due date",
   ]);
   const lefts = await buttons.evaluateAll((all) => all.map((button) => button.getBoundingClientRect().left));
-  expect(new Set(lefts).size).toBe(1);
+  expect(new Set(lefts).size).toBe(2);
 });
 
 test("in stylus mode, the expanded add area's five buttons are in one column", async ({ page }) => {

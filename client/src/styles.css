@@ -2027,10 +2027,11 @@ body:has(.note-list li.dragging) {
   width: calc(100% - 2px);
 }
 
-/* Buttons stack two high (Clear under Add); a third (editing a handwritten note) starts a second column. */
+/* Buttons stack as high as the area has room for, in at least two columns (the room for the second is kept even when it's empty). */
 .new-note-buttons {
   display: grid;
   flex: none;
+  min-width: 82px;
   /* One column, as many rows as the area's height has room for (set on the element); "auto" so rows
      with no button take no room. */
   grid-template-rows: auto;
@@ -2051,6 +2052,62 @@ body:has(.note-list li.dragging) {
   align-content: flex-start;
   align-self: stretch;
   gap: 2px;
+}
+
+/*
+ * "Tags for this Long note" mode: the add area shows the open long note's tags and parent, in the editor's
+ * white, with the dropdowns bordered as they were in the editor's tags band, so they stand out as the note's.
+ */
+.new-note.long-tags {
+  background: var(--surface);
+}
+
+.new-note.long-tags .tag-dropdown-button {
+  border: 2px solid var(--muted);
+}
+
+.new-note.long-tags .tag-dropdown-button:not(.unset) {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.long-tags-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 1rem;
+  margin-bottom: 0.3rem;
+  font-weight: 600;
+}
+
+/* A button that looks like a hyperlink. */
+.text-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: normal;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.text-link:hover:not(:disabled) {
+  color: var(--accent-hover);
+}
+
+.text-link:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+/* Expanded, only the tags scroll, as the pills do in the add area. */
+.new-note.full .new-note-main > .long-tags-host {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 0.6rem;
 }
 
 .lf-add-hint {
@@ -2221,12 +2278,6 @@ body:has(.note-list li.dragging) {
   gap: 4px;
 }
 
-/* The small tags toggle, after the accept / edit-title button: shows or hides the tags band. */
-.lf-title-row .lf-tags-toggle {
-  flex: none;
-  align-self: center;
-}
-
 /* The same height as the 40px accept / edit-title button beside it. */
 .lf-title-row input {
   flex: 1;
@@ -2244,39 +2295,6 @@ body:has(.note-list li.dragging) {
 
 .long-form-editor .tag-pickers {
   margin-top: 0;
-}
-
-/*
- * The long note's tags: a full-width tinted band (the header's colour), shown or hidden by the small
- * tags toggle beside the title's button. Its dropdowns have a darker, thicker border, and an accent one once a tag is chosen.
- */
-.lf-tags {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  /* The same spacing as between the dropdowns anywhere else. */
-  gap: 0.5rem 1rem;
-  /* Out to the editor's edges. */
-  margin: 0 -4px;
-  padding: 0.45rem 0.6rem;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-  background: var(--bg);
-}
-
-/* One flowing row: the dropdowns and the Parent line wrap together, left-aligned, rather than as two blocks. */
-.lf-tags .tag-pickers {
-  display: contents;
-}
-
-/* 2px rather than 1.5px, which ordinary (non-high-density) screens round down to 1px. */
-.lf-tags .tag-dropdown-button {
-  border: 2px solid var(--muted);
-}
-
-.lf-tags .tag-dropdown-button:not(.unset) {
-  border-color: var(--accent);
-  color: var(--text);
 }
 
 /* The details take all the space between the dropdowns and Finish. */
@@ -3259,14 +3277,6 @@ a.note-button {
 /* The "Parent" line's pill, under the tag pills when adding or editing a note (expanded area). */
 .tag-pill.parent-pill:hover:not(:disabled) {
   border-color: var(--parent-pill-text);
-}
-
-/* In the long editor's tags band, after the dropdowns. */
-.lf-parent {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 0.3rem;
 }
 
 /* The Parent pop-up's sort choice, above the list. */

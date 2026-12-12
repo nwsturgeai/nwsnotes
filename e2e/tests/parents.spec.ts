@@ -1,5 +1,5 @@
 import { request as newRequest, type APIRequestContext, type Page } from "@playwright/test";
-import { addArea, expect, noteRow, noteTitles, openNotes, pills, selectTab, shareTag, showLongFormTags, test } from "./fixtures";
+import { addArea, expect, noteRow, noteTitles, openNotes, pills, selectTab, shareTag, test } from "./fixtures";
 
 /*
  * Parent notes: any note, long ones included, can go inside a long note, making a tree. The
@@ -290,8 +290,7 @@ test("the Parent pop-up can't make a loop, and a long note's parent is set in it
 
   // Holiday plans can't go inside itself, nor inside Flight options (which is inside it).
   await noteRow(page, /^Holiday plans/).getByRole("button", { name: "Edit note" }).click();
-  await showLongFormTags(page);
-  await editor(page).getByRole("button", { name: /^Parent: / }).click();
+  await addArea(page).getByRole("button", { name: /^Parent: / }).click();
   await expect(parentDialog(page).getByRole("checkbox", { name: "Holiday plans" })).toBeDisabled();
   await expect(parentDialog(page).getByRole("checkbox", { name: "Flight options" })).toBeDisabled();
   await parentDialog(page).getByRole("button", { name: "Cancel" }).click();
@@ -300,11 +299,10 @@ test("the Parent pop-up can't make a loop, and a long note's parent is set in it
   // A new long note, put inside Flight options before its title is accepted.
   await page.getByRole("button", { name: "Show all tags" }).click();
   await addArea(page).getByRole("button", { name: "Create long note" }).click();
-  await showLongFormTags(page);
-  await editor(page).getByRole("button", { name: /^Parent: / }).click();
+  await addArea(page).getByRole("button", { name: /^Parent: / }).click();
   await parentDialog(page).getByRole("checkbox", { name: "Flight options" }).check();
   await parentDialog(page).getByRole("button", { name: "Set Parent" }).click();
-  await expect(editor(page).getByRole("button", { name: /^Parent: / })).toHaveText("Flight options");
+  await expect(addArea(page).getByRole("button", { name: /^Parent: / })).toHaveText("Flight options");
   await editor(page).getByRole("textbox", { name: "Long note title" }).fill("Airlines");
   await editor(page).getByRole("textbox", { name: "Long note title" }).press("Enter");
   await editor(page).getByRole("button", { name: "Finish" }).click();
@@ -312,11 +310,10 @@ test("the Parent pop-up can't make a loop, and a long note's parent is set in it
 
   // Taking it out again, in the editor.
   await noteRow(page, "Airlines").getByRole("button", { name: "Edit note" }).click();
-  await showLongFormTags(page);
-  await editor(page).getByRole("button", { name: /^Parent: / }).click();
+  await addArea(page).getByRole("button", { name: /^Parent: / }).click();
   await parentDialog(page).getByRole("checkbox", { name: "Flight options" }).uncheck();
   await parentDialog(page).getByRole("button", { name: "Set Parent" }).click();
-  await expect(editor(page).getByRole("button", { name: /^Parent: / })).toHaveText("(none)");
+  await expect(addArea(page).getByRole("button", { name: /^Parent: / })).toHaveText("(none)");
   await editor(page).getByRole("button", { name: "Finish" }).click();
   await expect.poll(async () => (await savedNote(page.request, "Airlines"))?.parentId).toBeUndefined();
 });
