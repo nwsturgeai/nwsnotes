@@ -11,7 +11,7 @@ Saving the note should capture the image data from the canvas and store that as 
 When displaying the list of notes, if a note has a title image (and no title text) then the image should be displayed, and no title text should be displayed.
 Handwritten notes can still have tags the same as typed notes.
 
-In stylus mode, the add-note area has a "Clear" button (as well as the Add button).  The Clear button should be the same size as the Add button and should use icon fa-delete-left and have no text.
+(Typed notes have a Clear button too, which empties the title box: see "How the buttons stack" in [tags.md](tags.md).)  In stylus mode, the add-note area has a "Clear" button (as well as the Add button).  The Clear button should be the same size as the Add button and should use icon fa-delete-left and have no text.
 The "Clear" button should be shown underneath the "Add" button - this gives more horizontal space for handwriting.
 Considering the "Add" and "Clear" buttons, and all of the new note tag dropdowns: when in stylus mode, these controls should not respond to touch inputs - they should only respond to stylus or mouse inputs. Touch inputs should continue to work when not in stylus mode.
 

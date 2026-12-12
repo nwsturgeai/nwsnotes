@@ -151,6 +151,7 @@ test("the microphone is under Add or Update in the expanded area, only for typed
     "Add",
     "Speak the note title",
     "Create long note",
+    "Clear",
     "Select notes to change their tags",
     "Set due date",
   ]);
@@ -164,6 +165,29 @@ test("the microphone is under Add or Update in the expanded area, only for typed
   await addArea(page).getByRole("button", { name: "Select notes to change their tags" }).click();
   await expect(addArea(page).getByRole("button", { name: "Stop selecting notes" })).toBeVisible();
   await expect(mic(page)).toHaveCount(0);
+});
+
+test("typed notes have a Clear button that empties the title box, but not while editing", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 800 });
+  await openNotes(page);
+  await expand(page);
+  const clear = addArea(page).getByRole("button", { name: "Clear", exact: true });
+  // Greyed out while the box is empty; typing enables it, and it empties the box and keeps the focus there.
+  await expect(clear).toBeDisabled();
+  await titleBox(page).fill("Something half typed");
+  await expect(clear).toBeEnabled();
+  await clear.click();
+  await expect(titleBox(page)).toHaveValue("");
+  await expect(titleBox(page)).toBeFocused();
+  await expect(clear).toBeDisabled();
+  // While a note is edited, Cancel is there instead.
+  await noteRow(page, "Garden ideas").getByRole("button", { name: "Edit note" }).click();
+  await expect(addArea(page).getByRole("button", { name: "Cancel" })).toBeVisible();
+  await expect(clear).toHaveCount(0);
+  await addArea(page).getByRole("button", { name: "Cancel" }).click();
+  // In the short area it ranks after the microphone and Create long note, so it isn't there at 150px.
+  await page.getByRole("button", { name: "Show tag dropdowns" }).click();
+  expect(await buttonLabels(page)).toEqual(["Add", "Speak the note title", "Create long note"]);
 });
 
 test("without speech recognition in the browser, there's no microphone", async ({ page }) => {
