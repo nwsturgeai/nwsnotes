@@ -10,7 +10,7 @@ import { joinSpokenWords, TITLE_MAX_LENGTH, voiceErrorMessage } from "@nwsnotes/
  */
 
 /** The parts of the browser's SpeechRecognition the app uses. */
-interface Recognition {
+export interface Recognition {
   lang: string;
   interimResults: boolean;
   continuous: boolean;
@@ -25,7 +25,7 @@ interface Recognition {
 
 type RecognitionClass = new () => Recognition;
 
-function recognitionClass(): RecognitionClass | undefined {
+export function recognitionClass(): RecognitionClass | undefined {
   const w = window as unknown as { SpeechRecognition?: RecognitionClass; webkitSpeechRecognition?: RecognitionClass };
   return w.SpeechRecognition ?? w.webkitSpeechRecognition;
 }

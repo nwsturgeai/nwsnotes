@@ -43,6 +43,8 @@ interface Props {
   sideBySideOffered: boolean;
   /** The "…" menu's "Side by side": turns the mode on. */
   onSideBySide: () => void;
+  /** The "…" menu's "Conversation": opens the Conversation page (see Specs/conversation.md). */
+  onConversation: () => void;
   /**
    * Side by side there's no header strip: the Undo button goes in the first column's header (`corner`) and
    * the icons (offline, accounts waiting, stylus mode) in the last one's (`icons`); Settings is in its "…" menu.
@@ -87,6 +89,7 @@ export function Header({
   sideBySideHint,
   sideBySideOffered,
   onSideBySide,
+  onConversation,
   sideSlots,
   notesPage,
   onNavigate,
@@ -112,7 +115,7 @@ export function Header({
   }
 
   const back: { page: Page; label: string } | undefined =
-    page.name === "settings"
+    page.name === "settings" || page.name === "conversation"
       ? { page: notesPage ?? { name: "notes", tab: selectedTabId }, label: "← Notes" }
       : page.name === "category" || page.name === "tab" || page.name === "history" || page.name === "password" || page.name === "users" || page.name === "serverLog"
         ? { page: { name: "settings" }, label: "← Settings" }
@@ -183,6 +186,7 @@ export function Header({
             sideBySideHint={sideBySideHint}
             sideBySideOffered={sideBySideOffered}
             onSideBySide={onSideBySide}
+            onConversation={onConversation}
           />
         )}
         {back && (
@@ -397,9 +401,20 @@ function TabStrip({
   sideBySideHint,
   sideBySideOffered,
   onSideBySide,
+  onConversation,
 }: Pick<
   Props,
-  "tabs" | "categories" | "allOnTop" | "tabCounts" | "selectedTabId" | "onSelectTab" | "editing" | "sideBySideHint" | "sideBySideOffered" | "onSideBySide"
+  | "tabs"
+  | "categories"
+  | "allOnTop"
+  | "tabCounts"
+  | "selectedTabId"
+  | "onSelectTab"
+  | "editing"
+  | "sideBySideHint"
+  | "sideBySideOffered"
+  | "onSideBySide"
+  | "onConversation"
 >) {
   const all: TabEntry[] = [
     ...(allOnTop ? [{ id: undefined, name: ALL_TAB_NAME, count: tabCounts?.get("all") }] : []),
@@ -441,7 +456,8 @@ function TabStrip({
     };
   }, []);
 
-  const { shown, hidden } = measuring ? { shown: all, hidden: [] } : splitTabs(all, selectedTabId, sideBySideOffered ? width - MORE_BUTTON_PX - TAB_GAP_PX : width, measured.widths, sideBySideOffered);
+  // The "…" button is always shown, to hold "Conversation" (and "Side by side", when offered).
+  const { shown, hidden } = measuring ? { shown: all, hidden: [] } : splitTabs(all, selectedTabId, width - MORE_BUTTON_PX - TAB_GAP_PX, measured.widths, true);
   const stripClass = ["tab-strip", measuring && "measuring"].filter(Boolean).join(" ");
 
   return (
@@ -469,26 +485,25 @@ function TabStrip({
           </a>
         );
       })}
-      {/* With "Side by side" offered it's always shown, to hold it; otherwise only for tabs that don't fit. */}
-      {(sideBySideOffered || hidden.length > 0) && (
-        <MoreTabs
-          tabs={hidden}
-          editing={editing}
-          onSelect={(id) => {
-            if (!editing) onSelectTab(id);
-          }}
-          sideBySideHint={sideBySideHint}
-          sideBySideOffered={sideBySideOffered}
-          onSideBySide={onSideBySide}
-        />
-      )}
+      {/* Always shown: it holds "Conversation", and "Side by side" when that's offered, after any tabs that don't fit. */}
+      <MoreTabs
+        tabs={hidden}
+        editing={editing}
+        onSelect={(id) => {
+          if (!editing) onSelectTab(id);
+        }}
+        sideBySideHint={sideBySideHint}
+        sideBySideOffered={sideBySideOffered}
+        onSideBySide={onSideBySide}
+        onConversation={onConversation}
+      />
     </div>
   );
 }
 
 /**
  * The "…" button at the end of the tab strip, and its menu of the tabs that don't fit, then "Side by
- * side". Choosing a tab selects it, so it moves into the strip (taking the last place there).
+ * side" (when offered) and "Conversation". Choosing a tab selects it, so it moves into the strip (taking the last place there).
  */
 function MoreTabs({
   tabs,
@@ -497,6 +512,7 @@ function MoreTabs({
   sideBySideHint,
   sideBySideOffered,
   onSideBySide,
+  onConversation,
 }: {
   tabs: TabEntry[];
   editing: boolean;
@@ -504,6 +520,7 @@ function MoreTabs({
   sideBySideHint: string | undefined;
   sideBySideOffered: boolean;
   onSideBySide: () => void;
+  onConversation: () => void;
 }) {
   /** Where the open menu sits, on the window (below the button, lined up with its right edge). */
   const [position, setPosition] = useState<{ top: number; right: number }>();
@@ -574,24 +591,37 @@ function MoreTabs({
               {tabText(tab)}
             </a>
           ))}
+          {tabs.length > 0 && <div className="tab-more-divider" role="separator" />}
           {sideBySideOffered && (
-            <>
-              {tabs.length > 0 && <div className="tab-more-divider" role="separator" />}
-              <button
-                type="button"
-                role="menuitem"
-                className="tag-option"
-                disabled={sideBySideHint !== undefined}
-                title={sideBySideHint ?? "Show several tabs side by side"}
-                onClick={() => {
-                  setPosition(undefined);
-                  onSideBySide();
-                }}
-              >
-                Side by side
-              </button>
-            </>
+            <button
+              type="button"
+              role="menuitem"
+              className="tag-option"
+              disabled={sideBySideHint !== undefined}
+              title={sideBySideHint ?? "Show several tabs side by side"}
+              onClick={() => {
+                setPosition(undefined);
+                onSideBySide();
+              }}
+            >
+              Side by side
+            </button>
           )}
+          <a
+            href={pathFor({ name: "conversation" })}
+            draggable={false}
+            role="menuitem"
+            className="tag-option"
+            title="Speak commands to nwsnotes and hear its replies"
+            onClick={(event) => {
+              if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              setPosition(undefined);
+              onConversation();
+            }}
+          >
+            Conversation
+          </a>
         </div>
       )}
     </div>

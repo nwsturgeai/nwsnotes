@@ -1702,6 +1702,8 @@ export class NoteStore {
   private async save(now: Date, change: Partial<Snapshot>, options: SaveOptions = {}): Promise<void> {
     // A change made by someone a tag is shared with says who, in this notebook's History.
     const acting = actingUser.getStore();
+    // A voice command's change says so (see Specs/conversation.md), before any "(by <name>)".
+    if (options.record && acting?.source === "voice") options = { ...options, record: { ...options.record, summary: `${options.record.summary} by voice` } };
     const baseSummary = options.record?.summary;
     if (options.record && acting && acting.userId !== this.userId) {
       options = { ...options, record: { ...options.record, summary: `${options.record.summary} (by ${acting.displayName})` } };

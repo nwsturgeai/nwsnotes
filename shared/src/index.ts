@@ -7,6 +7,7 @@ export * from "./calendarText";
 export * from "./alexa";
 export * from "./properties";
 export * from "./treeDrop";
+export * from "./conversation";
 export * from "./voice";
 export * from "./whiteboard";
 
@@ -1006,6 +1007,12 @@ export const LIVE_LOGGED_OUT_CLOSE_CODE = 4001;
 
 /** Header the website sends with every change, so the server doesn't notify the page that made it. */
 export const CONNECTION_ID_HEADER = "X-Connection-Id";
+
+/**
+ * Header the Conversation page sends with the changes its voice commands make (value "voice"), so their
+ * History entries end "by voice" (see Specs/conversation.md).
+ */
+export const CHANGE_SOURCE_HEADER = "X-Change-Source";
 
 /**
  * Header the website sends with every request once it knows who is logged in: that user's id. Tabs in one

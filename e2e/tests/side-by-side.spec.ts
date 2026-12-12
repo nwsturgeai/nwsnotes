@@ -72,27 +72,29 @@ test.beforeEach(async ({ page }) => {
   await openNotes(page);
 });
 
-test("the … button is always shown, and its menu ends with Side by side", async ({ page }) => {
-  // Every tab fits, so the menu holds only "Side by side".
+test("the … button is always shown, and its menu ends with Side by side, then Conversation", async ({ page }) => {
+  // Every tab fits, so the menu holds only "Side by side" and "Conversation".
   const more = page.getByRole("button", { name: "More tab options" });
   await expect(more).toBeVisible();
   await more.click();
   const menu = page.getByRole("menu", { name: "More tab options" });
-  await expect(menu.getByRole("menuitem")).toHaveText(["Side by side"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Side by side", "Conversation"]);
 });
 
-test("with fewer than two tabs besides All, Side by side isn't offered, and … only shows for tabs that don't fit", async ({ page }) => {
+test("with fewer than two tabs besides All, Side by side isn't offered, but … still holds Conversation", async ({ page }) => {
   // The seed's tabs are Work (1), Home (2) and On hold (3): leave only Work.
   for (const id of [2, 3]) expect((await page.request.delete(`/api/tabs/${id}`)).ok()).toBe(true);
   await page.reload();
   const strip = page.getByRole("tablist", { name: "Tabs", exact: true });
   await expect(strip.getByRole("tab")).toHaveText(["All", "Work"]);
-  await expect(strip.locator(".tab-more-button")).toHaveCount(0);
+  await strip.getByRole("button", { name: "More tab options" }).click();
+  await expect(page.getByRole("menu", { name: "More tab options" }).getByRole("menuitem")).toHaveText(["Conversation"]);
+  await page.keyboard.press("Escape");
 
-  // Too narrow for both tabs: "…" holds the one that doesn't fit, and nothing else.
+  // Too narrow for both tabs: "…" holds the one that doesn't fit, then Conversation.
   await page.setViewportSize({ width: 150, height: 800 });
   await strip.getByRole("button", { name: "1 more tab" }).click();
-  await expect(page.getByRole("menu", { name: "1 more tab" }).getByRole("menuitem")).toHaveText(["Work"]);
+  await expect(page.getByRole("menu", { name: "1 more tab" }).getByRole("menuitem")).toHaveText(["Work", "Conversation"]);
 });
 
 test("deleting tabs while side by side, down to one besides All, goes back to one tab", async ({ page }) => {

@@ -11,6 +11,8 @@ export type Page =
   | { name: "settings" }
   /** The history of changes, where earlier states can be gone back to. */
   | { name: "history" }
+  /** The Conversation page: speaking commands to nwsnotes and hearing its replies (see Specs/conversation.md). */
+  | { name: "conversation" }
   /** Changing your own password. */
   | { name: "password" }
   /** Changing your own display name. */
@@ -39,6 +41,8 @@ export function pathFor(page: Page): string {
       return "/settings";
     case "history":
       return "/history";
+    case "conversation":
+      return "/conversation";
     case "password":
       return "/settings/password";
     case "name":
@@ -60,6 +64,7 @@ export function pathFor(page: Page): string {
 function pageFromAddress(pathname: string, search: string): Page {
   if (pathname === "/settings") return { name: "settings" };
   if (pathname === "/history") return { name: "history" };
+  if (pathname === "/conversation") return { name: "conversation" };
   if (pathname === "/settings/password") return { name: "password" };
   if (pathname === "/settings/name") return { name: "name" };
   if (pathname === "/settings/email") return { name: "email" };

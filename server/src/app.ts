@@ -5,6 +5,7 @@ import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import {
   CHANGES_HEADER,
+  CHANGE_SOURCE_HEADER,
   CONNECTION_ID_HEADER,
   validateDueDate,
   validateNoteDetails,
@@ -67,7 +68,13 @@ export function createApp(
   const withNotebook = async (req: Request, res: Response, next: NextFunction) => {
     res.locals.notebook = await notebooks.for(userOf(res).id);
     const user = userOf(res);
-    const acting: ActingUser = { userId: user.id, displayName: user.displayName, senderId: req.get(CONNECTION_ID_HEADER), madeChanges: [] };
+    const acting: ActingUser = {
+      userId: user.id,
+      displayName: user.displayName,
+      senderId: req.get(CONNECTION_ID_HEADER),
+      madeChanges: [],
+      ...(req.get(CHANGE_SOURCE_HEADER) === "voice" && { source: "voice" as const }),
+    };
     // The reply says which History changes the request made, for the notes page's Undo.
     const json = res.json.bind(res);
     res.json = (body) => {

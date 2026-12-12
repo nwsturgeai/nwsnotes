@@ -1,0 +1,489 @@
+import { describe, expect, it } from "vitest";
+import {
+  conversationReply,
+  conversationTabNotes,
+  followCurrentNote,
+  insertedNoteOrder,
+  readConversationCommand,
+  type ConversationData,
+  type ConversationPlace,
+} from "../src/conversation";
+import {
+  LIFETIME_ACTIVE,
+  LIFETIME_BIN,
+  LIFETIME_CATEGORY,
+  LIFETIME_CATEGORY_ID,
+  LIFETIME_NEW,
+  SHARED_CATEGORY_ID,
+  SHARED_CATEGORY_NAME,
+  type Category,
+  type Note,
+  type Tab,
+} from "../src/index";
+import { note, PNG } from "./helpers";
+
+// Categories: Priority (single), Place (multi), Colour (single), Ideas (no tags), then the built-in ones.
+const HIGH = 11;
+const LOW = 12;
+const URGENT_PRIORITY = 13;
+const HOME = 21;
+const WORK = 22;
+const RED = 31;
+const URGENT_COLOUR = 32;
+
+const categories: Category[] = [
+  { id: 1, name: "Priority", multiSelect: false, tags: [{ id: HIGH, name: "High" }, { id: LOW, name: "Low" }, { id: URGENT_PRIORITY, name: "Urgent" }] },
+  { id: 2, name: "Place", multiSelect: true, tags: [{ id: HOME, name: "Home" }, { id: WORK, name: "Work" }] },
+  { id: 3, name: "Colour", multiSelect: false, tags: [{ id: RED, name: "Red" }, { id: URGENT_COLOUR, name: "Urgent" }] },
+  { id: 4, name: "Ideas", multiSelect: false, tags: [] },
+  { id: SHARED_CATEGORY_ID, name: SHARED_CATEGORY_NAME, multiSelect: true, shared: true, tags: [] },
+  LIFETIME_CATEGORY,
+];
+
+const tabs: Tab[] = [
+  { id: 1, name: "Work", spokenName: "office", categories: [{ categoryId: 2, tagIds: [WORK] }] },
+  // Shows only Active notes, so not new ones.
+  { id: 2, name: "Home jobs", categories: [{ categoryId: 2, tagIds: [HOME] }, { categoryId: LIFETIME_CATEGORY_ID, tagIds: [LIFETIME_ACTIVE] }] },
+  { id: 3, name: "Priority", categories: [{ categoryId: 1, tagIds: [HIGH, LOW] }], sortCategoryId: 1 },
+  { id: 4, name: "Board", categories: [], layout: "whiteboard" },
+  { id: 5, name: "Pinned", categories: [], noteId: 100 },
+  { id: 6, name: "Red things", categories: [{ categoryId: 3, tagIds: [RED] }] },
+];
+
+const notes: Note[] = [
+  note({ id: 1, titleText: "Buy milk", tagIds: [HOME, LIFETIME_NEW] }),
+  note({ id: 2, titleText: "Email *Pat*", tagIds: [WORK, LIFETIME_ACTIVE, HIGH], dueDateTime: "2026-12-15T15:00:00.000Z" }),
+  note({ id: 3, titleText: "Fix gate", tagIds: [HOME, LIFETIME_ACTIVE, LOW] }),
+  note({ id: 4, titleText: "Report", tagIds: [WORK, LIFETIME_ACTIVE] }),
+  note({ id: 5, titleText: undefined, titleImage: PNG, tagIds: [WORK, LIFETIME_NEW] }),
+  note({ id: 6, titleText: "Plan", detailsText: "", tagIds: [WORK, LIFETIME_ACTIVE] }),
+  note({ id: 7, titleText: "Old thing", tagIds: [WORK, LIFETIME_BIN] }),
+  note({ id: 8, titleText: "Paint fence", tagIds: [HOME, LIFETIME_ACTIVE] }),
+  note({ id: 100, titleText: "Pinned note", detailsText: "Details", tagIds: [LIFETIME_ACTIVE] }),
+];
+
+/** Saturday 12th December 2026, 10am (UK time is GMT in December). */
+const now = new Date("2026-12-12T10:00:00.000Z");
+
+const data: ConversationData = { tabs, categories, notes, noteOrder: [4, 2], now };
+
+const at = (tabId: number | undefined, noteId: number | undefined): ConversationPlace => ({ tabId, noteId });
+const reply = (heard: string, place: ConversationPlace, given: ConversationData = data) => conversationReply(heard, given, place);
+
+describe("readConversationCommand", () => {
+  it.each([
+    ["List tabs", "list-tabs"],
+    ["tabs", "list-tabs"],
+    ["Current tab", "current-tab"],
+    ["Current note", "current"],
+    ["Read current", "current"],
+    ["Read current note", "current"],
+    ["Read", "current"],
+    ["Next", "next"],
+    ["Next note", "next"],
+    ["Read next", "next"],
+    ["Read next note", "next"],
+    ["Previous", "previous"],
+    ["Previous note", "previous"],
+    ["Read previous", "previous"],
+    ["Read previous note", "previous"],
+    ["Back", "previous"],
+    ["Top", "first"],
+    ["Start", "first"],
+    ["Beginning", "first"],
+    ["First", "first"],
+    ["First note", "first"],
+    ["End", "last"],
+    ["Last", "last"],
+    ["Last note", "last"],
+    ["Position", "position"],
+    ["Remaining", "position"],
+    ["Left", "position"],
+    ["How many notes left", "position"],
+    ["Clear due date", "clear-due"],
+    ["List categories", "list-categories"],
+    ["Categories", "list-categories"],
+    ["Stop", "stop"],
+    ["Cancel", "stop"],
+    ["Goodbye", "stop"],
+    ["Bye", "stop"],
+    ["That's all", "stop"],
+    ["Finished", "stop"],
+    ["Done", "stop"],
+  ])("reads %j", (heard, command) => {
+    expect(readConversationCommand(heard).command).toBe(command);
+  });
+
+  it.each([
+    ["Set waiting", "Waiting"],
+    ["Make waiting", "Waiting"],
+    ["Set to waiting", "Waiting"],
+    ["Set archived", "Archived"],
+    ["Make archived", "Archived"],
+    ["Set to archived", "Archived"],
+    ["Archive", "Archived"],
+    ["Set active", "Active"],
+    ["Make active", "Active"],
+    ["Set to active", "Active"],
+  ])("reads %j as a Lifetime change", (heard, to) => {
+    expect(readConversationCommand(heard)).toEqual({ command: "lifetime", to });
+  });
+
+  it.each(["Tab Home jobs", "Select tab Home jobs", "Set tab Home jobs", "Go to tab Home jobs", "Move to tab Home jobs", "Switch to tab Home jobs"])(
+    "reads %j as choosing a tab",
+    (heard) => {
+      expect(readConversationCommand(heard)).toEqual({ command: "tab", named: "Home jobs" });
+    },
+  );
+
+  it("ignores case and punctuation", () => {
+    expect(readConversationCommand("NEXT NOTE.")).toEqual({ command: "next" });
+    expect(readConversationCommand("  read, current note!  ")).toEqual({ command: "current" });
+  });
+
+  it("allows a leading please, and a trailing please, thanks or thank you", () => {
+    expect(readConversationCommand("Please next")).toEqual({ command: "next" });
+    expect(readConversationCommand("next note please")).toEqual({ command: "next" });
+    expect(readConversationCommand("Next, thanks.")).toEqual({ command: "next" });
+    expect(readConversationCommand("next thank you")).toEqual({ command: "next" });
+    expect(readConversationCommand("please add note buy milk please")).toEqual({ command: "add", title: "Buy milk" });
+  });
+
+  it("needs the whole of what was heard to be a command", () => {
+    expect(readConversationCommand("read me the next note")).toEqual({ command: "unknown", heard: "read me the next note" });
+    expect(readConversationCommand("next note now")).toEqual({ command: "unknown", heard: "next note now" });
+    expect(readConversationCommand("")).toEqual({ command: "unknown", heard: "" });
+    expect(readConversationCommand("please")).toEqual({ command: "unknown", heard: "please" });
+  });
+
+  it('reads "tap" as "tab"', () => {
+    expect(readConversationCommand("Tap work")).toEqual({ command: "tab", named: "work" });
+    expect(readConversationCommand("list taps")).toEqual({ command: "list-tabs" });
+    expect(readConversationCommand("current tap")).toEqual({ command: "current-tab" });
+  });
+
+  it("keeps a new note's title as heard, with a capital first letter", () => {
+    expect(readConversationCommand("Add note: buy milk, eggs & bread")).toEqual({ command: "add", title: "Buy milk, eggs & bread" });
+    expect(readConversationCommand("insert note call Mum at 5")).toEqual({ command: "insert", title: "Call Mum at 5" });
+    expect(readConversationCommand("add note")).toEqual({ command: "add", title: "" });
+  });
+
+  it("keeps the words after the other commands as heard", () => {
+    expect(readConversationCommand("Set due date tomorrow at 3pm")).toEqual({ command: "due", when: "tomorrow at 3pm" });
+    expect(readConversationCommand("Set tag High")).toEqual({ command: "set-tag", named: "High" });
+    expect(readConversationCommand("Tags in Priority")).toEqual({ command: "tags-in", named: "Priority" });
+    expect(readConversationCommand("List tags in Priority")).toEqual({ command: "tags-in", named: "Priority" });
+    expect(readConversationCommand("Tags in category Priority")).toEqual({ command: "tags-in", named: "Priority" });
+    expect(readConversationCommand("List tags in category Priority")).toEqual({ command: "tags-in", named: "Priority" });
+    expect(readConversationCommand("Help")).toEqual({ command: "help", topic: "" });
+    expect(readConversationCommand("Help, tags.")).toEqual({ command: "help", topic: "tags" });
+  });
+});
+
+describe("conversationTabNotes", () => {
+  it("lists a tab's notes by its own filters, in the shared order, without Bin notes", () => {
+    expect(conversationTabNotes(data, tabs[0]).map((n) => n.id)).toEqual([4, 2, 5, 6]);
+    expect(conversationTabNotes(data, undefined).map((n) => n.id)).toEqual([4, 2, 1, 3, 5, 6, 8, 100]);
+  });
+
+  it("follows the tab's category sort", () => {
+    // Fix gate (Low) is before Email Pat (High) in neither order, but High comes first in Priority.
+    const order: ConversationData = { ...data, noteOrder: [3, 2] };
+    expect(conversationTabNotes(order, tabs[2]).map((n) => n.id)).toEqual([2, 3]);
+  });
+});
+
+describe("tabs", () => {
+  it("lists them, All first", () => {
+    expect(reply("list tabs", at(undefined, 4)).reply).toBe("7 tabs: All, Work, Home jobs, Priority, Board, Pinned, Red things.");
+  });
+
+  it("chooses one by name, spoken name or a slip, its first note becoming current", () => {
+    expect(reply("tab work", at(undefined, 4))).toEqual({ reply: "Current tab is now Work, which has 4 notes.", place: at(1, 4) });
+    expect(reply("go to tab office", at(undefined, 1)).place).toEqual(at(1, 4));
+    expect(reply("tab works", at(undefined, 1)).reply).toBe("Current tab is now Work, which has 4 notes.");
+    expect(reply("switch to tab home jobs", at(1, 2))).toEqual({ reply: "Current tab is now Home jobs, which has 2 notes.", place: at(2, 3) });
+    expect(reply("tab all", at(1, 2))).toEqual({ reply: "Current tab is now All, which has 8 notes.", place: at(undefined, 4) });
+  });
+
+  it("keeps the current note when the tab named is already the current one", () => {
+    expect(reply("tab work", at(1, 5)).place).toEqual(at(1, 5));
+  });
+
+  it("says when no tab has the name", () => {
+    expect(reply("tab garden", at(1, 4))).toEqual({ reply: "No tab garden found.", place: at(1, 4) });
+  });
+
+  it("says whiteboards and pinned notes can't be used yet", () => {
+    expect(reply("tab board", at(1, 4))).toEqual({ reply: "Tab Board is a whiteboard: voice commands only work on list tabs for now.", place: at(1, 4) });
+    expect(reply("tab pinned", at(1, 4)).reply).toBe("Tab Pinned is a pinned long note: voice commands only work on list tabs for now.");
+    expect(reply("next", at(4, undefined)).reply).toBe("Tab Board is a whiteboard: voice commands only work on list tabs for now.");
+  });
+
+  it("says which tab is current", () => {
+    expect(reply("current tab", at(1, 4)).reply).toBe("You are currently on tab Work, which has 4 notes.");
+    expect(reply("current tab", at(6, undefined)).reply).toBe("You are currently on tab Red things, which has 0 notes.");
+  });
+});
+
+describe("reading notes", () => {
+  it("reads the current note's title, its tags as the list shows them, and its due date", () => {
+    // On Work: the Work tag (the tab's only tag in Place) and Active aren't shown.
+    expect(reply("read", at(1, 4)).reply).toBe("Report.");
+    expect(reply("read", at(1, 2)).reply).toBe("Email Pat. Tagged with High. Due Tuesday 15th December at 3pm.");
+    // On All every tag shows, but not Active.
+    expect(reply("read", at(undefined, 2)).reply).toBe("Email Pat. Tagged with High, Work. Due Tuesday 15th December at 3pm.");
+    expect(reply("read", at(1, 5)).reply).toBe("A handwritten note. Tagged with New.");
+    expect(reply("read", at(1, 6)).reply).toBe("Long note: Plan.");
+  });
+
+  it("moves to the next and previous notes, reading them", () => {
+    expect(reply("next", at(1, 4))).toEqual({ reply: "Email Pat. Tagged with High. Due Tuesday 15th December at 3pm.", place: at(1, 2) });
+    expect(reply("previous", at(1, 2))).toEqual({ reply: "Report.", place: at(1, 4) });
+  });
+
+  it("stays put at either end of the list", () => {
+    expect(reply("next", at(1, 6))).toEqual({ reply: "There are no further notes.", place: at(1, 6) });
+    expect(reply("back", at(1, 4))).toEqual({ reply: "There are no earlier notes.", place: at(1, 4) });
+  });
+
+  it("moves to the first and last notes without reading them", () => {
+    expect(reply("first", at(1, 6))).toEqual({ reply: "Moved to the start of 4 notes in this tab.", place: at(1, 4) });
+    expect(reply("last note", at(1, 4))).toEqual({ reply: "Moved to the end of 4 notes in this tab.", place: at(1, 6) });
+  });
+
+  it("says where the current note is", () => {
+    expect(reply("position", at(1, 5)).reply).toBe("You are on 3 of 4 notes in tab Work.");
+    expect(reply("how many notes left", at(undefined, 4)).reply).toBe("You are on 1 of 8 notes in tab All.");
+  });
+
+  it("says when the tab has no notes", () => {
+    for (const heard of ["read", "next", "previous", "first", "last", "position", "set waiting", "set tag high", "set due date tomorrow"]) {
+      expect(reply(heard, at(6, undefined))).toEqual({ reply: "There are no notes in this tab.", place: at(6, undefined) });
+    }
+  });
+});
+
+describe("categories", () => {
+  it('lists them, leaving out "Shared with me" while nothing is shared', () => {
+    expect(reply("categories", at(1, 4)).reply).toBe("5 categories: Priority, Place, Colour, Ideas, Lifetime.");
+  });
+
+  it("lists a category's tags", () => {
+    expect(reply("tags in priority", at(1, 4)).reply).toBe("Category Priority contains tags High, Low, Urgent.");
+    expect(reply("list tags in category place", at(1, 4)).reply).toBe("Category Place contains tags Home, Work.");
+    expect(reply("tags in lifetime", at(1, 4)).reply).toBe("Category Lifetime contains tags New, Active, Waiting, Archived, Bin.");
+    expect(reply("tags in ideas", at(1, 4)).reply).toBe("Category Ideas has no tags.");
+    expect(reply("tags in category garden", at(1, 4)).reply).toBe("Category garden not found.");
+  });
+});
+
+describe("adding notes", () => {
+  it("adds a note with the tab's tags, which becomes the current note", () => {
+    expect(reply("add note buy stamps", at(1, 2))).toEqual({
+      reply: "Added a note to the end of this tab with title Buy stamps. This is now the current note.",
+      place: at(1, 2),
+      change: { kind: "add", title: "Buy stamps", tagIds: [WORK], becomesCurrent: true },
+    });
+    // On All it has no tags.
+    expect(reply("add note buy stamps", at(undefined, 2)).change).toEqual({ kind: "add", title: "Buy stamps", tagIds: [], becomesCurrent: true });
+    // The first of the tab's ticked tags in a category.
+    expect(reply("add note call the bank", at(3, 2)).change).toMatchObject({ tagIds: [HIGH] });
+  });
+
+  it("inserts a note above the current one, or at the top of an empty tab", () => {
+    expect(reply("insert note buy stamps", at(1, 2))).toEqual({
+      reply: "Inserted a note with title Buy stamps. This is now the current note.",
+      place: at(1, 2),
+      change: { kind: "add", title: "Buy stamps", tagIds: [WORK], insertAbove: 2, becomesCurrent: true },
+    });
+    expect(reply("insert note paint it", at(6, undefined)).change).toEqual({ kind: "add", title: "Paint it", tagIds: [RED], atTop: true, becomesCurrent: true });
+  });
+
+  it("still adds a note the tab doesn't show, without making it current", () => {
+    // Home jobs shows only Active notes, and new notes are New.
+    expect(reply("insert note mow lawn", at(2, 3))).toEqual({
+      reply: "Added a note with title Mow lawn, but it doesn't show in this tab.",
+      place: at(2, 3),
+      change: { kind: "add", title: "Mow lawn", tagIds: [HOME], becomesCurrent: false },
+    });
+  });
+
+  it("gives the note the tab's first parent note that's a long note", () => {
+    const withParents: ConversationData = { ...data, tabs: [{ id: 9, name: "Plans", categories: [], parents: [4, 6] }] };
+    expect(reply("add note step one", at(9, 6), withParents).change).toEqual({ kind: "add", title: "Step one", tagIds: [], parentId: 6, becomesCurrent: true });
+  });
+
+  it("needs a title", () => {
+    expect(reply("add note", at(1, 2))).toEqual({ reply: 'Say the note\'s title after "add note".', place: at(1, 2) });
+    expect(reply("insert note", at(1, 2)).reply).toBe('Say the note\'s title after "insert note".');
+  });
+
+  it("can't choose between several tags shared with me", () => {
+    const shared: Category = { ...categories[4]!, tags: [{ id: 91, name: "Garden", ownerId: 7, ownerName: "Pat" }, { id: 92, name: "Car", ownerId: 7, ownerName: "Pat" }] };
+    const sharedData: ConversationData = {
+      ...data,
+      categories: categories.map((category) => (category.id === SHARED_CATEGORY_ID ? shared : category)),
+      tabs: [{ id: 9, name: "Pat's", categories: [{ categoryId: SHARED_CATEGORY_ID, tagIds: [91, 92] }] }],
+    };
+    expect(reply("add note weed", at(9, undefined), sharedData).reply).toBe(
+      "The tab Pat's has several tags shared with you, so voice commands can't choose one. Add it in the app.",
+    );
+  });
+});
+
+describe("due dates", () => {
+  it("sets the current note's due date, saying the date understood", () => {
+    expect(reply("set due date tomorrow at 3pm", at(1, 4))).toEqual({
+      reply: "Due date for this note set to Sunday 13th December at 3pm.",
+      place: at(1, 4),
+      change: { kind: "due", noteId: 4, dueDateTime: "2026-12-13T15:00:00.000Z" },
+    });
+    // A long note can have one too.
+    expect(reply("set due date friday", at(1, 6)).change).toEqual({ kind: "due", noteId: 6, dueDateTime: "2026-12-18T20:00:00.000Z" });
+  });
+
+  it("says why a due date wasn't set", () => {
+    expect(reply("set due date", at(1, 4)).reply).toBe('Say when it\'s due after "set due date", for example "set due date tomorrow at 3pm".');
+    expect(reply("set due date whenever", at(1, 4))).toEqual({ reply: 'Not set: I couldn\'t understand "whenever" as a date and time.', place: at(1, 4) });
+    expect(reply("set due date today at 9am", at(1, 4)).reply).toBe("Not set: Saturday 12th December at 9am has already passed.");
+  });
+
+  it("clears a due date", () => {
+    expect(reply("clear due date", at(1, 2))).toEqual({ reply: "Due date for this note cleared.", place: at(1, 2), change: { kind: "due", noteId: 2, dueDateTime: null } });
+    expect(reply("clear due date", at(1, 4))).toEqual({ reply: "The current note has no due date.", place: at(1, 4) });
+  });
+});
+
+describe("tags", () => {
+  it("tags the current note", () => {
+    expect(reply("set tag high", at(1, 4))).toEqual({
+      reply: "The current note is now tagged with High.",
+      place: at(1, 4),
+      change: { kind: "tags", noteId: 4, tagIds: [WORK, HIGH] },
+    });
+    // A slip is allowed.
+    expect(reply("set tag highs", at(1, 4)).change).toEqual({ kind: "tags", noteId: 4, tagIds: [WORK, HIGH] });
+  });
+
+  it("says which tag a single-select category's new tag replaced", () => {
+    expect(reply("set tag low", at(1, 2))).toEqual({
+      reply: "The current note is now tagged with Low. Tag High was removed.",
+      place: at(1, 2),
+      change: { kind: "tags", noteId: 2, tagIds: [WORK, LOW] },
+    });
+  });
+
+  it("says when the tag isn't found, is ambiguous, or is already there", () => {
+    expect(reply("set tag garden", at(1, 4)).reply).toBe("Tag garden not found.");
+    expect(reply("set tag urgent", at(1, 4)).reply).toBe("Tag Urgent is ambiguous between Priority and Colour.");
+    expect(reply("set tag work", at(1, 4)).reply).toBe("The current note is already tagged with Work.");
+  });
+
+  it("sets Lifetime tags as the Lifetime commands do, except New and Bin", () => {
+    expect(reply("set tag waiting", at(1, 4)).change).toEqual({ kind: "lifetime", noteId: 4, to: "Waiting" });
+    expect(reply("set tag new", at(1, 4)).reply).toBe("The New tag can't be set by voice.");
+    expect(reply("set tag bin", at(1, 4)).reply).toBe("The Bin tag can't be set by voice.");
+  });
+
+  it("moves to the next note when the tag takes the current one out of the tab", () => {
+    const red: ConversationData = { ...data, notes: [...notes, note({ id: 9, titleText: "Paint shed", tagIds: [RED, LIFETIME_ACTIVE] }), note({ id: 10, titleText: "Red car", tagIds: [RED, LIFETIME_ACTIVE] })] };
+    expect(reply("set tag urgent", at(6, 9), { ...red, categories: categories.map((c) => (c.id === 1 ? { ...c, tags: c.tags.slice(0, 2) } : c)) })).toEqual({
+      reply: "The current note is now tagged with Urgent. Tag Red was removed. The current note moved out of this tab. The new current note has title Red car.",
+      place: at(6, 10),
+      change: { kind: "tags", noteId: 9, tagIds: [URGENT_COLOUR] },
+    });
+  });
+});
+
+describe("Lifetime", () => {
+  it("changes the current note's Lifetime", () => {
+    expect(reply("set waiting", at(1, 4))).toEqual({ reply: "The current note is now Waiting.", place: at(1, 4), change: { kind: "lifetime", noteId: 4, to: "Waiting" } });
+    expect(reply("archive", at(1, 4)).reply).toBe("The current note is now Archived.");
+    expect(reply("set active", at(1, 5)).reply).toBe("The current note is now Active.");
+    expect(reply("set active", at(1, 4))).toEqual({ reply: "The current note is already Active.", place: at(1, 4) });
+  });
+
+  it("moves to the next note (else the previous) when the current one leaves the tab", () => {
+    expect(reply("set waiting", at(2, 3))).toEqual({
+      reply: "The current note is now Waiting. The current note moved out of this tab. The new current note has title Paint fence.",
+      place: at(2, 8),
+      change: { kind: "lifetime", noteId: 3, to: "Waiting" },
+    });
+    expect(reply("set waiting", at(2, 8)).place).toEqual(at(2, 3));
+    const one: ConversationData = { ...data, notes: notes.filter((n) => n.id !== 8) };
+    expect(reply("set archived", at(2, 3), one).reply).toBe(
+      "The current note is now Archived. The current note moved out of this tab. There are no notes left in this tab.",
+    );
+    expect(reply("set archived", at(2, 3), one).place).toEqual(at(2, undefined));
+  });
+});
+
+describe("notes shared with me", () => {
+  const sharedNote = (permission: "read" | "edit") =>
+    note({ id: 50, titleText: "Pat's note", tagIds: [LIFETIME_ACTIVE], dueDateTime: "2026-12-20T09:00:00.000Z", shared: { ownerId: 7, ownerName: "Pat", permission } });
+  const withShared = (permission: "read" | "edit"): ConversationData => ({ ...data, notes: [sharedNote(permission)] });
+
+  it("can't be changed without permission to edit", () => {
+    for (const heard of ["set waiting", "set tag high", "set due date tomorrow", "clear due date"]) {
+      expect(reply(heard, at(undefined, 50), withShared("read")).reply).toBe("You can't change this note: it's in Pat's notebook.");
+    }
+  });
+
+  it("can have its Lifetime changed with permission to edit, but not its tags or due date", () => {
+    expect(reply("set waiting", at(undefined, 50), withShared("edit")).change).toEqual({ kind: "lifetime", noteId: 50, to: "Waiting" });
+    expect(reply("set tag high", at(undefined, 50), withShared("edit")).reply).toBe("Only Pat can change the tags of their notes.");
+    expect(reply("clear due date", at(undefined, 50), withShared("edit")).reply).toBe("Only Pat can change the due dates of their notes.");
+  });
+});
+
+describe("help, stopping and not understood", () => {
+  it("reads the short list of commands, or one command's help", () => {
+    expect(reply("help", at(1, 4)).reply).toMatch(/^You can say: list tabs, .* Say help with a command name for more, for example help tags\.$/);
+    expect(reply("help tags", at(1, 4)).reply).toMatch(/^Say "set tag" and a tag's name/);
+    expect(reply("help due date", at(1, 4)).reply).toMatch(/^Say "set due date" and when/);
+    expect(reply("help me", at(1, 4)).reply).toMatch(/^There's no help for me\. You can say:/);
+  });
+
+  it("stops", () => {
+    expect(reply("that's all, thanks", at(1, 4))).toEqual({ reply: "Bye.", place: at(1, 4), stop: true });
+  });
+
+  it("says when it didn't understand", () => {
+    expect(reply("what's the weather", at(1, 4))).toEqual({ reply: "Sorry, I didn't understand 'what's the weather'. Say help to hear the commands.", place: at(1, 4) });
+  });
+});
+
+describe("followCurrentNote", () => {
+  it("keeps the note while it's there, else the next one still there, else the previous, else the first", () => {
+    expect(followCurrentNote([1, 2, 3], [1, 2, 3], 2)).toBe(2);
+    expect(followCurrentNote([1, 2, 3, 4], [1, 4], 2)).toBe(4);
+    expect(followCurrentNote([1, 2, 3], [1], 3)).toBe(1);
+    expect(followCurrentNote([1, 2], [5, 6], 2)).toBe(5);
+    expect(followCurrentNote([1, 2], [], 2)).toBeUndefined();
+    expect(followCurrentNote([], [7, 8], undefined)).toBe(7);
+  });
+});
+
+describe("insertedNoteOrder", () => {
+  const added = note({ id: 60, titleText: "New one", tagIds: [WORK, LIFETIME_NEW], createdDateTime: now.toISOString() });
+
+  it("puts the note straight above the current one, every note then in the order", () => {
+    // Work lists 4, 2, 5, 6; the full order is 4, 2, then the rest by creation.
+    expect(insertedNoteOrder(data, tabs[0], added, 2)).toEqual([4, 60, 2, 1, 3, 5, 6, 7, 8, 100]);
+  });
+
+  it("puts it at the top of the tab", () => {
+    expect(insertedNoteOrder(data, tabs[0], added, undefined)).toEqual([60, 4, 2, 1, 3, 5, 6, 7, 8, 100]);
+    expect(insertedNoteOrder(data, tabs[0], added, 4)).toEqual([60, 4, 2, 1, 3, 5, 6, 7, 8, 100]);
+  });
+
+  it("on a sorted tab, keeps it among its own group", () => {
+    // Priority lists Email Pat (High) then Fix gate (Low): a Low note above Email Pat goes first among the Low ones.
+    const low = { ...added, tagIds: [LOW, LIFETIME_NEW] };
+    expect(insertedNoteOrder(data, tabs[2], low, 2)).toEqual([4, 2, 1, 60, 3, 5, 6, 7, 8, 100]);
+    // A High note above Fix gate goes last among the High ones.
+    const high = { ...added, tagIds: [HIGH, LIFETIME_NEW] };
+    expect(insertedNoteOrder(data, tabs[2], high, 3)).toEqual([4, 2, 60, 1, 3, 5, 6, 7, 8, 100]);
+  });
+});

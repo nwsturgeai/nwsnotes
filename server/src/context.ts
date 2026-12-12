@@ -16,6 +16,8 @@ export interface ActingUser {
    * CHANGES_HEADER, so the notes page can offer to undo them.
    */
   madeChanges?: MadeChange[];
+  /** "voice": the Conversation page made the change with a voice command, so its History entry says "by voice". */
+  source?: "voice";
 }
 
 export const actingUser = new AsyncLocalStorage<ActingUser>();

@@ -1,0 +1,311 @@
+import type { Page } from "@playwright/test";
+import { expect, noteRow, openNotes, selectTab, test } from "./fixtures";
+
+/**
+ * The Conversation page (Specs/conversation.md). Headless Chromium can neither hear nor speak, so the
+ * browser's speech recognition and speech synthesis are replaced by fakes: the test sends what's heard,
+ * and the fake synthesis records what it was asked to say and finishes when the test says.
+ */
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    type Fake = Record<string, unknown> & { onend?: (() => void) | null };
+    const made: Fake[] = [];
+    const w = window as unknown as Record<string, unknown>;
+    w.__recognitions = made;
+    class FakeRecognition {
+      lang = "";
+      interimResults = false;
+      continuous = true;
+      maxAlternatives = 0;
+      started = false;
+      onresult: unknown = null;
+      onerror: unknown = null;
+      onend: (() => void) | null = null;
+      constructor() {
+        made.push(this as unknown as Fake);
+      }
+      start() {
+        this.started = true;
+      }
+      stop() {
+        setTimeout(() => this.onend?.(), 0);
+      }
+      abort() {}
+    }
+    w.SpeechRecognition = FakeRecognition;
+    w.webkitSpeechRecognition = FakeRecognition;
+
+    class FakeUtterance {
+      lang = "";
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(public text: string) {}
+    }
+    const spoken: { text: string; lang: string }[] = [];
+    let current: FakeUtterance | undefined;
+    const synthesis = {
+      speaking: false,
+      pending: false,
+      speak(utterance: FakeUtterance) {
+        spoken.push({ text: utterance.text, lang: utterance.lang });
+        current = utterance;
+        synthesis.speaking = true;
+      },
+      cancel() {
+        current = undefined;
+        synthesis.speaking = false;
+      },
+    };
+    w.__spoken = spoken;
+    w.__finishSpeaking = () => {
+      const utterance = current;
+      current = undefined;
+      synthesis.speaking = false;
+      utterance?.onend?.();
+    };
+    w.SpeechSynthesisUtterance = FakeUtterance;
+    Object.defineProperty(window, "speechSynthesis", { value: synthesis, configurable: true });
+  });
+});
+
+/** The fake hears these words, then stops hearing speech and ends, as the browser does after a pause. */
+function say(page: Page, words: string) {
+  return page.evaluate((words) => {
+    const made = (window as unknown as { __recognitions: { onresult?: (event: unknown) => void; onend?: () => void }[] }).__recognitions;
+    const last = made[made.length - 1]!;
+    last.onresult?.({ results: [[{ transcript: words }]] });
+    last.onend?.();
+  }, words);
+}
+
+/** The fake fails with this error code, then ends. */
+function fail(page: Page, error: string) {
+  return page.evaluate((error) => {
+    const made = (window as unknown as { __recognitions: { onerror?: (event: unknown) => void; onend?: () => void }[] }).__recognitions;
+    const last = made[made.length - 1]!;
+    last.onerror?.({ error });
+    last.onend?.();
+  }, error);
+}
+
+const spoken = (page: Page) => page.evaluate(() => (window as unknown as { __spoken: { text: string; lang: string }[] }).__spoken);
+const finishSpeaking = (page: Page) => page.evaluate(() => (window as unknown as { __finishSpeaking: () => void }).__finishSpeaking());
+const lines = (page: Page) => page.getByRole("log", { name: "Conversation" }).locator(".conversation-line");
+const mic = (page: Page) => page.locator(".conversation-mic");
+
+async function openConversation(page: Page) {
+  await openNotes(page);
+  await page.getByRole("tablist", { name: "Tabs", exact: true }).locator(".tab-more-button").click();
+  await page.getByRole("menuitem", { name: "Conversation" }).click();
+  await expect(page).toHaveURL(/\/conversation$/);
+}
+
+test("Conversation in the tabs' … menu opens its own page, with no tabs or add area", async ({ page }) => {
+  await openConversation(page);
+  await expect(page).toHaveTitle("Conversation - nwsnotes");
+  await expect(page.getByRole("tablist", { name: "Tabs", exact: true })).toHaveCount(0);
+  await expect(page.locator(".new-note")).toHaveCount(0);
+  await expect(page.getByText("Tap the microphone and speak to nwsnotes.")).toBeVisible();
+  await expect(mic(page)).toHaveAccessibleName("Tap to speak");
+
+  // "← Notes" goes back to the tab it came from.
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole("tablist", { name: "Tabs", exact: true })).toBeVisible();
+
+  // Its address opens it directly.
+  await page.goto("/conversation");
+  await expect(mic(page)).toBeVisible();
+});
+
+test("on a Pixel Fold's outer screen the microphone button takes about a third of the page's height", async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 800 });
+  await openConversation(page);
+  const box = (await page.locator(".conversation-controls").boundingBox())!;
+  expect(box.height).toBeCloseTo(800 / 3, 0);
+  expect(box.y + box.height).toBeCloseTo(800, 0);
+  const button = (await mic(page).boundingBox())!;
+  expect(button.width).toBeGreaterThan(380);
+  expect(button.height).toBeGreaterThan(240);
+});
+
+test("what I say goes in the conversation, and nwsnotes speaks its reply", async ({ page }) => {
+  await openConversation(page);
+  await mic(page).click();
+  await expect(mic(page)).toHaveAccessibleName("Listening… tap to stop");
+  await expect(mic(page)).toHaveClass(/\blistening\b/);
+  const settings = await page.evaluate(() => {
+    const made = (window as unknown as { __recognitions: Record<string, unknown>[] }).__recognitions;
+    const last = made[made.length - 1]!;
+    return { lang: last.lang, interimResults: last.interimResults, continuous: last.continuous, started: last.started };
+  });
+  expect(settings).toEqual({ lang: "en-GB", interimResults: true, continuous: false, started: true });
+
+  await say(page, "what's the weather");
+  const reply = "Sorry, I didn't understand 'what's the weather'. Say help to hear the commands.";
+  await expect(lines(page)).toHaveText(["You: what's the weather", `nwsnotes: ${reply}`]);
+  await expect(lines(page).nth(0)).toHaveClass(/\bme\b/);
+  await expect(lines(page).nth(1)).toHaveClass(/\bnwsnotes\b/);
+  expect(await spoken(page)).toEqual([{ text: reply, lang: "en-GB" }]);
+  await expect(mic(page)).toHaveAccessibleName("Speaking… tap to stop");
+
+  // After speaking, it listens again by itself.
+  await finishSpeaking(page);
+  await expect(mic(page)).toHaveAccessibleName("Listening… tap to stop");
+
+  // The newest lines go at the bottom.
+  await say(page, "hello");
+  await expect(lines(page)).toHaveCount(4);
+  await expect(lines(page).nth(2)).toHaveText("You: hello");
+
+  // Tapping while it speaks stops it.
+  await mic(page).click();
+  await expect(mic(page)).toHaveAccessibleName("Tap to speak");
+});
+
+test("a recognition error shows in the conversation but isn't spoken", async ({ page }) => {
+  await openConversation(page);
+  await mic(page).click();
+  await fail(page, "no-speech");
+  await expect(lines(page)).toHaveText(["nwsnotes: Didn't catch anything. Try again."]);
+  await expect(lines(page).first()).toHaveClass(/\berror\b/);
+  expect(await spoken(page)).toEqual([]);
+  await expect(mic(page)).toHaveAccessibleName("Tap to speak");
+});
+
+test("the conversation is kept after going to the notes and back", async ({ page }) => {
+  await openConversation(page);
+  await mic(page).click();
+  await say(page, "hello");
+  await expect(lines(page)).toHaveCount(2);
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await page.getByRole("tablist", { name: "Tabs", exact: true }).locator(".tab-more-button").click();
+  await page.getByRole("menuitem", { name: "Conversation" }).click();
+  await expect(lines(page)).toHaveCount(2);
+});
+
+/** Says each of these in turn, waiting for each reply, and returns the replies. Taps only when it isn't already listening. */
+async function converse(page: Page, ...said: string[]): Promise<string[]> {
+  const replies: string[] = [];
+  for (const words of said) {
+    await expect(mic(page)).toHaveAccessibleName(/^(Tap to speak|Listening… tap to stop)$/);
+    if ((await mic(page).getAttribute("aria-label")) === "Tap to speak") await mic(page).click();
+    await expect(mic(page)).toHaveAccessibleName("Listening… tap to stop");
+    const before = await lines(page).count();
+    await say(page, words);
+    await expect(lines(page)).toHaveCount(before + 2);
+    replies.push(((await lines(page).nth(before + 1).textContent()) ?? "").replace(/^nwsnotes: /, ""));
+    await finishSpeaking(page);
+  }
+  return replies;
+}
+
+test("the reading commands move through the current tab's notes, and choosing a tab changes the notes page's", async ({ page }) => {
+  // Opened from Work: its notes are Plan the team meeting, Read the quarterly report (Waiting) and Old invoice (Archived).
+  await openNotes(page, "/?tab=1");
+  await page.getByRole("tablist", { name: "Tabs", exact: true }).locator(".tab-more-button").click();
+  await page.getByRole("menuitem", { name: "Conversation" }).click();
+  expect(
+    await converse(page, "current tab", "read", "next note please", "next", "next", "previous", "first", "last", "position", "list tabs", "categories", "tags in topic"),
+  ).toEqual([
+    "You are currently on tab Work, which has 3 notes.",
+    "Plan the team meeting.",
+    "Read the quarterly report. Tagged with Reading.",
+    "Old invoice.",
+    "There are no further notes.",
+    "Read the quarterly report. Tagged with Reading.",
+    "Moved to the start of 3 notes in this tab.",
+    "Moved to the end of 3 notes in this tab.",
+    "You are on 3 of 3 notes in tab Work.",
+    "4 tabs: All, Work, Home, On hold.",
+    "3 categories: Area, Topic, Lifetime.",
+    "Category Topic contains tags Ideas, Shopping, Reading.",
+  ]);
+
+  // "Tap" is heard for "tab": Home becomes the tab, its first note current, and the notes page follows.
+  expect(await converse(page, "tap home", "read", "position")).toEqual([
+    "Current tab is now Home, which has 5 notes.",
+    "Buy milk. Tagged with Shopping, New.",
+    "You are on 1 of 5 notes in tab Home.",
+  ]);
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await expect(page).toHaveURL(/\/\?tab=2$/);
+  await expect(page.getByRole("tab", { name: "Home" })).toHaveAttribute("aria-selected", "true");
+
+  // Back on the page, the current note is where it was.
+  await page.getByRole("tablist", { name: "Tabs", exact: true }).locator(".tab-more-button").click();
+  await page.getByRole("menuitem", { name: "Conversation" }).click();
+  expect(await converse(page, "next")).toEqual(["A handwritten note."]);
+});
+
+test("the change commands save their changes, by voice in the History, and the notes page shows them", async ({ page }) => {
+  // Work's notes: Plan the team meeting, Read the quarterly report and Old invoice.
+  await openNotes(page, "/?tab=1");
+  await page.getByRole("tablist", { name: "Tabs", exact: true }).locator(".tab-more-button").click();
+  await page.getByRole("menuitem", { name: "Conversation" }).click();
+
+  expect(await converse(page, "add note buy stamps", "read", "insert note call the bank", "position")).toEqual([
+    "Added a note to the end of this tab with title Buy stamps. This is now the current note.",
+    "Buy stamps. Tagged with New.",
+    "Inserted a note with title Call the bank. This is now the current note.",
+    "You are on 4 of 5 notes in tab Work.",
+  ]);
+  const [due] = await converse(page, "set due date tomorrow at 3pm");
+  expect(due).toMatch(/^Due date for this note set to \w+day \d+(st|nd|rd|th) \w+( \d{4})? at 3pm\.$/);
+  expect(await converse(page, "read", "clear due date", "set tag ideas", "set waiting", "set tag home")).toEqual([
+    expect.stringMatching(/^Call the bank\. Tagged with New\. Due \w+day .* at 3pm\.$/),
+    "Due date for this note cleared.",
+    "The current note is now tagged with Ideas.",
+    "The current note is now Waiting.",
+    // Area is single-select, so Home replaces Work, and Work no longer shows it.
+    "The current note is now tagged with Home. Tag Work was removed. The current note moved out of this tab. The new current note has title Buy stamps.",
+  ]);
+
+  // Every change is in the History, by voice.
+  const history = (await (await page.request.get("/api/history")).json()) as { changes: { summary: string }[] };
+  const summaries = history.changes.map((change) => change.summary);
+  expect(summaries.filter((summary) => summary.endsWith(" by voice"))).toHaveLength(8);
+  expect(summaries).toContain('Added "Buy stamps" by voice');
+  expect(summaries).toContain('Set "Call the bank" to Waiting by voice');
+
+  // The notes page shows them: Call the bank is now on Home, inserted above where Buy stamps is.
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await expect(noteRow(page, "Buy stamps")).toBeVisible();
+  // The notes page's Undo offers the last of them.
+  await expect(page.locator(".header-corner button")).toHaveAccessibleName(/^Undo: Edited "Call the bank" by voice/);
+  await expect(noteRow(page, "Call the bank")).toHaveCount(0);
+  await selectTab(page, "Home");
+  await expect(noteRow(page, "Call the bank")).toBeVisible();
+});
+
+test("after a reply it listens again by itself, until a stop word, a silence or a tap", async ({ page }) => {
+  await openConversation(page);
+  const [current] = await converse(page, "current tab", "bye");
+  expect(current).toMatch(/^You are currently on tab All/);
+  expect(await lines(page).last().textContent()).toBe("nwsnotes: Bye.");
+  // "Bye" ends the hands-free listening.
+  await expect(mic(page)).toHaveAccessibleName("Tap to speak");
+  const made = () => page.evaluate(() => (window as unknown as { __recognitions: unknown[] }).__recognitions.length);
+  const listens = await made();
+
+  // A silent automatic listen goes back to ready, without an error line.
+  await converse(page, "current tab");
+  await expect(mic(page)).toHaveAccessibleName("Listening… tap to stop");
+  const count = await lines(page).count();
+  await fail(page, "no-speech");
+  await expect(mic(page)).toHaveAccessibleName("Tap to speak");
+  await expect(lines(page)).toHaveCount(count);
+  expect(await made()).toBe(listens + 2);
+
+  // A tap while listening ends it, but what was heard is still answered, and it doesn't listen again.
+  await mic(page).click();
+  await page.evaluate(() => {
+    const made = (window as unknown as { __recognitions: { onresult?: (event: unknown) => void }[] }).__recognitions;
+    made[made.length - 1]!.onresult?.({ results: [[{ transcript: "current tab" }]] });
+  });
+  await mic(page).click();
+  await expect(lines(page)).toHaveCount(count + 2);
+  await finishSpeaking(page);
+  await expect(mic(page)).toHaveAccessibleName("Tap to speak");
+  expect(await made()).toBe(listens + 3);
+});
