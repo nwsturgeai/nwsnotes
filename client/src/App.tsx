@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { ALL_TAB_NAME, noteMatchesFilters, noteMatchesTab, propertyContextOf, type Category, type Me, type Note, type NotesData, type Tab, type WhiteboardNote } from "@nwsnotes/shared";
 import { ApiError, api } from "./api";
 import { useUpdateReady } from "./appUpdate";
 import { CategoryEditPage } from "./CategoryEditPage";
-import { ConversationPage, type ConversationLine } from "./ConversationPage";
+import { ConversationPage, type ConversationLine, type ConversationNote } from "./ConversationPage";
 import { ErrorPage } from "./ErrorPage";
 import { BLOCKED_HINT, Header, OFFLINE_HINT } from "./Header";
 import { useLiveUpdates } from "./live";
@@ -105,6 +105,10 @@ export function App() {
   const offlineState = useOfflineState();
   /** The Conversation page's lines: kept while moving around the app, until the page is reloaded. */
   const [conversation, setConversation] = useState<ConversationLine[]>([]);
+  /** The Conversation page's current note, with the tab it was current on: kept the same way. */
+  const [conversationNote, setConversationNote] = useState<ConversationNote>();
+  /** Redraws after the Conversation page changes the selected tab (kept in `lastNotes`, a ref). */
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
   /** A short message for the notes page after a sync ("3 offline changes saved"). */
   const [syncNotice, setSyncNotice] = useState<{ text: string; error?: boolean; key: number }>();
 
@@ -590,7 +594,21 @@ export function App() {
             onSessionExpired={sessionExpired}
           />
           {page.name === "conversation" ? (
-            <ConversationPage lines={conversation} onLinesChange={setConversation} offline={offlineState.offline} />
+            <ConversationPage
+              lines={conversation}
+              onLinesChange={setConversation}
+              offline={offlineState.offline}
+              data={state.data}
+              recentHours={recentHours}
+              tabId={selectedTab?.id}
+              onTabChange={(id) => {
+                // The notes page's tab changes too: "← Notes" goes to it.
+                lastNotes.current = { name: "notes", tab: id };
+                redraw();
+              }}
+              current={conversationNote}
+              onCurrentChange={setConversationNote}
+            />
           ) : offlineState.offline && page.name !== "notes" ? (
             // Settings (and category and tab editing) need the server.
             <main className="settings-page">

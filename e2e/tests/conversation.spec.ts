@@ -141,9 +141,9 @@ test("what I say goes in the conversation, and nwsnotes speaks its reply", async
   });
   expect(settings).toEqual({ lang: "en-GB", interimResults: true, continuous: false, started: true });
 
-  await say(page, "add milk to shopping");
-  const reply = "I heard: add milk to shopping. Voice commands aren't set up yet.";
-  await expect(lines(page)).toHaveText(["You: add milk to shopping", `nwsnotes: ${reply}`]);
+  await say(page, "what's the weather");
+  const reply = "Sorry, I didn't understand 'what's the weather'. Say help to hear the commands.";
+  await expect(lines(page)).toHaveText(["You: what's the weather", `nwsnotes: ${reply}`]);
   await expect(lines(page).nth(0)).toHaveClass(/\bme\b/);
   await expect(lines(page).nth(1)).toHaveClass(/\bnwsnotes\b/);
   expect(await spoken(page)).toEqual([{ text: reply, lang: "en-GB" }]);
@@ -182,4 +182,57 @@ test("the conversation is kept after going to the notes and back", async ({ page
   await page.getByRole("tablist", { name: "Tabs", exact: true }).locator(".tab-more-button").click();
   await page.getByRole("menuitem", { name: "Conversation" }).click();
   await expect(lines(page)).toHaveCount(2);
+});
+
+/** Says each of these in turn, waiting for each reply, and returns the replies. */
+async function converse(page: Page, ...said: string[]): Promise<string[]> {
+  const replies: string[] = [];
+  for (const words of said) {
+    await expect(mic(page)).toHaveAccessibleName("Tap to speak");
+    const before = await lines(page).count();
+    await mic(page).click();
+    await say(page, words);
+    await expect(lines(page)).toHaveCount(before + 2);
+    replies.push(((await lines(page).nth(before + 1).textContent()) ?? "").replace(/^nwsnotes: /, ""));
+    await finishSpeaking(page);
+  }
+  return replies;
+}
+
+test("the reading commands move through the current tab's notes, and choosing a tab changes the notes page's", async ({ page }) => {
+  // Opened from Work: its notes are Plan the team meeting, Read the quarterly report (Waiting) and Old invoice (Archived).
+  await openNotes(page, "/?tab=1");
+  await page.getByRole("tablist", { name: "Tabs", exact: true }).locator(".tab-more-button").click();
+  await page.getByRole("menuitem", { name: "Conversation" }).click();
+  expect(
+    await converse(page, "current tab", "read", "next note please", "next", "next", "previous", "first", "last", "position", "list tabs", "categories", "tags in topic"),
+  ).toEqual([
+    "You are currently on tab Work, which has 3 notes.",
+    "Plan the team meeting.",
+    "Read the quarterly report. Tagged with Reading.",
+    "Old invoice.",
+    "There are no further notes.",
+    "Read the quarterly report. Tagged with Reading.",
+    "Moved to the start of 3 notes in this tab.",
+    "Moved to the end of 3 notes in this tab.",
+    "You are on 3 of 3 notes in tab Work.",
+    "4 tabs: All, Work, Home, On hold.",
+    "3 categories: Area, Topic, Lifetime.",
+    "Category Topic contains tags Ideas, Shopping, Reading.",
+  ]);
+
+  // "Tap" is heard for "tab": Home becomes the tab, its first note current, and the notes page follows.
+  expect(await converse(page, "tap home", "read", "position")).toEqual([
+    "Current tab is now Home, which has 5 notes.",
+    "Buy milk. Tagged with Shopping, New.",
+    "You are on 1 of 5 notes in tab Home.",
+  ]);
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await expect(page).toHaveURL(/\/\?tab=2$/);
+  await expect(page.getByRole("tab", { name: "Home" })).toHaveAttribute("aria-selected", "true");
+
+  // Back on the page, the current note is where it was.
+  await page.getByRole("tablist", { name: "Tabs", exact: true }).locator(".tab-more-button").click();
+  await page.getByRole("menuitem", { name: "Conversation" }).click();
+  expect(await converse(page, "next", "set waiting")).toEqual(["A handwritten note.", "Changing notes by voice isn't ready yet."]);
 });

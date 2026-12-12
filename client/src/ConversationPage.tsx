@@ -1,7 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faMicrophone, faStop, faVolumeHigh } from "@fortawesome/free-solid-svg-icons";
-import { voiceErrorMessage, type ConversationSpeaker } from "@nwsnotes/shared";
+import {
+  conversationReply,
+  conversationTabNotes,
+  followCurrentNote,
+  voiceErrorMessage,
+  type ConversationData,
+  type ConversationSpeaker,
+  type NotesData,
+} from "@nwsnotes/shared";
 import { recognitionClass, VOICE_OFFLINE_HINT, type Recognition } from "./voiceInput";
 
 /**
@@ -19,7 +27,16 @@ export interface ConversationLine {
   error?: boolean;
 }
 
+/** The current note (undefined when the tab has none), and the tab it's current on. */
+export interface ConversationNote {
+  tabId: number | undefined;
+  noteId: number | undefined;
+}
+
 type Activity = "idle" | "listening" | "speaking";
+
+/** What commands that change notes reply, until they're built (stage 3 of Specs/conversation.md). */
+const CHANGES_NOT_READY = "Changing notes by voice isn't ready yet.";
 
 /** How often to check that speaking has finished, as Chrome on Android doesn't always fire `end`. */
 const SPEAKING_CHECK_MS = 500;
@@ -30,11 +47,28 @@ export function ConversationPage({
   lines,
   onLinesChange,
   offline,
+  data,
+  recentHours,
+  tabId,
+  onTabChange,
+  current,
+  onCurrentChange,
 }: {
   /** The conversation so far: kept by the app, so it's still there after going to the notes and back (until a reload). */
   lines: ConversationLine[];
   onLinesChange: Dispatch<SetStateAction<ConversationLine[]>>;
   offline: boolean;
+  /** The notes, as the notes page has them. */
+  data: NotesData;
+  /** How many hours back "Created recently" looks. */
+  recentHours: number | undefined;
+  /** The current tab: the app's selected tab (undefined for "All"). */
+  tabId: number | undefined;
+  /** A command chose another tab: it becomes the app's selected tab. */
+  onTabChange: (id: number | undefined) => void;
+  /** The current note, kept by the app (in memory only, like the conversation). */
+  current: ConversationNote | undefined;
+  onCurrentChange: (current: ConversationNote) => void;
 }) {
   const [activity, setActivity] = useState<Activity>("idle");
   /** The words heard so far while listening, shown greyed as my newest line. */
@@ -43,6 +77,41 @@ export function ConversationPage({
   const utterance = useRef<SpeechSynthesisUtterance>(undefined);
   const supported = recognitionClass() !== undefined;
   const listRef = useRef<HTMLDivElement>(null);
+
+  // ---- The current note: the tab's first, until a command moves it; it follows the tab's notes as they change ----
+  const tab = data.tabs.find((t) => t.id === tabId);
+  const listedIds = useMemo(
+    () =>
+      conversationTabNotes({ tabs: data.tabs, categories: data.categories, notes: data.notes, noteOrder: data.noteOrder ?? [], now: new Date(), recentHours }, tab).map(
+        (note) => note.id,
+      ),
+    [data, tab, recentHours],
+  );
+  /** The tab's notes as they were last time, to find the next one when the current note goes. */
+  const previousIds = useRef(listedIds);
+  const noteId = current && current.tabId === tabId ? followCurrentNote(previousIds.current, listedIds, current.noteId) : listedIds[0];
+  useEffect(() => {
+    previousIds.current = listedIds;
+    if (!current || current.tabId !== tabId || current.noteId !== noteId) onCurrentChange({ tabId, noteId });
+  });
+
+  /** Works out the reply to what was heard, and moves to the tab and note it says (read at the time, as recognition ends later). */
+  const respond = useRef<(heard: string) => string>(() => "");
+  respond.current = (heard) => {
+    const conversationData: ConversationData = {
+      tabs: data.tabs,
+      categories: data.categories,
+      notes: data.notes,
+      noteOrder: data.noteOrder ?? [],
+      now: new Date(),
+      recentHours,
+    };
+    const result = conversationReply(heard, conversationData, { tabId, noteId });
+    if (result.change) return CHANGES_NOT_READY;
+    if (result.place.tabId !== tabId) onTabChange(result.place.tabId);
+    onCurrentChange(result.place);
+    return result.reply;
+  };
 
   function addLine(speaker: ConversationSpeaker, text: string, error?: boolean) {
     const line: ConversationLine = { id: nextLineId++, speaker, text, ...(error && { error }) };
@@ -115,8 +184,7 @@ export function ConversationPage({
       recognition.current = undefined;
       setInterim("");
       if (heard) {
-        // Until the voice commands are wired in (stage 2), it says back what it heard.
-        const reply = `I heard: ${heard}. Voice commands aren't set up yet.`;
+        const reply = respond.current(heard);
         addLine("me", heard);
         addLine("nwsnotes", reply);
         speak(reply);
