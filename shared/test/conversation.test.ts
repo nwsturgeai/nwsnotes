@@ -482,6 +482,11 @@ describe("help, stopping and not understood", () => {
     expect(reply("help", at(1, 4)).reply).toBe("You can say: tab and a tab name, current, next, previous, and add note and a title. Say help with a command name for more, for example help tags.");
     expect(reply("help tags", at(1, 4)).reply).toMatch(/^Say "set tag" and a tag's name/);
     expect(reply("help due date", at(1, 4)).reply).toMatch(/^Say "set due date" and when/);
+    // Moving through the notes is one topic, and so are tags and Lifetime.
+    expect(reply("help position", at(1, 4)).reply).toBe(reply("help next", at(1, 4)).reply);
+    expect(reply("help first", at(1, 4)).reply).toMatch(/^Say "next" or "previous".* Say "first" or "last".* Say "position"/);
+    expect(reply("help waiting", at(1, 4)).reply).toBe(reply("help tags", at(1, 4)).reply);
+    expect(reply("help tags", at(1, 4)).reply).toMatch(/"set tag".*"set waiting"/);
     expect(reply("help me", at(1, 4)).reply).toMatch(/^There's no help for me\. You can say:/);
   });
 
