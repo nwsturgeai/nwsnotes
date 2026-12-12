@@ -1,28 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCaretDown, faCaretRight, faCheck, faLock, faXmark } from "@fortawesome/free-solid-svg-icons";
-import { LIFETIME_CATEGORY_ID, tagLabel, type Category, type Note, type TabFilter, type Tag } from "@nwsnotes/shared";
+import { FILTER_ROW_NONE_ID, LIFETIME_CATEGORY_ID, tagLabel, type Category, type Note, type TabFilter, type Tag } from "@nwsnotes/shared";
 import { faCircleMinusOutline, faCirclePlusOutline } from "./icons";
 import { SharingIcons } from "./sharingIcons";
 
 /** The tags chosen in each category's dropdown: category id -> tag ids. */
 export type TagSelection = Record<number, number[]>;
 
-/**
- * The filter row's "(None)" choice, kept in a category's selection in place of tag ids: it lists only
- * notes with none of the category's tags. Tag ids start at 1 (and Lifetime's are negative), so 0 can't clash.
- */
-export const NONE_TAG_ID = 0;
-
-/** The categories whose filter dropdown has "(None)" ticked. Lifetime has no "(None)": every note has one. */
-export function noneCategories(categories: Category[], selection: TagSelection): Category[] {
-  return categories.filter((category) => !category.system && (selection[category.id] ?? []).includes(NONE_TAG_ID));
-}
-
-/** Whether a note has none of the tags of any of these categories. */
-export function hasNoTagIn(note: Note, categories: Category[]): boolean {
-  return categories.every((category) => !category.tags.some((tag) => note.tagIds.includes(tag.id)));
-}
+/** The filter row's "(None)" choice and helpers (in shared, as the voice commands use them too). */
+export const NONE_TAG_ID = FILTER_ROW_NONE_ID;
+export {
+  noneChoiceCategories as noneCategories,
+  hasNoTagIn,
+  passesNoneChoices,
+  choicesToFilters as selectionToFilters,
+} from "@nwsnotes/shared";
 
 /** What the selected tab (and its additional filters) require of new notes: category id -> tag ids. */
 export type TabConstraints = Map<number, number[]>;
@@ -38,16 +31,6 @@ export function constraintsFor(filters: TabFilter[]): TabConstraints {
       .filter((filter) => filter.categoryId !== LIFETIME_CATEGORY_ID && filter.tagIds.length > 0)
       .map((filter) => [filter.categoryId, filter.tagIds]),
   );
-}
-
-/** Dropdown choices as filters, leaving out categories with nothing ticked. */
-export function selectionToFilters(categories: Category[], selection: TagSelection): TabFilter[] {
-  return categories
-    .map((category) => ({
-      categoryId: category.id,
-      tagIds: category.tags.filter((tag) => (selection[category.id] ?? []).includes(tag.id)).map((tag) => tag.id),
-    }))
-    .filter((filter) => filter.tagIds.length > 0);
 }
 
 /**
@@ -311,10 +294,10 @@ function TagDropdown({
   const withNone = checkList && noneOption === true;
   /** Check-lists: a first line of small links ("select all" and "clear selection", or just the latter). */
   const withLinks = checkList && (selectAll === true || clearSelection === true);
-  const names =
-    withNone && noneChosen
-      ? ["(None)"]
-      : category.tags.flatMap((tag) => (chosen.includes(tag.id) ? [tagLabel(tag)] : triState && chosen.includes(-tag.id) ? [`not ${tagLabel(tag)}`] : []));
+  const names = [
+    ...category.tags.flatMap((tag) => (chosen.includes(tag.id) ? [tagLabel(tag)] : triState && chosen.includes(-tag.id) ? [`not ${tagLabel(tag)}`] : [])),
+    ...(withNone && noneChosen ? ["(None)"] : []),
+  ];
   const listId = `tag-dropdown-${category.id}`;
 
   /** A one-tag tab filter fixes this tag. */
@@ -399,9 +382,10 @@ function TagDropdown({
     buttonRef.current?.focus();
   }
 
-  /** Ticking a tag unticks "(None)" (it's never in `chosen`, which only holds tags). */
+  /** "(None)" isn't in `chosen`, which only holds tags: ticking a tag keeps it ticked (notes with none of the tags, or with a ticked one). */
+  const keptNone = withNone && noneChosen ? [NONE_TAG_ID] : [];
   function toggle(tagId: number, checked: boolean) {
-    onChange(checked ? [...chosen, tagId] : chosen.filter((id) => id !== tagId));
+    onChange([...(checked ? [...chosen, tagId] : chosen.filter((id) => id !== tagId)), ...keptNone]);
   }
 
   /** Tri-state lists: empty, then ticked, then crossed (chosen as its negative id), then empty again. */
@@ -481,7 +465,7 @@ function TagDropdown({
                   type="button"
                   className="tag-dropdown-select-all"
                   disabled={category.tags.every((tag) => chosen.includes(tag.id))}
-                  onClick={() => onChange(category.tags.map((tag) => tag.id))}
+                  onClick={() => onChange([...category.tags.map((tag) => tag.id), ...keptNone])}
                 >
                   select all
                 </button>
@@ -584,13 +568,13 @@ function TagDropdown({
               ))}
             </>
           )}
-          {/* Notes with none of this category's tags. Ticking it unticks every tag. */}
+          {/* Notes with none of this category's tags (as well as those with a ticked tag). */}
           {withNone && (
             <label className="tag-dropdown-none">
               <input
                 type="checkbox"
                 checked={noneChosen === true}
-                onChange={(event) => onChange(event.target.checked ? [NONE_TAG_ID] : [])}
+                onChange={(event) => onChange(event.target.checked ? [...chosen, NONE_TAG_ID] : chosen)}
               />
               (None)
               <TagCount count={counts?.byNone?.get(category.id)} />

@@ -131,19 +131,27 @@ test('"clear selection" unticks every tag and "(None)" in a filter dropdown', as
   await expectTitles(page, ALL);
 });
 
-test('"(None)" lists the notes with none of the category\'s tags, and unticks the others', async ({ page }) => {
+test('"(None)" lists the notes with none of the category\'s tags, as well as those with a ticked tag', async ({ page }) => {
   const topic = await openFilter(page, "Topic");
   const none = topic.getByRole("checkbox", { name: /^\(None\)/ });
   const reading = topic.getByRole("checkbox", { name: /^Reading/ });
+  const untagged = ["Plan the team meeting", "Old invoice", "", "Holiday plans", "Book flights"];
   // It's after the tags, just above the TOTAL, with its own count.
   await expect(topic.locator("label").last()).toContainText("(None)(5)");
   await reading.check();
   await expectTitles(page, ["Read the quarterly report"]);
 
-  // Ticking (None) unticks the tags.
+  // Ticked with a tag: notes with that tag, or with no Topic tag.
   await none.check();
-  await expect(reading).not.toBeChecked();
-  await expectTitles(page, ["Plan the team meeting", "Old invoice", "", "Holiday plans", "Book flights"]);
+  await expect(reading).toBeChecked();
+  await expectTitles(page, ["Plan the team meeting", "Read the quarterly report", "Old invoice", "", "Holiday plans", "Book flights"]);
+  await expect(topic).toContainText("TOTAL: 6");
+  await expect(filterRow(page).getByRole("button", { name: /^Topic: Reading, \(None\)/ })).toBeVisible();
+
+  // On its own: only the notes with no Topic tag.
+  await reading.uncheck();
+  await expect(none).toBeChecked();
+  await expectTitles(page, untagged);
   await expect(topic).toContainText("TOTAL: 5");
   await expect(filterRow(page)).toHaveClass(/\bfiltered\b/);
   await expect(filterRow(page).getByRole("button", { name: /^Topic: \(None\)/ })).toBeVisible();
@@ -158,20 +166,20 @@ test('"(None)" lists the notes with none of the category\'s tags, and unticks th
   await expect((await openFilter(page, "Lifetime")).getByRole("checkbox", { name: /^\(None\)/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
 
-  // Ticking a tag unticks (None); so does "select all".
+  // Ticking a tag keeps (None) ticked; so does "select all".
   const topicAgain = await openFilter(page, "Topic");
   await topicAgain.getByRole("checkbox", { name: /^Ideas/ }).check();
-  await expect(topicAgain.getByRole("checkbox", { name: /^\(None\)/ })).not.toBeChecked();
-  await expectTitles(page, ["Garden ideas"]);
-  await topicAgain.getByRole("checkbox", { name: /^\(None\)/ }).check();
+  await expect(topicAgain.getByRole("checkbox", { name: /^\(None\)/ })).toBeChecked();
+  await expectTitles(page, [...untagged, "Garden ideas"]);
   await topicAgain.getByRole("button", { name: "select all" }).click();
-  await expect(topicAgain.getByRole("checkbox", { name: /^\(None\)/ })).not.toBeChecked();
-  await expectTitles(page, ["Buy milk", "Read the quarterly report", "Garden ideas"]);
+  await expect(topicAgain.getByRole("checkbox", { name: /^\(None\)/ })).toBeChecked();
+  await expectTitles(page, ALL);
 
   // It's remembered, like the other filters, and Reset filters clears it.
+  await topicAgain.getByRole("button", { name: "clear selection" }).click();
   await topicAgain.getByRole("checkbox", { name: /^\(None\)/ }).check();
   await page.reload();
-  await expectTitles(page, ["Plan the team meeting", "Old invoice", "", "Holiday plans", "Book flights"]);
+  await expectTitles(page, untagged);
   await filterRow(page).getByRole("button", { name: "Reset filters" }).click();
   await expectTitles(page, ALL);
 });

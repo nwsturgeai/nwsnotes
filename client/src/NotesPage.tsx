@@ -59,6 +59,7 @@ import {
   frontZ,
   backZ,
   NOTE_CHANGED_ELSEWHERE,
+  searchWordsOf,
 } from "@nwsnotes/shared";
 import { ApiError, api } from "./api";
 import { BoardNote, type BoardNoteActions } from "./BoardNote";
@@ -106,7 +107,7 @@ import {
   missingRequiredCategory,
   selectedTagIds,
   MixedTagPicker,
-  hasNoTagIn,
+  passesNoneChoices,
   type BulkTagChanges,
   type TagSelection,
 } from "./TagPickers";
@@ -127,7 +128,16 @@ import {
   tagsOwner,
 } from "./notesPageHelpers";
 
+/** The search: on while its box is shown; its text narrows the list further. Kept across tabs, not remembered. */
+export interface NotesSearch {
+  on: boolean;
+  text: string;
+}
+
 interface Props {
+  /** The search, kept by the app (a voice command can set it too). */
+  search: NotesSearch;
+  onSearchChange: (search: NotesSearch) => void;
   notes: Note[];
   /** All categories, including the built-in Lifetime one. */
   categories: Category[];
@@ -261,6 +271,8 @@ const NOTICE_MS = 4000;
 /** Holding Add this long adds the note at the top of the tab. */
 
 export function NotesPage({
+  search,
+  onSearchChange,
   notes,
   categories,
   selectedTab,
@@ -665,14 +677,15 @@ export function NotesPage({
   // Hidden notes aren't changed, just not listed. Bin notes are hidden unless a filter ticks Bin.
   // Every tab ("All" included) lists the notes in the shared order, then any unordered ones in creation order.
   /** Search: on while the box is shown; its text narrows the list further. Kept across tabs, not remembered. */
-  const [searchOn, setSearchOn] = useState(false);
-  const [searchText, setSearchText] = useState("");
-  const searchWords = useMemo(() => searchText.toLowerCase().split(/\s+/).filter(Boolean), [searchText]);
+  // Kept by the app, so a search by voice (on the Conversation page) shows here too.
+  const { on: searchOn, text: searchText } = search;
+  const setSearchText = (text: string) => onSearchChange({ on: true, text });
+  const searchWords = useMemo(() => searchWordsOf(searchText), [searchText]);
   // Side by side there's no search: an open one is closed.
   useEffect(() => {
     if (!sideBySideOn) return;
-    setSearchOn(false);
-    setSearchText("");
+    onSearchChange({ on: false, text: "" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sideBySideOn]);
 
   /** The time due dates are compared with, updated each minute so they turn bold, then red, by themselves
@@ -802,8 +815,7 @@ export function NotesPage({
   }
 
   function toggleSearch() {
-    setSearchOn(!searchOn);
-    setSearchText("");
+    onSearchChange({ on: !searchOn, text: "" });
   }
 
   /** The list as it was when a drag started: live updates don't change what's shown until the drop. */
@@ -1848,7 +1860,7 @@ export function NotesPage({
           setNotice({ text: "Note added, but it doesn't match this tab's properties, so it isn't shown here." });
         } else if (!noteUnderParents(note, tabParents, propertyContextOf([...notes, note]))) {
           setNotice({ text: "Note added, but it isn't inside this tab's parent notes, so it isn't shown here." });
-        } else if (!hasNoTagIn(note, noneFilters)) {
+        } else if (!passesNoneChoices(note, noneFilters, extraSelection)) {
           setNotice({ text: "Note added, but it has a tag that a \"(None)\" filter hides." });
         } else if (!noteMatchesProperties(note, properties, { ...propertyContext, now: Date.now() })) {
           setNotice({ text: "Note added, but it doesn't match the Properties filter." });

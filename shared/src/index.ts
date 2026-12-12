@@ -8,6 +8,7 @@ export * from "./alexa";
 export * from "./properties";
 export * from "./treeDrop";
 export * from "./conversation";
+export * from "./filterRow";
 export * from "./voice";
 export * from "./whiteboard";
 

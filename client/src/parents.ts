@@ -1,4 +1,4 @@
-import { descendantIds, isLongForm, lifetimeOf, LIFETIME_BIN, orderNotes, withoutMarkers, type Category, type Note } from "@nwsnotes/shared";
+import { descendantIds, FILTER_ROW_COLLAPSED_ID, FILTER_ROW_LONG_ID, isLongForm, lifetimeOf, LIFETIME_BIN, orderNotes, withoutMarkers, type Category, type Note } from "@nwsnotes/shared";
 
 /**
  * The filter row's "Long" dropdown: one option per long note in the tab, each child long
@@ -7,13 +7,13 @@ import { descendantIds, isLongForm, lifetimeOf, LIFETIME_BIN, orderNotes, withou
  * choices under this id, which is never a real category's (user categories start at 1, Lifetime is -1,
  * Properties is -1000).
  */
-export const LONG_FORM_FILTER_ID = -1001;
+export const LONG_FORM_FILTER_ID = FILTER_ROW_LONG_ID;
 
 /**
  * With Show in hierarchy: the notes whose children are hidden by their caret in the list (shown with a
  * grey tick in the Long filter). Kept with the row's other choices, under this made-up id.
  */
-export const LONG_FORM_COLLAPSED_ID = -1002;
+export const LONG_FORM_COLLAPSED_ID = FILTER_ROW_COLLAPSED_ID;
 
 /** A note's title as pills and lists show it: formatting markers taken out, and cut to `max` characters with "…". */
 export function shortTitle(note: Note, max: number): string {

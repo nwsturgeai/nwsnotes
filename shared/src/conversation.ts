@@ -13,6 +13,7 @@ import {
   LIFETIME_NEW,
   LIFETIME_WAITING,
   lifetimeOf,
+  linkParts,
   noteMatchesTab,
   orderNotes,
   SHARED_CATEGORY_ID,
@@ -27,6 +28,7 @@ import {
   type Tag,
 } from "./index";
 import { propertyContextOf } from "./properties";
+import { filterRowCategories, filterRowFiltering, filterRowNotes, FILTER_ROW_NONE_ID, matchesSearch, searchWordsOf, type FilterRowChoices } from "./filterRow";
 import { emailTabTarget, matchSpokenTab, normaliseSpoken } from "./sms";
 import { spokenDueForSpeech } from "./alexa";
 import { readSpokenDue } from "./spokenDue";
@@ -51,10 +53,19 @@ export type ConversationCommand =
   /** `title`: what follows "Insert note" or "Add note", as heard (first letter a capital); empty when nothing does. */
   | { command: "insert"; title: string }
   | { command: "add"; title: string }
+  /** `title`: the new title after "Change title to" (and so on), as heard (first letter a capital); empty when nothing follows. */
+  | { command: "title"; title: string }
   /** `when`: what follows "Set due date", as heard. */
   | { command: "due"; when: string }
   | { command: "clear-due" }
   | { command: "list-categories" }
+  | { command: "tags-in-tab" }
+  | { command: "clear-filters" }
+  /** `words`: what follows "Search for" (and so on), as heard; empty when nothing does. */
+  | { command: "search"; words: string }
+  | { command: "clear-search" }
+  /** `named`: the tag's name, as heard. "Filter out" (`out`) or "Filter down to" a tag. */
+  | { command: "filter"; out: boolean; named: string }
   /** `named`: the category's name, as heard. */
   | { command: "tags-in"; named: string }
   /** `named`: the tag's name, as heard. */
@@ -88,13 +99,16 @@ const HEARD_AS: Record<string, string> = { tap: "tab", taps: "tabs" };
 const WHOLE_COMMANDS: [string[], ConversationCommand][] = [
   ...(["list tabs", "tabs"].map((words) => [words.split(" "), { command: "list-tabs" }]) as [string[], ConversationCommand][]),
   [["current", "tab"], { command: "current-tab" }],
-  ...(["current note", "read current", "read current note", "read"].map((words) => [words.split(" "), { command: "current" }]) as [string[], ConversationCommand][]),
+  ...(["current", "current note", "read current", "read current note", "read"].map((words) => [words.split(" "), { command: "current" }]) as [string[], ConversationCommand][]),
   ...(["next", "next note", "read next", "read next note"].map((words) => [words.split(" "), { command: "next" }]) as [string[], ConversationCommand][]),
   ...(["previous", "previous note", "read previous", "read previous note", "back"].map((words) => [words.split(" "), { command: "previous" }]) as [string[], ConversationCommand][]),
   ...(["top", "start", "beginning", "first", "first note"].map((words) => [words.split(" "), { command: "first" }]) as [string[], ConversationCommand][]),
   ...(["end", "last", "last note"].map((words) => [words.split(" "), { command: "last" }]) as [string[], ConversationCommand][]),
   ...(["position", "remaining", "left", "how many notes left"].map((words) => [words.split(" "), { command: "position" }]) as [string[], ConversationCommand][]),
   [["clear", "due", "date"], { command: "clear-due" }],
+  ...(["tags in this tab", "tags in tab", "list tags in this tab"].map((words) => [words.split(" "), { command: "tags-in-tab" }]) as [string[], ConversationCommand][]),
+  ...(["clear search", "stop searching", "cancel search", "end search"].map((words) => [words.split(" "), { command: "clear-search" }]) as [string[], ConversationCommand][]),
+  ...(["clear filters", "reset filters", "clear filter", "reset filter"].map((words) => [words.split(" "), { command: "clear-filters" }]) as [string[], ConversationCommand][]),
   ...(["list categories", "categories"].map((words) => [words.split(" "), { command: "list-categories" }]) as [string[], ConversationCommand][]),
   ...(["set waiting", "make waiting", "set to waiting"].map((words) => [words.split(" "), { command: "lifetime", to: "Waiting" }]) as [string[], ConversationCommand][]),
   ...(["set archived", "make archived", "set to archived", "archive"].map((words) => [words.split(" "), { command: "lifetime", to: "Archived" }]) as [string[], ConversationCommand][]),
@@ -109,12 +123,27 @@ const LEADING_COMMANDS: [string[], (rest: string) => ConversationCommand][] = [
     (words) => [words.split(" "), (rest: string) => ({ command: "tab", named: rest })] as [string[], (rest: string) => ConversationCommand],
   ),
   [["insert", "note"], (rest) => ({ command: "insert", title: capitalised(rest) })],
+  // "Change title to …": "to" is optional after "title", and "title" is optional before "to".
+  ...["change", "update", "edit", "amend"].flatMap((verb) =>
+    [`${verb} title to`, `${verb} title`, `${verb} to`].map(
+      (words) => [words.split(" "), (rest: string) => ({ command: "title", title: capitalised(rest) })] as [string[], (rest: string) => ConversationCommand],
+    ),
+  ),
   [["add", "note"], (rest) => ({ command: "add", title: capitalised(rest) })],
   [["set", "due", "date"], (rest) => ({ command: "due", when: rest })],
   ...["tags in category", "list tags in category", "tags in", "list tags in"].map(
     (words) => [words.split(" "), (rest: string) => ({ command: "tags-in", named: rest })] as [string[], (rest: string) => ConversationCommand],
   ),
   [["set", "tag"], (rest) => ({ command: "set-tag", named: rest })],
+  ...["filter out", "exclude"].map(
+    (words) => [words.split(" "), (rest: string) => ({ command: "filter", out: true, named: rest })] as [string[], (rest: string) => ConversationCommand],
+  ),
+  ...["search for", "search for notes containing", "find", "find notes containing"].map(
+    (words) => [words.split(" "), (rest: string) => ({ command: "search", words: rest })] as [string[], (rest: string) => ConversationCommand],
+  ),
+  ...["filter down to", "filter to keep"].map(
+    (words) => [words.split(" "), (rest: string) => ({ command: "filter", out: false, named: rest })] as [string[], (rest: string) => ConversationCommand],
+  ),
   [["help"], (rest) => ({ command: "help", topic: normaliseSpoken(rest) })],
 ];
 
@@ -176,6 +205,13 @@ export interface ConversationData {
   now: Date;
   /** How many hours back "Created recently" looks (the user's setting). */
   recentHours?: number;
+  /**
+   * The filter row's choices for a tab (by its id; undefined for "All"), as the notes page has them on
+   * this device. The tab's notes are then those the row lets through. Without it, the row is ignored.
+   */
+  filterChoices?: (tabId: number | undefined) => FilterRowChoices;
+  /** The notes page's search, while it's on: the tab's notes are only those it finds. */
+  searchText?: string;
 }
 
 /** The current tab (undefined for "All") and note (undefined when the tab has none). */
@@ -205,11 +241,27 @@ function tabName(tab: Tab | undefined): string {
 }
 
 /**
- * A tab's notes as the commands go through them: those its own filters show (not the filter row's
- * choices or search; Bin notes only where it ticks Bin), in the shared order, sorted by its category
- * if it has one. The hierarchy setting is ignored: they're a flat list.
+ * A tab's notes as the commands go through them: those its own filters and the filter row's choices (if
+ * given) show, not the search; Bin notes only where they tick Bin. In the shared order, sorted by the
+ * tab's category if it has one. The hierarchy setting is ignored: they're a flat list.
  */
 export function conversationTabNotes(data: ConversationData, tab: Tab | undefined, notes: Note[] = data.notes): Note[] {
+  const choices = data.filterChoices?.(tab?.id);
+  if (choices) return notesWithChoices(data, tab, choices, notes);
+  const words = searchWordsOf(data.searchText ?? "");
+  return tabOwnNotes(data, tab, notes).filter((note) => matchesSearch(note, words));
+}
+
+/** A tab's notes with these filter-row choices, and the search. */
+function notesWithChoices(data: ConversationData, tab: Tab | undefined, choices: FilterRowChoices, notes: Note[] = data.notes): Note[] {
+  const words = searchWordsOf(data.searchText ?? "");
+  return filterRowNotes(notes, data.categories, tab, choices, data.noteOrder, propertyContextOf(notes, data.now.getTime(), data.recentHours)).filter((note) =>
+    matchesSearch(note, words),
+  );
+}
+
+/** A tab's notes by its own filters alone (the filter row ignored): what its count in the tab strip counts. */
+function tabOwnNotes(data: ConversationData, tab: Tab | undefined, notes: Note[] = data.notes): Note[] {
   const context = propertyContextOf(notes, data.now.getTime(), data.recentHours);
   const shown = orderNotes(
     notes.filter((note) => noteMatchesTab(note, tab, context)),
@@ -237,13 +289,29 @@ function lifetimeNotShown(): number[] {
 }
 
 /** A note's title as it's spoken: without formatting markers; "A handwritten note"; "Long note: …" for a long note. */
+/** Text with each web address in it said as "a link to {domain}" (without "www."), rather than in full. */
+function spokenLinks(text: string): string {
+  return linkParts(text)
+    .map((part) => {
+      if (part.href === undefined) return part.text;
+      let host: string;
+      try {
+        host = new URL(part.href).hostname;
+      } catch {
+        host = part.text.replace(/^(?:https?:\/\/)?/i, "").split(/[/?#:]/)[0] ?? "";
+      }
+      return `a link to ${host.replace(/^www\./i, "")}`;
+    })
+    .join("");
+}
+
 export function spokenNoteTitle(note: Note): string {
   const title =
     note.titleImage !== undefined
       ? "a handwritten note"
       : withoutMarkers(note.titleText ?? "")
           .split("\n")
-          .map((line) => line.trim())
+          .map((line) => spokenLinks(line).trim())
           .filter(Boolean)
           .join(". ");
   return isLongForm(note) ? `Long note: ${title}` : capitalised(title);
@@ -260,11 +328,35 @@ export function shownTags(note: Note, tab: Tab | undefined, categories: Category
   );
 }
 
+/**
+ * "Tags in this tab": how many of the tab's notes show each tag (as pills, as when a note is read),
+ * the tag on the most notes first; tags on as many notes keep the categories' order.
+ */
+function tagsInTab(listed: Note[], tab: Tab | undefined, categories: Category[]): string {
+  if (listed.length === 0) return "There are no notes in this tab.";
+  const counts = new Map<number, { tag: Tag; notes: number }>();
+  for (const note of listed) {
+    for (const tag of shownTags(note, tab, categories)) {
+      const counted = counts.get(tag.id) ?? { tag, notes: 0 };
+      counted.notes++;
+      counts.set(tag.id, counted);
+    }
+  }
+  const order = categories.flatMap((category) => category.tags.map((tag) => tag.id));
+  const sorted = [...counts.values()].sort((a, b) => b.notes - a.notes || order.indexOf(a.tag.id) - order.indexOf(b.tag.id));
+  if (sorted.length === 0) return "None of the notes in this tab have tags.";
+  return sorted.map(({ tag, notes }) => `${count(notes, "note")} ${notes === 1 ? "has" : "have"} tag '${tag.name}'.`).join(" ");
+}
+
 /** A note read out: its title, then the tags it shows on the tab ("Tagged with …"), then its due date. */
 export function readNoteAloud(note: Note, tab: Tab | undefined, data: ConversationData): string {
   const parts = [sentence(spokenNoteTitle(note))];
   const tags = shownTags(note, tab, data.categories);
   if (tags.length > 0) parts.push(`Tagged with ${tags.map((tag) => tag.name).join(", ")}.`);
+  // Waiting and Archived never show as pills, so they're said here.
+  const lifetime = lifetimeOf(note);
+  if (lifetime === LIFETIME_WAITING) parts.push("This note is Waiting.");
+  else if (lifetime === LIFETIME_ARCHIVED) parts.push("This note is Archived.");
   if (note.dueDateTime) parts.push(`Due ${spokenDueForSpeech(note.dueDateTime, data.now)}.`);
   return parts.join(" ");
 }
@@ -300,7 +392,13 @@ export type ConversationChange =
   | { kind: "due"; noteId: number; dueDateTime: string | null }
   /** The note's tags (Lifetime left as it is) replaced with these. */
   | { kind: "tags"; noteId: number; tagIds: number[] }
-  | { kind: "lifetime"; noteId: number; to: LifetimeChange };
+  /** The note's typed title replaced with this. */
+  | { kind: "title"; noteId: number; titleText: string }
+  | { kind: "lifetime"; noteId: number; to: LifetimeChange }
+  /** The notes page's search set to this text (on), or turned off (""). */
+  | { kind: "search"; text: string }
+  /** The filter row's choices for the tab (by its id; undefined for "All") replaced with these. */
+  | { kind: "filter"; tabId: number | undefined; choices: FilterRowChoices };
 
 /** What a command comes to: the reply to speak, the place after it, and any change to save. */
 export interface ConversationResult {
@@ -312,24 +410,27 @@ export interface ConversationResult {
 }
 
 const HELP_SHORT =
-  "You can say: list tabs, tab and a tab name, current note, next, previous, add note and a title, insert note and a title, set due date and a date, set tag and a tag name, set waiting, set archived, and set active. Say help with a command name for more, for example help tags.";
+  "You can say: tab and a tab name, current, next, previous, and add note and a title. Say help topics to hear what help there is.";
 
 /** "Help <topic>": the topic's words (normalised) and what's said for them. */
 const HELP_TOPICS: [string[], string][] = [
   [["tab", "tabs", "list tabs"], 'Say "list tabs" to hear every tab. Say "tab" and a tab\'s name to make it the current tab, or "current tab" to hear which it is. You can also say "select tab", "go to tab" or "switch to tab".'],
-  [["current", "current note", "read"], 'Say "current note" or "read" to hear the current note: its title, its tags and its due date.'],
-  [["next", "previous", "back"], 'Say "next" or "previous" to move to the next or previous note in the tab and hear it.'],
-  [["first", "last", "top", "end", "start"], 'Say "first" or "last" to move to the first or last note in the tab.'],
-  [["position", "remaining", "left"], 'Say "position" to hear which note you are on, and how many notes the tab has.'],
-  [["add", "add note", "insert", "insert note"], 'Say "add note" and a title to add a note at the end of the tab, or "insert note" and a title to put it above the current note. The new note becomes the current note.'],
-  [["due", "due date", "set due date"], 'Say "set due date" and when, for example "set due date tomorrow at 3pm", to set the current note\'s due date. Say "clear due date" to take it off.'],
-  [["tag", "tags", "set tag", "categories"], 'Say "set tag" and a tag\'s name to tag the current note. Say "list categories" to hear the categories, and "tags in" and a category\'s name to hear its tags.'],
-  [["waiting", "archived", "archive", "active", "lifetime"], 'Say "set waiting", "set archived" or "set active" to change the current note\'s lifetime.'],
-  [["stop", "bye", "done"], 'Say "stop", "bye" or "done" to stop listening.'],
+  [["current", "current note", "read"], 'Say "current", "current note" or "read" to hear the current note: its title, its tags and its due date.'],
+  [["next", "previous", "back", "first", "last", "top", "end", "start", "position", "remaining", "left", "moving"], 'Say "next" or "previous" to move to the next or previous note in the tab and hear it. Say "first" or "last" to move to the first or last note. Say "position" to hear which note you are on, and how many notes the tab has.'],
+  [["add", "add note", "insert", "insert note", "adding", "editing", "adding and editing", "title", "change title", "change", "edit", "update", "amend"], 'Say "add note" and a title to add a note at the end of the tab, or "insert note" and a title to put it above the current note. The new note becomes the current note. Say "change title to" and the new title to change the current note\'s title. You can also say "update", "edit" or "amend" instead of "change", and leave out "title" or "to", but not both.'],
+  [["due", "due date", "due dates", "set due date"], 'Say "set due date" and when, for example "set due date tomorrow at 3pm", to set the current note\'s due date. Say "clear due date" to take it off.'],
+  [["tag", "tags", "set tag", "categories", "waiting", "archived", "archive", "active", "lifetime"], 'Say "set tag" and a tag\'s name to tag the current note. Say "list categories" to hear the categories, and "tags in" and a category\'s name to hear its tags. Say "tags in this tab" to hear how many of the tab\'s notes have each tag. Say "set waiting", "set archived" or "set active" to change the current note\'s lifetime.'],
+  [["filter", "filters", "filter out", "exclude", "clear filters", "reset filters"], 'Say "filter down to" and a tag\'s name to list only the tab\'s notes with that tag, or "filter out" and a tag\'s name to leave out its notes (for single-select categories). Each adds to the filters already set, as the notes page\'s filter row does. Say "clear filters" to remove them all.'],
+  [["search", "searching", "find", "search for", "clear search"], 'Say "search for" or "find" and some words to list only the notes with all of them in their title, or in a long note\'s details, as the notes page\'s search does. You can also say "search for notes containing" or "find notes containing". The search stays on as you change tab. Say "clear search" to turn it off.'],
+  [["stop", "bye", "done", "stopping"], 'Say "stop", "bye" or "done" to stop listening.'],
 ];
+
+/** "Help topics": each topic by a word that finds it. */
+const HELP_TOPIC_NAMES = "tabs, current, moving, adding and editing, due dates, tags, filters, search and stopping";
 
 function help(topic: string): string {
   if (topic === "") return HELP_SHORT;
+  if (topic === "topics" || topic === "topic") return `Help topics: ${HELP_TOPIC_NAMES}. Say help and a topic, for example help filters.`;
   const found = HELP_TOPICS.find(([words]) => words.includes(topic));
   return found ? found[1] : `There's no help for ${topic}. ${HELP_SHORT}`;
 }
@@ -362,7 +463,7 @@ function lifetimeName(id: number): LifetimeChange | "New" | undefined {
 }
 
 /** Why a note can't be changed this way, or undefined if it can (`what`: the kind of change). */
-function cantChange(note: Note, what: "lifetime" | "tags" | "due"): string | undefined {
+function cantChange(note: Note, what: "lifetime" | "tags" | "due" | "title"): string | undefined {
   if (!note.shared) return undefined;
   if (note.shared.permission === "read") return `You can't change this note: it's in ${note.shared.ownerName}'s notebook.`;
   if (what === "tags") return `Only ${note.shared.ownerName} can change the tags of their notes.`;
@@ -426,10 +527,10 @@ export function conversationReply(heard: string, data: ConversationData, place: 
       if (why) return same(why);
       const listed = conversationTabNotes(data, chosen);
       const noteId = chosen?.id === tab?.id && listed.some((note) => note.id === place.noteId) ? place.noteId : listed[0]?.id;
-      return { reply: `Current tab is now ${tabName(chosen)}, which has ${count(listed.length, "note")}.`, place: { tabId: chosen?.id, noteId } };
+      return { reply: `Current tab is now ${tabName(chosen)}, ${howMany(data, chosen)}.`, place: { tabId: chosen?.id, noteId } };
     }
     case "current-tab":
-      return same(`You are currently on tab ${tabName(tab)}, which has ${count(conversationTabNotes(data, tab).length, "note")}.`);
+      return same(`You are currently on tab ${tabName(tab)}, ${howMany(data, tab)}.`);
     case "list-categories": {
       const categories = listedCategories(data.categories);
       return same(`${count(categories.length, "category").replace(/ys$/, "ies")}: ${categories.map((c) => c.name).join(", ")}.`);
@@ -492,6 +593,10 @@ export function conversationReply(heard: string, data: ConversationData, place: 
     return { reply, place, change };
   }
 
+  if (command.command === "tags-in-tab") return same(tagsInTab(listed, tab, data.categories));
+  if (command.command === "clear-filters" || command.command === "filter") return filterChange(command, data, tab, listed, place);
+  if (command.command === "search" || command.command === "clear-search") return searchChange(command, data, tab, listed, place);
+
   if (!current) return same("There are no notes in this tab.");
 
   switch (command.command) {
@@ -537,6 +642,20 @@ export function conversationReply(heard: string, data: ConversationData, place: 
     }
     case "lifetime":
       return lifetimeChange(data, tab, current, command.to, place);
+    case "title": {
+      if (command.title === "") return same('Say the new title after "change title to".');
+      const refused = cantChange(current, "title");
+      if (refused) return same(refused);
+      if (current.titleImage !== undefined) return same("The current note's title is handwritten, so it can't be changed by voice.");
+      const titleText = command.title.slice(0, TITLE_MAX_LENGTH).trim();
+      if (titleText === current.titleText) return same(`The current note already has title ${sentence(titleText)}`);
+      const after = afterChange(data, tab, current, { ...current, titleText }, place);
+      return {
+        reply: `The current note's title is now ${sentence(titleText)}${after.more}`,
+        place: after.place,
+        change: { kind: "title", noteId: current.id, titleText },
+      };
+    }
     case "set-tag": {
       const found = tagsNamed(command.named, data.categories);
       if (found.length === 0) return same(`Tag ${command.named} not found.`);
@@ -564,6 +683,124 @@ export function conversationReply(heard: string, data: ConversationData, place: 
     }
   }
   return same(`Sorry, I didn't understand '${heard.trim()}'. Say help to hear the commands.`);
+}
+
+/** How many notes a tab has: "which has 5 notes", or "filtered to 2 from a total of 5 notes" while its filter row filters. */
+function howMany(data: ConversationData, tab: Tab | undefined): string {
+  const listed = conversationTabNotes(data, tab).length;
+  const choices = data.filterChoices?.(tab?.id);
+  if ((choices && filterRowFiltering(choices)) || searchWordsOf(data.searchText ?? "").length > 0) return `filtered to ${listed} from a total of ${count(tabOwnNotes(data, tab).length, "note")}`;
+  return `which has ${count(listed, "note")}`;
+}
+
+/**
+ * "Clear filters", "Filter out {tag}" and "Filter down to {tag}": the filter row's new choices for the tab,
+ * as the notes page's row would hold them, and how many notes it then lists. Filtering out a tag ticks
+ * every other tag of its category, and "(None)": only for single-select categories, where that leaves out
+ * exactly the notes with the tag. Filtering down to a tag ticks it too (so with others ticked in its
+ * category, a note can have any of them); if it's already ticked with others, it's left ticked alone.
+ */
+function filterChange(
+  command: { command: "clear-filters" } | { command: "filter"; out: boolean; named: string },
+  data: ConversationData,
+  tab: Tab | undefined,
+  listed: Note[],
+  place: ConversationPlace,
+): ConversationResult {
+  const same = (reply: string): ConversationResult => ({ reply, place });
+  const choices = data.filterChoices?.(tab?.id);
+  if (!choices) return same("Filters can't be used here.");
+  const name = tabName(tab);
+  let next: FilterRowChoices;
+  if (command.command === "clear-filters") {
+    if (!filterRowFiltering(choices)) return same(`Tab ${name} has no filters. It has ${count(listed.length, "note")}.`);
+    next = {};
+  } else {
+    const words = command.out ? "filter out" : "filter down to";
+    if (normaliseSpoken(command.named) === "") return same(`Say a tag's name after "${words}".`);
+    const found = tagsNamed(command.named, data.categories);
+    if (found.length === 0) return same(`Tag ${command.named} not found.`);
+    const categoryNames = [...new Set(found.map(({ category }) => category.name))];
+    if (categoryNames.length > 1) return same(`Tag ${found[0]!.tag.name} is ambiguous between ${andList(categoryNames)}.`);
+    const { tag, category } = found[0]!;
+    const row = filterRowCategories(data.categories, tab).find((other) => other.id === category.id);
+    if (!row) return same(`Tab ${name} already filters on ${category.name}, so its tags can't filter it further.`);
+    const leftOut = `Tab ${name} already leaves out notes with tag ${tag.name}.`;
+    if (!row.tags.some((other) => other.id === tag.id)) return same(leftOut);
+    const ticked = choices[category.id] ?? [];
+    let tags: number[];
+    if (command.out) {
+      if (category.multiSelect) return same(`Filter out is not supported for category ${category.name}.`);
+      if (ticked.length === 0) {
+        // Bin notes are hidden anyway, unless Bin is ticked.
+        if (tag.id === LIFETIME_BIN) return same(leftOut);
+        tags = [...row.tags.filter((other) => other.id !== tag.id && other.id !== LIFETIME_BIN).map((other) => other.id), ...(category.system ? [] : [FILTER_ROW_NONE_ID])];
+      } else {
+        if (!ticked.includes(tag.id)) return same(leftOut);
+        tags = ticked.filter((id) => id !== tag.id);
+        if (tags.length === 0) return same(`Tab ${name} is filtered to ${tag.name} only, so filtering it out would leave no notes.`);
+      }
+    } else {
+      if (ticked.length === 1 && ticked[0] === tag.id) return same(`Tab ${name} is already filtered to ${tag.name}.`);
+      tags = ticked.includes(tag.id) ? [tag.id] : [...ticked, tag.id];
+    }
+    next = { ...choices, [category.id]: tags };
+  }
+
+  const after = notesWithChoices(data, tab, next);
+  const ids = after.map((note) => note.id);
+  const noteId = followCurrentNote(
+    listed.map((note) => note.id),
+    ids,
+    place.noteId,
+  );
+  let reply =
+    command.command === "clear-filters"
+      ? `Filters cleared. Tab ${name} has ${count(after.length, "note")}.`
+      : `Tab ${name} now filtered to ${after.length} from a total of ${count(tabOwnNotes(data, tab).length, "note")}.`;
+  if (place.noteId !== undefined && !ids.includes(place.noteId)) {
+    const nextNote = after.find((note) => note.id === noteId);
+    reply += nextNote
+      ? ` The current note was filtered out. The new current note has title ${sentence(spokenNoteTitle(nextNote))}`
+      : " The current note was filtered out. No notes are left.";
+  }
+  return { reply, place: { tabId: place.tabId, noteId }, change: { kind: "filter", tabId: tab?.id, choices: next } };
+}
+
+/**
+ * "Search for {words}" and "Clear search": the notes page's search, as if the words were typed in its
+ * box (or it was closed). It narrows the tab's notes, on top of its filters, on every tab until cleared.
+ */
+function searchChange(
+  command: { command: "search"; words: string } | { command: "clear-search" },
+  data: ConversationData,
+  tab: Tab | undefined,
+  listed: Note[],
+  place: ConversationPlace,
+): ConversationResult {
+  const name = tabName(tab);
+  const text = command.command === "search" ? command.words.trim() : "";
+  if (command.command === "search" && searchWordsOf(text).length === 0) return { reply: 'Say the words to search for after "search for".', place };
+  if (command.command === "clear-search" && searchWordsOf(data.searchText ?? "").length === 0) return { reply: "There's no search to clear.", place };
+  const searched = { ...data, searchText: text };
+  const after = conversationTabNotes(searched, tab);
+  const ids = after.map((note) => note.id);
+  const noteId = followCurrentNote(
+    listed.map((note) => note.id),
+    ids,
+    place.noteId,
+  );
+  let reply =
+    command.command === "search"
+      ? `Searching for ${text}. Tab ${name} now ${howMany(searched, tab).replace(/^which has/, "has")}.`
+      : `Search cleared. Tab ${name} now ${howMany(searched, tab).replace(/^which has/, "has")}.`;
+  if (place.noteId !== undefined && !ids.includes(place.noteId)) {
+    const nextNote = after.find((note) => note.id === noteId);
+    reply += nextNote
+      ? ` The current note isn't found by the search. The new current note has title ${sentence(spokenNoteTitle(nextNote))}`
+      : " No notes are found.";
+  }
+  return { reply, place: { tabId: place.tabId, noteId }, change: { kind: "search", text } };
 }
 
 function lifetimeChange(data: ConversationData, tab: Tab | undefined, current: Note, to: "Waiting" | "Archived" | "Active", place: ConversationPlace): ConversationResult {

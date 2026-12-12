@@ -205,6 +205,11 @@ export function FilterControls({
   setSearchText: (text: string) => void;
   toggleSearch: () => void;
 }) {
+  /**
+   * The search box takes the focus when the button opens it, but not when it's already open as the page
+   * opens (a search by voice): on a phone that would bring up the keyboard.
+   */
+  const focusSearch = useRef(false);
   return (
     <>
       {extraCategories.length > 0 && (
@@ -283,7 +288,10 @@ export function FilterControls({
         label={rowBlocked ? rowHint : searchOn ? "Close search" : "Search"}
         disabled={rowBlocked}
         pressed={searchOn}
-        onClick={toggleSearch}
+        onClick={() => {
+          focusSearch.current = !searchOn;
+          toggleSearch();
+        }}
       />
       {searchOn && (
         <input
@@ -292,7 +300,11 @@ export function FilterControls({
           aria-label="Search notes"
           placeholder="Search titles and long text"
           autoComplete="off"
-          autoFocus
+          ref={(input) => {
+            if (!input || !focusSearch.current) return;
+            focusSearch.current = false;
+            input.focus();
+          }}
           value={searchText}
           disabled={rowBlocked}
           onChange={(event) => setSearchText(event.target.value)}

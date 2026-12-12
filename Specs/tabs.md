@@ -179,6 +179,7 @@ If any text is typed into the search box, the list of notes shown in the main ar
 - **New notes:** the row's choices set the new-note dropdowns exactly like a tab's own filter (one ticked tag is locked in; several mean one is required), so new notes stay visible.
 - **Lifetime and new notes:** new notes are always New, and there's no Lifetime dropdown to change that. If the tab or the row hides New notes, the note is still added, and a short notice says "Note added, but this tab doesn't show New notes." for a few seconds.
 - **While editing,** the row is blocked like the tabs, so the note being edited can't be filtered out mid-edit.
+- **"(None)":** each tag dropdown in the row except Lifetime's ends with a "(None)" box, for notes with none of the category's tags. It can be ticked with tags: the list then shows notes with one of the ticked tags or with none of the category's tags (for example, to leave out one tag of a single-select category, tick its other tags and "(None)"). Ticking or unticking a tag, and "select all", leave it as it is; "clear selection" and "reset filters" clear it. The dropdown's button names the ticked tags, then "(None)". Its count is of the notes listed if it were ticked on its own. Matching: `passesNoneChoices` in `shared/src/filterRow.ts`.
 - **Note counts in the dropdowns:** in the filter row's dropdowns only (not the new-note area or the tab editor), each tag is followed by a count in brackets, e.g. "High (4)".
   - **What it counts:** the notes that have that tag and pass every other filter: the tab's own filter, the other dropdowns in the row, and the search. The tag's own dropdown is left out, so a ticked tag is counted the same way.
   - So with nothing ticked in a category, a tag's count is exactly how many notes ticking it would show. The counts in a dropdown don't change as tags in that same dropdown are ticked.
@@ -214,7 +215,7 @@ If any text is typed into the search box, the list of notes shown in the main ar
   - Empty or blank text doesn't filter at all.
 - **On top of the other filters:** search only narrows what the tab and the filter row already show, so Bin notes stay hidden unless the filters show them. When nothing matches, the list says "No notes match the search." A new note that doesn't match is still added, with the notice "Note added, but it doesn't match the search."
 - **Turning it off:** clicking the button again, or Escape while in the search box, clears the text and closes the box.
-- **Not remembered:** while it's on, the search and its text stay as they are when switching tabs. It isn't saved on the device, so it's off when the app opens.
+- **Not remembered:** while it's on, the search and its text stay as they are when switching tabs. It also stays on when moving to another page of the app and back: it's kept by the app, which the Conversation page shares, so a search by voice shows here. It isn't saved on the device, so it's off when the app opens.
 - **Offline:** it works offline, since all the notes are already on the device.
 
 ### Tabs on the left

@@ -8,7 +8,7 @@ import { ErrorPage } from "./ErrorPage";
 import { BLOCKED_HINT, Header, OFFLINE_HINT } from "./Header";
 import { useLiveUpdates } from "./live";
 import { LoginPage } from "./LoginPage";
-import { NotesPage, type LayoutControl } from "./NotesPage";
+import { NotesPage, type LayoutControl, type NotesSearch } from "./NotesPage";
 import {
   clearOfflineUser,
   goOffline,
@@ -107,6 +107,8 @@ export function App() {
   const [conversation, setConversation] = useState<ConversationLine[]>([]);
   /** The Conversation page's current note, with the tab it was current on: kept the same way. */
   const [conversationNote, setConversationNote] = useState<ConversationNote>();
+  /** The notes page's search, kept here so a search by voice shows there too (not remembered after a reload). */
+  const [search, setSearch] = useState<NotesSearch>({ on: false, text: "" });
   /** Redraws after the Conversation page changes the selected tab (kept in `lastNotes`, a ref). */
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   /** A short message for the notes page after a sync ("3 offline changes saved"). */
@@ -595,6 +597,8 @@ export function App() {
           />
           {page.name === "conversation" ? (
             <ConversationPage
+              search={search}
+              onSearchChange={setSearch}
               lines={conversation}
               onLinesChange={setConversation}
               offline={offlineState.offline}
@@ -741,6 +745,8 @@ export function App() {
             />
           ) : (
             <NotesPage
+              search={search}
+              onSearchChange={setSearch}
               notes={state.data.notes}
               categories={state.data.categories}
               selectedTab={selectedTab}

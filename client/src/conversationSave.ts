@@ -1,5 +1,6 @@
 import { insertedNoteOrder, type ConversationChange, type ConversationData, type Note, type NoteDetails, type NoteTitle, type Tab } from "@nwsnotes/shared";
 import { api, byVoice } from "./api";
+import { saveExtraFilters } from "./extraFilters";
 import { extendUndo, offerUndo } from "./undo";
 
 /**
@@ -62,11 +63,23 @@ export async function saveConversationChange(change: ConversationChange, data: C
     }
   }
 
+  // The filter row's choices are kept on this device, not on the server: nothing to undo.
+  // The search is the app's, set by the page itself.
+  if (change.kind === "search") return {};
+  if (change.kind === "filter") {
+    saveExtraFilters(change.tabId, change.choices);
+    return {};
+  }
+
   const note = data.notes.find((n) => n.id === change.noteId);
   if (!note) throw new Error("The note isn't there any more.");
   let saved: Note;
   if (change.kind === "lifetime") {
     saved = await byVoice(() => api.setLifetime(note.id, change.to));
+  } else if (change.kind === "title") {
+    // Only typed titles are changed by voice, so the note has no title image to drop.
+    const { titleImage: _image, ...rest } = unchanged(note) as ReturnType<typeof unchanged> & { titleImage?: string };
+    saved = await byVoice(() => api.updateNote(note.id, { ...rest, titleText: change.titleText }, note.lastModifiedDateTime));
   } else if (change.kind === "tags") {
     saved = await byVoice(() => api.updateNote(note.id, { ...unchanged(note), tagIds: change.tagIds }, note.lastModifiedDateTime));
   } else {

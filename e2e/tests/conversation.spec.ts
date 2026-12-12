@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, noteRow, openNotes, selectTab, test } from "./fixtures";
+import { expect, expectTitles, filterRow, noteRow, openNotes, selectTab, test } from "./fixtures";
 
 /**
  * The Conversation page (Specs/conversation.md). Headless Chromium can neither hear nor speak, so the
@@ -64,6 +64,26 @@ test.beforeEach(async ({ page }) => {
       utterance?.onend?.();
     };
     w.SpeechSynthesisUtterance = FakeUtterance;
+
+    // Screen wake lock: records whether the page holds one.
+    const wake = { held: 0 };
+    w.__wake = wake;
+    Object.defineProperty(navigator, "wakeLock", {
+      value: {
+        request: async () => {
+          wake.held++;
+          const sentinel = {
+            released: false,
+            release: async () => {
+              if (!sentinel.released) wake.held--;
+              sentinel.released = true;
+            },
+          };
+          return sentinel;
+        },
+      },
+      configurable: true,
+    });
     Object.defineProperty(window, "speechSynthesis", { value: synthesis, configurable: true });
   });
 });
@@ -107,10 +127,14 @@ test("Conversation in the tabs' … menu opens its own page, with no tabs or add
   await expect(page.locator(".new-note")).toHaveCount(0);
   await expect(page.getByText("Tap the microphone and speak to nwsnotes.")).toBeVisible();
   await expect(mic(page)).toHaveAccessibleName("Tap to speak");
+  // It keeps the screen on, until it's left.
+  const wakeLocks = () => page.evaluate(() => (window as unknown as { __wake: { held: number } }).__wake.held);
+  await expect.poll(wakeLocks).toBe(1);
 
   // "← Notes" goes back to the tab it came from.
   await page.getByRole("link", { name: "← Notes" }).click();
   await expect(page).toHaveURL(/\/$/);
+  await expect.poll(wakeLocks).toBe(0);
   await expect(page.getByRole("tablist", { name: "Tabs", exact: true })).toBeVisible();
 
   // Its address opens it directly.
@@ -210,10 +234,10 @@ test("the reading commands move through the current tab's notes, and choosing a 
   ).toEqual([
     "You are currently on tab Work, which has 3 notes.",
     "Plan the team meeting.",
-    "Read the quarterly report. Tagged with Reading.",
-    "Old invoice.",
+    "Read the quarterly report. Tagged with Reading. This note is Waiting.",
+    "Old invoice. This note is Archived.",
     "There are no further notes.",
-    "Read the quarterly report. Tagged with Reading.",
+    "Read the quarterly report. Tagged with Reading. This note is Waiting.",
     "Moved to the start of 3 notes in this tab.",
     "Moved to the end of 3 notes in this tab.",
     "You are on 3 of 3 notes in tab Work.",
@@ -308,4 +332,80 @@ test("after a reply it listens again by itself, until a stop word, a silence or 
   await finishSpeaking(page);
   await expect(mic(page)).toHaveAccessibleName("Tap to speak");
   expect(await made()).toBe(listens + 3);
+});
+
+test("the filter commands set the tab's filter row, as the notes page shows it", async ({ page }) => {
+  await openConversation(page);
+  expect(
+    await converse(
+      page,
+      "filter out work",
+      "clear filters",
+      "tab work",
+      "filter out archived",
+      "filter down to reading",
+      "filter out shopping",
+      "tab home",
+      "tab work",
+    ),
+  ).toEqual([
+    // Area is single-select: every other tag and "(None)" are ticked.
+    "Tab All now filtered to 5 from a total of 8 notes. The current note was filtered out. The new current note has title Buy milk.",
+    "Filters cleared. Tab All has 8 notes.",
+    "Current tab is now Work, which has 3 notes.",
+    "Tab Work now filtered to 2 from a total of 3 notes.",
+    "Tab Work now filtered to 1 from a total of 3 notes. The current note was filtered out. The new current note has title Read the quarterly report.",
+    "Filter out is not supported for category Topic.",
+    "Current tab is now Home, which has 5 notes.",
+    "Current tab is now Work, filtered to 1 from a total of 3 notes.",
+  ]);
+
+  // The notes page shows the same filters.
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await expectTitles(page, ["Read the quarterly report"]);
+  await expect(filterRow(page)).toHaveClass(/\bfiltered\b/);
+
+  await page.getByRole("tablist", { name: "Tabs", exact: true }).locator(".tab-more-button").click();
+  await page.getByRole("menuitem", { name: "Conversation" }).click();
+  expect(await converse(page, "clear filters")).toEqual(["Filters cleared. Tab Work has 3 notes."]);
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await expectTitles(page, ["Plan the team meeting", "Read the quarterly report", "Old invoice"]);
+});
+
+test("changing the title saves it, by voice in the History", async ({ page }) => {
+  await openConversation(page);
+  expect(await converse(page, "tab work", "change title to plan the away day")).toEqual([
+    "Current tab is now Work, which has 3 notes.",
+    "The current note's title is now Plan the away day.",
+  ]);
+  const history = (await (await page.request.get("/api/history")).json()) as { changes: { summary: string }[] };
+  expect(history.changes.map((change) => change.summary).filter((summary) => summary.endsWith(" by voice"))).toHaveLength(1);
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await expectTitles(page, ["Plan the away day", "Read the quarterly report", "Old invoice"]);
+});
+
+test("searching by voice is the notes page's search", async ({ page }) => {
+  await openConversation(page);
+  expect(await converse(page, "tab work", "search for report")).toEqual([
+    "Current tab is now Work, which has 3 notes.",
+    "Searching for report. Tab Work now filtered to 1 from a total of 3 notes. The current note isn't found by the search. The new current note has title Read the quarterly report.",
+  ]);
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await expect(page.getByRole("searchbox", { name: "Search notes" })).toHaveValue("report");
+  // Opened by voice, it doesn't take the focus (on a phone, that would bring up the keyboard).
+  await expect(page.getByRole("searchbox", { name: "Search notes" })).not.toBeFocused();
+  await expectTitles(page, ["Read the quarterly report"]);
+
+  // Changed on the notes page, Conversation follows it.
+  await page.getByRole("searchbox", { name: "Search notes" }).fill("invoice");
+  await page.getByRole("tablist", { name: "Tabs", exact: true }).locator(".tab-more-button").click();
+  await page.getByRole("menuitem", { name: "Conversation" }).click();
+  expect(await converse(page, "current", "find notes containing plan", "clear search")).toEqual([
+    "Old invoice. This note is Archived.",
+    "Searching for plan. Tab Work now filtered to 1 from a total of 3 notes. The current note isn't found by the search. The new current note has title Plan the team meeting.",
+    "Search cleared. Tab Work now has 3 notes.",
+  ]);
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await expect(page.getByRole("searchbox", { name: "Search notes" })).toHaveCount(0);
+  await expectTitles(page, ["Plan the team meeting", "Read the quarterly report", "Old invoice"]);
 });

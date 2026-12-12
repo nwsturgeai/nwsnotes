@@ -5,6 +5,7 @@
  */
 import { useCallback, useMemo } from "react";
 import {
+  filterRowCategories,
   isLongForm,
   noteMatchesFilters,
   noteMatchesProperties,
@@ -16,12 +17,13 @@ import {
   PROPERTIES_CATEGORY_ID,
   sortByCategory,
   validProperties,
+  withRowFilters,
   type Category,
   type Note,
   type Tab,
 } from "@nwsnotes/shared";
 import { collapseTree, hierarchyTree, LONG_FORM_COLLAPSED_ID, LONG_FORM_FILTER_ID, longFormTree, treeNoteIds } from "./parents";
-import { hasNoTagIn, noneCategories, selectionToFilters, type TagSelection } from "./TagPickers";
+import { hasNoTagIn, noneCategories, passesNoneChoices, selectionToFilters, type TagSelection } from "./TagPickers";
 import { sideCollapsedKey } from "./extraFilters";
 import { aloneTagIds, matchesSearch, treeDepths } from "./notesPageHelpers";
 import type { SideBySideView } from "./NotesPage";
@@ -78,30 +80,11 @@ export function useNoteListing({
    * The filter row's categories: those the tab doesn't tick tags in. A category the tab only crosses tags
    * in stays, without the crossed tags (its notes can't have them).
    */
-  const extraCategories = useMemo(
-    () =>
-      categories.flatMap((category) => {
-        const filter = tabFilters.find((f) => f.categoryId === category.id);
-        if (!filter) return [category];
-        if (filter.tagIds.length > 0) return [];
-        const crossed = filter.notTagIds ?? [];
-        return [{ ...category, tags: category.tags.filter((tag) => !crossed.includes(tag.id)) }];
-      }),
-    [categories, tabFilters],
-  );
+  const extraCategories = useMemo(() => filterRowCategories(categories, selectedTab), [categories, selectedTab]);
   /** The tab's crossed tags: new notes can't have them (greyed out in the add area). */
   const excludedTagIds = useMemo(() => new Set(tabFilters.flatMap((filter) => filter.notTagIds ?? [])), [tabFilters]);
   /** The tab's filters and the row's, one per category: the row's ticks in a category the tab only crosses go with its crosses. */
-  const allFilters = useMemo(() => {
-    const row = selectionToFilters(extraCategories, extraSelection);
-    return [
-      ...tabFilters.map((filter) => {
-        const ticked = row.find((other) => other.categoryId === filter.categoryId);
-        return ticked ? { ...filter, tagIds: ticked.tagIds } : filter;
-      }),
-      ...row.filter((filter) => !tabFilters.some((other) => other.categoryId === filter.categoryId)),
-    ];
-  }, [tabFilters, extraCategories, extraSelection]);
+  const allFilters = useMemo(() => withRowFilters(tabFilters, selectionToFilters(extraCategories, extraSelection)), [tabFilters, extraCategories, extraSelection]);
   /** The filter row's dropdowns with "(None)" ticked: listed notes have none of their tags. */
   const noneFilters = useMemo(() => noneCategories(extraCategories, extraSelection), [extraCategories, extraSelection]);
 
@@ -161,7 +144,7 @@ export function useNoteListing({
     const matching = notes.filter(
       (note) =>
         noteMatchesFilters(note, allFilters) &&
-        hasNoTagIn(note, noneFilters) &&
+        passesNoneChoices(note, noneFilters, extraSelection) &&
         inTabProperties(note) &&
         noteMatchesProperties(note, properties, propertyContext) &&
         inLongFormTree(note) &&
@@ -261,7 +244,7 @@ export function useNoteListing({
     for (const category of extraCategories) {
       const others = [...tabFilters, ...extraFilters.filter((filter) => filter.categoryId !== category.id)];
       const otherNones = noneFilters.filter((none) => none.id !== category.id);
-      const rest = withProperties.filter((note) => hasNoTagIn(note, otherNones));
+      const rest = withProperties.filter((note) => passesNoneChoices(note, otherNones, extraSelection));
       for (const tag of category.tags) {
         // The tag's filter goes with the others, not after them: ticking Bin is what lets Bin notes through.
         const filters = [...others, { categoryId: category.id, tagIds: [tag.id] }];
@@ -273,7 +256,7 @@ export function useNoteListing({
     }
     // Properties' rules aren't tags, so they have their own map (their ids would clash with tag ids).
     const byProperty = new Map<number, number>();
-    const tagged = searched.filter((note) => noteMatchesFilters(note, allFilters) && hasNoTagIn(note, noneFilters));
+    const tagged = searched.filter((note) => noteMatchesFilters(note, allFilters) && passesNoneChoices(note, noneFilters, extraSelection));
     // A crossed rule's count (under its negative id) is of the notes it doesn't match.
     for (const rule of PROPERTIES_CATEGORY.tags) {
       byProperty.set(rule.id, tagged.filter((note) => noteMatchesProperties(note, [rule.id], propertyContext)).length);
@@ -282,7 +265,7 @@ export function useNoteListing({
     // The Long dropdown's: the notes listed if that long note were the only one ticked.
     const byLongForm = new Map<number, number>();
     const others = searchedAnywhere.filter(
-      (note) => noteMatchesFilters(note, allFilters) && hasNoTagIn(note, noneFilters) && noteMatchesProperties(note, properties, propertyContext),
+      (note) => noteMatchesFilters(note, allFilters) && passesNoneChoices(note, noneFilters, extraSelection) && noteMatchesProperties(note, properties, propertyContext),
     );
     for (const { note } of longFormOptions) {
       const tree = treeNoteIds(notes, [note.id]);
