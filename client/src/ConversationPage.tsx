@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faMicrophone, faStop, faVolumeHigh } from "@fortawesome/free-solid-svg-icons";
-import { conversationReply, voiceErrorMessage, type ConversationSpeaker } from "@nwsnotes/shared";
+import { voiceErrorMessage, type ConversationSpeaker } from "@nwsnotes/shared";
 import { recognitionClass, VOICE_OFFLINE_HINT, type Recognition } from "./voiceInput";
 
 /**
@@ -115,7 +115,8 @@ export function ConversationPage({
       recognition.current = undefined;
       setInterim("");
       if (heard) {
-        const reply = conversationReply(heard);
+        // Until the voice commands are wired in (stage 2), it says back what it heard.
+        const reply = `I heard: ${heard}. Voice commands aren't set up yet.`;
         addLine("me", heard);
         addLine("nwsnotes", reply);
         speak(reply);
