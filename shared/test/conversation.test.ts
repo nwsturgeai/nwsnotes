@@ -440,7 +440,7 @@ describe("notes shared with me", () => {
 
 describe("help, stopping and not understood", () => {
   it("reads the short list of commands, or one command's help", () => {
-    expect(reply("help", at(1, 4)).reply).toMatch(/^You can say: list tabs, .* Say help with a command name for more, for example help tags\.$/);
+    expect(reply("help", at(1, 4)).reply).toBe("You can say: tab and a tab name, current, next, previous, and add note and a title. Say help with a command name for more, for example help tags.");
     expect(reply("help tags", at(1, 4)).reply).toMatch(/^Say "set tag" and a tag's name/);
     expect(reply("help due date", at(1, 4)).reply).toMatch(/^Say "set due date" and when/);
     expect(reply("help me", at(1, 4)).reply).toMatch(/^There's no help for me\. You can say:/);

@@ -312,7 +312,7 @@ export interface ConversationResult {
 }
 
 const HELP_SHORT =
-  "You can say: list tabs, tab and a tab name, current note, next, previous, add note and a title, insert note and a title, set due date and a date, set tag and a tag name, set waiting, set archived, and set active. Say help with a command name for more, for example help tags.";
+  "You can say: tab and a tab name, current, next, previous, and add note and a title. Say help with a command name for more, for example help tags.";
 
 /** "Help <topic>": the topic's words (normalised) and what's said for them. */
 const HELP_TOPICS: [string[], string][] = [
