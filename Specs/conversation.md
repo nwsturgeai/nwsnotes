@@ -41,6 +41,7 @@ The upper part of the page shows the conversation: everything I said, and everyt
 | "Set archived", "Make archived", "Set to archived", "archive" | "The current note is now Archived"  Optionally then "The current note moved out of this tab. The new current note has title {note-title}." (similar to when setting a tag.) |
 | "Set active", "Make active", "Set to active" | "The current note is now Active"  Optionally then "The current note moved out of this tab. The new current note has title {note-title}." (similar to when setting a tag.) |
 | "Help" | Reads out a short list of the commands |
+| "Help topics" | Lists the help topics. "Help {topic}" reads the help for one |
 
 ## Agreed technical decisions
 
