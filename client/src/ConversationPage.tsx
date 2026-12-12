@@ -118,7 +118,7 @@ export function ConversationPage({
    * Works out the reply to what was heard, saves any change it makes, and moves to the tab and note it
    * says (read at the time, as recognition ends later). Undefined when the session has expired.
    */
-  const respond = useRef<(heard: string) => Promise<string | undefined>>(async () => "");
+  const respond = useRef<(heard: string) => Promise<{ reply: string; stop?: true } | undefined>>(async () => ({ reply: "" }));
   respond.current = async (heard) => {
     const conversationData: ConversationData = {
       tabs: data.tabs,
@@ -141,23 +141,38 @@ export function ConversationPage({
           onSessionExpired();
           return undefined;
         }
-        return notSavedReply(error);
+        return { reply: notSavedReply(error) };
       }
     }
     if (place.tabId !== tabId) onTabChange(place.tabId);
     onCurrentChange(place);
-    return reply;
+    return { reply, ...(result.stop && { stop: true as const }) };
   };
+
+  /**
+   * Hands-free: after each reply it listens again by itself, until a listen hears nothing, a stop word
+   * ("stop", "bye" and so on) is said, the button is tapped, or the page is hidden or left.
+   */
+  const handsFree = useRef(false);
 
   function addLine(speaker: ConversationSpeaker, text: string, error?: boolean) {
     const line: ConversationLine = { id: nextLineId++, speaker, text, ...(error && { error }) };
     onLinesChange((previous) => [...previous, line]);
   }
 
-  /** Speaks `text` (already in the conversation), then goes back to idle. */
+  /** After a reply: listens again (hands-free), or goes back to ready. */
+  function afterReply() {
+    if (handsFree.current && mounted.current && document.visibilityState !== "hidden") startListening(true);
+    else {
+      handsFree.current = false;
+      setActivity("idle");
+    }
+  }
+
+  /** Speaks `text` (already in the conversation), then listens again or goes back to ready. */
   function speak(text: string) {
     if (typeof window.speechSynthesis === "undefined") {
-      setActivity("idle");
+      afterReply();
       return;
     }
     const current = new SpeechSynthesisUtterance(text);
@@ -165,7 +180,7 @@ export function ConversationPage({
     const done = () => {
       if (utterance.current !== current) return;
       utterance.current = undefined;
-      setActivity("idle");
+      afterReply();
     };
     current.onend = done;
     current.onerror = done;
@@ -175,15 +190,17 @@ export function ConversationPage({
     setActivity("speaking");
   }
 
-  /** Stops speaking at once. */
+  /** Stops speaking at once, and hands-free listening. */
   function stopSpeaking() {
+    handsFree.current = false;
     utterance.current = undefined;
     window.speechSynthesis?.cancel();
     setActivity("idle");
   }
 
-  /** Stops listening at once, dropping what was heard. */
+  /** Stops listening at once, dropping what was heard, and hands-free listening. */
   function dropListening() {
+    handsFree.current = false;
     const current = recognition.current;
     if (!current) return;
     current.onresult = null;
@@ -195,16 +212,18 @@ export function ConversationPage({
     setActivity("idle");
   }
 
-  function startListening() {
+  /** Listens for a command. `again`: by itself after a reply (hands-free), so hearing nothing ends quietly. */
+  function startListening(again = false) {
     const Recognition = recognitionClass();
     if (!Recognition || recognition.current) return;
+    handsFree.current = true;
     const current = new Recognition();
     current.lang = "en-GB";
     current.interimResults = true;
     current.continuous = false;
     current.maxAlternatives = 1;
     let heard = "";
-    let errorMessage: string | undefined;
+    let errorCode: string | undefined;
     current.onresult = (event) => {
       heard = Array.from(event.results, (result) => result[0]?.transcript.trim() ?? "")
         .join(" ")
@@ -213,7 +232,7 @@ export function ConversationPage({
       setInterim(heard);
     };
     current.onerror = (event) => {
-      errorMessage = voiceErrorMessage(event.error);
+      errorCode = event.error;
     };
     current.onend = () => {
       if (recognition.current !== current) return;
@@ -222,16 +241,20 @@ export function ConversationPage({
       if (heard) {
         addLine("me", heard);
         setActivity("saving");
-        void respond.current(heard).then((reply) => {
-          if (reply === undefined) return;
-          addLine("nwsnotes", reply);
+        void respond.current(heard).then((answer) => {
+          if (answer === undefined) return;
+          addLine("nwsnotes", answer.reply);
+          if (answer.stop) handsFree.current = false;
           // Saved after the page was left: the reply is in the conversation, but not spoken.
-          if (mounted.current) speak(reply);
+          if (mounted.current) speak(answer.reply);
           else setActivity("idle");
         });
         return;
       }
-      if (errorMessage) addLine("nwsnotes", errorMessage, true);
+      // Nothing heard: back to ready. Listening again by itself, hearing nothing isn't an error to show.
+      handsFree.current = false;
+      const message = errorCode === undefined || (again && errorCode === "no-speech") ? undefined : voiceErrorMessage(errorCode);
+      if (message) addLine("nwsnotes", message, true);
       setActivity("idle");
     };
     recognition.current = current;
@@ -240,13 +263,18 @@ export function ConversationPage({
       setActivity("listening");
     } catch (startError) {
       recognition.current = undefined;
+      handsFree.current = false;
+      setActivity("idle");
       addLine("nwsnotes", `Voice input didn't work (${startError instanceof Error ? startError.message : String(startError)}).`, true);
     }
   }
 
+  /** A tap: starts listening, or ends hands-free listening (a command already being heard is still answered). */
   function onButton() {
-    if (activity === "listening") recognition.current?.stop();
-    else if (activity === "speaking") stopSpeaking();
+    if (activity === "listening") {
+      handsFree.current = false;
+      recognition.current?.stop();
+    } else if (activity === "speaking") stopSpeaking();
     else if (activity === "idle") startListening();
   }
 
@@ -254,9 +282,9 @@ export function ConversationPage({
   useEffect(() => {
     if (activity !== "speaking") return;
     const timer = window.setInterval(() => {
-      if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending) {
+      if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending && utterance.current) {
         utterance.current = undefined;
-        setActivity("idle");
+        afterReply();
       }
     }, SPEAKING_CHECK_MS);
     return () => window.clearInterval(timer);

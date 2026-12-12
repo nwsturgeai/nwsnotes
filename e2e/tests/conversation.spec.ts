@@ -149,11 +149,11 @@ test("what I say goes in the conversation, and nwsnotes speaks its reply", async
   expect(await spoken(page)).toEqual([{ text: reply, lang: "en-GB" }]);
   await expect(mic(page)).toHaveAccessibleName("Speaking… tap to stop");
 
+  // After speaking, it listens again by itself.
   await finishSpeaking(page);
-  await expect(mic(page)).toHaveAccessibleName("Tap to speak");
+  await expect(mic(page)).toHaveAccessibleName("Listening… tap to stop");
 
   // The newest lines go at the bottom.
-  await mic(page).click();
   await say(page, "hello");
   await expect(lines(page)).toHaveCount(4);
   await expect(lines(page).nth(2)).toHaveText("You: hello");
@@ -184,13 +184,14 @@ test("the conversation is kept after going to the notes and back", async ({ page
   await expect(lines(page)).toHaveCount(2);
 });
 
-/** Says each of these in turn, waiting for each reply, and returns the replies. */
+/** Says each of these in turn, waiting for each reply, and returns the replies. Taps only when it isn't already listening. */
 async function converse(page: Page, ...said: string[]): Promise<string[]> {
   const replies: string[] = [];
   for (const words of said) {
-    await expect(mic(page)).toHaveAccessibleName("Tap to speak");
+    await expect(mic(page)).toHaveAccessibleName(/^(Tap to speak|Listening… tap to stop)$/);
+    if ((await mic(page).getAttribute("aria-label")) === "Tap to speak") await mic(page).click();
+    await expect(mic(page)).toHaveAccessibleName("Listening… tap to stop");
     const before = await lines(page).count();
-    await mic(page).click();
     await say(page, words);
     await expect(lines(page)).toHaveCount(before + 2);
     replies.push(((await lines(page).nth(before + 1).textContent()) ?? "").replace(/^nwsnotes: /, ""));
@@ -275,4 +276,36 @@ test("the change commands save their changes, by voice in the History, and the n
   await expect(noteRow(page, "Call the bank")).toHaveCount(0);
   await selectTab(page, "Home");
   await expect(noteRow(page, "Call the bank")).toBeVisible();
+});
+
+test("after a reply it listens again by itself, until a stop word, a silence or a tap", async ({ page }) => {
+  await openConversation(page);
+  const [current] = await converse(page, "current tab", "bye");
+  expect(current).toMatch(/^You are currently on tab All/);
+  expect(await lines(page).last().textContent()).toBe("nwsnotes: Bye.");
+  // "Bye" ends the hands-free listening.
+  await expect(mic(page)).toHaveAccessibleName("Tap to speak");
+  const made = () => page.evaluate(() => (window as unknown as { __recognitions: unknown[] }).__recognitions.length);
+  const listens = await made();
+
+  // A silent automatic listen goes back to ready, without an error line.
+  await converse(page, "current tab");
+  await expect(mic(page)).toHaveAccessibleName("Listening… tap to stop");
+  const count = await lines(page).count();
+  await fail(page, "no-speech");
+  await expect(mic(page)).toHaveAccessibleName("Tap to speak");
+  await expect(lines(page)).toHaveCount(count);
+  expect(await made()).toBe(listens + 2);
+
+  // A tap while listening ends it, but what was heard is still answered, and it doesn't listen again.
+  await mic(page).click();
+  await page.evaluate(() => {
+    const made = (window as unknown as { __recognitions: { onresult?: (event: unknown) => void }[] }).__recognitions;
+    made[made.length - 1]!.onresult?.({ results: [[{ transcript: "current tab" }]] });
+  });
+  await mic(page).click();
+  await expect(lines(page)).toHaveCount(count + 2);
+  await finishSpeaking(page);
+  await expect(mic(page)).toHaveAccessibleName("Tap to speak");
+  expect(await made()).toBe(listens + 3);
 });
