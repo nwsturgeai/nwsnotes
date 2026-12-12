@@ -12,7 +12,30 @@ At the bottom of the page there's a very large microphone button. On my Pixel Fo
 
 The upper part of the page shows the conversation: everything I said, and everything nwsnotes said back. The most recent lines are just above the button, and older ones scroll upwards.
 
-How the voice commands work is still to be agreed. Until then, nwsnotes says back what it heard.
+## Voice commands
+
+| Command and variants | Outcome, including what reply is spoken |
+|----------------------|-----------------------------------------|
+| "List tabs", "tabs" | Reads out a list of all tabs |
+| "Tab {tab-name}", "Select tab {tab-name}", "set tab {tab-name}", "go to tab {tab-name}", "move to tab {tab-name}", "switch to tab {tab-name}" | "Current tab is now {tab-name}, which has {number} notes" or "No tab {tab-name} found" |
+| "Current tab" | "You are currently on tab {tab-name}, which has {number} notes" |
+| "Current note", "Read current", "Read current note", "Read" | Reads the title of the current note, then if any tags show for this note in this tab in the notes list, then read out "Tagged with {tag-1}, {tag-2}" and so on.  Don't read out the parent. |
+| "Next", "Next note", "Read next", "Read next note" | Moves to the next note in the list then reads out the title in the same way as for the "Current note" command.  If no next note then say "There are no further notes". |
+| "Previous", "Previous note", "Read previous", "Read previous note", "Back" | Moves to the previous note in the list then reads out the title in the same way as for the "Current note" command.  If no previous note then say "There are no earlier notes". |
+| "Top", "Start", "Beginning", "First", "First note" | Moves what is the current selected note to be the first note in this tab.  Does not read out the note, instead say "Moved to the start of {number} notes in this tab". |
+| "End", "Last", "Last note" | Moves what is the current selected note to be the last note in this tab.  Does not read out the note, instead say "Moved to the end of {number} notes in this tab" |
+| "Position", "Remaining", "Left", "How many notes left" | "You are on {number} of {total} notes in tab {tab-name}" |
+| "Insert note {title-content}" | Inserts the note above the current note in the order.  Replies: "Inserted a note with title {title-content}. This is now the current note." |
+| "Add note {title-content}" | Adds the note without setting the order, so usually it will appear at the end of the list of notes in this tab.  Replies: "Added a note to the end of this tab with title {title-content}. This is now the current note." |
+| "Set due date {due-date-description}" | "Due date for this note set to {due-date-description}" |
+| "List categories", "Categories" | Reads out a list of all categories |
+| "Tags in category {category-name}", "List tags in category {category-name}", "Tags in {category-name}", "List tags in {category-name}" | "Category {category-name} contains tags {tag-1-name}, {tag-2-name}" or "Category {category-name} not found" |
+| "Set tag {tag-name}" | "The current note is now tagged with {tag-name}".  If this category was single-select, then if necessary also say "Tag {old-tag-name} was removed". Optionally then "The current note moved out of this tab.  The new current note has title {note-title}." (new current-selected note should be the next one in the list if possible, otherwise the previous one, otherwise "There are no notes left in this tab") OR "Tag {tag-name} not found".  OR "Tag {tag-name} is ambiguous between {category-1-name} and {category-2-name}". |
+| "Set waiting", "Make waiting", "Set to waiting" | "The current note is now Waiting"  Optionally then "The current note moved out of this tab. The new current note has title {note-title}." (similar to when setting a tag.) |
+| "Set archived", "Make archived", "Set to archived", "archive" | "The current note is now Waiting"  Optionally then "The current note moved out of this tab. The new current note has title {note-title}." (similar to when setting a tag.) |
+| "Set active", "Make active", "Set to active" | "The current note is now Waiting"  Optionally then "The current note moved out of this tab. The new current note has title {note-title}." (similar to when setting a tag.) |
+
+
 
 ## Agreed technical decisions
 
@@ -38,7 +61,7 @@ How the voice commands work is still to be agreed. Until then, nwsnotes says bac
 - While listening, the words heard so far show as my newest line, faded. Listening stops by itself after a pause, or when the button is tapped (keeping the words heard so far).
 - **When it stops,** what I said becomes a line of the conversation, nwsnotes's reply is added under it, and the reply is spoken with the browser's speech synthesis (`speechSynthesis`, the phone's own text-to-speech voice, `en-GB`). Tapping the button while it speaks stops it.
 - **After speaking** it goes back to ready: the next command needs another tap. (Listening again by itself after replying is possible, once the commands are agreed.)
-- **The reply** is worked out by `conversationReply` in `shared/src/conversation.ts`. For now it's "I heard: <words>. Voice commands aren't set up yet."
+- **The reply** is worked out by `conversationReply` in `shared/src/conversation.ts`. For now it's "I heard: {words}. Voice commands aren't set up yet."
 - **Errors** (the same messages as voice input's, e.g. "Didn't catch anything. Try again.") are added as nwsnotes lines in the error colours, and aren't spoken. Nothing heard and no error adds nothing.
 - **Switching app or tab, or leaving the page,** stops listening (dropping its words) and stops speaking.
 - **Chrome on Android** doesn't always say when it's finished speaking, so the page also checks `speechSynthesis.speaking` every half second.
