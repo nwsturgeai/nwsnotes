@@ -179,7 +179,7 @@ export function ConversationPage({
    * Works out the reply to what was heard, saves any change it makes, and moves to the tab and note it
    * says (read at the time, as recognition ends later). Undefined when the session has expired.
    */
-  const respond = useRef<(heard: string) => Promise<{ reply: string; stop?: true } | undefined>>(async () => ({ reply: "" }));
+  const respond = useRef<(heard: string) => Promise<{ reply: string; stop?: true; onScreen?: true } | undefined>>(async () => ({ reply: "" }));
   respond.current = async (heard) => {
     const conversationData: ConversationData = {
       tabs: data.tabs,
@@ -216,7 +216,7 @@ export function ConversationPage({
     if (place.tabId !== tabId) onTabChange(place.tabId);
     onCurrentChange(place);
     if (result.dictate !== undefined) setDictation({ ...result.dictate, steps: [] });
-    return { reply, ...(result.stop && { stop: true as const }) };
+    return { reply, ...(result.stop && { stop: true as const }), ...(result.onScreen && { onScreen: true as const }) };
   };
 
   /** Saves the dictated details (if anything was said) and goes back to commands. Undefined when the session has expired. */
@@ -421,7 +421,9 @@ export function ConversationPage({
           addLine("nwsnotes", answer.reply);
           if (answer.stop) handsFree.current = false;
           // Saved after the page was left: the reply is in the conversation, but not spoken.
-          if (mounted.current) speak(answer.reply);
+          // "Help … on screen": shown, not spoken, then listening goes on as after a spoken reply.
+          if (mounted.current && answer.onScreen) afterReply();
+          else if (mounted.current) speak(answer.reply);
           else setActivity("idle");
         });
         return;
