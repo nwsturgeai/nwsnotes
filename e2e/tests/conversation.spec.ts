@@ -153,6 +153,20 @@ test("on a Pixel Fold's outer screen the microphone button takes about a third o
   expect(button.height).toBeGreaterThan(240);
 });
 
+test("in landscape the microphone button takes the right-hand third of the page", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 600 });
+  await openConversation(page);
+  const box = (await page.locator(".conversation-controls").boundingBox())!;
+  expect(box.width).toBeCloseTo(1200 / 3, 0);
+  expect(box.x + box.width).toBeCloseTo(1200, 0);
+  expect(box.y + box.height).toBeCloseTo(600, 0);
+  const lines = (await page.locator(".conversation-lines").boundingBox())!;
+  expect(lines.x + lines.width).toBeLessThanOrEqual(box.x + 1);
+  const button = (await mic(page).boundingBox())!;
+  expect(button.width).toBeGreaterThan(370);
+  expect(button.height).toBeGreaterThan(400);
+});
+
 test("what I say goes in the conversation, and nwsnotes speaks its reply", async ({ page }) => {
   await openConversation(page);
   await mic(page).click();

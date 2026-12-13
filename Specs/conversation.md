@@ -65,7 +65,7 @@ The upper part of the page shows the conversation: everything I said, and everyt
 ### The layout
 - **The conversation** fills the page between the header and the button, scrolling. Each line is a speech bubble (1.1rem text, at most 85% of the width): mine on the right, filled in the accent colour; nwsnotes's on the left, white with a border. A short conversation sits at the bottom, just above the button. After each new line it scrolls to the bottom. With nothing said yet, it shows "Tap the microphone and speak to nwsnotes."
 - For screen readers the conversation is a live log ("Conversation") and each line starts with a hidden "You:" or "nwsnotes:".
-- **The button area** is a third of the page's height (`100dvh / 3`), at the bottom, with a line above it. The button fills it (less a 0.75rem margin), with rounded corners, so it's easy to hit without looking. It has a large icon and a label under it:
+- **The button area** is a third of the page's height (`100dvh / 3`), at the bottom, with a line above it. The button fills it (less a 0.75rem margin), with rounded corners, so it's easy to hit without looking. **In landscape** (the page wider than it is tall) the button area is instead the right-hand third of the page's width, full height, with a line to its left; the conversation (and, while dictating, the three buttons under it) fills the left two thirds. It has a large icon and a label under it:
   - **Ready:** accent colour, `fa-microphone`, "Tap to speak".
   - **Listening:** red, `fa-stop`, "Listening… tap to stop".
   - **Speaking:** blue, `fa-volume-high`, "Speaking… tap to stop".
