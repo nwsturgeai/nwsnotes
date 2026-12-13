@@ -1058,10 +1058,15 @@ const viewMiddle = (page: Page) =>
 
 /** Clicks Zoom out or Zoom in until the percentage reads `percent`. */
 async function zoomTo(page: Page, percent: string) {
-  const steps = ["25%", "33%", "50%", "67%", "75%", "90%", "100%", "110%", "125%", "150%", "175%", "200%"];
-  const now = steps.indexOf((await zoomLevel(page).textContent())!);
-  const goal = steps.indexOf(percent);
-  for (let step = now; step !== goal; step += goal > now ? 1 : -1) await (goal > now ? zoomIn : zoomOut)(page).click();
+  const level = async () => Number((await zoomLevel(page).textContent())!.replace("%", ""));
+  const goal = Number(percent.replace("%", ""));
+  // From a level between two steps too (a saved or fitted zoom).
+  for (let clicks = 0; clicks < 12; clicks++) {
+    const now = await level();
+    if (now === goal) break;
+    await (goal > now ? zoomIn : zoomOut)(page).click();
+    await expect.poll(level).not.toBe(now);
+  }
   await expect(zoomLevel(page)).toHaveText(percent);
 }
 
@@ -1102,13 +1107,15 @@ test("zoom to fit all shows every note, centred, at no more than 100%, and is gr
   await expect(zoomFit(page)).toBeDisabled();
 
   await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
-  await place(page.request, HOME, GARDEN_IDEAS, { x: 3000, y: 1500, z: 2 });
+  // Far enough apart to need zooming out on either screen, near enough to fit above 25% on both.
+  await place(page.request, HOME, GARDEN_IDEAS, { x: 1400, y: 1100, z: 2 });
   await page.reload();
   await expect(board(page).locator("[data-note-id]")).toHaveCount(2);
   await zoomFit(page).click();
   await expect(zoomLevel(page)).not.toHaveText("100%");
   const percent = Number((await zoomLevel(page).textContent())!.replace("%", ""));
-  expect(percent).toBeLessThan(50);
+  expect(percent).toBeLessThan(100);
+  expect(percent).toBeGreaterThan(25);
   // Both notes are inside the visible area.
   const area = await board(page).evaluate((element) => {
     const bounds = element.getBoundingClientRect();
