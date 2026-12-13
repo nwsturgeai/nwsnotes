@@ -748,22 +748,31 @@ export function conversationReply(heard: string, data: ConversationData, given: 
 const DETAILS_PAGE_WORDS = 100;
 
 /** A long note's typed details as they're read: each line with text, without formatting markers, links said as their domain. */
-/** A line of the details to say; `sectionEnd` when a separator ("---" or "===") follows it. */
+/**
+ * A line of the details to say; `sectionEnd` when a separator ("---" or "===") follows it; `gapBefore`
+ * when blank lines come before it (a longer pause).
+ */
 interface DetailsLine {
   text: string;
   sectionEnd: boolean;
+  gapBefore?: true;
 }
 
 function detailsLines(note: Note): DetailsLine[] {
   const lines: DetailsLine[] = [];
+  let blank = false;
   for (const raw of (note.detailsText ?? "").split("\n")) {
     if (separatorOf(raw)) {
       if (lines.length > 0) lines[lines.length - 1]!.sectionEnd = true;
+      blank = false;
       continue;
     }
     // A bullet ("- ", "* ", "• ") at the start of a line isn't said.
     const text = spokenLinks(withoutMarkers(raw)).trim().replace(/^[-*•]\s+/u, "");
-    if (/[\p{L}\p{N}]/u.test(text)) lines.push({ text, sectionEnd: false });
+    if (/[\p{L}\p{N}]/u.test(text)) {
+      lines.push({ text, sectionEnd: false, ...(blank && lines.length > 0 && { gapBefore: true as const }) });
+      blank = false;
+    } else if (raw.trim() === "") blank = true;
   }
   return lines;
 }
@@ -788,10 +797,11 @@ function readDetails(note: Note, from: number, place: ConversationPlace): Conver
     if (lines[end - 1]!.sectionEnd) break;
   }
   // At the end, the reading stays under way (with nothing left), so "Back a section" still works.
+  // Each line on a line of its own in the conversation too (spoken, a pause), and a blank line where the
+  // details have one (spoken, a longer pause: see the page's `speak`).
   const page = lines
     .slice(from, end)
-    .map((line) => sentence(line.text))
-    // Each line on a line of its own in the conversation too (spoken, a pause).
+    .map((line, index) => `${index > 0 && line.gapBefore ? "\n" : ""}${sentence(line.text)}`)
     .join("\n");
   if (end === lines.length) return { reply: page, place: { ...place, detailsRead: end } };
   const sectionEnd = lines[end - 1]!.sectionEnd ? "\nEnd of section." : "";

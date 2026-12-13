@@ -755,7 +755,14 @@ describe("reading a long note's details", () => {
 
   it("reads short details whole, a pause after each line", () => {
     const given = long("*Pack* the bags\n\n- Book https://www.trains.co.uk/tickets\nDone");
-    expect(reply("read details", at(1, 9), given)).toEqual({ reply: "Pack the bags.\nBook a link to trains.co.uk.\nDone.", place: { ...at(1, 9), detailsRead: 3 } });
+    expect(reply("read details", at(1, 9), given)).toEqual({ reply: "Pack the bags.\n\nBook a link to trains.co.uk.\nDone.", place: { ...at(1, 9), detailsRead: 3 } });
+  });
+
+  it("keeps one blank line where the details have blank lines, for a longer pause", () => {
+    const given = long("Flights\n\n\nHotel\nTaxi\n  \nDinner\n---\n\nMuseum");
+    expect(reply("read details", at(1, 9), given).reply).toBe("Flights.\n\nHotel.\nTaxi.\n\nDinner.\nEnd of section.\nPassed 4 of 5 lines. Say Continue for more.");
+    // Not at the start of a page.
+    expect(reply("continue", { ...at(1, 9), detailsRead: 4 }, given).reply).toBe("Museum.");
   });
 
   it("reads long details a page at a time, each page ending at the end of a line", () => {

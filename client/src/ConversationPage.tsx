@@ -69,6 +69,13 @@ function notSavedReply(error: unknown): string {
 /** How often to check that speaking has finished, as Chrome on Android doesn't always fire `end`. */
 const SPEAKING_CHECK_MS = 500;
 
+/**
+ * The extra pause for a blank line in what's said (as between paragraphs of a long note's details):
+ * the parts either side are spoken one after the other with this gap, longer than the pause at a line's
+ * end. (The phone's voice has no other way to be told to pause.)
+ */
+const BLANK_LINE_PAUSE_MS = 900;
+
 let nextLineId = 1;
 
 export function ConversationPage({
@@ -301,31 +308,55 @@ export function ConversationPage({
     }
   }
 
-  /** Speaks `text` (already in the conversation), then listens again or goes back to ready. */
+  /** What finishes the part being spoken (also called if the browser stops speaking without saying so). */
+  const partDone = useRef<() => void>(undefined);
+  /** The gap before the next part, while there is one. */
+  const gapTimer = useRef<number>(undefined);
+
+  /**
+   * Speaks `text` (already in the conversation), then listens again or goes back to ready. A blank line
+   * in it is a longer pause: the parts either side are spoken in turn, BLANK_LINE_PAUSE_MS apart.
+   */
   function speak(text: string) {
     if (typeof window.speechSynthesis === "undefined") {
       afterReply();
       return;
     }
-    const current = new SpeechSynthesisUtterance(text);
-    current.lang = "en-GB";
-    const done = () => {
-      if (utterance.current !== current) return;
-      utterance.current = undefined;
-      afterReply();
-    };
-    current.onend = done;
-    current.onerror = done;
-    utterance.current = current;
+    const parts = text.split(/\n[ \t]*\n\s*/).filter((part) => part.trim() !== "");
     window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(current);
     setActivity("speaking");
+    const speakPart = (index: number) => {
+      const current = new SpeechSynthesisUtterance(parts[index] ?? "");
+      current.lang = "en-GB";
+      const done = () => {
+        if (utterance.current !== current) return;
+        partDone.current = undefined;
+        if (index + 1 >= parts.length) {
+          utterance.current = undefined;
+          afterReply();
+          return;
+        }
+        gapTimer.current = window.setTimeout(() => {
+          gapTimer.current = undefined;
+          if (utterance.current === current) speakPart(index + 1);
+        }, BLANK_LINE_PAUSE_MS);
+      };
+      current.onend = done;
+      current.onerror = done;
+      utterance.current = current;
+      partDone.current = done;
+      window.speechSynthesis.speak(current);
+    };
+    speakPart(0);
   }
 
   /** Stops speaking at once, and hands-free listening. */
   function stopSpeaking() {
     handsFree.current = false;
     utterance.current = undefined;
+    partDone.current = undefined;
+    window.clearTimeout(gapTimer.current);
+    gapTimer.current = undefined;
     window.speechSynthesis?.cancel();
     setActivity("idle");
   }
@@ -436,10 +467,8 @@ export function ConversationPage({
   useEffect(() => {
     if (activity !== "speaking") return;
     const timer = window.setInterval(() => {
-      if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending && utterance.current) {
-        utterance.current = undefined;
-        afterReply();
-      }
+      // (Not in the gap between parts, when nothing is being spoken on purpose.)
+      if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending && gapTimer.current === undefined) partDone.current?.();
     }, SPEAKING_CHECK_MS);
     return () => window.clearInterval(timer);
   }, [activity]);

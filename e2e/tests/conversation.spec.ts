@@ -479,3 +479,19 @@ test('"add details" dictates details for the current note, making it a long note
   await page.getByRole("link", { name: "← Notes" }).click();
   await expect(pills(noteRow(page, "Plan the team meeting")).last()).toHaveText("Long (3)");
 });
+
+test("a blank line in the details read out is a longer pause: the parts are spoken in turn", async ({ page }) => {
+  const created = await page.request.post("/api/notes", { data: { titleText: "Packing list", tagIds: [], detailsText: "Passport\nTickets\n\nCamera" } });
+  expect(created.ok()).toBe(true);
+  await openConversation(page);
+  await converse(page, "find packing");
+  await say(page, "read details");
+  // Shown with the blank line, and spoken in two parts with a gap between.
+  await expect(lines(page).last()).toHaveText("nwsnotes: Passport.\nTickets.\n\nCamera.");
+  await expect.poll(async () => (await spoken(page)).at(-1)?.text).toBe("Passport.\nTickets.");
+  await finishSpeaking(page);
+  await expect(mic(page)).toHaveAccessibleName("Speaking… tap to stop");
+  await expect.poll(async () => (await spoken(page)).at(-1)?.text).toBe("Camera.");
+  await finishSpeaking(page);
+  await expect(mic(page)).toHaveAccessibleName("Listening… tap to stop");
+});
