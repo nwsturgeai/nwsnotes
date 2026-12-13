@@ -45,6 +45,7 @@ The upper part of the page shows the conversation: everything I said, and everyt
 | "Set archived", "Make archived", "Set to archived", "archive" | "The current note is now Archived"  Optionally then "The current note moved out of this tab. The new current note has title {note-title}." (similar to when setting a tag.) |
 | "Set active", "Make active", "Set to active" | "The current note is now Active"  Optionally then "The current note moved out of this tab. The new current note has title {note-title}." (similar to when setting a tag.) |
 | "How many notes are new?", "How many new notes", "How many new notes are there?" | How many notes "Reset new" would change (the user's own New notes and the shared ones they may edit), and on a tab other than All, how many of them it lists: "5 notes are New, 2 of them in tab Work." ("none of them", "all of them"; with one, "1 note is New, in tab Work." or "…, not in tab Work."), "5 notes are New." on All, or "No notes are New." |
+| "Add details", "Add the details", "Add some details" | Dictates typed details for the current note, making it a long note (see "Dictating details" below). Only for a regular note with a typed title that I may edit. Or: "The current note is already a long note. Adding to its details by voice isn't available yet."; "The current note's title is handwritten, so details can't be added to it by voice."; or the usual reply for a note shared with me read-only |
 | "Reset new", "Reset new tags" | Every New note becomes Active, as the Settings "Reset New" button does (the user's own New notes and the shared ones they may edit), with no question first. Replies, as Alexa does, "{n} notes made Active." ("1 note made Active.") or "There were no New notes.", with the server's count. The History says "Reset New ({n} notes made Active) by voice", and the notes page's Undo offers it. |
 | "Help" | Reads out a short list of the commands |
 | "Help topics" | Lists the help topics. "Help {topic}" reads the help for one |
@@ -125,6 +126,19 @@ The upper part of the page shows the conversation: everything I said, and everyt
   - **When it can't be saved,** the reply says so and nothing moves: "Not saved: the note was changed somewhere else. Try again.", "Not saved: nwsnotes can't be reached right now. Try again.", or "Not saved: {the server's reason}". An expired session goes to the login page.
   - **Leaving the page while it saves:** the reply is still added to the conversation, but isn't spoken.
 - **Not for now:** "Remove tag", "Set new", "Bin", an "Undo" command, naming a tag's category, whiteboard and pinned tabs.
+
+### Dictating details
+- **Starting:** "Add details" replies "Say the details. Tap Finish when you're done." and then listens for the details. While dictating, the conversation makes way for the details so far, under "Details for {title}", with what's being heard greyed at the end.
+- **Each piece heard is added to the current line,** with a space, as Android stops listening after a short pause, often mid-sentence. Each line starts with a capital. Then it listens again by itself, without speaking.
+- **Three buttons** in a row between the details and the microphone button (which keeps its size):
+  - **New line:** the next words start a new line. Tapped while a piece is being heard, that listen ends, its words are added, then the new line, and it listens again.
+  - **Undo last:** takes out the piece being heard, if any (and listens again), else the last piece or new line.
+  - **Finish:** saves the details (once a piece being heard is added).
+- **Said as the whole of a piece,** these are commands, not words: "new line" or "next line"; "undo that", "undo last" or "scratch that"; "finish details" or "save details"; "cancel details" (leaves the details out: "Details not added."). Anything else, including "stop", "done" and the other stop words, is written into the details.
+- **A silence** ends the listening but not the dictating: the button says "Tap to carry on". Tapping the button while listening does the same.
+- **Saved once, at Finish:** the note gets the details as typed details, making it a long note: one History entry ("… by voice"), one Undo on the notes page. Then my details appear in the conversation, and it replies "Details added: {n} lines." (lines with text) and listens for commands again. Nothing said: "Nothing was said, so no details were added." If they couldn't be saved it says why (as for other changes) and keeps them, still dictating, to try again.
+- **Only on this page:** leaving the page drops a draft that hasn't been finished.
+- **Not for now:** adding to a long note's details, spoken punctuation, and reading the details back after Finish ("Read details" does that).
 
 ### Keeping the conversation
 - The conversation is kept in the app's memory while moving around the app (to the notes and back), until the page is reloaded or closed. It isn't saved on the server or the device, and isn't part of the History or Undo.

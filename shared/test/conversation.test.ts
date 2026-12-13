@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   conversationReply,
   conversationTabNotes,
+  detailsAddedSpoken,
+  dictatedDetails,
   followCurrentNote,
+  readDictationCommand,
   insertedNoteOrder,
   readConversationCommand,
   resetNewSpoken,
@@ -780,3 +783,44 @@ describe("reading a long note's details", () => {
     expect(reply("help details", at(1, 4)).reply).toMatch(/say "read details" to hear its details, a page at a time: say "continue" for the next page\.$/);
   });
 });
+
+describe("dictating details", () => {
+  it("starts on a regular note with a typed title", () => {
+    for (const heard of ["Add details", "add the details please", "Add some details"]) expect(readConversationCommand(heard)).toEqual({ command: "add-details" });
+    expect(reply("add details", at(1, 4))).toEqual({ reply: "Say the details. Tap Finish when you're done.", place: at(1, 4), dictate: 4 });
+  });
+
+  it("says why it can't", () => {
+    expect(reply("add details", at(1, 6)).reply).toBe("The current note is already a long note. Adding to its details by voice isn't available yet.");
+    expect(reply("add details", at(1, 5)).reply).toBe("The current note's title is handwritten, so details can't be added to it by voice.");
+    expect(reply("add details", at(1, 5)).dictate).toBeUndefined();
+    const shared = (permission: "read" | "edit"): ConversationData => ({
+      ...data,
+      notes: [note({ id: 9, titleText: "Theirs", tagIds: [LIFETIME_ACTIVE], shared: { ownerId: 7, ownerName: "Pat", permission } })],
+    });
+    expect(reply("add details", at(undefined, 9), shared("read")).reply).toBe("You can't change this note: it's in Pat's notebook.");
+    expect(reply("add details", at(undefined, 9), shared("edit")).dictate).toBe(9);
+  });
+
+  it("reads the commands said while dictating, only as the whole of a piece", () => {
+    expect(readDictationCommand("New line")).toBe("new-line");
+    expect(readDictationCommand("next line.")).toBe("new-line");
+    expect(readDictationCommand("Undo that")).toBe("undo");
+    expect(readDictationCommand("scratch that")).toBe("undo");
+    expect(readDictationCommand("Finish details")).toBe("finish");
+    expect(readDictationCommand("cancel details")).toBe("cancel");
+    for (const heard of ["stop", "done", "bye", "finish", "a new line of text", "undo"]) expect(readDictationCommand(heard)).toBeUndefined();
+  });
+
+  it("joins the pieces on a line, a new line where asked, each line with a capital", () => {
+    expect(dictatedDetails([])).toBe("");
+    expect(dictatedDetails([{ words: "pack the" }, { words: "bags " }, { newLine: true }, { words: "book trains" }])).toBe("Pack the bags\nBook trains");
+    expect(dictatedDetails([{ words: "one" }, { newLine: true }, { newLine: true }, { words: "two" }])).toBe("One\n\nTwo");
+  });
+
+  it("says how many lines were added", () => {
+    expect(detailsAddedSpoken("Pack the bags\nBook trains")).toBe("Details added: 2 lines.");
+    expect(detailsAddedSpoken("One\n\n")).toBe("Details added: 1 line.");
+  });
+});
+

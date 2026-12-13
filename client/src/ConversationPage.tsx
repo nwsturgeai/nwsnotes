@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faMicrophone, faStop, faVolumeHigh } from "@fortawesome/free-solid-svg-icons";
+import { faArrowTurnDown, faCheck, faMicrophone, faRotateLeft, faStop, faVolumeHigh } from "@fortawesome/free-solid-svg-icons";
 import {
   conversationReply,
+  detailsAddedSpoken,
+  dictatedDetails,
+  readDictationCommand,
   conversationTabNotes,
   FILTER_ROW_COLLAPSED_ID,
   followCurrentNote,
@@ -11,6 +14,7 @@ import {
   type FilterRowChoices,
   type ConversationData,
   type ConversationSpeaker,
+  type DictationStep,
   type NotesData,
 } from "@nwsnotes/shared";
 import { ApiError } from "./api";
@@ -42,6 +46,15 @@ export interface ConversationNote {
   /** While its details are being read a page at a time: how many lines have been read (for "Continue"). */
   detailsRead?: number;
 }
+
+/** "Add details": the note the details are for, and what's been dictated so far. */
+interface Dictation {
+  noteId: number;
+  steps: DictationStep[];
+}
+
+/** A button tapped while a piece is still being heard: done once that piece is added. */
+type AfterPiece = "new-line" | "finish";
 
 /** "saving": a command's change is being saved, before its reply is spoken. */
 type Activity = "idle" | "listening" | "saving" | "speaking";
@@ -103,6 +116,17 @@ export function ConversationPage({
   const supported = recognitionClass() !== undefined;
   const listRef = useRef<HTMLDivElement>(null);
   const mounted = useRef(true);
+  /**
+   * While dictating details ("Add details"): each piece heard goes into the details instead of being a
+   * command. Kept in a ref too, for recognition's events. Only on this page: leaving it drops the draft.
+   */
+  const [dictation, setDictationState] = useState<Dictation>();
+  const dictationRef = useRef<Dictation>(undefined);
+  function setDictation(next: Dictation | undefined) {
+    dictationRef.current = next;
+    setDictationState(next);
+  }
+  const afterPiece = useRef<AfterPiece>(undefined);
   useKeepScreenOn();
   useEffect(() => {
     mounted.current = true;
@@ -180,7 +204,27 @@ export function ConversationPage({
     }
     if (place.tabId !== tabId) onTabChange(place.tabId);
     onCurrentChange(place);
+    if (result.dictate !== undefined) setDictation({ noteId: result.dictate, steps: [] });
     return { reply, ...(result.stop && { stop: true as const }) };
+  };
+
+  /** Saves the dictated details (if anything was said) and goes back to commands. Undefined when the session has expired. */
+  const finish = useRef<(dictated: Dictation) => Promise<{ reply: string; saved: boolean } | undefined>>(async () => undefined);
+  finish.current = async (dictated) => {
+    const detailsText = dictatedDetails(dictated.steps);
+    if (detailsText.trim() === "") return { reply: "Nothing was said, so no details were added.", saved: true };
+    const conversationData: ConversationData = { tabs: data.tabs, categories: data.categories, notes: data.notes, noteOrder: data.noteOrder ?? [], now: new Date() };
+    try {
+      await saveConversationChange({ kind: "details", noteId: dictated.noteId, detailsText }, conversationData, tab, saved);
+      addLine("me", detailsText);
+      return { reply: detailsAddedSpoken(detailsText), saved: true };
+    } catch (error) {
+      if (error instanceof ApiError && error.isUnauthorized) {
+        onSessionExpired();
+        return undefined;
+      }
+      return { reply: notSavedReply(error), saved: false };
+    }
   };
 
   /**
@@ -192,6 +236,57 @@ export function ConversationPage({
   function addLine(speaker: ConversationSpeaker, text: string, error?: boolean) {
     const line: ConversationLine = { id: nextLineId++, speaker, text, ...(error && { error }) };
     onLinesChange((previous) => [...previous, line]);
+  }
+
+  /** Adds a step to the dictated details (or takes the last one out: `undo`). */
+  function dictate(step: DictationStep | "undo") {
+    const current = dictationRef.current;
+    if (!current) return;
+    setDictation({ ...current, steps: step === "undo" ? current.steps.slice(0, -1) : [...current.steps, step] });
+  }
+
+  /** Finish: saves the details and says so; if they couldn't be saved, says why and keeps them to try again. */
+  function finishDictation() {
+    const dictated = dictationRef.current;
+    if (!dictated) return;
+    setActivity("saving");
+    void finish.current(dictated).then((answer) => {
+      if (answer === undefined) return;
+      if (answer.saved) setDictation(undefined);
+      else handsFree.current = false;
+      addLine("nwsnotes", answer.reply);
+      if (mounted.current) speak(answer.reply);
+      else setActivity("idle");
+    });
+  }
+
+  /** "Cancel details": leaves the details out and goes back to commands. */
+  function cancelDictation() {
+    setDictation(undefined);
+    const reply = "Details not added.";
+    addLine("nwsnotes", reply);
+    speak(reply);
+  }
+
+  /** A piece heard while dictating: a command, or words for the details. Then listens on (hands-free). */
+  function dictationHeard(heard: string) {
+    const after = afterPiece.current;
+    afterPiece.current = undefined;
+    const command = heard ? readDictationCommand(heard) : undefined;
+    if (command === "finish" || (after === "finish" && command !== "cancel")) {
+      if (heard && command === undefined) dictate({ words: heard });
+      finishDictation();
+      return;
+    }
+    if (command === "cancel") {
+      cancelDictation();
+      return;
+    }
+    if (command === "new-line") dictate({ newLine: true });
+    else if (command === "undo") dictate("undo");
+    else if (heard) dictate({ words: heard });
+    if (after === "new-line") dictate({ newLine: true });
+    afterReply();
   }
 
   /** After a reply: listens again (hands-free), or goes back to ready. */
@@ -242,6 +337,7 @@ export function ConversationPage({
     current.onend = null;
     current.abort();
     recognition.current = undefined;
+    afterPiece.current = undefined;
     setInterim("");
     setActivity("idle");
   }
@@ -272,6 +368,10 @@ export function ConversationPage({
       if (recognition.current !== current) return;
       recognition.current = undefined;
       setInterim("");
+      if (dictationRef.current && (heard || afterPiece.current)) {
+        dictationHeard(heard);
+        return;
+      }
       if (heard) {
         addLine("me", heard);
         setActivity("saving");
@@ -310,6 +410,23 @@ export function ConversationPage({
       recognition.current?.stop();
     } else if (activity === "speaking") stopSpeaking();
     else if (activity === "idle") startListening();
+  }
+
+  /** New line or Finish: at once, or (while a piece is being heard) once it's added. */
+  function onDictationButton(action: AfterPiece) {
+    if (activity === "listening") {
+      afterPiece.current = action;
+      recognition.current?.stop();
+    } else if (action === "finish") finishDictation();
+    else dictate({ newLine: true });
+  }
+
+  /** Undo last: drops the piece being heard, if any (and listens again), else takes out the last step. */
+  function onUndoButton() {
+    if (activity === "listening" && interim) {
+      dropListening();
+      startListening(true);
+    } else dictate("undo");
   }
 
   // Speaking has finished if the browser says it isn't speaking any more, even without an `end` event.
@@ -355,10 +472,30 @@ export function ConversationPage({
         ? "Saving…"
         : activity === "speaking"
           ? "Speaking… tap to stop"
-          : (unavailable ?? "Tap to speak");
+          : (unavailable ?? (dictation ? "Tap to carry on" : "Tap to speak"));
+  const dictatedText = dictation ? dictatedDetails(dictation.steps) : "";
+  const dictatedNote = dictation ? data.notes.find((note) => note.id === dictation.noteId) : undefined;
+  const dictationBusy = activity === "saving" || activity === "speaking";
 
   return (
     <main className="conversation-page">
+      {dictation ? (
+        <div className="conversation-lines" ref={listRef}>
+          <section className="conversation-dictation" aria-label="Details being dictated">
+            <h2>Details for {dictatedNote?.titleText ?? "the note"}</h2>
+            <p className="conversation-dictated">
+              {dictatedText}
+              {interim && (
+                <span className="interim">
+                  {dictatedText && !dictatedText.endsWith("\n") ? " " : ""}
+                  {interim}
+                </span>
+              )}
+              {!dictatedText && !interim && <span className="conversation-empty">Nothing yet</span>}
+            </p>
+          </section>
+        </div>
+      ) : (
       <div className="conversation-lines" ref={listRef} role="log" aria-label="Conversation" aria-live="polite">
         {lines.length === 0 && !interim && <p className="conversation-empty">Tap the microphone and speak to nwsnotes.</p>}
         {lines.map((line) => (
@@ -374,6 +511,20 @@ export function ConversationPage({
           </p>
         )}
       </div>
+      )}
+      {dictation && (
+        <div className="conversation-dictation-buttons">
+          <button type="button" disabled={dictationBusy} onClick={() => onDictationButton("new-line")}>
+            <FontAwesomeIcon icon={faArrowTurnDown} /> New line
+          </button>
+          <button type="button" disabled={dictationBusy} onClick={onUndoButton}>
+            <FontAwesomeIcon icon={faRotateLeft} /> Undo last
+          </button>
+          <button type="button" className="finish" disabled={dictationBusy} onClick={() => onDictationButton("finish")}>
+            <FontAwesomeIcon icon={faCheck} /> Finish
+          </button>
+        </div>
+      )}
       <div className="conversation-controls">
         <button
           type="button"
