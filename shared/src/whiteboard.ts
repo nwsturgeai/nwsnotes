@@ -1,6 +1,6 @@
 /*
- * Whiteboard tabs' board maths (Specs/whiteboard.md): the scrolling extent and the starting view. Boxes
- * and views are in the board's own coordinates (whole CSS pixels; the origin is arbitrary).
+ * Whiteboard tabs' board maths (Specs/whiteboard.md): the scrolling extent, the starting view, placing notes and
+ * zooming. Boxes and views are in the board's own coordinates (CSS pixels at 100%; the origin is arbitrary).
  */
 
 /** A rectangle in board coordinates: `right` and `bottom` are the far edges. */
@@ -101,4 +101,66 @@ export function backZ(placed: readonly { noteId: number; z: number }[], noteId: 
   if (others.length === 0) return current ?? 1;
   const bottom = Math.min(...others);
   return current !== undefined && current < bottom ? current : bottom - 1;
+}
+
+/** The least and most a board can be zoomed (1 is 100%). */
+export const WHITEBOARD_ZOOM_MIN = 0.25;
+export const WHITEBOARD_ZOOM_MAX = 2;
+
+/** The levels the Zoom in and Zoom out buttons step through. */
+export const WHITEBOARD_ZOOM_STEPS: readonly number[] = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+
+/** A zoom kept within the limits (100% for anything that isn't a number). */
+export function clampZoom(zoom: number): number {
+  if (!Number.isFinite(zoom)) return 1;
+  return Math.min(WHITEBOARD_ZOOM_MAX, Math.max(WHITEBOARD_ZOOM_MIN, zoom));
+}
+
+/**
+ * The next step from `zoom` in a direction (1 in, -1 out): from a step, the one beyond it; from a level between
+ * two steps, the next step that way. At the end of the steps, it stays there.
+ */
+export function zoomStep(zoom: number, direction: 1 | -1): number {
+  // Levels within a hair of a step count as that step (a smooth zoom rarely lands exactly on one).
+  const near = (step: number) => Math.abs(step - zoom) < 0.005;
+  if (direction > 0) return WHITEBOARD_ZOOM_STEPS.find((step) => step > zoom && !near(step)) ?? WHITEBOARD_ZOOM_MAX;
+  return [...WHITEBOARD_ZOOM_STEPS].reverse().find((step) => step < zoom && !near(step)) ?? WHITEBOARD_ZOOM_MIN;
+}
+
+/** Where a board is looking: the board coordinate at the view's top-left, and its zoom. */
+export interface BoardView {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+/**
+ * The view after zooming to `zoom` while keeping still the board point under `point` (screen pixels from the
+ * view's top-left corner): that board point is under the same screen point afterwards.
+ */
+export function zoomAround(view: BoardView, point: { x: number; y: number }, zoom: number): BoardView {
+  const next = clampZoom(zoom);
+  const boardX = view.x + point.x / view.zoom;
+  const boardY = view.y + point.y / view.zoom;
+  return { x: boardX - point.x / next, y: boardY - point.y / next, zoom: next };
+}
+
+/** The space (screen pixels) "Zoom to fit all" leaves round the notes. */
+export const WHITEBOARD_FIT_MARGIN = 24;
+
+/**
+ * "Zoom to fit all": the view that shows every one of the notes, centred on them, with `WHITEBOARD_FIT_MARGIN`
+ * screen pixels round them. It never zooms in past 100%, and not out past the least zoom (where the notes may
+ * then not all fit, but are still centred). Undefined when there are no notes. `size`: the view in screen pixels.
+ */
+export function fitView(notes: readonly Box[], size: { width: number; height: number }): BoardView | undefined {
+  const around = boundingBox(notes);
+  if (!around) return undefined;
+  const width = Math.max(1, around.right - around.left);
+  const height = Math.max(1, around.bottom - around.top);
+  const room = (screen: number) => Math.max(1, screen - 2 * WHITEBOARD_FIT_MARGIN);
+  const zoom = clampZoom(Math.min(1, room(size.width) / width, room(size.height) / height));
+  const centreX = (around.left + around.right) / 2;
+  const centreY = (around.top + around.bottom) / 2;
+  return { x: centreX - size.width / zoom / 2, y: centreY - size.height / zoom / 2, zoom };
 }

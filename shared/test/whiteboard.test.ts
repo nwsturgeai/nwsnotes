@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backZ, boundingBox, frontZ, newNotePlace, sameBox, scrollExtent, startingView, topZ } from "../src/index";
+import { backZ, boundingBox, clampZoom, fitView, frontZ, newNotePlace, sameBox, scrollExtent, startingView, topZ, zoomAround, zoomStep } from "../src/index";
 
 const box = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom });
 
@@ -119,5 +119,77 @@ describe("frontZ and backZ", () => {
     expect(backZ(placed, 9)).toBe(-3);
     expect(frontZ([{ noteId: 1, z: 5 }], 1, 5)).toBe(5);
     expect(frontZ([], 1)).toBe(1);
+  });
+});
+
+describe("clampZoom", () => {
+  it("keeps a zoom between 25% and 200%", () => {
+    expect(clampZoom(0.1)).toBe(0.25);
+    expect(clampZoom(3)).toBe(2);
+    expect(clampZoom(0.8)).toBe(0.8);
+  });
+  it("makes anything that isn't a number 100%", () => {
+    expect(clampZoom(Number.NaN)).toBe(1);
+    expect(clampZoom(Number.POSITIVE_INFINITY)).toBe(1);
+  });
+});
+
+describe("zoomStep", () => {
+  it("goes from one step to the next either way", () => {
+    expect(zoomStep(1, 1)).toBe(1.1);
+    expect(zoomStep(1, -1)).toBe(0.9);
+    expect(zoomStep(0.25, 1)).toBe(0.33);
+    expect(zoomStep(1.75, 1)).toBe(2);
+  });
+  it("goes from between two steps to the next step that way", () => {
+    expect(zoomStep(0.8, 1)).toBe(0.9);
+    expect(zoomStep(0.8, -1)).toBe(0.75);
+  });
+  it("treats a level a hair from a step as that step", () => {
+    expect(zoomStep(1.0001, 1)).toBe(1.1);
+    expect(zoomStep(0.9999, -1)).toBe(0.9);
+  });
+  it("stays at the ends", () => {
+    expect(zoomStep(2, 1)).toBe(2);
+    expect(zoomStep(0.25, -1)).toBe(0.25);
+  });
+});
+
+describe("zoomAround", () => {
+  it("keeps the board point under the given screen point where it is", () => {
+    const view = { x: 100, y: 50, zoom: 1 };
+    const point = { x: 200, y: 100 };
+    const next = zoomAround(view, point, 2);
+    expect(next.zoom).toBe(2);
+    // Board point (300, 150) was under (200, 100), and still is.
+    expect(next.x + point.x / next.zoom).toBeCloseTo(300);
+    expect(next.y + point.y / next.zoom).toBeCloseTo(150);
+  });
+  it("keeps the zoom within the limits", () => {
+    expect(zoomAround({ x: 0, y: 0, zoom: 1 }, { x: 0, y: 0 }, 5).zoom).toBe(2);
+  });
+  it("around the top-left corner, only the zoom changes", () => {
+    expect(zoomAround({ x: 10, y: 20, zoom: 0.5 }, { x: 0, y: 0 }, 1.5)).toEqual({ x: 10, y: 20, zoom: 1.5 });
+  });
+});
+
+describe("fitView", () => {
+  it("is nothing with no notes", () => {
+    expect(fitView([], { width: 800, height: 600 })).toBeUndefined();
+  });
+  it("zooms out to show every note, with a margin, centred on them", () => {
+    const notes = [box(0, 0, 200, 50), box(1800, 900, 2000, 950)];
+    const view = fitView(notes, { width: 848, height: 600 })!;
+    // 800px of room across for 2000px of notes, 552px down for 950px: across is the tighter.
+    expect(view.zoom).toBeCloseTo(0.4);
+    expect(view.x + 848 / view.zoom / 2).toBeCloseTo(1000);
+    expect(view.y + 600 / view.zoom / 2).toBeCloseTo(475);
+  });
+  it("never zooms in past 100%", () => {
+    const view = fitView([box(0, 0, 100, 40)], { width: 800, height: 600 })!;
+    expect(view).toEqual({ x: 50 - 400, y: 20 - 300, zoom: 1 });
+  });
+  it("stops at the least zoom when the notes are too far apart", () => {
+    expect(fitView([box(0, 0, 100, 40), box(100000, 0, 100100, 40)], { width: 800, height: 600 })!.zoom).toBe(0.25);
   });
 });

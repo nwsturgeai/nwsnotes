@@ -12,7 +12,8 @@ import { applyZoom, steppedZoom, useZoom, ZOOM_MAX, ZOOM_MIN } from "./stylusMod
  * fingers is still there.
  *
  * Pinches are left alone where touches already do something else: on anything that turns the browser's own
- * touch handling off (`touch-action: none`: drag grips, canvases, the whiteboard), and in pop-ups.
+ * touch handling off (`touch-action: none`: drag grips, canvases, the whiteboard), on a whiteboard tab's board
+ * (which pinches its own zoom), and in pop-ups.
  */
 
 /** When the last pinch ended (or now, while one is under way), so the touches' other effects can be ignored. */
@@ -65,6 +66,8 @@ function fingers(event: TouchEvent): Touch[] {
 function handlesOwnTouches(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return true;
   if (target.closest("dialog")) return true;
+  // A whiteboard tab's board pinches its own zoom.
+  if (target.closest("[data-own-pinch]")) return true;
   for (let element: Element | null = target; element; element = element.parentElement) {
     if (getComputedStyle(element).touchAction === "none") return true;
   }

@@ -3,9 +3,11 @@
  * list's colours and text size. Its ellipsis button, in the top-right corner, has the title's first line
  * wrapping around it (it floats); the later lines can run underneath. Pressing the title and moving picks the
  * note up (see WhiteboardDrag.tsx). The button opens the note's menu: Hide, the buttons it would have in a
- * list, then Send to back and Bring to front.
+ * list, then Send to back and Bring to front. The menu is drawn in the page's body, not in the note: the board's
+ * zoom layer is transformed, which would make the menu's fixed position relative to the layer.
  */
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { createPortal } from "react-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCalendar, faEyeSlash } from "@fortawesome/free-regular-svg-icons";
 import { faBoxArchive, faEllipsis, faHourglass, faPen, faRotateLeft, faTrashCan, type IconDefinition } from "@fortawesome/free-solid-svg-icons";
@@ -152,34 +154,36 @@ export function BoardNote({ note, list, ctx, board }: { note: Note; list: NoteLi
       >
         <FontAwesomeIcon icon={faEllipsis} />
       </button>
-      {menu && (
-        <div className="tag-dropdown-list board-note-menu-list" role="menu" aria-label="Note actions" style={menu} ref={menuRef}>
-          {groups.map((group, index) => (
-            <div key={index} className="board-note-menu-group" role="group">
-              {group.map((item) => (
-                <button
-                  key={item.label}
-                  type="button"
-                  role="menuitem"
-                  className="tag-option"
-                  disabled={item.disabled}
-                  title={item.disabled ? item.hint : undefined}
-                  data-saves-edit={item.savesEdit || undefined}
-                  onClick={() => {
-                    setMenu(undefined);
-                    item.action();
-                  }}
-                >
-                  <span className="board-note-menu-icon" aria-hidden>
-                    {item.icon && <FontAwesomeIcon icon={item.icon} />}
-                  </span>
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          ))}
-        </div>
-      )}
+      {menu &&
+        createPortal(
+          <div className="tag-dropdown-list board-note-menu-list" role="menu" aria-label="Note actions" style={menu} ref={menuRef}>
+            {groups.map((group, index) => (
+              <div key={index} className="board-note-menu-group" role="group">
+                {group.map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    role="menuitem"
+                    className="tag-option"
+                    disabled={item.disabled}
+                    title={item.disabled ? item.hint : undefined}
+                    data-saves-edit={item.savesEdit || undefined}
+                    onClick={() => {
+                      setMenu(undefined);
+                      item.action();
+                    }}
+                  >
+                    <span className="board-note-menu-icon" aria-hidden>
+                      {item.icon && <FontAwesomeIcon icon={item.icon} />}
+                    </span>
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>,
+          document.body,
+        )}
       {/* The title: pressing it and moving picks the note up. Links in it still work with a click or a tap. */}
       <div className="board-note-title" onPointerDown={board ? (event) => board.pressTitle(note, event) : undefined}>
         {note.titleImage !== undefined ? <HandwrittenTitle image={note.titleImage} /> : <FormattedText text={note.titleText ?? ""} links />}

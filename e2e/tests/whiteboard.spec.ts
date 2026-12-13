@@ -270,7 +270,16 @@ async function viewOf(page: Page, text: string | RegExp, at: { x: number; y: num
 }
 
 const saved = (page: Page, tabId: number) =>
-  page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null") as { x: number; y: number } | null, `nwsnotes.whiteboard.${tabId}`);
+  page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null") as { cx: number; cy: number; zoom: number } | null, `nwsnotes.whiteboard.${tabId}`);
+
+/** The saved position as the board coordinate at the view's top-left (it's saved as the middle of the view, with the zoom). */
+const savedTopLeft = (page: Page, tabId: number) =>
+  page.evaluate((key) => {
+    const position = JSON.parse(localStorage.getItem(key) ?? "null") as { cx: number; cy: number; zoom: number } | null;
+    const element = document.querySelector<HTMLElement>("[data-testid=whiteboard]");
+    if (!position || !element) return null;
+    return { x: Math.round(position.cx - element.clientWidth / position.zoom / 2), y: Math.round(position.cy - element.clientHeight / position.zoom / 2) };
+  }, `nwsnotes.whiteboard.${tabId}`);
 
 test("a whiteboard tab shows its placed notes at their places, in z order, in place of the list", async ({ page }) => {
   await makeWhiteboard(page, HOME);
@@ -460,7 +469,8 @@ test("each device remembers its position on each whiteboard, which a reload goes
   await page.mouse.up();
   const where = await viewOf(page, "Buy milk", { x: 0, y: 0 });
   // Written as the board scrolls, a few times a second at most: the last position is there soon after.
-  await expect.poll(() => saved(page, HOME)).toEqual(where);
+  await expect.poll(() => savedTopLeft(page, HOME)).toEqual(where);
+  expect((await saved(page, HOME))!.zoom).toBe(1);
 
   await page.reload();
   await expect(board(page)).toBeVisible();
@@ -568,6 +578,24 @@ test("the bench lists the tab's notes that aren't on the board, one per row, in 
   await expect(benchPanel(page).getByRole("button")).toHaveCount(0);
   // They aren't on the board.
   await expect(board(page).locator("[data-note-id]")).toHaveCount(1);
+});
+
+test("each bench row has its note's background colour: its tag's colour, shaded by its Lifetime", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  const waiting = await page.request.post("/api/notes", { data: { titleText: "On hold", tagIds: [HOME] } });
+  expect(waiting.ok()).toBe(true);
+  const { id } = (await waiting.json()) as { id: number };
+  expect((await page.request.put(`/api/notes/${id}/lifetime`, { data: { lifetime: "Waiting" } })).ok()).toBe(true);
+  await page.goto(`/?tab=${HOME}`);
+
+  const milk = benchRows(page).filter({ hasText: "Buy milk" });
+  await expect(milk).toHaveClass(/\btinted\b/);
+  await expect(milk).not.toHaveCSS("background-color", "rgb(255, 255, 255)");
+  const onHold = benchRows(page).filter({ hasText: "On hold" });
+  await expect(onHold).toHaveClass(/\btinted\b/);
+  // The same tag's colour in the darker Waiting shade, as in the list.
+  const background = (row: Locator) => row.evaluate((element) => getComputedStyle(element).backgroundColor);
+  expect(await background(onHold)).not.toBe(await background(milk));
 });
 
 test("the button bar's toggle shows and hides the bench, with a badge counting what's on it", async ({ page }) => {
@@ -1011,4 +1039,249 @@ test("notes moved, placed and hidden offline show straight away and are saved on
   await page.reload();
   await expect(boardNote(page, "Garden ideas")).toBeVisible();
   await expect(boardNote(page, "Holiday plans")).toHaveCount(0);
+});
+
+// ---- Stage 5: zoom ----
+
+const zoomOut = (page: Page) => page.getByRole("button", { name: "Zoom out" });
+const zoomIn = (page: Page) => page.getByRole("button", { name: "Zoom in" });
+/** The percentage button: shows the zoom, and goes back to 100%. */
+const zoomLevel = (page: Page) => page.getByRole("button", { name: /^Zoom \d+%: back to 100%$/ });
+const zoomFit = (page: Page) => page.getByRole("button", { name: "Zoom to fit all" });
+
+/** The middle of the board's visible area, without its scrollbars. */
+const viewMiddle = (page: Page) =>
+  board(page).evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    return { x: bounds.left + element.clientLeft + element.clientWidth / 2, y: bounds.top + element.clientTop + element.clientHeight / 2 };
+  });
+
+/** Clicks Zoom out or Zoom in until the percentage reads `percent`. */
+async function zoomTo(page: Page, percent: string) {
+  const level = async () => Number((await zoomLevel(page).textContent())!.replace("%", ""));
+  const goal = Number(percent.replace("%", ""));
+  // From a level between two steps too (a saved or fitted zoom).
+  for (let clicks = 0; clicks < 12; clicks++) {
+    const now = await level();
+    if (now === goal) break;
+    await (goal > now ? zoomIn : zoomOut)(page).click();
+    await expect.poll(level).not.toBe(now);
+  }
+  await expect(zoomLevel(page)).toHaveText(percent);
+}
+
+test("the zoom buttons step in and out round the middle of the view, greyed out at the ends, and the percentage goes back to 100%", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await page.goto(`/?tab=${HOME}`);
+  // The board opens centred on its one note, at 100%.
+  await expect(zoomLevel(page)).toHaveText("100%");
+  await expect(zoomLevel(page)).toBeDisabled();
+  const before = await boxOf(boardNote(page, "Buy milk"));
+  const middle = await viewMiddle(page);
+
+  await zoomIn(page).click();
+  await expect(zoomLevel(page)).toHaveText("110%");
+  await expect(zoomLevel(page)).toBeEnabled();
+  // Bigger by the zoom, with the middle of the view (the note's middle) where it was.
+  await expect.poll(async () => Math.round(((await boxOf(boardNote(page, "Buy milk"))).width / before.width) * 100)).toBe(110);
+  const after = centre(await boxOf(boardNote(page, "Buy milk")));
+  expect(Math.abs(after.x - centre(before).x)).toBeLessThanOrEqual(2);
+  expect(Math.abs(after.y - centre(before).y)).toBeLessThanOrEqual(2);
+  expect(Math.abs(centre(before).x - middle.x)).toBeLessThanOrEqual(2);
+
+  await zoomTo(page, "25%");
+  await expect(zoomOut(page)).toBeDisabled();
+  await expect.poll(async () => Math.round(((await boxOf(boardNote(page, "Buy milk"))).width / before.width) * 100)).toBe(25);
+  await zoomLevel(page).click();
+  await expect(zoomLevel(page)).toHaveText("100%");
+  await zoomTo(page, "200%");
+  await expect(zoomIn(page)).toBeDisabled();
+  await expect(zoomOut(page)).toBeEnabled();
+});
+
+test("zoom to fit all shows every note, centred, at no more than 100%, and is greyed out with none", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await page.goto(`/?tab=${HOME}`);
+  await expect(board(page)).toBeVisible();
+  await expect(zoomFit(page)).toBeDisabled();
+
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  // Far enough apart to need zooming out on either screen, near enough to fit above 25% on both.
+  await place(page.request, HOME, GARDEN_IDEAS, { x: 1400, y: 1100, z: 2 });
+  await page.reload();
+  await expect(board(page).locator("[data-note-id]")).toHaveCount(2);
+  await zoomFit(page).click();
+  await expect(zoomLevel(page)).not.toHaveText("100%");
+  const percent = Number((await zoomLevel(page).textContent())!.replace("%", ""));
+  expect(percent).toBeLessThan(100);
+  expect(percent).toBeGreaterThan(25);
+  // Both notes are inside the visible area.
+  const area = await board(page).evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    return { left: bounds.left, top: bounds.top, right: bounds.left + element.clientWidth, bottom: bounds.top + element.clientHeight };
+  });
+  for (const text of ["Buy milk", "Garden ideas"]) {
+    const note = await boxOf(boardNote(page, text));
+    expect(note.x).toBeGreaterThanOrEqual(area.left);
+    expect(note.y).toBeGreaterThanOrEqual(area.top);
+    expect(note.x + note.width).toBeLessThanOrEqual(area.right);
+    expect(note.y + note.height).toBeLessThanOrEqual(area.bottom);
+  }
+  // Centred: the gap to the left of the notes is the gap to the right.
+  const milk = await boxOf(boardNote(page, "Buy milk"));
+  const garden = await boxOf(boardNote(page, "Garden ideas"));
+  expect(Math.abs(milk.x - area.left - (area.right - (garden.x + garden.width)))).toBeLessThanOrEqual(2);
+
+  // Notes close together aren't zoomed in past 100%.
+  await bench(page.request, HOME, GARDEN_IDEAS);
+  await page.reload();
+  await expect(board(page).locator("[data-note-id]")).toHaveCount(1);
+  await zoomTo(page, "50%");
+  await zoomFit(page).click();
+  await expect(zoomLevel(page)).toHaveText("100%");
+  const middle = await viewMiddle(page);
+  const only = centre(await boxOf(boardNote(page, "Buy milk")));
+  expect(Math.abs(only.x - middle.x)).toBeLessThanOrEqual(2);
+  expect(Math.abs(only.y - middle.y)).toBeLessThanOrEqual(2);
+});
+
+test("Ctrl+wheel zooms smoothly, keeping the note under the pointer where it is, and a plain wheel still scrolls", async ({ page, isMobile }) => {
+  test.skip(isMobile, "A mouse wheel");
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await place(page.request, HOME, GARDEN_IDEAS, { x: 300, y: 200, z: 2 });
+  await page.goto(`/?tab=${HOME}`);
+  const garden = boardNote(page, "Garden ideas");
+  const point = centre(await boxOf(garden));
+  await page.mouse.move(point.x, point.y);
+
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up("Control");
+  await expect(zoomLevel(page)).not.toHaveText("100%");
+  // One notch is about 28%, not a step.
+  await expect(zoomLevel(page)).toHaveText("128%");
+  const after = centre(await boxOf(garden));
+  expect(Math.abs(after.x - point.x)).toBeLessThanOrEqual(2);
+  expect(Math.abs(after.y - point.y)).toBeLessThanOrEqual(2);
+
+  // Out again, below where it started.
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, 100);
+  await page.mouse.wheel(0, 100);
+  await page.keyboard.up("Control");
+  await expect(zoomLevel(page)).toHaveText("78%");
+
+  // A plain wheel scrolls, at the same zoom.
+  const before = await boxOf(garden);
+  await page.mouse.wheel(0, 120);
+  await expect.poll(async () => (await boxOf(garden)).y).toBeLessThan(before.y - 50);
+  await expect(zoomLevel(page)).toHaveText("78%");
+});
+
+test("two fingers pinch the board's zoom on a touchscreen", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "Pinching needs the touchscreen");
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await place(page.request, HOME, GARDEN_IDEAS, { x: 300, y: 200, z: 2 });
+  await page.goto(`/?tab=${HOME}`);
+  await expect(zoomLevel(page)).toHaveText("100%");
+  const cdp = await page.context().newCDPSession(page);
+  const middle = await viewMiddle(page);
+  const pinch = async (from: number, to: number) => {
+    const points = (gap: number) => [
+      { x: middle.x - gap / 2, y: middle.y, id: 0 },
+      { x: middle.x + gap / 2, y: middle.y, id: 1 },
+    ];
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: points(from) });
+    for (let step = 1; step <= 10; step++) {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: points(from + ((to - from) * step) / 10) });
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  const widthBefore = (await boxOf(boardNote(page, "Buy milk"))).width;
+  const textSize = await page.evaluate(() => getComputedStyle(document.documentElement).fontSize);
+
+  // Fingers twice as far apart: twice the zoom.
+  await pinch(100, 200);
+  await expect(zoomLevel(page)).toHaveText("200%");
+  await expect.poll(async () => Math.round((await boxOf(boardNote(page, "Buy milk"))).width / widthBefore)).toBe(2);
+  // Neither the page itself nor the app's text size (the notes page's own pinch) is zoomed.
+  expect(await page.evaluate(() => window.visualViewport?.scale ?? 1)).toBe(1);
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe(textSize);
+
+  await pinch(200, 100);
+  await expect(zoomLevel(page)).toHaveText("100%");
+});
+
+test("notes dragged from the bench, or moved, land where they're let go at any zoom", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Mouse drags");
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 4 });
+  await page.goto(`/?tab=${HOME}`);
+  await expect(boardNote(page, "Buy milk")).toBeVisible();
+
+  // At 50%: let go 150px right and 90px down from Buy milk (at 0, 0), held 16px in and 12px down.
+  await zoomTo(page, "50%");
+  let milk = await boxOf(boardNote(page, "Buy milk"));
+  const target = { x: milk.x + 150, y: milk.y + 90 };
+  await mouseDrag(page, centre(await boxOf(benchRows(page).filter({ hasText: "Garden ideas" }))), target);
+  await expect.poll(() => row(page, GARDEN_IDEAS)).toMatchObject({ z: 5 });
+  const garden = (await row(page, GARDEN_IDEAS))!;
+  expect(Math.abs(garden.x - (150 - 16) / 0.5)).toBeLessThanOrEqual(2);
+  expect(Math.abs(garden.y - (90 - 12) / 0.5)).toBeLessThanOrEqual(2);
+  const placed = await boxOf(boardNote(page, "Garden ideas"));
+  expect(Math.abs(placed.x - (target.x - 16))).toBeLessThanOrEqual(1);
+  expect(Math.abs(placed.y - (target.y - 12))).toBeLessThanOrEqual(1);
+
+  // At 150%: moving Buy milk 120px right and 60px down on the screen moves it 80 and 40 on the board.
+  await zoomTo(page, "150%");
+  milk = await boxOf(boardNote(page, "Buy milk"));
+  const from = centre(await boxOf(boardNote(page, "Buy milk").locator(".board-note-title")));
+  await mouseDrag(page, from, { x: from.x + 120, y: from.y + 60 });
+  await expect.poll(() => row(page, BUY_MILK)).toMatchObject({ x: 80, y: 40, z: 6 });
+  const moved = await boxOf(boardNote(page, "Buy milk"));
+  expect(Math.abs(moved.x - (milk.x + 120))).toBeLessThanOrEqual(1);
+  expect(Math.abs(moved.y - (milk.y + 60))).toBeLessThanOrEqual(1);
+});
+
+test("a note added at a zoom goes in the middle of the view", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await page.goto(`/?tab=${HOME}`);
+  await zoomTo(page, "50%");
+
+  await addNote(page, "Zoomed out");
+  const added = boardNote(page, "Zoomed out");
+  await expect(added).toBeVisible();
+  const middle = await viewMiddle(page);
+  const note = centre(await boxOf(added));
+  // Its size is estimated when it's placed, and that's halved on the screen.
+  expect(Math.abs(note.x - middle.x)).toBeLessThan(20);
+  expect(Math.abs(note.y - middle.y)).toBeLessThan(20);
+});
+
+test("each device remembers its zoom with its position, and an older saved position still opens in its place", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await place(page.request, HOME, GARDEN_IDEAS, { x: 300, y: 200, z: 2 });
+  await page.goto(`/?tab=${HOME}`);
+  await zoomTo(page, "75%");
+  await expect.poll(async () => (await saved(page, HOME))?.zoom).toBe(0.75);
+  const milk = await boxOf(boardNote(page, "Buy milk"));
+
+  await page.reload();
+  await expect(zoomLevel(page)).toHaveText("75%");
+  const again = await boxOf(boardNote(page, "Buy milk"));
+  expect(Math.abs(again.x - milk.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(again.y - milk.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(again.width - milk.width)).toBeLessThanOrEqual(1);
+
+  // Saved before zoom: the top-left corner, at 100%.
+  await page.evaluate((key) => localStorage.setItem(key, JSON.stringify({ x: -40, y: -30 })), `nwsnotes.whiteboard.${HOME}`);
+  await page.reload();
+  await expect(zoomLevel(page)).toHaveText("100%");
+  await expect(boardNote(page, "Buy milk")).toBeAttached();
+  expect(await viewOf(page, "Buy milk", { x: 0, y: 0 })).toEqual({ x: -40, y: -30 });
 });

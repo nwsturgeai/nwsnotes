@@ -1,16 +1,16 @@
 # Whiteboard tabs
 
-Status: **built** (stages 1 to 4). Zoom, "zoom to fit all" and snap-to-grid are for later.
+Status: **built** (stages 1 to 5). Snap-to-grid is for later.
 
 ## Requirements
 
-By default, a tab shows its notes in a list, in columns. A tab can instead be a **Whiteboard tab**, which shows its notes at any position on a board that you can pan.
+By default, a tab shows its notes in a list, in columns. A tab can instead be a **Whiteboard tab**, which shows its notes at any position on a board that you can pan and zoom.
 
 ### The whiteboard area
 - On a whiteboard tab, the board takes the place of the notes list. The filter row and the new-note area stay as they are.
 - The board's scrollbars are always visible. They're sized so you can scroll from where you are now to the furthest note in any direction.
 - Left-click and drag on any empty part of the board to pan it.
-- Zoom in and out, "zoom to fit all" and snap-to-grid will come later. They're not part of this change.
+- Zoom in and out, and zoom to fit all (see "Zooming" below). Snap-to-grid will come later.
 
 ### Notes on the board
 - Each note is a rectangle with a border, at most 200px wide. It's tall enough to show the whole title, plus the same tags the note would show if this tab were a list.
@@ -26,15 +26,26 @@ By default, a tab shows its notes in a list, in columns. A tab can instead be a 
 ### The bench
 - A whiteboard tab has a **bench**: the notes that match the tab's filter but haven't been placed on the board.
 - A floating button bar sits in the bottom-left corner of the tab area, over the board. It has a toggle button (`faLayerGroup`) that shows or hides the bench. More buttons will be added to this bar later.
-- While the bench is shown, it floats above the board, just above the button bar. It lists the benched notes, one per row: a drag handle, then the start of the title, cut to 20 characters with an ellipsis. Rows have no tags or action buttons, so each is about half the height of a note in the list, or less.
+- While the bench is shown, it floats above the board, just above the button bar. It lists the benched notes, one per row: a drag handle, then the start of the title, cut to 20 characters with an ellipsis. Rows have no tags or action buttons, so each is about half the height of a note in the list, or less. Each row has the note's background colour, as in the list and on the board: its tag's colour shaded by its Lifetime, or the Waiting, Archived or Bin colour.
 - With many notes, the bench scrolls vertically.
 - Drag a note from the bench onto the board to place it there.
+
+### Zooming
+- The board can be zoomed from 25% to 200%. Zoom scales the notes, the gaps between them and their text together, as if looking at the board from nearer or further away. Notes keep their places: zooming never moves a note on the board.
+- The bench, the button bar, the note menus and the new-note area are not zoomed.
+- **Buttons:** the floating button bar gets four more buttons after the bench toggle: **Zoom out** (`faMagnifyingGlassMinus`), the **current zoom** as a percentage (such as "75%"), **Zoom in** (`faMagnifyingGlassPlus`) and **Zoom to fit all** (`faExpand`). Zoom out and Zoom in step through 25%, 33%, 50%, 67%, 75%, 90%, 100%, 110%, 125%, 150%, 175% and 200%, keeping the middle of the view where it is. From a level between two steps, they go to the next step in that direction. Clicking the percentage goes back to 100%. Zoom out is greyed out at 25%, Zoom in at 200%, and the percentage at 100%.
+- **Zoom to fit all** zooms and scrolls so every note on the board (that the filter row and search let through) is in view, centred, with a small margin round them. It never zooms in past 100%, so a few notes close together are shown at their usual size, and not out past 25%, where notes very far apart may still not all fit. It's greyed out when the board has no notes.
+- **Mouse wheel:** Ctrl+wheel (Cmd+wheel on a Mac) zooms in and out smoothly, keeping the point under the pointer where it is. A plain wheel still scrolls the board.
+- **Trackpad:** pinching zooms smoothly around the point between the fingers. Two-finger scrolling still scrolls the board.
+- **Touch screen:** pinching with two fingers zooms the board smoothly around the point between them, instead of zooming the whole page. One finger still scrolls the board.
+- **No keyboard shortcuts:** Ctrl+plus, Ctrl+minus and Ctrl+0 stay the browser's own page zoom, and plain keys would clash with typing in the new-note area.
+- Dragging a note works the same at any zoom: the dragged note is drawn at the board's zoom, so a note taken off the bench is shown at the size it will have on the board.
 
 ### New notes
 - A note added in the new-note area appears on the board straight away, in the middle of the current view.
 
 ### Where you are on the board
-- Each device remembers its position on each whiteboard. If several browser tabs on one device show the same whiteboard, the last one to move wins: that's the position a new browser tab of this whiteboard opens at.
+- Each device remembers its position and zoom on each whiteboard, as they're often different on a phone and a large screen. If several browser tabs on one device show the same whiteboard, the last one to move wins: that's the position a new browser tab of this whiteboard opens at.
 
 ## Agreed technical decisions
 
@@ -83,7 +94,21 @@ By default, a tab shows its notes in a list, in columns. A tab can instead be a 
 - **Send to back** and **Bring to front** are greyed out when the note is already there.
 
 ### Device position
-- Saved in local storage as `nwsnotes.whiteboard.<tabId>`: the board coordinate at the top-left of the view. It's written as the board scrolls, at most a few times a second. Each browser tab writes its own position, so the last to move wins. A browser tab that's already open doesn't follow other browser tabs.
+- Saved in local storage as `nwsnotes.whiteboard.<tabId>`: the board coordinate at the top-left of the view (until stage 5, which changes it to the middle of the view and the zoom; see "Zoom" below). It's written as the board scrolls, at most a few times a second. Each browser tab writes its own position, so the last to move wins. A browser tab that's already open doesn't follow other browser tabs.
+
+### Zoom (stage 5)
+- **Drawing:** the content element stays sized to the scroll extent, multiplied by the zoom. Inside it, one layer holds the notes at their board coordinates, scaled with `transform: scale(zoom)` from its top-left corner. Board coordinates, the stored layout and the API don't change. No `will-change` on the layer, so text is redrawn sharply once zooming stops.
+- **The button bar** is drawn by the board (`Whiteboard.tsx`), as the zoom is the board's own: the page passes its bench toggle (`BenchToggle` in `WhiteboardBench.tsx`) to go first, and the zoom buttons (`ZoomControls`) follow. So zooming doesn't draw the page again, and the notes are only drawn again when they change. The buttons' names are "Zoom out", "Zoom in", "Zoom to fit all" and, for the percentage, "Zoom 75%: back to 100%".
+- **Zoom levels** are kept as a number (1 is 100%), clamped to 0.25 to 2. The steps for the buttons, and stepping from a level between two steps, are in `shared/src/whiteboard.ts` (`zoomStep(zoom, direction)`), as is the maths that keeps a point still while zooming (`zoomAround(view, point, newZoom)`).
+- **Zoom to fit all** is `fitView(notes, size)` in `shared/src/whiteboard.ts`: the notes' bounding box (measured sizes), with 24 screen pixels round it, at the largest zoom that fits it across and down, no more than 1 and no less than 0.25, centred on the box's middle.
+- **Conversions:** every place that turns a screen point into a board point, or back, divides or multiplies by the zoom: `boardPoint` on the board's handle (drops), the middle of the view (new notes), panning, and the extent. The scroll extent's margin of half a viewport is measured in screen pixels, so it's half a viewport divided by the zoom in board pixels. A new note's 16px nudge stays 16 board pixels.
+- **Ctrl+wheel and trackpad pinch:** Chrome, Edge and Firefox send a trackpad pinch as a wheel event with `ctrlKey` set, so one handler covers both. The board listens to `wheel` with `{ passive: false }`, and with Ctrl or Cmd held it calls `preventDefault()` (so the browser doesn't zoom the page) and multiplies the zoom by `Math.exp(-deltaY * 0.01)`, with `deltaY` converted to pixels when `deltaMode` is lines (×16) or pages (× the view's height). Each event counts for at most 25 pixels either way, so a mouse wheel's notch (about 100 pixels) zooms by about 28% rather than nearly three times, while a trackpad pinch's many small events are unaffected. Safari on a Mac sends a trackpad pinch as `gesturestart`, `gesturechange` and `gestureend` instead, with a `scale`: the board takes those too, calling `preventDefault()`, and sets the zoom to the zoom at `gesturestart` times `scale`.
+- **Touch pinch:** the board has `touch-action: pan-x pan-y`, so one finger scrolls it natively but the browser never zooms the page from it. The pinch uses Touch Events, because the browser takes over Pointer Events for its own scrolling (it sends `pointercancel`). The board listens to `touchstart` and `touchmove` with `{ passive: false }`. While two fingers are down on the board, it calls `preventDefault()` on `touchmove` (so the browser neither scrolls nor zooms the page) and sets the zoom to the zoom at the start times the change in the distance between the fingers. The point between them also pans the board as it moves. A third finger is ignored. One finger is left to native scrolling, as now. The notes page's own pinch (which changes the Zoom setting, Specs/notes.md) leaves the board alone: the board has `data-own-pinch`, which `pinchZoom.ts` skips. A pinch that starts while a note is being dragged is ignored; a finger pressed on a note's title that hasn't picked it up yet is let go, so the pinch doesn't move the note.
+- **Smooth zooming** is applied at most once a frame (`requestAnimationFrame`), using the latest event.
+- **Dragging at a zoom:** `WhiteboardDrag.tsx` draws the copy scaled by the zoom from the point where it's held, so it stays under the pointer as it was picked up. A bench note is still held 16px in and 12px down, in screen pixels. Edge scroll speeds and distances stay in screen pixels.
+- **Handwritten titles** keep their current fitting to 200 board pixels and are scaled with the rest.
+- **Device position, from stage 5:** `nwsnotes.whiteboard.<tabId>` holds `{ cx, cy, zoom }`: the board coordinate at the middle of the view, and the zoom. Saving the middle, rather than the top-left, means the same notes stay in view when the window is a different size or the zoom changes. An older saved `{ x, y }` is read as that top-left corner at 100%. It's written as now: at most every 300ms while the board moves or zooms, and once more on leaving the tab.
+- **Starting zoom:** the saved zoom, or 100% with none. Opening a board with no saved position still centres it on its notes, at 100%.
 
 ### Features that don't apply on a whiteboard tab
 - **Edit-order mode:** the edit-order button is hidden.
@@ -133,9 +158,10 @@ By default, a tab shows its notes in a list, in columns. A tab can instead be a 
 
 ## Build stages
 
-Build in four stages, each its own pull request with its own tests, merged before the next starts. Each stage must leave the app working. Every note starts on the bench and can only be dragged onto the board from stage 4, so the Layout switch stays hidden in Settings until stage 4 is merged. Until then, tests turn whiteboards on through the API.
+Build in five stages, each its own pull request with its own tests, merged before the next starts. Each stage must leave the app working. Every note starts on the bench and can only be dragged onto the board from stage 4, so the Layout switch stays hidden in Settings until stage 4 is merged. Until then, tests turn whiteboards on through the API.
 
 1. **Data (built):** the `layout` field on tabs and its check in `validateTab`; the `whiteboard_notes` table; `PUT` and `DELETE /api/tabs/:id/whiteboard/:noteId`; the layout in `GET /api/notes`; live updates; removing rows when a tab is deleted or the Bin is emptied; read-only shared notes allowed; backup and restore (save-file version 3). Tests: unit tests for `validateTab`, and API tests. *Riskier stage: review it closely, or build it with Opus.*
 2. **Board display (built):** the Layout switch in Settings, built but hidden (hiding "Show in hierarchy" and "Sort by" while Whiteboard is chosen); the board replacing the list, with placed notes drawn at their positions in z order (look, width, wrapping around the ellipsis button, pills); the scroll extent and always-visible scrollbars; panning by dragging empty board; the remembered view position; side-by-side columns showing a whiteboard tab as a list. Tests: `shared/src/whiteboard.ts` extent maths, and the display, panning and position parts of `whiteboard.spec.ts`.
 3. **Bench and new notes (built):** the floating button bar and bench toggle (with count badge); the bench list and scrolling (rows with their drag handles, not yet draggable); new notes from the add area placed in the middle of the view while online (placement maths in `shared/src/whiteboard.ts`; offline, the new note stays on the bench until stage 4); edit-order hidden, multi-select greyed out, adding at the top adding normally. Tests: the bench and new-note parts of `whiteboard.spec.ts`.
 4. **Moving notes (built):** dragging from the bench to the board, and dragging a placed note by its title, both with mouse and touch; edge auto-scroll; bring to top on drop; the ellipsis menu with Hide, the list actions, Send to back and Bring to front; layout changes and new-note placement through the offline outbox (temporary ids). The Layout switch is shown from this stage. Tests: the dragging, z-order, menu and offline parts of `whiteboard.spec.ts`. *Riskier stage: review it closely, or build it with Opus. Try it by hand on a touchscreen as well as with a mouse.*
+5. **Zoom (built):** the zoom buttons and percentage in the button bar, and Zoom to fit all; Ctrl/Cmd+wheel and trackpad pinch (including Safari's gesture events); two-finger touch pinch; the scaled board layer and every screen-to-board conversion; dragging at a zoom; the device position as `{ cx, cy, zoom }`, reading the older `{ x, y }`. Tests: unit tests in `shared/test/` for `clampZoom`, `zoomStep`, `zoomAround` and `fitView`; in `whiteboard.spec.ts`, the buttons stepping, greying out at the limits and going back to 100%; Zoom to fit all showing every note, not past 100%, and greyed out with no notes; Ctrl+wheel keeping the note under the pointer in place; a two-finger pinch on the tablet project (two touch points sent through Chromium's `Input.dispatchTouchEvent`, so skipped on other browsers); a note dragged from the bench, and one moved, landing where they're let go at 50% and 150%; a new note at the middle of the view at a zoom; the zoom and position remembered after a reload; an older `{ x, y }` position still opening at its place. *Riskier stage: every coordinate conversion changes. Review it closely, or build it with Opus. Try it by hand with a mouse wheel, a Mac trackpad in Safari and Chrome, and a touchscreen.*

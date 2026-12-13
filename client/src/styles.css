@@ -746,8 +746,24 @@ a:focus-visible {
   cursor: pointer;
 }
 
-.whiteboard-bar-button:hover {
+.whiteboard-bar-button:hover:not(:disabled) {
   background: var(--pill-bg);
+}
+
+.whiteboard-bar-button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+/* The zoom as a percentage, wide enough for "200%" so the buttons after it don't shift. */
+.whiteboard-zoom-level {
+  width: 48px;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.whiteboard-zoom-level:disabled {
+  color: var(--text);
 }
 
 .whiteboard-bar-button.pressed {
@@ -842,11 +858,21 @@ a:focus-visible {
   background: var(--surface);
   cursor: grab;
   overscroll-behavior: contain;
+  /* One finger scrolls the board; two fingers zoom it (our own pinch), never the page. */
+  touch-action: pan-x pan-y;
 }
 
-/* Sized to the scroll extent; each note is positioned in it. */
+/* Sized to the scroll extent times the zoom. */
 .whiteboard-content {
   position: relative;
+}
+
+/* Holds the notes at their board coordinates, scaled by the zoom and moved by the extent's top-left (inline). */
+.whiteboard-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
 }
 
 /* Up to 200px wide, fitting its content, and not narrower than about 80px. */
@@ -1197,17 +1223,20 @@ body:has(.note-list li.dragging) {
 
 /* Waiting, Archived and Bin notes. The black text is deliberately hard to read on Archived and Bin. */
 .note-list li.waiting,
-.board-note.waiting {
+.board-note.waiting,
+.whiteboard-bench li.waiting {
   background: #c0c0c0;
 }
 
 .note-list li.archived,
-.board-note.archived {
+.board-note.archived,
+.whiteboard-bench li.archived {
   background: #606060;
 }
 
 .note-list li.binned,
-.board-note.binned {
+.board-note.binned,
+.whiteboard-bench li.binned {
   background: #b00000;
 }
 
@@ -1718,7 +1747,9 @@ body:has(.note-list li.dragging) {
 .board-note.archived .note-button,
 .board-note.binned .note-button,
 .note-list li.archived .note-grip,
-.note-list li.binned .note-grip {
+.note-list li.binned .note-grip,
+.whiteboard-bench li.archived .whiteboard-bench-grip,
+.whiteboard-bench li.binned .whiteboard-bench-grip {
   color: #f2f2f2;
 }
 
