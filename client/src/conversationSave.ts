@@ -91,7 +91,7 @@ export async function saveConversationChange(change: ConversationChange, data: C
     const { titleImage: _image, ...rest } = unchanged(note) as ReturnType<typeof unchanged> & { titleImage?: string };
     saved = await byVoice(() => api.updateNote(note.id, { ...rest, titleText: change.titleText }, note.lastModifiedDateTime));
   } else if (change.kind === "details") {
-    // Only regular notes are given details by voice, so there are none to replace.
+    // Typed details only: a regular note gets them, or a long note's are replaced (with more at the end).
     const { detailsImage: _image, detailsMorePages: _pages, ...rest } = unchanged(note) as ReturnType<typeof unchanged> & { detailsImage?: string; detailsMorePages?: string[] };
     saved = await byVoice(() => api.updateNote(note.id, { ...rest, detailsText: change.detailsText }, note.lastModifiedDateTime));
   } else if (change.kind === "tags") {
