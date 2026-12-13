@@ -83,8 +83,11 @@ export type ConversationCommand =
   /** `named`: the tag's name, as heard. */
   | { command: "set-tag"; named: string }
   | { command: "lifetime"; to: "Waiting" | "Archived" | "Active" }
-  /** `topic`: the words after "Help", normalised; empty for the short list. */
-  | { command: "help"; topic: string }
+  /**
+   * `topic`: the words after "Help", normalised; empty for the short list. `onScreen`: "on screen" said
+   * after them: the help is shown but not spoken.
+   */
+  | { command: "help"; topic: string; onScreen?: true }
   | { command: "stop" }
   /** `heard`: what was heard, as it was. */
   | { command: "unknown"; heard: string };
@@ -164,8 +167,14 @@ const LEADING_COMMANDS: [string[], (rest: string) => ConversationCommand][] = [
   ...["filter down to", "filter to keep"].map(
     (words) => [words.split(" "), (rest: string) => ({ command: "filter", out: false, named: rest })] as [string[], (rest: string) => ConversationCommand],
   ),
-  [["help"], (rest) => ({ command: "help", topic: normaliseSpoken(rest) })],
+  [["help"], (rest) => helpCommand(normaliseSpoken(rest))],
 ];
+
+/** "Help {topic}", with "on screen" (or "onscreen") allowed after it: shown but not spoken. */
+function helpCommand(words: string): ConversationCommand {
+  const topic = words.replace(/(^| )(on screen|onscreen)$/, "");
+  return topic === words ? { command: "help", topic } : { command: "help", topic, onScreen: true };
+}
 
 /** The text with its first letter in upper case. */
 function capitalised(text: string): string {
@@ -439,6 +448,8 @@ export interface ConversationResult {
   change?: ConversationChange;
   /** "Stop" (and the like): the page stops listening. */
   stop?: true;
+  /** "Help … on screen": the reply is shown in the conversation but not spoken. */
+  onScreen?: true;
   /** "Add details" (or, `append`, "Append to details"): the page starts dictating details for this note (see `dictatedDetails`). */
   dictate?: { noteId: number; append?: true };
 }
@@ -464,7 +475,7 @@ const HELP_TOPIC_NAMES = "tabs, current, moving, adding and editing, due dates, 
 
 function help(topic: string): string {
   if (topic === "") return HELP_SHORT;
-  if (topic === "topics" || topic === "topic") return `Help topics: ${HELP_TOPIC_NAMES}. Say help and a topic, for example help filters.`;
+  if (topic === "topics" || topic === "topic") return `Help topics: ${HELP_TOPIC_NAMES}. Say help and a topic, for example help filters. Add on screen to see any help without hearing it.`;
   const found = HELP_TOPICS.find(([words]) => words.includes(topic));
   return found ? found[1] : `There's no help for ${topic}. ${HELP_SHORT}`;
 }
@@ -551,7 +562,7 @@ export function conversationReply(heard: string, data: ConversationData, given: 
     case "stop":
       return { reply: "Bye.", place, stop: true };
     case "help":
-      return same(help(command.topic));
+      return { ...same(help(command.topic)), ...(command.onScreen && { onScreen: true as const }) };
     case "list-tabs": {
       const names = [ALL_TAB_NAME, ...data.tabs.map((t) => t.name)];
       return same(`${count(names.length, "tab")}: ${names.join(", ")}.`);

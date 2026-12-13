@@ -488,7 +488,7 @@ describe("help, stopping and not understood", () => {
   it("reads the short list of commands, or one command's help", () => {
     expect(reply("help", at(1, 4)).reply).toBe("You can say: tab and a tab name, current, next, previous, and add note and a title. Say help topics to hear what help there is.");
     expect(reply("help topics", at(1, 4)).reply).toBe(
-      "Help topics: tabs, current, moving, adding and editing, due dates, tags, filters, search and stopping. Say help and a topic, for example help filters.",
+      "Help topics: tabs, current, moving, adding and editing, due dates, tags, filters, search and stopping. Say help and a topic, for example help filters. Add on screen to see any help without hearing it.",
     );
     // Each topic named there finds its help.
     for (const topic of ["tabs", "current", "moving", "adding", "editing", "adding and editing", "due dates", "tags", "filters", "search", "stopping"]) {
@@ -502,6 +502,16 @@ describe("help, stopping and not understood", () => {
     expect(reply("help waiting", at(1, 4)).reply).toBe(reply("help tags", at(1, 4)).reply);
     expect(reply("help tags", at(1, 4)).reply).toMatch(/"set tag".*"set waiting"/);
     expect(reply("help me", at(1, 4)).reply).toMatch(/^There's no help for me\. You can say:/);
+  });
+
+  it('shows help without speaking it after "on screen"', () => {
+    expect(readConversationCommand("Help on screen")).toEqual({ command: "help", topic: "", onScreen: true });
+    expect(readConversationCommand("Help tags on screen, please")).toEqual({ command: "help", topic: "tags", onScreen: true });
+    expect(readConversationCommand("Help topics onscreen")).toEqual({ command: "help", topic: "topics", onScreen: true });
+    expect(reply("help on screen", at(1, 4))).toEqual({ ...reply("help", at(1, 4)), onScreen: true });
+    expect(reply("help filters on screen", at(1, 4))).toEqual({ ...reply("help filters", at(1, 4)), onScreen: true });
+    expect(reply("help topics on screen", at(1, 4)).reply).toBe(reply("help topics", at(1, 4)).reply);
+    expect(reply("help tags", at(1, 4)).onScreen).toBeUndefined();
   });
 
   it("stops", () => {

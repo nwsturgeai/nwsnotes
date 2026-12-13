@@ -2167,6 +2167,11 @@ body:has(.note-list li.dragging) {
   font-weight: 600;
 }
 
+/* "Add a regular note" sits at the right of the label's line. */
+.long-tags-label > .text-link {
+  margin-left: auto;
+}
+
 /* A button that looks like a hyperlink. */
 .text-link {
   padding: 0;

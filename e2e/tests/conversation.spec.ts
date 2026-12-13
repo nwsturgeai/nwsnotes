@@ -201,6 +201,21 @@ test("what I say goes in the conversation, and nwsnotes speaks its reply", async
   await expect(mic(page)).toHaveAccessibleName("Tap to speak");
 });
 
+test('help with "on screen" is shown but not spoken, then it listens again', async ({ page }) => {
+  await openConversation(page);
+  await mic(page).click();
+  await say(page, "help on screen");
+  await expect(lines(page)).toHaveText(["You: help on screen", /^nwsnotes: You can say: tab and a tab name/]);
+  expect(await spoken(page)).toEqual([]);
+  // Nothing to wait for, so it listens again straight away.
+  await expect(mic(page)).toHaveAccessibleName("Listening… tap to stop");
+
+  // Without it, help is spoken as usual.
+  await say(page, "help filters");
+  await expect(lines(page)).toHaveCount(4);
+  await expect.poll(async () => (await spoken(page)).map(({ text }) => text)).toEqual([expect.stringMatching(/^Say "filter down to"/)]);
+});
+
 test("a recognition error shows in the conversation but isn't spoken", async ({ page }) => {
   await openConversation(page);
   await mic(page).click();
