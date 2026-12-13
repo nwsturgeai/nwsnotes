@@ -126,6 +126,25 @@ export function useTabCounts(): [boolean, (on: boolean) => void] {
   return useDeviceSetting("nwsnotes.tabCounts", (stored) => stored === "on", onOff);
 }
 
+/** Where the link to the Conversation page goes: the tabs' "…" menu, or a tab of its own in the top or the left tab strip. */
+export type ConversationPlacement = "menu" | "top" | "left";
+
+/** The Conversation setting's choices, in the order Settings shows them. */
+export const CONVERSATION_PLACEMENTS: { value: ConversationPlacement; label: string }[] = [
+  { value: "menu", label: "Menu" },
+  { value: "top", label: "Top" },
+  { value: "left", label: "Left" },
+];
+
+/** The Conversation setting (default: in the "…" menu only). */
+export function useConversationPlacement(): [ConversationPlacement, (placement: ConversationPlacement) => void] {
+  return useDeviceSetting<ConversationPlacement>(
+    "nwsnotes.conversationPlacement",
+    (stored) => CONVERSATION_PLACEMENTS.find((choice) => choice.value === stored)?.value ?? "menu",
+    String,
+  );
+}
+
 /** The pen thicknesses to choose from, in CSS pixels. */
 export const PEN_WIDTHS = [1.5, 2.5, 4.5] as const;
 export const DEFAULT_PEN_WIDTH = 2.5;

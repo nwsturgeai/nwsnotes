@@ -149,6 +149,8 @@ interface Props {
   allTabHierarchy: boolean;
   /** The tabs set to "Left" ("All" first if it is), shown in a strip left of the filter row and list. */
   leftTabs: TabEntry[];
+  /** With the Conversation setting on Left: opens the Conversation page from its tab at the end of the left strip (shown even with no left tabs). */
+  onConversation?: () => void;
   onSelectTab: (id: number | undefined) => void;
   /** While a note is being edited or notes are being selected, the tabs can't be changed. */
   tabsBlocked: boolean;
@@ -279,6 +281,7 @@ export function NotesPage({
   tabs,
   allTabHierarchy,
   leftTabs,
+  onConversation,
   onSelectTab,
   tabsBlocked,
   stylusMode,
@@ -551,6 +554,8 @@ export function NotesPage({
   const [sideCollapsed, toggleSideCollapsed] = useSideCollapsed(sideBySide?.columns.map((column) => column.tab?.id) ?? []);
   /** The left strip is hidden by the eye button above it (in the header). */
   const [leftTabsHidden] = useLeftTabsHidden();
+  /** Whether there's a left strip: some tab is set to Left, or the Conversation tab is. */
+  const leftStrip = leftTabs.length > 0 || onConversation !== undefined;
   /**
    * While a long note with handwritten details is open, the area is collapsed (more room for the
    * canvas) and can't be expanded; the remembered setting isn't changed, so it comes back afterwards.
@@ -2427,12 +2432,12 @@ export function NotesPage({
           })}
         </div>
       ) : (
-      <div className={leftTabs.length > 0 && leftTabsHidden ? "notes-body left-tabs-hidden" : "notes-body"}>
-        {leftTabs.length > 0 && !leftTabsHidden && (
-          <LeftTabStrip tabs={leftTabs} selectedTabId={selectedTab?.id} onSelectTab={onSelectTab} editing={tabsBlocked} />
+      <div className={leftStrip && leftTabsHidden ? "notes-body left-tabs-hidden" : "notes-body"}>
+        {leftStrip && !leftTabsHidden && (
+          <LeftTabStrip tabs={leftTabs} selectedTabId={selectedTab?.id} onSelectTab={onSelectTab} editing={tabsBlocked} onConversation={onConversation} />
         )}
         {/* While the strip is hidden, the button that shows it again stays, over the list's bottom-left corner. */}
-        {leftTabs.length > 0 && leftTabsHidden && <LeftTabsToggle />}
+        {leftStrip && leftTabsHidden && <LeftTabsToggle />}
         <div className="notes-main">
           {pinnedNoteId !== undefined ? (
             // A pseudo-tab: its note's editor, where the filter row and the list would be.

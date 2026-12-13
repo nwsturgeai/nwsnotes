@@ -281,6 +281,23 @@ body:has(.app) {
   transform: rotate(90deg);
 }
 
+/* The Conversation tab (by the Conversation setting): always shown whole, a microphone before its name. */
+.tab.conversation-tab {
+  flex: none;
+}
+
+.conversation-tab-icon {
+  flex: none;
+  margin-right: 0.35em;
+}
+
+/* In the left strip the name runs up the page and the microphone comes first (at the bottom), standing upright. */
+.left-tab-name .conversation-tab-icon {
+  margin-right: 0;
+  margin-bottom: 0.35em;
+  transform: rotate(180deg);
+}
+
 /* The "…" button for the tabs that don't fit: a narrow tab at the end of the strip. */
 .tab-more {
   display: flex;
