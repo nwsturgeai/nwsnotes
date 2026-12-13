@@ -274,13 +274,16 @@ export function FilterControls({
         triState
         counts={{ byTag: filterCounts.byProperty, total: filterCounts.total }}
       />
-      {/* Only while a tag or property is ticked; otherwise it takes no space. */}
-      {rowFiltering && (
+      {/* Only while a tag or property is ticked, or words are searched for; otherwise it takes no space. It clears the search too. */}
+      {(rowFiltering || (searchOn && searchText.trim() !== "")) && (
         <IconButton
           icon={faReplyAll}
           label={rowBlocked ? rowHint : "Reset filters"}
           disabled={rowBlocked}
-          onClick={() => setExtraSelection({})}
+          onClick={() => {
+            setExtraSelection({});
+            if (searchOn) toggleSearch();
+          }}
         />
       )}
       <IconButton

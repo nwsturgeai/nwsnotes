@@ -49,6 +49,8 @@ export type ConversationCommand =
   /** "Read details": from the start. `more`: "Read more", which carries on if a reading is under way. */
   | { command: "details"; more?: true }
   | { command: "continue" }
+  /** "Back a section": while reading details, back to the start of the section (or the note). */
+  | { command: "back-section" }
   | { command: "next" }
   | { command: "previous" }
   | { command: "first" }
@@ -66,6 +68,8 @@ export type ConversationCommand =
   | { command: "tags-in-tab" }
   | { command: "clear-filters" }
   | { command: "reset-new" }
+  /** "Add details": dictate details for the current (regular) note, making it a long note. */
+  | { command: "add-details" }
   | { command: "count-new" }
   /** `words`: what follows "Search for" (and so on), as heard; empty when nothing does. */
   | { command: "search"; words: string }
@@ -107,6 +111,7 @@ const WHOLE_COMMANDS: [string[], ConversationCommand][] = [
   [["current", "tab"], { command: "current-tab" }],
   ...(["read details", "read the details", "details"].map((words) => [words.split(" "), { command: "details" }]) as [string[], ConversationCommand][]),
   [["read", "more"], { command: "details", more: true }],
+  ...(["back a section", "go back", "go back a section"].map((words) => [words.split(" "), { command: "back-section" }]) as [string[], ConversationCommand][]),
   ...(["continue", "carry on", "keep going"].map((words) => [words.split(" "), { command: "continue" }]) as [string[], ConversationCommand][]),
   ...(["current", "current note", "read current", "read current note", "read"].map((words) => [words.split(" "), { command: "current" }]) as [string[], ConversationCommand][]),
   ...(["next", "next note", "read next", "read next note"].map((words) => [words.split(" "), { command: "next" }]) as [string[], ConversationCommand][]),
@@ -117,6 +122,7 @@ const WHOLE_COMMANDS: [string[], ConversationCommand][] = [
   [["clear", "due", "date"], { command: "clear-due" }],
   ...(["tags in this tab", "tags in tab", "list tags in this tab"].map((words) => [words.split(" "), { command: "tags-in-tab" }]) as [string[], ConversationCommand][]),
   ...(["how many notes are new", "how many new notes", "how many new notes are there", "how many notes are new ones"].map((words) => [words.split(" "), { command: "count-new" }]) as [string[], ConversationCommand][]),
+  ...(["add details", "add the details", "add some details"].map((words) => [words.split(" "), { command: "add-details" }]) as [string[], ConversationCommand][]),
   ...(["reset new", "reset new tags", "reset new tag"].map((words) => [words.split(" "), { command: "reset-new" }]) as [string[], ConversationCommand][]),
   ...(["clear search", "stop searching", "cancel search", "end search"].map((words) => [words.split(" "), { command: "clear-search" }]) as [string[], ConversationCommand][]),
   ...(["clear filters", "reset filters", "clear filter", "reset filter"].map((words) => [words.split(" "), { command: "clear-filters" }]) as [string[], ConversationCommand][]),
@@ -410,13 +416,15 @@ export type ConversationChange =
   | { kind: "tags"; noteId: number; tagIds: number[] }
   /** The note's typed title replaced with this. */
   | { kind: "title"; noteId: number; titleText: string }
+  /** Typed details given to a regular note, making it a long note (dictated with "Add details"). */
+  | { kind: "details"; noteId: number; detailsText: string }
   | { kind: "lifetime"; noteId: number; to: LifetimeChange }
   /** Every New note made Active, as the Settings "Reset New" button does (the server counts them). */
   | { kind: "reset-new" }
   /** The notes page's search set to this text (on), or turned off (""). */
   | { kind: "search"; text: string }
-  /** The filter row's choices for the tab (by its id; undefined for "All") replaced with these. */
-  | { kind: "filter"; tabId: number | undefined; choices: FilterRowChoices };
+  /** The filter row's choices for the tab (by its id; undefined for "All") replaced with these. `clearSearch`: the search turned off too. */
+  | { kind: "filter"; tabId: number | undefined; choices: FilterRowChoices; clearSearch?: true };
 
 /** What a command comes to: the reply to speak, the place after it, and any change to save. */
 export interface ConversationResult {
@@ -425,6 +433,8 @@ export interface ConversationResult {
   change?: ConversationChange;
   /** "Stop" (and the like): the page stops listening. */
   stop?: true;
+  /** "Add details": the page starts dictating details for this note (see `dictatedDetails`). */
+  dictate?: number;
 }
 
 const HELP_SHORT =
@@ -433,12 +443,12 @@ const HELP_SHORT =
 /** "Help <topic>": the topic's words (normalised) and what's said for them. */
 const HELP_TOPICS: [string[], string][] = [
   [["tab", "tabs", "list tabs"], 'Say "list tabs" to hear every tab. Say "tab" and a tab\'s name to make it the current tab, or "current tab" to hear which it is. You can also say "select tab", "go to tab" or "switch to tab".'],
-  [["current", "current note", "read", "details", "read details", "continue"], 'Say "current", "current note" or "read" to hear the current note: its title, its tags and its due date. For a long note, say "read details" to hear its details, a page at a time: say "continue" for the next page.'],
+  [["current", "current note", "read", "details", "read details", "continue"], 'Say "current", "current note" or "read" to hear the current note: its title, its tags and its due date. For a long note, say "read details" to hear its details, a page at a time: say "continue" for the next page, or "back a section" (or "go back") to go back to the start of the section, or of the note.'],
   [["next", "previous", "back", "first", "last", "top", "end", "start", "position", "remaining", "left", "moving"], 'Say "next" or "previous" to move to the next or previous note in the tab and hear it. Say "first" or "last" to move to the first or last note. Say "position" to hear which note you are on, and how many notes the tab has.'],
-  [["add", "add note", "insert", "insert note", "adding", "editing", "adding and editing", "title", "change title", "change", "edit", "update", "amend"], 'Say "add note" and a title to add a note at the end of the tab, or "insert note" and a title to put it above the current note. The new note becomes the current note. Say "change title to" and the new title to change the current note\'s title. You can also say "update", "edit" or "amend" instead of "change", and leave out "title" or "to", but not both.'],
+  [["add", "add note", "insert", "insert note", "adding", "editing", "adding and editing", "title", "change title", "change", "edit", "update", "amend"], 'Say "add note" and a title to add a note at the end of the tab, or "insert note" and a title to put it above the current note. The new note becomes the current note. Say "change title to" and the new title to change the current note\'s title. You can also say "update", "edit" or "amend" instead of "change", and leave out "title" or "to", but not both. Say "add details" to speak details for the current note, making it a long note: what you say is added to the line, until you tap New line or say "new line". Say "comma" or "full stop" for punctuation, and "separator" or "double separator" for a line across. Tap Undo last or say "undo that" to take out the last thing said, and tap Finish or say "finish details" to save them. Say "cancel details" to leave them out.'],
   [["due", "due date", "due dates", "set due date"], 'Say "set due date" and when, for example "set due date tomorrow at 3pm", to set the current note\'s due date. Say "clear due date" to take it off.'],
   [["tag", "tags", "set tag", "categories", "waiting", "archived", "archive", "active", "lifetime", "reset new", "new", "how many notes are new"], 'Say "set tag" and a tag\'s name to tag the current note. Say "list categories" to hear the categories, and "tags in" and a category\'s name to hear its tags. Say "tags in this tab" to hear how many of the tab\'s notes have each tag. Say "set waiting", "set archived" or "set active" to change the current note\'s lifetime. Say "how many notes are new" to hear how many there are, and "reset new" to make every New note Active.'],
-  [["filter", "filters", "filter out", "exclude", "clear filters", "reset filters"], 'Say "filter down to" and a tag\'s name to list only the tab\'s notes with that tag, or "filter out" and a tag\'s name to leave out its notes (for single-select categories). Each adds to the filters already set, as the notes page\'s filter row does. Say "clear filters" to remove them all.'],
+  [["filter", "filters", "filter out", "exclude", "clear filters", "reset filters"], 'Say "filter down to" and a tag\'s name to list only the tab\'s notes with that tag, or "filter out" and a tag\'s name to leave out its notes (for single-select categories). Each adds to the filters already set, as the notes page\'s filter row does. Say "clear filters" to remove them all, and any search.'],
   [["search", "searching", "find", "search for", "clear search"], 'Say "search for" or "find" and some words to list only the notes with all of them in their title, or in a long note\'s details, as the notes page\'s search does. You can also say "search for notes containing" or "find notes containing". The search stays on as you change tab. Say "clear search" to turn it off.'],
   [["stop", "bye", "done", "stopping"], 'Say "stop", "bye" or "done" to stop listening.'],
 ];
@@ -481,7 +491,7 @@ function lifetimeName(id: number): LifetimeChange | "New" | undefined {
 }
 
 /** Why a note can't be changed this way, or undefined if it can (`what`: the kind of change). */
-function cantChange(note: Note, what: "lifetime" | "tags" | "due" | "title"): string | undefined {
+function cantChange(note: Note, what: "lifetime" | "tags" | "due" | "title" | "details"): string | undefined {
   if (!note.shared) return undefined;
   if (note.shared.permission === "read") return `You can't change this note: it's in ${note.shared.ownerName}'s notebook.`;
   if (what === "tags") return `Only ${note.shared.ownerName} can change the tags of their notes.`;
@@ -636,8 +646,18 @@ export function conversationReply(heard: string, data: ConversationData, given: 
   switch (command.command) {
     case "current":
       return same(readNoteAloud(current, tab, data));
+    case "add-details": {
+      const refused = cantChange(current, "details");
+      if (refused) return same(refused);
+      if (isLongForm(current)) return same("The current note is already a long note. Adding to its details by voice isn't available yet.");
+      if (current.titleImage !== undefined) return same("The current note's title is handwritten, so details can't be added to it by voice.");
+      return { reply: "Say the details. Tap Finish when you're done.", place, dictate: current.id };
+    }
     case "details":
       return readDetails(current, command.more && detailsRead !== undefined ? detailsRead : 0, place);
+    case "back-section":
+      if (detailsRead === undefined) return same("Going back only works while reading a long note's details.");
+      return backASection(current, detailsRead, place);
     case "continue":
       if (detailsRead === undefined) return same("There's nothing more to read.");
       return readDetails(current, detailsRead, place);
@@ -767,13 +787,28 @@ function readDetails(note: Note, from: number, place: ConversationPlace): Conver
     end++;
     if (lines[end - 1]!.sectionEnd) break;
   }
+  // At the end, the reading stays under way (with nothing left), so "Back a section" still works.
   const page = lines
     .slice(from, end)
     .map((line) => sentence(line.text))
     .join(" ");
-  if (end === lines.length) return { reply: page, place };
+  if (end === lines.length) return { reply: page, place: { ...place, detailsRead: end } };
   const sectionEnd = lines[end - 1]!.sectionEnd ? " End of section." : "";
   return { reply: `${page}${sectionEnd} Passed ${end} of ${lines.length} lines. Say Continue for more.`, place: { ...place, detailsRead: end } };
+}
+
+/**
+ * "Back a section": the reading goes back to the start of the section with the last line read (one
+ * after a separator), so saying it again goes back another section.
+ */
+function backASection(note: Note, detailsRead: number, place: ConversationPlace): ConversationResult {
+  const lines = detailsLines(note);
+  let start = Math.min(detailsRead, lines.length) - 1;
+  while (start > 0 && !lines[start - 1]!.sectionEnd) start--;
+  if (start <= 0) return { reply: "Now at the start of the note.", place: { ...place, detailsRead: 0 } };
+  const words = lines[start]!.text.split(/\s+/).filter(Boolean);
+  const opening = words.slice(0, 20).join(" ");
+  return { reply: `Now at the start of the section starting ${sentence(opening)}`, place: { ...place, detailsRead: start } };
 }
 
 function wordCount(text: string): number {
@@ -817,8 +852,10 @@ function filterChange(
   if (!choices) return same("Filters can't be used here.");
   const name = tabName(tab);
   let next: FilterRowChoices;
+  // "Clear filters" turns off the search too.
+  const clearSearch = command.command === "clear-filters" && searchWordsOf(data.searchText ?? "").length > 0;
   if (command.command === "clear-filters") {
-    if (!filterRowFiltering(choices)) return same(`Tab ${name} has no filters. It has ${count(listed.length, "note")}.`);
+    if (!filterRowFiltering(choices) && !clearSearch) return same(`Tab ${name} has no filters. It has ${count(listed.length, "note")}.`);
     next = {};
   } else {
     const words = command.out ? "filter out" : "filter down to";
@@ -852,7 +889,7 @@ function filterChange(
     next = { ...choices, [category.id]: tags };
   }
 
-  const after = notesWithChoices(data, tab, next);
+  const after = notesWithChoices(clearSearch ? { ...data, searchText: "" } : data, tab, next);
   const ids = after.map((note) => note.id);
   const noteId = followCurrentNote(
     listed.map((note) => note.id),
@@ -861,7 +898,7 @@ function filterChange(
   );
   let reply =
     command.command === "clear-filters"
-      ? `Filters cleared. Tab ${name} has ${count(after.length, "note")}.`
+      ? `${clearSearch ? "Filters and search cleared" : "Filters cleared"}. Tab ${name} has ${count(after.length, "note")}.`
       : `Tab ${name} now filtered to ${after.length} from a total of ${count(tabOwnNotes(data, tab).length, "note")}.`;
   if (place.noteId !== undefined && !ids.includes(place.noteId)) {
     const nextNote = after.find((note) => note.id === noteId);
@@ -869,7 +906,7 @@ function filterChange(
       ? ` The current note was filtered out. The new current note has title ${sentence(spokenNoteTitle(nextNote))}`
       : " The current note was filtered out. No notes are left.";
   }
-  return { reply, place: { tabId: place.tabId, noteId }, change: { kind: "filter", tabId: tab?.id, choices: next } };
+  return { reply, place: { tabId: place.tabId, noteId }, change: { kind: "filter", tabId: tab?.id, choices: next, ...(clearSearch && { clearSearch: true as const }) } };
 }
 
 /**
@@ -949,3 +986,68 @@ export function insertedNoteOrder(data: ConversationData, tab: Tab | undefined, 
   else at = full.length;
   return [...full.slice(0, at), added.id, ...full.slice(at)];
 }
+
+// ---- Dictating details ("Add details") -------------------------------------------------
+
+/** What's been dictated so far: each piece heard (added to the line), a new line, or a separator line ("---" or "==="). */
+export type DictationStep = { words: string } | { newLine: true } | { separator: "single" | "double" };
+
+/** A command while dictating, said as the whole of a piece; anything else is words for the details. */
+export type DictationCommand = "new-line" | "separator" | "double-separator" | "undo" | "finish" | "cancel";
+
+const DICTATION_COMMANDS: [string, DictationCommand][] = [
+  ["new line", "new-line"],
+  ["next line", "new-line"],
+  ["separator", "separator"],
+  ["double separator", "double-separator"],
+  ["undo that", "undo"],
+  ["undo last", "undo"],
+  ["scratch that", "undo"],
+  ["finish details", "finish"],
+  ["save details", "finish"],
+  ["cancel details", "cancel"],
+];
+
+export function readDictationCommand(heard: string): DictationCommand | undefined {
+  const said = normaliseSpoken(heard);
+  return DICTATION_COMMANDS.find(([words]) => words === said)?.[1];
+}
+
+/**
+ * Spoken punctuation in a line: "comma" and "full stop" said anywhere become "," and "." against the
+ * word before (as does punctuation the recogniser put in itself), and a sentence after a full stop starts
+ * with a capital.
+ */
+function punctuated(line: string): string {
+  return line
+    .replace(/\s*\bcomma\b/giu, ",")
+    .replace(/\s*\bfull\s+stop\b/giu, ".")
+    .replace(/\s+([,.])/gu, "$1")
+    .replace(/([,.])(?=[\p{L}\p{N}])/gu, "$1 ")
+    .replace(/\.\s+(\p{Ll})/gu, (_, letter: string) => `. ${letter.toUpperCase()}`)
+    .trim();
+}
+
+/** The details the steps make: pieces joined with spaces on each line, with spoken punctuation, each line starting with a capital. */
+export function dictatedDetails(steps: DictationStep[]): string {
+  const lines = [""];
+  for (const step of steps) {
+    if ("newLine" in step) lines.push("");
+    else if ("separator" in step) {
+      // On a line of its own: a new line first (unless the line is still empty), and one after.
+      if (lines[lines.length - 1] !== "") lines.push("");
+      lines[lines.length - 1] = step.separator === "single" ? "---" : "===";
+      lines.push("");
+    } else {
+      const last = lines.length - 1;
+      lines[last] = lines[last] === "" ? step.words.trim() : `${lines[last]} ${step.words.trim()}`;
+    }
+  }
+  return lines.map((line) => capitalised(punctuated(line))).join("\n");
+}
+
+/** What's said once dictated details are saved: "Details added: 4 lines." */
+export function detailsAddedSpoken(detailsText: string): string {
+  return `Details added: ${count(detailsText.split("\n").filter((line) => line.trim() !== "").length, "line")}.`;
+}
+

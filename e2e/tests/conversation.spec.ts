@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, expectTitles, filterRow, noteRow, openNotes, selectTab, test } from "./fixtures";
+import { expect, expectTitles, filterRow, noteRow, openNotes, pills, selectTab, test } from "./fixtures";
 
 /**
  * The Conversation page (Specs/conversation.md). Headless Chromium can neither hear nor speak, so the
@@ -400,10 +400,13 @@ test("searching by voice is the notes page's search", async ({ page }) => {
   await page.getByRole("searchbox", { name: "Search notes" }).fill("invoice");
   await page.getByRole("tablist", { name: "Tabs", exact: true }).locator(".tab-more-button").click();
   await page.getByRole("menuitem", { name: "Conversation" }).click();
-  expect(await converse(page, "current", "find notes containing plan", "clear search")).toEqual([
+  expect(await converse(page, "current", "find notes containing plan", "clear search", "search for plan", "reset filters")).toEqual([
     "Old invoice. This note is Archived.",
     "Searching for plan. Tab Work now filtered to 1 from a total of 3 notes. The current note isn't found by the search. The new current note has title Plan the team meeting.",
     "Search cleared. Tab Work now has 3 notes.",
+    "Searching for plan. Tab Work now filtered to 1 from a total of 3 notes.",
+    // "Reset filters" clears the search too.
+    "Filters and search cleared. Tab Work has 3 notes.",
   ]);
   await page.getByRole("link", { name: "← Notes" }).click();
   await expect(page.getByRole("searchbox", { name: "Search notes" })).toHaveCount(0);
@@ -433,4 +436,46 @@ test('"read details" reads a long note\'s details', async ({ page }) => {
     "Search cleared. Tab All now has 8 notes.",
     "Flights. Hotel.",
   ]);
+});
+
+test('"add details" dictates details for the current note, making it a long note', async ({ page }) => {
+  await openConversation(page);
+  expect(await converse(page, "tab work")).toEqual(["Current tab is now Work, which has 3 notes."]);
+  const before = (await lines(page).count()) + 2;
+  await say(page, "add details");
+  // The conversation makes way for the details, and comes back when they're finished.
+  await expect.poll(async () => (await spoken(page)).at(-1)?.text).toBe("Say the details. Tap Finish when you're done.");
+  await finishSpeaking(page);
+  // It listens for the details: each piece is added to the line, until New line.
+  const draft = page.getByRole("region", { name: "Details being dictated" });
+  await expect(draft.getByRole("heading")).toHaveText("Details for Plan the team meeting");
+  await expect(mic(page)).toHaveAccessibleName("Listening… tap to stop");
+  await say(page, "book the");
+  await say(page, "room");
+  await expect(draft.locator(".conversation-dictated")).toHaveText("Book the room");
+  // New line, tapped while listening, ends that listen (adding what it heard), then listens again.
+  const listens = () => page.evaluate(() => (window as unknown as { __recognitions: unknown[] }).__recognitions.length);
+  const made = await listens();
+  await page.getByRole("button", { name: "New line" }).click();
+  await expect.poll(listens).toBe(made + 1);
+  await say(page, "order lunch");
+  await say(page, "undo that");
+  await say(page, "stop");
+  await expect(draft.locator(".conversation-dictated")).toHaveText("Book the room\nStop");
+  await page.getByRole("button", { name: "Undo last" }).click();
+  await say(page, "order sandwiches");
+  await say(page, "separator");
+  await expect(draft.locator(".conversation-dictated")).toHaveText("Book the room\nOrder sandwiches\n---\n");
+  await page.getByRole("button", { name: "Finish" }).click();
+  await expect(lines(page)).toHaveCount(before + 2);
+  expect(await lines(page).nth(before).textContent()).toBe("You: Book the room\nOrder sandwiches\n---");
+  expect(await lines(page).last().textContent()).toBe("nwsnotes: Details added: 3 lines.");
+  await expect(draft).toHaveCount(0);
+  await finishSpeaking(page);
+
+  expect(await converse(page, "add details")).toEqual(["The current note is already a long note. Adding to its details by voice isn't available yet."]);
+  const history = (await (await page.request.get("/api/history")).json()) as { changes: { summary: string }[] };
+  expect(history.changes.map((change) => change.summary).filter((summary) => summary.endsWith(" by voice"))).toHaveLength(1);
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await expect(pills(noteRow(page, "Plan the team meeting")).last()).toHaveText("Long (3)");
 });

@@ -5109,6 +5109,7 @@ button.note-caret:disabled {
   padding: 0.5rem 0.85rem;
   border-radius: 14px;
   font-size: 1.1rem;
+  white-space: pre-line;
   overflow-wrap: anywhere;
 }
 
@@ -5135,6 +5136,69 @@ button.note-caret:disabled {
   border-color: var(--error-bg);
   background: var(--error-bg);
   color: var(--error);
+}
+
+/* Dictated details ("Add details"): the note's details so far, in place of the conversation. */
+.conversation-dictation h2 {
+  margin: 0 0 0.5rem;
+  color: var(--muted);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.conversation-dictated {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 1.1rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.conversation-dictated .interim {
+  opacity: 0.6;
+}
+
+/* New line, Undo last and Finish, just above the microphone button. */
+.conversation-dictation-buttons {
+  display: flex;
+  flex: none;
+  gap: 0.5rem;
+  padding: 0.75rem 0.75rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.conversation-dictation-buttons button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 3.25rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 1.05rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.conversation-dictation-buttons button.finish {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.conversation-dictation-buttons button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.conversation-dictation-buttons + .conversation-controls {
+  border-top: none;
 }
 
 .conversation-controls {

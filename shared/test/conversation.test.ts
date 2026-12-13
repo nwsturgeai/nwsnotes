@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   conversationReply,
   conversationTabNotes,
+  detailsAddedSpoken,
+  dictatedDetails,
   followCurrentNote,
+  readDictationCommand,
   insertedNoteOrder,
   readConversationCommand,
   resetNewSpoken,
@@ -607,6 +610,21 @@ describe("filters", () => {
     expect(reply("clear filters", at(1, 2), withChoices({}))).toEqual({ reply: "Tab Work has no filters. It has 4 notes.", place: at(1, 2) });
   });
 
+  it("clears the search too", () => {
+    const searching = (choices: Record<string, FilterRowChoices>) => ({ ...withChoices(choices), searchText: "report" });
+    expect(reply("clear filters", at(1, 4), searching({ 1: { 1: [HIGH] } }))).toEqual({
+      reply: "Filters and search cleared. Tab Work has 4 notes.",
+      place: at(1, 4),
+      change: { kind: "filter", tabId: 1, choices: {}, clearSearch: true },
+    });
+    // A search on its own is cleared as well.
+    expect(reply("reset filters", at(1, 4), searching({}))).toEqual({
+      reply: "Filters and search cleared. Tab Work has 4 notes.",
+      place: at(1, 4),
+      change: { kind: "filter", tabId: 1, choices: {}, clearSearch: true },
+    });
+  });
+
   it("goes through the filtered notes, and says when a tab is filtered", () => {
     const filtered = withChoices({ 1: { 1: [HIGH, LOW] } });
     expect(reply("tab office", at(undefined, 1), filtered)).toEqual({ reply: "Current tab is now Work, filtered to 1 from a total of 4 notes.", place: at(1, 2) });
@@ -737,7 +755,7 @@ describe("reading a long note's details", () => {
 
   it("reads short details whole, a pause after each line", () => {
     const given = long("*Pack* the bags\n\n- Book https://www.trains.co.uk/tickets\nDone");
-    expect(reply("read details", at(1, 9), given)).toEqual({ reply: "Pack the bags. Book a link to trains.co.uk. Done.", place: at(1, 9) });
+    expect(reply("read details", at(1, 9), given)).toEqual({ reply: "Pack the bags. Book a link to trains.co.uk. Done.", place: { ...at(1, 9), detailsRead: 3 } });
   });
 
   it("reads long details a page at a time, each page ending at the end of a line", () => {
@@ -749,7 +767,7 @@ describe("reading a long note's details", () => {
     expect(second.reply).toMatch(/^Line 11 .* Line 20 has some words in it to make ten\. Passed 20 of 25 lines\. Say Continue for more\.$/);
     // "Read more" carries on too.
     const last = reply("read more", second.place, given);
-    expect(last).toEqual({ reply: Array.from({ length: 5 }, (_, i) => `${line(i + 21)}.`).join(" "), place: at(1, 9) });
+    expect(last).toEqual({ reply: Array.from({ length: 5 }, (_, i) => `${line(i + 21)}.`).join(" "), place: { ...at(1, 9), detailsRead: 25 } });
     expect(reply("continue", last.place, given).reply).toBe("There's nothing more to read.");
     // Any other command ends the reading; "Read details" starts again.
     expect(reply("current", first.place, given).place).toEqual(at(1, 9));
@@ -763,7 +781,28 @@ describe("reading a long note's details", () => {
     // Separators one after another make one break; one after the last line isn't said.
     const second = reply("continue", first.place, given);
     expect(second.reply).toBe("Trains. End of section. Passed 3 of 4 lines. Say Continue for more.");
-    expect(reply("continue", second.place, given)).toEqual({ reply: "Hotel.", place: at(1, 9) });
+    expect(reply("continue", second.place, given)).toEqual({ reply: "Hotel.", place: { ...at(1, 9), detailsRead: 4 } });
+  });
+
+  it('goes back to the start of the section, then the one before, with "back a section"', () => {
+    for (const heard of ["Back a section", "go back", "Go back a section please"]) expect(readConversationCommand(heard)).toEqual({ command: "back-section" });
+    const given = long(`Packing\nBags\n---\n${"word ".repeat(30).trim()}\nTrains\n---\nHotel`);
+    const read = (heard: string, place: ConversationPlace) => reply(heard, place, given);
+    const first = read("read details", at(1, 9));
+    const second = read("continue", first.place);
+    expect(second.place.detailsRead).toBe(4);
+    // Just finished the second section: back to its start.
+    const back = read("go back", second.place);
+    expect(back).toEqual({ reply: `Now at the start of the section starting ${"word ".repeat(20).trim()}.`, place: { ...at(1, 9), detailsRead: 2 } });
+    expect(read("continue", back.place).reply).toMatch(/^(word ){29}word\. Trains\. End of section\./);
+    // Again: back to the start of the note.
+    expect(read("back a section", back.place)).toEqual({ reply: "Now at the start of the note.", place: { ...at(1, 9), detailsRead: 0 } });
+    // After the last page, it goes back to the last section.
+    const end = read("continue", second.place);
+    expect(end.reply).toBe("Hotel.");
+    expect(read("go back", end.place)).toEqual({ reply: "Now at the start of the section starting Hotel.", place: { ...at(1, 9), detailsRead: 4 } });
+    // Only while reading.
+    expect(read("go back", at(1, 9)).reply).toBe("Going back only works while reading a long note's details.");
   });
 
   it("reads a line longer than a page whole", () => {
@@ -777,6 +816,65 @@ describe("reading a long note's details", () => {
     const drawn = { ...data, notes: [...notes, note({ id: 9, titleText: "Map", detailsImage: PNG, tagIds: [WORK, LIFETIME_ACTIVE] })] };
     expect(reply("read details", at(1, 9), drawn).reply).toBe("The details of this note are handwritten, so they can't be read out.");
     expect(reply("continue", at(1, 4)).reply).toBe("There's nothing more to read.");
-    expect(reply("help details", at(1, 4)).reply).toMatch(/say "read details" to hear its details, a page at a time: say "continue" for the next page\.$/);
+    expect(reply("help details", at(1, 4)).reply).toMatch(/say "read details" to hear its details, a page at a time: say "continue" for the next page, or "back a section" \(or "go back"\) to go back to the start of the section, or of the note\.$/);
   });
 });
+
+describe("dictating details", () => {
+  it("starts on a regular note with a typed title", () => {
+    for (const heard of ["Add details", "add the details please", "Add some details"]) expect(readConversationCommand(heard)).toEqual({ command: "add-details" });
+    expect(reply("add details", at(1, 4))).toEqual({ reply: "Say the details. Tap Finish when you're done.", place: at(1, 4), dictate: 4 });
+  });
+
+  it("says why it can't", () => {
+    expect(reply("add details", at(1, 6)).reply).toBe("The current note is already a long note. Adding to its details by voice isn't available yet.");
+    expect(reply("add details", at(1, 5)).reply).toBe("The current note's title is handwritten, so details can't be added to it by voice.");
+    expect(reply("add details", at(1, 5)).dictate).toBeUndefined();
+    const shared = (permission: "read" | "edit"): ConversationData => ({
+      ...data,
+      notes: [note({ id: 9, titleText: "Theirs", tagIds: [LIFETIME_ACTIVE], shared: { ownerId: 7, ownerName: "Pat", permission } })],
+    });
+    expect(reply("add details", at(undefined, 9), shared("read")).reply).toBe("You can't change this note: it's in Pat's notebook.");
+    expect(reply("add details", at(undefined, 9), shared("edit")).dictate).toBe(9);
+  });
+
+  it("reads the commands said while dictating, only as the whole of a piece", () => {
+    expect(readDictationCommand("New line")).toBe("new-line");
+    expect(readDictationCommand("next line.")).toBe("new-line");
+    expect(readDictationCommand("Separator")).toBe("separator");
+    expect(readDictationCommand("double separator.")).toBe("double-separator");
+    expect(readDictationCommand("Undo that")).toBe("undo");
+    expect(readDictationCommand("scratch that")).toBe("undo");
+    expect(readDictationCommand("Finish details")).toBe("finish");
+    expect(readDictationCommand("cancel details")).toBe("cancel");
+    for (const heard of ["stop", "done", "bye", "finish", "a new line of text", "undo"]) expect(readDictationCommand(heard)).toBeUndefined();
+  });
+
+  it("joins the pieces on a line, a new line where asked, each line with a capital", () => {
+    expect(dictatedDetails([])).toBe("");
+    expect(dictatedDetails([{ words: "pack the" }, { words: "bags " }, { newLine: true }, { words: "book trains" }])).toBe("Pack the bags\nBook trains");
+    expect(dictatedDetails([{ words: "one" }, { newLine: true }, { newLine: true }, { words: "two" }])).toBe("One\n\nTwo");
+  });
+
+  it('turns "comma" and "full stop" into punctuation, a capital after a full stop', () => {
+    expect(dictatedDetails([{ words: "buy milk comma eggs" }, { words: "comma" }, { words: "and bread full stop" }, { words: "then go home full stop" }])).toBe(
+      "Buy milk, eggs, and bread. Then go home.",
+    );
+    // Said at the start of a line, or put in by the recogniser itself.
+    expect(dictatedDetails([{ words: "one" }, { newLine: true }, { words: "Full Stop" }, { newLine: true }, { words: "two ," }, { words: "three ." }])).toBe("One\n.\nTwo, three.");
+    // Only whole words.
+    expect(dictatedDetails([{ words: "commas and full stops" }])).toBe("Commas and full stops");
+  });
+
+  it('puts "separator" and "double separator" on a line of their own', () => {
+    expect(dictatedDetails([{ words: "packing" }, { separator: "single" }, { words: "trains" }, { separator: "double" }, { words: "hotel" }])).toBe("Packing\n---\nTrains\n===\nHotel");
+    // No blank line when the line is still empty: at the start, or after a new line.
+    expect(dictatedDetails([{ separator: "double" }, { words: "one" }, { newLine: true }, { separator: "single" }])).toBe("===\nOne\n---\n");
+  });
+
+  it("says how many lines were added", () => {
+    expect(detailsAddedSpoken("Pack the bags\nBook trains")).toBe("Details added: 2 lines.");
+    expect(detailsAddedSpoken("One\n\n")).toBe("Details added: 1 line.");
+  });
+});
+

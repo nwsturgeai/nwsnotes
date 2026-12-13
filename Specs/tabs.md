@@ -60,7 +60,7 @@ When any of these dropdowns has selections in it, or a search is active, the bac
 When a selection is made in any of these dropdowns, the notes shown in the list should be filtered using these selections in addition to any filtering from the Tab definition, using the same filtering logic as in the Tab definition.
 The selections within the dropdowns should be saved into Browser Local Storage.  The selections should be linked to the Tab in which they were made. The next time this tab is opened on this device, the same selections that were there the last time should be preselected.
 In each of these dropdowns, the list of options should contain each Tag name in this category.  After each tag name, in brackets, there should be a number showing how many notes would be visible after updating the filters if this tag were to be selected.  At the bottom of the list of options should be one unselectable option, with text "TOTAL: n", where n gives the number of notes currently shown.
-Just to the right of these dropdowns (i.e. not all the way to the right of the screen), there should be a "reset filters" button (same size as edit/archive/reinstate) (using icon fa-reply-all).  Clicking this button should clear the selections from all the dropdowns so that the Tab then shows notes filtered just by the Tab definition.  This reset filters button should only appear / be visible when any of the dropdowns have had any tags selected.
+Just to the right of these dropdowns (i.e. not all the way to the right of the screen), there should be a "reset filters" button (same size as edit/archive/reinstate) (using icon fa-reply-all).  Clicking this button should clear the selections from all the dropdowns so that the Tab then shows notes filtered just by the Tab definition, and close the search (clearing its words), as the Conversation page's "Clear filters" does.  This reset filters button should only appear / be visible when any of the dropdowns have had any tags selected, or words are typed in the search box.
 
 ### Search
 
@@ -187,7 +187,7 @@ If any text is typed into the search box, the list of notes shown in the main ar
   - A tag with no notes shows "(0)" in grey text, and can still be ticked.
   - The counts update with the list, e.g. after notes are added or changed, or the search changes.
 - **TOTAL line:** the last line of each of these dropdowns, under a thin divider, is "TOTAL: n", the number of notes the list shows now (search included), in grey. It can't be clicked or chosen.
-- **Reset filters only when needed:** the "reset filters" button is shown only while at least one tag is ticked in the row. When it's hidden, it takes no space, so the search button moves left into its place.
+- **Reset filters only when needed:** the "reset filters" button is shown only while at least one tag is ticked in the row, or words are typed in the search box. It clears the search too. When it's hidden, it takes no space, so the search button moves left into its place.
 
 ### Properties filter
 - **Dropdown:** after the category dropdowns in the filter row (before "reset filters" and search) is a "Properties" check-list dropdown. It's on every tab, "All" included. Its options are rules about the note itself rather than its tags:

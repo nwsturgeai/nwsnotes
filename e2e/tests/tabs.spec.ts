@@ -224,6 +224,15 @@ test("search narrows the list by title and long text", async ({ page }) => {
   await expect(search).toHaveCount(0);
   await expect(filterRow(page)).not.toHaveClass(/\bfiltered\b/);
   await expectTitles(page, ALL);
+
+  // "Reset filters" shows while words are searched for, even with nothing ticked, and closes the search too.
+  await filterRow(page).getByRole("button", { name: "Search" }).click();
+  await expect(filterRow(page).getByRole("button", { name: "Reset filters" })).toHaveCount(0);
+  await search.fill("milk");
+  await filterRow(page).getByRole("button", { name: "Reset filters" }).click();
+  await expect(search).toHaveCount(0);
+  await expect(filterRow(page).getByRole("button", { name: "Reset filters" })).toHaveCount(0);
+  await expectTitles(page, ALL);
 });
 
 test("tabs that don't fit are in the … menu", async ({ page }) => {
