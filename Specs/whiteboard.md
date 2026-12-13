@@ -26,7 +26,7 @@ By default, a tab shows its notes in a list, in columns. A tab can instead be a 
 ### The bench
 - A whiteboard tab has a **bench**: the notes that match the tab's filter but haven't been placed on the board.
 - A floating button bar sits in the bottom-left corner of the tab area, over the board. It has a toggle button (`faLayerGroup`) that shows or hides the bench. More buttons will be added to this bar later.
-- While the bench is shown, it floats above the board, just above the button bar. It lists the benched notes, one per row: a drag handle, then the start of the title, cut to 20 characters with an ellipsis. Rows have no tags or action buttons, so each is about half the height of a note in the list, or less.
+- While the bench is shown, it floats above the board, just above the button bar. It lists the benched notes, one per row: a drag handle, then the start of the title, cut to 20 characters with an ellipsis. Rows have no tags or action buttons, so each is about half the height of a note in the list, or less. Each row has the note's background colour, as in the list and on the board: its tag's colour shaded by its Lifetime, or the Waiting, Archived or Bin colour.
 - With many notes, the bench scrolls vertically.
 - Drag a note from the bench onto the board to place it there.
 

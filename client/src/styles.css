@@ -1197,17 +1197,20 @@ body:has(.note-list li.dragging) {
 
 /* Waiting, Archived and Bin notes. The black text is deliberately hard to read on Archived and Bin. */
 .note-list li.waiting,
-.board-note.waiting {
+.board-note.waiting,
+.whiteboard-bench li.waiting {
   background: #c0c0c0;
 }
 
 .note-list li.archived,
-.board-note.archived {
+.board-note.archived,
+.whiteboard-bench li.archived {
   background: #606060;
 }
 
 .note-list li.binned,
-.board-note.binned {
+.board-note.binned,
+.whiteboard-bench li.binned {
   background: #b00000;
 }
 
@@ -1718,7 +1721,9 @@ body:has(.note-list li.dragging) {
 .board-note.archived .note-button,
 .board-note.binned .note-button,
 .note-list li.archived .note-grip,
-.note-list li.binned .note-grip {
+.note-list li.binned .note-grip,
+.whiteboard-bench li.archived .whiteboard-bench-grip,
+.whiteboard-bench li.binned .whiteboard-bench-grip {
   color: #f2f2f2;
 }
 

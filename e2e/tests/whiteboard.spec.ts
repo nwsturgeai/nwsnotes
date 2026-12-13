@@ -570,6 +570,24 @@ test("the bench lists the tab's notes that aren't on the board, one per row, in 
   await expect(board(page).locator("[data-note-id]")).toHaveCount(1);
 });
 
+test("each bench row has its note's background colour: its tag's colour, shaded by its Lifetime", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  const waiting = await page.request.post("/api/notes", { data: { titleText: "On hold", tagIds: [HOME] } });
+  expect(waiting.ok()).toBe(true);
+  const { id } = (await waiting.json()) as { id: number };
+  expect((await page.request.put(`/api/notes/${id}/lifetime`, { data: { lifetime: "Waiting" } })).ok()).toBe(true);
+  await page.goto(`/?tab=${HOME}`);
+
+  const milk = benchRows(page).filter({ hasText: "Buy milk" });
+  await expect(milk).toHaveClass(/\btinted\b/);
+  await expect(milk).not.toHaveCSS("background-color", "rgb(255, 255, 255)");
+  const onHold = benchRows(page).filter({ hasText: "On hold" });
+  await expect(onHold).toHaveClass(/\btinted\b/);
+  // The same tag's colour in the darker Waiting shade, as in the list.
+  const background = (row: Locator) => row.evaluate((element) => getComputedStyle(element).backgroundColor);
+  expect(await background(onHold)).not.toBe(await background(milk));
+});
+
 test("the button bar's toggle shows and hides the bench, with a badge counting what's on it", async ({ page }) => {
   await makeWhiteboard(page, HOME);
   await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });

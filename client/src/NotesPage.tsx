@@ -2501,7 +2501,7 @@ export function NotesPage({
                 handle={boardHandle}
               />
               {/* Over the board's bottom-left corner: the bench (the shown notes with no place yet) above the button bar. */}
-              {benchShown && <Bench notes={benched} onPress={(note, event) => boardDrag.current?.press(note, "bench", event)} />}
+              {benchShown && <Bench notes={benched} categories={noteItemContext.categories} onPress={(note, event) => boardDrag.current?.press(note, "bench", event)} />}
               <WhiteboardBar shown={benchShown} onToggle={() => setBenchShown(!benchShown)} count={benched.length} />
               {/* The copy of a note being dragged, following the pointer. */}
               <WhiteboardDrag ref={boardDrag} board={boardHandle} renderNote={(note) => <BoardNote note={note} list={oneTabList} ctx={noteItemContext} />} onDrop={dropOnBoard} />
