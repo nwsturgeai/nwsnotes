@@ -64,7 +64,7 @@ import {
 import { ApiError, api } from "./api";
 import { BoardNote, type BoardNoteActions } from "./BoardNote";
 import { estimateNoteSize, Whiteboard, type WhiteboardHandle } from "./Whiteboard";
-import { Bench, WhiteboardBar } from "./WhiteboardBench";
+import { Bench, BenchToggle } from "./WhiteboardBench";
 import { WhiteboardDrag, type DragSource, type WhiteboardDragHandle } from "./WhiteboardDrag";
 import { isWaiting, offlineApi } from "./offline";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -2499,10 +2499,12 @@ export function NotesPage({
                 placed={tabPlaces}
                 renderNote={(note) => <BoardNote note={note} list={oneTabList} ctx={noteItemContext} board={boardActions} />}
                 handle={boardHandle}
+                // The board draws the button bar over its bottom-left corner, with its zoom buttons after these.
+                barStart={<BenchToggle shown={benchShown} onToggle={() => setBenchShown(!benchShown)} count={benched.length} />}
+                pinchAllowed={() => boardDrag.current?.pinchAllowed() ?? true}
               />
               {/* Over the board's bottom-left corner: the bench (the shown notes with no place yet) above the button bar. */}
               {benchShown && <Bench notes={benched} categories={noteItemContext.categories} onPress={(note, event) => boardDrag.current?.press(note, "bench", event)} />}
-              <WhiteboardBar shown={benchShown} onToggle={() => setBenchShown(!benchShown)} count={benched.length} />
               {/* The copy of a note being dragged, following the pointer. */}
               <WhiteboardDrag ref={boardDrag} board={boardHandle} renderNote={(note) => <BoardNote note={note} list={oneTabList} ctx={noteItemContext} />} onDrop={dropOnBoard} />
             </div>

@@ -746,8 +746,24 @@ a:focus-visible {
   cursor: pointer;
 }
 
-.whiteboard-bar-button:hover {
+.whiteboard-bar-button:hover:not(:disabled) {
   background: var(--pill-bg);
+}
+
+.whiteboard-bar-button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+/* The zoom as a percentage, wide enough for "200%" so the buttons after it don't shift. */
+.whiteboard-zoom-level {
+  width: 48px;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.whiteboard-zoom-level:disabled {
+  color: var(--text);
 }
 
 .whiteboard-bar-button.pressed {
@@ -842,11 +858,21 @@ a:focus-visible {
   background: var(--surface);
   cursor: grab;
   overscroll-behavior: contain;
+  /* One finger scrolls the board; two fingers zoom it (our own pinch), never the page. */
+  touch-action: pan-x pan-y;
 }
 
-/* Sized to the scroll extent; each note is positioned in it. */
+/* Sized to the scroll extent times the zoom. */
 .whiteboard-content {
   position: relative;
+}
+
+/* Holds the notes at their board coordinates, scaled by the zoom and moved by the extent's top-left (inline). */
+.whiteboard-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
 }
 
 /* Up to 200px wide, fitting its content, and not narrower than about 80px. */

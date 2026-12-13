@@ -7,6 +7,9 @@
  * button bar) nothing changes. Escape puts it back too.
  *
  * Pointer events go to the window while a note is held, so the pointer can leave the note (and the board).
+ *
+ * At a zoom, the copy is drawn at the board's zoom (scaled from its top-left, where it's held from), so it's the
+ * size it has, or will have, on the board.
  */
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import { WHITEBOARD_NOTE_MAX_WIDTH, WHITEBOARD_NOTE_MIN_WIDTH, type Note } from "@nwsnotes/shared";
@@ -26,6 +29,11 @@ export type DragSource = "board" | "bench";
 export interface WhiteboardDragHandle {
   /** A press on a placed note's title, or on a bench row: the note may be picked up (if the pointer moves). */
   press: (note: Note, source: DragSource, event: ReactPointerEvent<HTMLElement>) => void;
+  /**
+   * Two fingers are down on the board: they may zoom it unless a note has been picked up. A press that hasn't
+   * picked its note up yet is let go, so the pinch doesn't move the note.
+   */
+  pinchAllowed: () => boolean;
 }
 
 interface Held {
@@ -65,7 +73,7 @@ function overBoard(board: WhiteboardHandle, clientX: number, clientY: number): b
 export const WhiteboardDrag = forwardRef<WhiteboardDragHandle, WhiteboardDragProps>(function WhiteboardDrag({ board, renderNote, onDrop }, ref) {
   const held = useRef<Held | undefined>(undefined);
   /** The copy following the pointer: which note, and where its top-left is on the screen. */
-  const [copy, setCopy] = useState<{ note: Note; left: number; top: number }>();
+  const [copy, setCopy] = useState<{ note: Note; left: number; top: number; zoom: number }>();
   const onDropRef = useRef(onDrop);
   onDropRef.current = onDrop;
   /** The listeners on the window while a note is pressed, to take away when it's let go. */
@@ -133,10 +141,15 @@ export const WhiteboardDrag = forwardRef<WhiteboardDragHandle, WhiteboardDragPro
     }
     // While held, the page doesn't scroll or select text under it.
     event.preventDefault();
-    setCopy({ note: current.note, left: event.clientX - current.grabX, top: event.clientY - current.grabY });
+    setCopy({ note: current.note, left: event.clientX - current.grabX, top: event.clientY - current.grabY, zoom: board.current?.zoom() ?? 1 });
   }
 
   useImperativeHandle(ref, () => ({
+    pinchAllowed() {
+      if (held.current?.lifted) return false;
+      end(false);
+      return true;
+    },
     press(note, source, event) {
       if (held.current || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
       // A mouse press doesn't start selecting text (or dragging a handwritten title's picture).
@@ -185,7 +198,13 @@ export const WhiteboardDrag = forwardRef<WhiteboardDragHandle, WhiteboardDragPro
     <div
       className="whiteboard-item whiteboard-drag-copy"
       aria-hidden
-      style={{ left: copy.left, top: copy.top, maxWidth: WHITEBOARD_NOTE_MAX_WIDTH, minWidth: WHITEBOARD_NOTE_MIN_WIDTH }}
+      style={{
+        left: copy.left,
+        top: copy.top,
+        maxWidth: WHITEBOARD_NOTE_MAX_WIDTH,
+        minWidth: WHITEBOARD_NOTE_MIN_WIDTH,
+        ...(copy.zoom !== 1 && { transform: `scale(${copy.zoom})`, transformOrigin: "0 0" }),
+      }}
     >
       {renderNote(copy.note)}
     </div>
