@@ -239,6 +239,7 @@ const FORMATTING_HELP = [
   "-text- for strikethrough",
   "#text# for a yellow highlight",
   "[ ] or [] at the start of a line for a tickbox",
+  "--- or === on a line by itself for a separator",
 ].join("\n");
 const DETAILS_PLACEHOLDER = `Details\n${FORMATTING_HELP}`;
 /** While the text box is locked, it says what to do first. */

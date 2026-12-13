@@ -59,3 +59,11 @@ The whole app should use the font Atkinson Hyperlegible.
   - One Undo straight after takes out just the added spaces, and puts the cursor back after the letter typed. Typing on doesn't add them again.
   - On a phone, while the keyboard is still working on the word being typed (for its suggestions and autocorrect), the spacing waits until the word is finished, as changing the text before it can upset the keyboard.
 - **Placeholder:** the text box's formatting list includes "[ ] or [] at the start of a line for a tickbox".
+
+### Separators
+- **Only in long details:** in the long editor's text box, and in Print. Titles show "---" as typed.
+- **What counts:** a line of just three or more "-" (a single separator) or three or more "=" (a double separator), with any spaces or tabs around them. Mixed characters such as "-=-", or anything else on the line, don't count.
+- **How it looks:** the characters stay as typed, in the normal text colour, then after a small gap (half a character) one or two 1px medium-grey lines (#999) run across the rest of the box, vertically centred on the text. A double separator's two lines are 3px apart.
+- **Beats strikethrough:** without this rule "---" would be a struck-through "-" between hidden markers; a separator line is never formatted.
+- **Nothing moves:** the characters are in the same place as in the text box above, so the cursor still lines up.
+- **Not read aloud:** the Conversation page's "Read details" skips lines with no letters or numbers, so separators aren't spoken or counted.

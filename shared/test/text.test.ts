@@ -5,6 +5,7 @@ import {
   formatLine,
   linkParts,
   TICKED_IN_TEXT_BOX,
+  separatorOf,
   tickboxOf,
   tickboxSpacing,
   tickboxToggle,
@@ -122,5 +123,20 @@ describe("linkParts", () => {
     expect(parts("https:// alone, and https://.")).toEqual(["https:// alone, and https://."]);
     expect(parts("me@www.example.com")).toEqual(["me@www.example.com"]);
     expect(parts("")).toEqual([]);
+  });
+});
+
+describe("separatorOf", () => {
+  it("finds single and double separator lines", () => {
+    expect(separatorOf("---")).toBe("single");
+    expect(separatorOf("  ------\t")).toBe("single");
+    expect(separatorOf("===")).toBe("double");
+    expect(separatorOf(" ======== ")).toBe("double");
+  });
+
+  it("ignores anything else", () => {
+    for (const line of ["--", "==", "-=-", "---=", "--- x", "a ---", "- - -", "", "-text-"]) {
+      expect(separatorOf(line)).toBeUndefined();
+    }
   });
 });

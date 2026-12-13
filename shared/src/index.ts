@@ -1871,6 +1871,17 @@ export const TICKED_IN_TEXT_BOX = "\u00a0";
 const TICKBOX = /^([ \t]*)(\[[ xX\u00a0]?\])/;
 
 /** The tickbox a line starts with, if any. */
+/**
+ * A separator line in long details: a line of just three or more "-" (a single line) or "=" (a
+ * double line), with any spaces or tabs around them. Mixed characters, or anything else on the line,
+ * don't count.
+ */
+export function separatorOf(line: string): "single" | "double" | undefined {
+  const match = /^[ \t]*(-{3,}|={3,})[ \t]*$/.exec(line);
+  if (!match) return undefined;
+  return match[1]!.startsWith("-") ? "single" : "double";
+}
+
 export function tickboxOf(line: string): Tickbox | undefined {
   const match = TICKBOX.exec(line);
   if (!match) return undefined;
