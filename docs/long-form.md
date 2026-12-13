@@ -16,7 +16,7 @@ With the area at the bottom expanded, tap the **page** button (under the + butto
 
 While a long note is open, the area at the bottom shows *its* Tags and its **Parent**, under **Tags for this Long note:**, instead of the box for a new note. Tap the pills (or use the dropdowns) to change them. They're saved with the note.
 
-To add an ordinary note instead, tap **Add a regular note** next to that label. The usual box for a new note comes back, starting with the long note's Tags (changing them there doesn't change the long note's). Once you've added the note, or tapped **Clear**, the area goes back to the long note's Tags. For a new long note, the link works once you've accepted its title.
+To add an ordinary note instead, tap **Add a regular note** at the right of that label. The usual box for a new note comes back, starting with the long note's Tags (changing them there doesn't change the long note's). Once you've added the note, or tapped **Clear**, the area goes back to the long note's Tags. For a new long note, the link works once you've accepted its title.
 
 With tabs side by side, the area at the bottom follows the Active column: a column with a long note open shows that note's Tags, labelled with its title (for example **Tags for 'Holiday plans':**), and a column showing a list of notes shows the usual box for a new note. If you've started typing or writing a note, it's kept when you move to another column.
 
