@@ -48,7 +48,19 @@ import { reminderState, turnOffReminders, turnOnReminders, type ReminderState } 
 import { hueColour } from "./colours";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { pathFor, type Page } from "./route";
-import { COLUMN_CHOICES, PEN_WIDTHS, ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, usePenWidth, useZoom, type ColumnsChoice } from "./stylusMode";
+import {
+  COLUMN_CHOICES,
+  CONVERSATION_PLACEMENTS,
+  PEN_WIDTHS,
+  ZOOM_DEFAULT,
+  ZOOM_MAX,
+  ZOOM_MIN,
+  ZOOM_STEP,
+  usePenWidth,
+  useZoom,
+  type ColumnsChoice,
+  type ConversationPlacement,
+} from "./stylusMode";
 import { DragGrip, draggedStyle, rowsWithGap, useListDrag } from "./listDrag";
 import { SettingsSharingIcon } from "./sharingIcons";
 import { TagPills } from "./TagPills";
@@ -68,6 +80,9 @@ interface Props {
   onColumnsChange: (columns: ColumnsChoice) => void;
   tabCounts: boolean;
   onTabCountsChange: (on: boolean) => void;
+  /** Where the Conversation link goes: the tabs' "…" menu, or a tab in the top or left strip. */
+  conversationPlacement: ConversationPlacement;
+  onConversationPlacementChange: (placement: ConversationPlacement) => void;
   onNavigate: (page: Page) => void;
   /** Called after a Lifetime button changed notes, to reload them. */
   onNotesChanged: () => void;
@@ -278,6 +293,8 @@ export function SettingsPage({
   onColumnsChange,
   tabCounts,
   onTabCountsChange,
+  conversationPlacement,
+  onConversationPlacementChange,
   onNavigate,
   onNotesChanged,
   onCategoriesReordered,
@@ -526,7 +543,7 @@ export function SettingsPage({
         </p>
       )}
 
-      {/* Stylus mode, Columns, Tab counts and Zoom side by side; all are remembered on this device only. */}
+      {/* Stylus mode, Columns, Tab counts, Conversation and Zoom side by side; all are remembered on this device only. */}
       <section className="device-settings">
         <div>
           <label className="switch">
@@ -568,6 +585,26 @@ export function SettingsPage({
             <span className="switch-label">Tab counts</span>
           </label>
           <p>Show each tab's number of notes beside its name.</p>
+        </div>
+        <div className="columns-cell">
+          <div className="columns-setting" role="radiogroup" aria-labelledby="conversation-placement-label">
+            <span id="conversation-placement-label" className="switch-label">
+              Conversation
+            </span>
+            {CONVERSATION_PLACEMENTS.map((choice) => (
+              <button
+                key={choice.value}
+                type="button"
+                role="radio"
+                aria-checked={conversationPlacement === choice.value}
+                className={conversationPlacement === choice.value ? "column-choice chosen" : "column-choice"}
+                onClick={() => onConversationPlacementChange(choice.value)}
+              >
+                {choice.label}
+              </button>
+            ))}
+          </div>
+          <p>Open Conversation from the tabs' "…" menu, or from a tab of its own in the top or left tab strip.</p>
         </div>
         <div className="columns-cell">
           <div className="zoom-setting" role="group" aria-labelledby="zoom-label">

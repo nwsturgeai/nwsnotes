@@ -35,7 +35,7 @@ import { ServerLogPage } from "./ServerLogPage";
 import { SettingsPage, type SettingsSection } from "./SettingsPage";
 import { takeShare } from "./shareTarget";
 import { tabSharedOut } from "./sharingIcons";
-import { applyZoom, useColumns, useStylusMode, useTabCounts, useZoom } from "./stylusMode";
+import { applyZoom, useColumns, useConversationPlacement, useStylusMode, useTabCounts, useZoom } from "./stylusMode";
 import { chooseColumnTab, columnTabs, sideBySideColumnCount, useAppWidth, useSideBySideSetting, type ColumnTab } from "./sideBySideSetting";
 import type { TabEntry } from "./Header";
 import { TabEditPage } from "./TabEditPage";
@@ -65,6 +65,7 @@ export function App() {
   const [stylusMode, setStylusMode] = useStylusMode();
   const [columns, setColumns] = useColumns();
   const [showTabCounts, setShowTabCounts] = useTabCounts();
+  const [conversationPlacement, setConversationPlacement] = useConversationPlacement();
   // The Zoom setting sizes the app's text (on every page; changed in Settings or by pinching the notes page).
   const [zoom] = useZoom();
   useLayoutEffect(() => applyZoom(zoom), [zoom]);
@@ -603,7 +604,7 @@ export function App() {
             tabs={tabs.filter((tab) => tab.placement !== "left")}
             categories={state.data.categories}
             allOnTop={!allOnLeft}
-            leftStrip={allOnLeft || tabs.some((tab) => tab.placement === "left")}
+            leftStrip={allOnLeft || tabs.some((tab) => tab.placement === "left") || conversationPlacement === "left"}
             tabCounts={tabCounts}
             selectedTabId={selectedTab?.id}
             onSelectTab={selectTab}
@@ -617,6 +618,7 @@ export function App() {
               rememberColumns(true, shownColumns, activeColumn);
             }}
             onConversation={() => navigate({ name: "conversation" })}
+            conversationPlacement={conversationPlacement}
             sideSlots={{ corner: sideCorner, icons: sideIcons }}
             notesPage={lastNotes.current}
             onNavigate={navigate}
@@ -683,6 +685,8 @@ export function App() {
               onColumnsChange={setColumns}
               tabCounts={showTabCounts}
               onTabCountsChange={setShowTabCounts}
+              conversationPlacement={conversationPlacement}
+              onConversationPlacementChange={setConversationPlacement}
               onNavigate={navigate}
               onNotesChanged={() => void refreshNotes()}
               onCategoriesReordered={(categories) => applySaved((data) => ({ ...data, categories }))}
@@ -797,6 +801,7 @@ export function App() {
                   sharedOut: tabSharedOut(tab, state.data.categories),
                 })),
               ]}
+              onConversation={conversationPlacement === "left" ? () => navigate({ name: "conversation" }) : undefined}
               onSelectTab={selectTab}
               tabsBlocked={tabsBlocked}
               sideBySide={

@@ -153,6 +153,20 @@ test("on a Pixel Fold's outer screen the microphone button takes about a third o
   expect(button.height).toBeGreaterThan(240);
 });
 
+test("in landscape the microphone button takes the right-hand third of the page", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 600 });
+  await openConversation(page);
+  const box = (await page.locator(".conversation-controls").boundingBox())!;
+  expect(box.width).toBeCloseTo(1200 / 3, 0);
+  expect(box.x + box.width).toBeCloseTo(1200, 0);
+  expect(box.y + box.height).toBeCloseTo(600, 0);
+  const lines = (await page.locator(".conversation-lines").boundingBox())!;
+  expect(lines.x + lines.width).toBeLessThanOrEqual(box.x + 1);
+  const button = (await mic(page).boundingBox())!;
+  expect(button.width).toBeGreaterThan(370);
+  expect(button.height).toBeGreaterThan(400);
+});
+
 test("what I say goes in the conversation, and nwsnotes speaks its reply", async ({ page }) => {
   await openConversation(page);
   await mic(page).click();
@@ -206,6 +220,49 @@ test("the conversation is kept after going to the notes and back", async ({ page
   await page.getByRole("tablist", { name: "Tabs", exact: true }).locator(".tab-more-button").click();
   await page.getByRole("menuitem", { name: "Conversation" }).click();
   await expect(lines(page)).toHaveCount(2);
+});
+
+test("the Conversation setting puts it in the … menu, or a tab of its own in the top or left tab strip", async ({ page }) => {
+  await openNotes(page);
+  const strip = page.getByRole("tablist", { name: "Tabs", exact: true });
+  const setting = async (choice: string) => {
+    await page.getByRole("link", { name: "Settings" }).click();
+    const group = page.getByRole("radiogroup", { name: "Conversation" });
+    await group.getByRole("radio", { name: choice }).click();
+    await expect(group.getByRole("radio", { name: choice })).toHaveAttribute("aria-checked", "true");
+    await page.getByRole("link", { name: "← Notes" }).click();
+  };
+  // By default it's only in the "…" menu: no Conversation tab.
+  await expect(page.locator(".conversation-tab")).toHaveCount(0);
+
+  // Top: a tab at the end of the top strip, and no longer in the menu.
+  await setting("Top");
+  const top = strip.getByRole("link", { name: "Conversation" });
+  await expect(top).toBeVisible();
+  await strip.locator(".tab-more-button").click();
+  await expect(page.getByRole("menu", { name: "More tab options" }).getByRole("menuitem")).toHaveText(["Side by side"]);
+  await page.keyboard.press("Escape");
+  await top.click();
+  await expect(page).toHaveURL(/\/conversation$/);
+  await page.getByRole("link", { name: "← Notes" }).click();
+
+  // Left: a left strip with only the Conversation tab (no tab is set to Left), and it's gone from the top.
+  await setting("Left");
+  await expect(strip.getByRole("link", { name: "Conversation" })).toHaveCount(0);
+  const left = page.getByRole("tablist", { name: "Left tabs" }).getByRole("link", { name: "Conversation" });
+  await expect(left).toBeVisible();
+  await left.click();
+  await expect(page).toHaveURL(/\/conversation$/);
+  await page.getByRole("link", { name: "← Notes" }).click();
+
+  // Kept after a reload; Menu puts it back in the menu.
+  await page.reload();
+  await expect(left).toBeVisible();
+  await setting("Menu");
+  await expect(page.locator(".conversation-tab")).toHaveCount(0);
+  await expect(page.getByRole("tablist", { name: "Left tabs" })).toHaveCount(0);
+  await strip.locator(".tab-more-button").click();
+  await expect(page.getByRole("menu", { name: "More tab options" }).getByRole("menuitem")).toHaveText(["Side by side", "Conversation"]);
 });
 
 /** Says each of these in turn, waiting for each reply, and returns the replies. Taps only when it isn't already listening. */
