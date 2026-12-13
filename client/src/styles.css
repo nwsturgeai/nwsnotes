@@ -118,6 +118,45 @@ input:disabled {
   --app-side: max(0px, (100vw - var(--app-max-width)) / 2);
 }
 
+/*
+ * On the notes page, pinching changes the Zoom setting (pinchZoom.ts) rather than magnifying the page, so the
+ * browser's own pinch-zoom is off there (scrolling still works). Other pages pinch-zoom as usual.
+ */
+.app:has(.notes-page) {
+  touch-action: pan-x pan-y;
+}
+
+/* While pinching, the app is scaled as a preview: nothing beyond the screen's edges to scroll to. */
+html.pinch-zooming,
+html.pinch-zooming body {
+  overflow: hidden;
+}
+
+/* The zoom a pinch will give, in the middle of the screen while pinching. */
+.pinch-zoom-label {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 1000;
+  padding: 0.4rem 0.9rem;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 70%);
+  color: #fff;
+  /* Its own size, whatever the zoom. */
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  transition: opacity 0.2s;
+}
+
+.pinch-zoom-label.shown {
+  opacity: 1;
+  transition: none;
+}
+
 /* On a wider window the side areas are a slightly darker shade, with a line at the app's edges. */
 @media (min-width: 1281px) {
   body:has(.app) {
@@ -3168,6 +3207,36 @@ a.note-button {
   font: inherit;
   font-size: 0.9rem;
   cursor: pointer;
+}
+
+.column-choice:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* Zoom: − and + either side of the size, then Reset. */
+.zoom-setting {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.zoom-setting .switch-label {
+  margin-right: 0.3rem;
+}
+
+.zoom-setting .column-choice:not(:last-child) {
+  min-width: 1.9rem;
+}
+
+.zoom-value {
+  min-width: 3.2rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-page .zoom-setting + p {
+  margin-top: 0.25rem;
 }
 
 .column-choice.chosen {

@@ -9,6 +9,7 @@ These are kept separately on each of your devices, so your phone and tablet can 
 - **Stylus mode:** write notes with a pen. See [Handwriting with a stylus](handwriting.md).
 - **Columns:** how the notes are laid out on wider screens. **Single** is always one column. **Wide**, **Medium** and **Narrow** fit as many columns as the screen has room for, at least 500, 400 or 300 pixels wide each.
 - **Tab counts:** show each tab's number of notes. See [Tabs](tabs.md).
+- **Zoom:** the size of the text, from 80% to 160%. Tap **−** or **+**, or **Reset** for 100%. You can also pinch the notes page with two fingers: spread them to make the text bigger, or pinch them together to make it smaller. The page is laid out again at the new size, so all its controls stay on the screen.
 - **Pen:** the pen's thickness, while stylus mode is on.
 
 ## For your notes

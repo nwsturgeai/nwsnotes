@@ -5,7 +5,7 @@
 import { useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faChevronDown, faChevronUp } from "@fortawesome/free-solid-svg-icons";
-import { EXPANDED_AREA_HEIGHT, SHORT_AREA_HEIGHT, TALL_AREA_HEIGHT, useCustomAreaHeight, useFullTagList } from "./stylusMode";
+import { EXPANDED_AREA_HEIGHT, SHORT_AREA_HEIGHT, TALL_AREA_HEIGHT, useCustomAreaHeight, useFullTagList, useZoom } from "./stylusMode";
 
 /** The add/edit area can't be dragged shorter than this (px). */
 const MIN_AREA_HEIGHT = 60;
@@ -40,6 +40,9 @@ export interface AreaHeight {
   nudge: (step: number) => void;
   /** Remembers the area's height: a standard one as the full-tag-list setting, any other as a custom height. */
   save: (height: number) => void;
+  /** The two standard heights just now (px): they grow with the Zoom setting, so the bigger text still fits. */
+  shortHeight: number;
+  tallHeight: number;
 }
 
 /**
@@ -58,32 +61,37 @@ export function useAreaHeight({
   pageRef: RefObject<HTMLElement | null>;
 }): AreaHeight {
   const [fullTagListSetting, setFullTagList] = useFullTagList();
+  // The standard heights, for the Zoom setting (a height dragged to stays as it was).
+  const [zoom] = useZoom();
+  const shortHeight = Math.round((SHORT_AREA_HEIGHT * zoom) / 100);
+  const tallHeight = Math.round((TALL_AREA_HEIGHT * zoom) / 100);
+  const expandedHeight = Math.round((EXPANDED_AREA_HEIGHT * zoom) / 100);
   /** A height the add/edit area has been dragged to (remembered on this device), if not a standard one. */
   const [customAreaHeight, setCustomAreaHeight] = useCustomAreaHeight();
   /** The height while the divider is being dragged (saved when it's let go). */
   const [dragAreaHeight, setDragAreaHeight] = useState<number>();
   /** The height chosen for the add/edit area: dragged to, or one of the two standard heights. */
-  const chosenAreaHeight = dragAreaHeight ?? customAreaHeight ?? (fullTagListSetting ? TALL_AREA_HEIGHT : SHORT_AREA_HEIGHT);
+  const chosenAreaHeight = dragAreaHeight ?? customAreaHeight ?? (fullTagListSetting ? tallHeight : shortHeight);
   /** The add/edit area's height just now (the short height, unless it's already lower, while a handwritten long note is open). */
-  const areaHeight = handwrittenLongForm ? Math.min(SHORT_AREA_HEIGHT, chosenAreaHeight) : chosenAreaHeight;
-  const fullTagList = !handwrittenLongForm && areaHeight >= EXPANDED_AREA_HEIGHT;
+  const areaHeight = handwrittenLongForm ? Math.min(shortHeight, chosenAreaHeight) : chosenAreaHeight;
+  const fullTagList = !handwrittenLongForm && areaHeight >= expandedHeight;
 
   function clampAreaHeight(height: number) {
     const pageHeight = pageRef.current?.clientHeight ?? window.innerHeight;
-    const max = Math.max(TALL_AREA_HEIGHT, pageHeight - MIN_LIST_ROOM);
+    const max = Math.max(tallHeight, pageHeight - MIN_LIST_ROOM);
     return Math.round(Math.min(max, Math.max(MIN_AREA_HEIGHT, height)));
   }
 
   function snapAreaHeight(height: number) {
-    for (const standard of [SHORT_AREA_HEIGHT, TALL_AREA_HEIGHT]) {
+    for (const standard of [shortHeight, tallHeight]) {
       if (Math.abs(height - standard) <= AREA_SNAP) return standard;
     }
     return height;
   }
 
   function save(height: number) {
-    if (height === SHORT_AREA_HEIGHT || height === TALL_AREA_HEIGHT) {
-      setFullTagList(height === TALL_AREA_HEIGHT);
+    if (height === shortHeight || height === tallHeight) {
+      setFullTagList(height === tallHeight);
       setCustomAreaHeight(undefined);
     } else {
       setCustomAreaHeight(height);
@@ -132,6 +140,8 @@ export function useAreaHeight({
     startResize,
     nudge: (step) => save(snapAreaHeight(clampAreaHeight(areaHeight + step))),
     save,
+    shortHeight,
+    tallHeight,
   };
 }
 
@@ -140,7 +150,7 @@ export function useAreaHeight({
  * above it.
  */
 export function AreaDivider({ area, overEditor }: { area: AreaHeight; overEditor: boolean }) {
-  const { areaHeight, resizeDisabled } = area;
+  const { areaHeight, resizeDisabled, shortHeight, tallHeight } = area;
 
   /**
    * The chevrons over the divider. At a standard height, one toggles to the other; dragged below the
@@ -163,17 +173,17 @@ export function AreaDivider({ area, overEditor }: { area: AreaHeight; overEditor
     </button>
   );
   const areaToggles =
-    areaHeight === SHORT_AREA_HEIGHT
-      ? [areaToggle("up", "Show all tags", TALL_AREA_HEIGHT, false)]
-      : areaHeight === TALL_AREA_HEIGHT
-        ? [areaToggle("down", "Show tag dropdowns", SHORT_AREA_HEIGHT, true)]
-        : areaHeight < SHORT_AREA_HEIGHT
-          ? [areaToggle("up", "Grow to the short height", SHORT_AREA_HEIGHT)]
-          : areaHeight > TALL_AREA_HEIGHT
-            ? [areaToggle("down", "Shrink to the tall height", TALL_AREA_HEIGHT)]
+    areaHeight === shortHeight
+      ? [areaToggle("up", "Show all tags", tallHeight, false)]
+      : areaHeight === tallHeight
+        ? [areaToggle("down", "Show tag dropdowns", shortHeight, true)]
+        : areaHeight < shortHeight
+          ? [areaToggle("up", "Grow to the short height", shortHeight)]
+          : areaHeight > tallHeight
+            ? [areaToggle("down", "Shrink to the tall height", tallHeight)]
             : [
-                areaToggle("up", "Grow to the tall height", TALL_AREA_HEIGHT),
-                areaToggle("down", "Shrink to the short height", SHORT_AREA_HEIGHT),
+                areaToggle("up", "Grow to the tall height", tallHeight),
+                areaToggle("down", "Shrink to the short height", shortHeight),
               ];
 
   return (

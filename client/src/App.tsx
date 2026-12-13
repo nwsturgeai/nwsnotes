@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { ALL_TAB_NAME, noteMatchesFilters, noteMatchesTab, propertyContextOf, type Category, type Me, type Note, type NotesData, type Tab, type WhiteboardNote } from "@nwsnotes/shared";
 import { ApiError, api } from "./api";
 import { useUpdateReady } from "./appUpdate";
@@ -35,7 +35,7 @@ import { ServerLogPage } from "./ServerLogPage";
 import { SettingsPage, type SettingsSection } from "./SettingsPage";
 import { takeShare } from "./shareTarget";
 import { tabSharedOut } from "./sharingIcons";
-import { useColumns, useStylusMode, useTabCounts } from "./stylusMode";
+import { applyZoom, useColumns, useStylusMode, useTabCounts, useZoom } from "./stylusMode";
 import { chooseColumnTab, columnTabs, sideBySideColumnCount, useAppWidth, useSideBySideSetting, type ColumnTab } from "./sideBySideSetting";
 import type { TabEntry } from "./Header";
 import { TabEditPage } from "./TabEditPage";
@@ -65,6 +65,9 @@ export function App() {
   const [stylusMode, setStylusMode] = useStylusMode();
   const [columns, setColumns] = useColumns();
   const [showTabCounts, setShowTabCounts] = useTabCounts();
+  // The Zoom setting sizes the app's text (on every page; changed in Settings or by pinching the notes page).
+  const [zoom] = useZoom();
+  useLayoutEffect(() => applyZoom(zoom), [zoom]);
   const [refreshError, setRefreshError] = useState<string>();
   /**
    * The selected tab's id, or undefined for "All": the notes page's address says which ("/?tab=3"), so

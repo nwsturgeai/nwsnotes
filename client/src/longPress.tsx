@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { pinchedRecently } from "./pinchZoom";
 
 /** How long a button must be held for a long press. */
 const LONG_PRESS_MS = 1000;
@@ -70,7 +71,8 @@ export function useLongPress(enabled: boolean, onLongPress: () => void, ignoreTo
       const rect = event.currentTarget.getBoundingClientRect();
       const onButton =
         event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
-      const long = pressing.current && heldRef.current && onButton;
+      // A finger that was half of a pinch (pinchZoom.ts) wasn't pressing the button.
+      const long = pressing.current && heldRef.current && onButton && !pinchedRecently();
       endHold();
       setHeld(false);
       if (long) {

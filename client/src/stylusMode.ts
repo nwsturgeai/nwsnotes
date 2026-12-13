@@ -115,10 +115,58 @@ export function useColumns(): [ColumnsChoice, (choice: ColumnsChoice) => void] {
 /**
  * How many columns a list this wide (px) is split into: one for Single; otherwise as many as fit at
  * the choice's smallest width (at least one, with no upper limit; the app is at most 1280px wide).
+ * The smallest width grows with the Zoom setting, so bigger text gets fewer, wider columns.
  */
-export function columnCount(choice: ColumnsChoice, width: number): number {
+export function columnCount(choice: ColumnsChoice, width: number, zoom = 1): number {
   const minWidth = COLUMN_CHOICES.find((option) => option.value === choice)?.minWidth;
-  return minWidth ? Math.max(1, Math.floor(width / minWidth)) : 1;
+  return minWidth ? Math.max(1, Math.floor(width / (minWidth * zoom))) : 1;
+}
+
+/** The Zoom setting's range and step, in percent (default 100%). */
+export const ZOOM_MIN = 80;
+export const ZOOM_MAX = 160;
+export const ZOOM_STEP = 10;
+export const ZOOM_DEFAULT = 100;
+const ZOOM_KEY = "nwsnotes.zoom";
+
+/** A zoom (percent) rounded to the nearest step, within the range. */
+export function steppedZoom(percent: number): number {
+  const stepped = Math.round(percent / ZOOM_STEP) * ZOOM_STEP;
+  return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, stepped));
+}
+
+/**
+ * The Zoom setting (percent, default 100): the size of the app's text, and so of everything measured
+ * from it (rem). Changed in Settings or by pinching the notes page. See `applyZoom`.
+ */
+export function useZoom(): [number, (percent: number) => void] {
+  return useDeviceSetting(
+    ZOOM_KEY,
+    (stored) => {
+      const percent = Number(stored);
+      return stored && Number.isFinite(percent) ? steppedZoom(percent) : ZOOM_DEFAULT;
+    },
+    (percent) => String(steppedZoom(percent)),
+  );
+}
+
+/**
+ * Sizes the app's text for a zoom (percent): the root font size, which everything sized in rem follows.
+ * Unlike the browser's pinch-zoom, which magnifies the page so its edges go off the screen, the page is
+ * laid out again at the new size, so every control stays in view.
+ */
+export function applyZoom(percent: number) {
+  document.documentElement.style.fontSize = percent === ZOOM_DEFAULT ? "" : `${(16 * percent) / 100}px`;
+}
+
+/** The saved zoom, read straight from storage (before React has started, so the page never shows at the wrong size). */
+export function storedZoom(): number {
+  try {
+    const percent = Number(window.localStorage.getItem(ZOOM_KEY));
+    return percent ? steppedZoom(percent) : ZOOM_DEFAULT;
+  } catch {
+    return ZOOM_DEFAULT;
+  }
 }
 
 /** Whether each tab shows its number of notes, e.g. "All (153)" (default off). */
