@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   conversationReply,
+  appendedDetails,
   conversationTabNotes,
   detailsAddedSpoken,
+  detailsAppendedSpoken,
   dictatedDetails,
   followCurrentNote,
   readDictationCommand,
@@ -830,11 +832,11 @@ describe("reading a long note's details", () => {
 describe("dictating details", () => {
   it("starts on a regular note with a typed title", () => {
     for (const heard of ["Add details", "add the details please", "Add some details"]) expect(readConversationCommand(heard)).toEqual({ command: "add-details" });
-    expect(reply("add details", at(1, 4))).toEqual({ reply: "Say the details. Tap Finish when you're done.", place: at(1, 4), dictate: 4 });
+    expect(reply("add details", at(1, 4))).toEqual({ reply: "Say the details. Tap Finish when you're done.", place: at(1, 4), dictate: { noteId: 4 } });
   });
 
   it("says why it can't", () => {
-    expect(reply("add details", at(1, 6)).reply).toBe("The current note is already a long note. Adding to its details by voice isn't available yet.");
+    expect(reply("add details", at(1, 6)).reply).toBe('The current note is already a long note. Say "append to details" to add to its details.');
     expect(reply("add details", at(1, 5)).reply).toBe("The current note's title is handwritten, so details can't be added to it by voice.");
     expect(reply("add details", at(1, 5)).dictate).toBeUndefined();
     const shared = (permission: "read" | "edit"): ConversationData => ({
@@ -842,7 +844,24 @@ describe("dictating details", () => {
       notes: [note({ id: 9, titleText: "Theirs", tagIds: [LIFETIME_ACTIVE], shared: { ownerId: 7, ownerName: "Pat", permission } })],
     });
     expect(reply("add details", at(undefined, 9), shared("read")).reply).toBe("You can't change this note: it's in Pat's notebook.");
-    expect(reply("add details", at(undefined, 9), shared("edit")).dictate).toBe(9);
+    expect(reply("add details", at(undefined, 9), shared("edit")).dictate).toEqual({ noteId: 9 });
+  });
+
+  it('"append to details" adds to the end of a long note\'s typed details', () => {
+    for (const heard of ["Append to details", "append to the details", "Add to details", "add more details please"]) expect(readConversationCommand(heard)).toEqual({ command: "append-details" });
+    expect(reply("append to details", at(1, 6))).toEqual({
+      reply: "Say what to add to the end of the details. Tap Finish when you're done.",
+      place: at(1, 6),
+      dictate: { noteId: 6, append: true },
+    });
+    expect(reply("append to details", at(1, 4)).reply).toBe('The current note isn\'t a long note. Say "add details" to give it details.');
+    const drawn = { ...data, notes: [...notes, note({ id: 9, titleText: "Map", detailsImage: PNG, tagIds: [WORK, LIFETIME_ACTIVE] })] };
+    for (const heard of ["append to details", "add details"]) expect(reply(heard, at(1, 9), drawn).reply).toBe("The current note's details are handwritten, so they can't be added to by voice.");
+    // On a line of its own after what's there.
+    expect(appendedDetails("Flights\nHotel", "Taxi")).toBe("Flights\nHotel\nTaxi");
+    expect(appendedDetails("Flights\n\n", "Taxi")).toBe("Flights\n\nTaxi");
+    expect(appendedDetails("", "Taxi")).toBe("Taxi");
+    expect(detailsAppendedSpoken("Taxi\n\nDinner")).toBe("Added 2 lines to the details.");
   });
 
   it("reads the commands said while dictating, only as the whole of a piece", () => {

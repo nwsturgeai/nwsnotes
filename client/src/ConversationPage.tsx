@@ -2,8 +2,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faArrowTurnDown, faCheck, faMicrophone, faRotateLeft, faStop, faVolumeHigh } from "@fortawesome/free-solid-svg-icons";
 import {
+  appendedDetails,
   conversationReply,
   detailsAddedSpoken,
+  detailsAppendedSpoken,
   dictatedDetails,
   readDictationCommand,
   conversationTabNotes,
@@ -47,9 +49,10 @@ export interface ConversationNote {
   detailsRead?: number;
 }
 
-/** "Add details": the note the details are for, and what's been dictated so far. */
+/** "Add details": the note the details are for, and what's been dictated so far. `append`: "Append to details", for the end of a long note's details. */
 interface Dictation {
   noteId: number;
+  append?: true;
   steps: DictationStep[];
 }
 
@@ -212,7 +215,7 @@ export function ConversationPage({
     }
     if (place.tabId !== tabId) onTabChange(place.tabId);
     onCurrentChange(place);
-    if (result.dictate !== undefined) setDictation({ noteId: result.dictate, steps: [] });
+    if (result.dictate !== undefined) setDictation({ ...result.dictate, steps: [] });
     return { reply, ...(result.stop && { stop: true as const }) };
   };
 
@@ -220,13 +223,17 @@ export function ConversationPage({
   const finish = useRef<(dictated: Dictation) => Promise<{ reply: string; saved: boolean } | undefined>>(async () => undefined);
   finish.current = async (dictated) => {
     // Not ending with an empty line (as after a separator said last).
-    const detailsText = dictatedDetails(dictated.steps).replace(/\n+$/, "");
-    if (detailsText.trim() === "") return { reply: "Nothing was said, so no details were added.", saved: true };
+    const said = dictatedDetails(dictated.steps).replace(/\n+$/, "");
+    if (said.trim() === "") return { reply: dictated.append ? "Nothing was said, so nothing was added to the details." : "Nothing was said, so no details were added.", saved: true };
     const conversationData: ConversationData = { tabs: data.tabs, categories: data.categories, notes: data.notes, noteOrder: data.noteOrder ?? [], now: new Date() };
+    // Appended to the details as they are now (they may have changed since the dictating started).
+    const existing = data.notes.find((note) => note.id === dictated.noteId)?.detailsText;
+    if (dictated.append && existing === undefined) return { reply: "Not saved: the note isn't a long note with typed details any more.", saved: false };
+    const detailsText = dictated.append ? appendedDetails(existing ?? "", said) : said;
     try {
       await saveConversationChange({ kind: "details", noteId: dictated.noteId, detailsText }, conversationData, tab, saved);
-      addLine("me", detailsText);
-      return { reply: detailsAddedSpoken(detailsText), saved: true };
+      addLine("me", said);
+      return { reply: dictated.append ? detailsAppendedSpoken(said) : detailsAddedSpoken(said), saved: true };
     } catch (error) {
       if (error instanceof ApiError && error.isUnauthorized) {
         onSessionExpired();
@@ -514,7 +521,9 @@ export function ConversationPage({
       {dictation ? (
         <div className="conversation-lines" ref={listRef}>
           <section className="conversation-dictation" aria-label="Details being dictated">
-            <h2>Details for {dictatedNote?.titleText ?? "the note"}</h2>
+            <h2>
+              {dictation.append ? "Adding to the details of" : "Details for"} {dictatedNote?.titleText ?? "the note"}
+            </h2>
             <p className="conversation-dictated">
               {dictatedText}
               {interim && (

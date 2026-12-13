@@ -70,6 +70,8 @@ export type ConversationCommand =
   | { command: "reset-new" }
   /** "Add details": dictate details for the current (regular) note, making it a long note. */
   | { command: "add-details" }
+  /** "Append to details": dictate more for the end of the current long note's typed details. */
+  | { command: "append-details" }
   | { command: "count-new" }
   /** `words`: what follows "Search for" (and so on), as heard; empty when nothing does. */
   | { command: "search"; words: string }
@@ -122,6 +124,7 @@ const WHOLE_COMMANDS: [string[], ConversationCommand][] = [
   [["clear", "due", "date"], { command: "clear-due" }],
   ...(["tags in this tab", "tags in tab", "list tags in this tab"].map((words) => [words.split(" "), { command: "tags-in-tab" }]) as [string[], ConversationCommand][]),
   ...(["how many notes are new", "how many new notes", "how many new notes are there", "how many notes are new ones"].map((words) => [words.split(" "), { command: "count-new" }]) as [string[], ConversationCommand][]),
+  ...(["append to details", "append to the details", "append details", "add to details", "add to the details", "add more details"].map((words) => [words.split(" "), { command: "append-details" }]) as [string[], ConversationCommand][]),
   ...(["add details", "add the details", "add some details"].map((words) => [words.split(" "), { command: "add-details" }]) as [string[], ConversationCommand][]),
   ...(["reset new", "reset new tags", "reset new tag"].map((words) => [words.split(" "), { command: "reset-new" }]) as [string[], ConversationCommand][]),
   ...(["clear search", "stop searching", "cancel search", "end search"].map((words) => [words.split(" "), { command: "clear-search" }]) as [string[], ConversationCommand][]),
@@ -416,7 +419,10 @@ export type ConversationChange =
   | { kind: "tags"; noteId: number; tagIds: number[] }
   /** The note's typed title replaced with this. */
   | { kind: "title"; noteId: number; titleText: string }
-  /** Typed details given to a regular note, making it a long note (dictated with "Add details"). */
+  /**
+   * Typed details given to a regular note, making it a long note (dictated with "Add details"), or a long
+   * note's whole typed details with more at the end ("Append to details": see `appendedDetails`).
+   */
   | { kind: "details"; noteId: number; detailsText: string }
   | { kind: "lifetime"; noteId: number; to: LifetimeChange }
   /** Every New note made Active, as the Settings "Reset New" button does (the server counts them). */
@@ -433,8 +439,8 @@ export interface ConversationResult {
   change?: ConversationChange;
   /** "Stop" (and the like): the page stops listening. */
   stop?: true;
-  /** "Add details": the page starts dictating details for this note (see `dictatedDetails`). */
-  dictate?: number;
+  /** "Add details" (or, `append`, "Append to details"): the page starts dictating details for this note (see `dictatedDetails`). */
+  dictate?: { noteId: number; append?: true };
 }
 
 const HELP_SHORT =
@@ -445,7 +451,7 @@ const HELP_TOPICS: [string[], string][] = [
   [["tab", "tabs", "list tabs"], 'Say "list tabs" to hear every tab. Say "tab" and a tab\'s name to make it the current tab, or "current tab" to hear which it is. You can also say "select tab", "go to tab" or "switch to tab".'],
   [["current", "current note", "read", "details", "read details", "continue"], 'Say "current", "current note" or "read" to hear the current note: its title, its tags and its due date. For a long note, say "read details" to hear its details, a page at a time: say "continue" for the next page, or "back a section" (or "go back") to go back to the start of the section, or of the note.'],
   [["next", "previous", "back", "first", "last", "top", "end", "start", "position", "remaining", "left", "moving"], 'Say "next" or "previous" to move to the next or previous note in the tab and hear it. Say "first" or "last" to move to the first or last note. Say "position" to hear which note you are on, and how many notes the tab has.'],
-  [["add", "add note", "insert", "insert note", "adding", "editing", "adding and editing", "title", "change title", "change", "edit", "update", "amend"], 'Say "add note" and a title to add a note at the end of the tab, or "insert note" and a title to put it above the current note. The new note becomes the current note. Say "change title to" and the new title to change the current note\'s title. You can also say "update", "edit" or "amend" instead of "change", and leave out "title" or "to", but not both. Say "add details" to speak details for the current note, making it a long note: what you say is added to the line, until you tap New line or say "new line". Say "comma" or "full stop" for punctuation, and "separator" or "double separator" for a line across. Tap Undo last or say "undo that" to take out the last thing said, and tap Finish or say "finish details" to save them. Say "cancel details" to leave them out.'],
+  [["add", "add note", "insert", "insert note", "adding", "editing", "adding and editing", "title", "change title", "change", "edit", "update", "amend"], 'Say "add note" and a title to add a note at the end of the tab, or "insert note" and a title to put it above the current note. The new note becomes the current note. Say "change title to" and the new title to change the current note\'s title. You can also say "update", "edit" or "amend" instead of "change", and leave out "title" or "to", but not both. Say "add details" to speak details for the current note, making it a long note, or "append to details" to add to the end of a long note\'s details: what you say is added to the line, until you tap New line or say "new line". Say "comma" or "full stop" for punctuation, and "separator" or "double separator" for a line across. Tap Undo last or say "undo that" to take out the last thing said, and tap Finish or say "finish details" to save them. Say "cancel details" to leave them out.'],
   [["due", "due date", "due dates", "set due date"], 'Say "set due date" and when, for example "set due date tomorrow at 3pm", to set the current note\'s due date. Say "clear due date" to take it off.'],
   [["tag", "tags", "set tag", "categories", "waiting", "archived", "archive", "active", "lifetime", "reset new", "new", "how many notes are new"], 'Say "set tag" and a tag\'s name to tag the current note. Say "list categories" to hear the categories, and "tags in" and a category\'s name to hear its tags. Say "tags in this tab" to hear how many of the tab\'s notes have each tag. Say "set waiting", "set archived" or "set active" to change the current note\'s lifetime. Say "how many notes are new" to hear how many there are, and "reset new" to make every New note Active.'],
   [["filter", "filters", "filter out", "exclude", "clear filters", "reset filters"], 'Say "filter down to" and a tag\'s name to list only the tab\'s notes with that tag, or "filter out" and a tag\'s name to leave out its notes (for single-select categories). Each adds to the filters already set, as the notes page\'s filter row does. Say "clear filters" to remove them all, and any search.'],
@@ -649,9 +655,17 @@ export function conversationReply(heard: string, data: ConversationData, given: 
     case "add-details": {
       const refused = cantChange(current, "details");
       if (refused) return same(refused);
-      if (isLongForm(current)) return same("The current note is already a long note. Adding to its details by voice isn't available yet.");
+      if (current.detailsText !== undefined) return same('The current note is already a long note. Say "append to details" to add to its details.');
+      if (current.detailsImage !== undefined) return same("The current note's details are handwritten, so they can't be added to by voice.");
       if (current.titleImage !== undefined) return same("The current note's title is handwritten, so details can't be added to it by voice.");
-      return { reply: "Say the details. Tap Finish when you're done.", place, dictate: current.id };
+      return { reply: "Say the details. Tap Finish when you're done.", place, dictate: { noteId: current.id } };
+    }
+    case "append-details": {
+      const refused = cantChange(current, "details");
+      if (refused) return same(refused);
+      if (current.detailsImage !== undefined) return same("The current note's details are handwritten, so they can't be added to by voice.");
+      if (current.detailsText === undefined) return same('The current note isn\'t a long note. Say "add details" to give it details.');
+      return { reply: "Say what to add to the end of the details. Tap Finish when you're done.", place, dictate: { noteId: current.id, append: true } };
     }
     case "details":
       return readDetails(current, command.more && detailsRead !== undefined ? detailsRead : 0, place);
@@ -1060,5 +1074,16 @@ export function dictatedDetails(steps: DictationStep[]): string {
 /** What's said once dictated details are saved: "Details added: 4 lines." */
 export function detailsAddedSpoken(detailsText: string): string {
   return `Details added: ${count(detailsText.split("\n").filter((line) => line.trim() !== "").length, "line")}.`;
+}
+
+/** "Append to details": the dictated text on a line of its own after the details (straight after, if they end with a new line). */
+export function appendedDetails(existing: string, dictated: string): string {
+  if (existing.trim() === "") return dictated;
+  return existing.endsWith("\n") ? `${existing}${dictated}` : `${existing}\n${dictated}`;
+}
+
+/** What's said once dictated text is added to a long note's details: "Added 2 lines to the details." */
+export function detailsAppendedSpoken(dictated: string): string {
+  return `Added ${count(dictated.split("\n").filter((line) => line.trim() !== "").length, "line")} to the details.`;
 }
 

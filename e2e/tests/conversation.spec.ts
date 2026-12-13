@@ -473,7 +473,7 @@ test('"add details" dictates details for the current note, making it a long note
   await expect(draft).toHaveCount(0);
   await finishSpeaking(page);
 
-  expect(await converse(page, "add details")).toEqual(["The current note is already a long note. Adding to its details by voice isn't available yet."]);
+  expect(await converse(page, "add details")).toEqual(['The current note is already a long note. Say "append to details" to add to its details.']);
   const history = (await (await page.request.get("/api/history")).json()) as { changes: { summary: string }[] };
   expect(history.changes.map((change) => change.summary).filter((summary) => summary.endsWith(" by voice"))).toHaveLength(1);
   await page.getByRole("link", { name: "← Notes" }).click();
@@ -494,4 +494,19 @@ test("a blank line in the details read out is a longer pause: the parts are spok
   await expect.poll(async () => (await spoken(page)).at(-1)?.text).toBe("Camera.");
   await finishSpeaking(page);
   await expect(mic(page)).toHaveAccessibleName("Listening… tap to stop");
+});
+
+test('"append to details" adds dictated text to the end of a long note\'s details', async ({ page }) => {
+  await openConversation(page);
+  await converse(page, "find holiday");
+  await say(page, "append to details");
+  await expect.poll(async () => (await spoken(page)).at(-1)?.text).toBe("Say what to add to the end of the details. Tap Finish when you're done.");
+  await finishSpeaking(page);
+  const draft = page.getByRole("region", { name: "Details being dictated" });
+  await expect(draft.getByRole("heading")).toHaveText("Adding to the details of Holiday plans");
+  await say(page, "book a taxi");
+  await page.getByRole("button", { name: "Finish" }).click();
+  await expect(lines(page).last()).toHaveText("nwsnotes: Added 1 line to the details.");
+  await finishSpeaking(page);
+  expect(await converse(page, "read details")).toEqual(["Flights.\nHotel.\nBook a taxi."]);
 });
