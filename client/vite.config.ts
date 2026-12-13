@@ -64,6 +64,13 @@ export default defineConfig({
         display: "standalone",
         theme_color: "#2f5d50",
         background_color: "#f6f4ef",
+        // Shows the installed app in Android's share sheet: shared text opens /share, which saves it as a
+        // new long note (client/src/shareTarget.ts; "Sharing to nwsnotes" in Specs/offline-and-updates.md).
+        share_target: {
+          action: "/share",
+          method: "GET",
+          params: { title: "title", text: "text", url: "url" },
+        },
         icons: [
           { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
           { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },

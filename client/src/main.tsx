@@ -7,6 +7,7 @@ import "@fontsource-variable/atkinson-hyperlegible-next/wght.css";
 import { App } from "./App";
 import { initAppUpdates } from "./appUpdate";
 import { RenderErrorBoundary } from "./RenderErrorBoundary";
+import { captureShare } from "./shareTarget";
 import { CONFIRM_EMAIL_PATH, FORGOT_PASSWORD_PATH, RESET_PASSWORD_PATH, SHARE_INVITE_PATH } from "@nwsnotes/shared";
 import { ConfirmEmailPage } from "./ConfirmEmailPage";
 import { ForgotPasswordPage } from "./ForgotPasswordPage";
@@ -19,6 +20,8 @@ import "./styles.css";
 fontAwesomeConfig.autoAddCss = false;
 
 initAppUpdates();
+// Text shared from another app (the Android share sheet) arrives at /share: kept, and the address made "/".
+captureShare();
 
 /** The public pages that stand alone: they need no login, notes or offline copy. */
 function PublicOrApp() {

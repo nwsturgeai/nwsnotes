@@ -17,7 +17,7 @@ requirements first, then the "Agreed technical decisions" for that area.
 | [formatting.md](formatting.md) | Text formatting (bold, underline, italic, strikethrough, highlight, tickboxes) |
 | [lifetime.md](lifetime.md) | Lifetime: New, Active, Waiting, Archived, Bin |
 | [due-dates.md](due-dates.md) | Due dates and reminders |
-| [offline-and-updates.md](offline-and-updates.md) | Offline use, live updates, the Android app, app updates |
+| [offline-and-updates.md](offline-and-updates.md) | Offline use, live updates, the Android app, sharing text to it, app updates |
 | [undo.md](undo.md) | The Undo / Redo button on the notes page |
 | [data.md](data.md) | The API, the database (Supabase), history and revert, backups, save files |
 | [users.md](users.md) | Several users with separate notebooks: accounts, logging in, forgotten passwords, the users page, per-user data |

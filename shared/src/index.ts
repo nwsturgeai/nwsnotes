@@ -11,6 +11,7 @@ export * from "./conversation";
 export * from "./filterRow";
 export * from "./voice";
 export * from "./whiteboard";
+export * from "./shareTarget";
 
 /** A single note, as stored on the server and sent to the website. */
 export interface Note {

@@ -22,6 +22,18 @@ When a new version has been downloaded, show a notice "A new version is ready" w
 The app should check for a new version once every day.
 The settings page should show which version is running, and have a button to check for a new version straight away.
 
+## Sharing to nwsnotes
+On Android, the installed app is in the share sheet, so text shared from another app (a web page, a message, an email, some notes) can be sent to nwsnotes.
+Shared text is saved straight away as a new long note: the text is its details. It has no tags and starts New, like any new note, so it shows in "All". It then opens in the long note editor (with the title locked and the details ready to edit), so the title and tags can be changed before tapping Finish.
+The title is the first of these that there is:
+1. the title (subject) the sharing app sent, if any (e.g. a web page's title from Chrome), its spaces and line breaks made single spaces;
+2. the first non-blank line of the shared text, cut at a word to at most 80 characters ending "…" (the line stays in the details too);
+3. the shared link, cut the same way;
+4. "Shared note".
+A link the app sends separately goes on a line of its own after the text, unless the text already includes it.
+Details longer than a long note allows (10,000 characters) are cut short, and a notice says so; otherwise a notice says "The shared text was saved as a new long note."
+Sharing works offline too: the note is made on the device and sent when the connection is back, like any note made offline. If the app isn't logged in, the shared text is kept until the login is done.
+
 ## Agreed technical decisions
 
 ### Live updates (WebSocket)
@@ -39,6 +51,11 @@ The settings page should show which version is running, and have a button to che
 - A service worker (built with `vite-plugin-pwa`) caches only the website's own files, never `/api` calls. When offline, the app opens from its local copy of the data (see "Offline use"). Only if there's no local copy yet (it has never loaded on this device) does it show the normal startup error page.
 - The service worker updates as described in "App updates" below.
 - Check on the live site that the security headers (helmet's Content Security Policy) allow the manifest, service worker and WebSocket.
+
+### Sharing to nwsnotes
+- The manifest's `share_target` is `{ action: "/share", method: "GET", params: { title, text, url } }`. GET, so no service-worker code is needed: the service worker's navigation fallback (or the server's) serves the app at `/share`.
+- At startup (`captureShare` in `client/src/shareTarget.ts`, before the app reads its address), `/share`'s query is made into the note's title and details (`sharedNote` in `shared/src/shareTarget.ts`), kept in session storage (`nwsnotes.shared`) and the address replaced with `/`. Nothing shared (all empty) keeps nothing.
+- Once the notes have loaded (after logging in, if need be), `App` takes it from session storage (so it's made only once, a reload doesn't make it again) and adds it with `offlineApi.addNote` (so offline it goes in the outbox), then opens it: `/?note=<id>` as a new history entry. Side by side, an address's note is ignored as usual, so the note is only added.
 
 ### App updates
 - **Why updates were missed:** the app always opens from the copy of its files saved on the tablet. The new version is only downloaded in the background after that, so it showed up one full restart late at best. Force-quitting during the download, or Android keeping the app alive behind the scenes, could hold it back for longer.
