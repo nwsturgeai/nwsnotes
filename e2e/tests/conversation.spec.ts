@@ -400,10 +400,13 @@ test("searching by voice is the notes page's search", async ({ page }) => {
   await page.getByRole("searchbox", { name: "Search notes" }).fill("invoice");
   await page.getByRole("tablist", { name: "Tabs", exact: true }).locator(".tab-more-button").click();
   await page.getByRole("menuitem", { name: "Conversation" }).click();
-  expect(await converse(page, "current", "find notes containing plan", "clear search")).toEqual([
+  expect(await converse(page, "current", "find notes containing plan", "clear search", "search for plan", "reset filters")).toEqual([
     "Old invoice. This note is Archived.",
     "Searching for plan. Tab Work now filtered to 1 from a total of 3 notes. The current note isn't found by the search. The new current note has title Plan the team meeting.",
     "Search cleared. Tab Work now has 3 notes.",
+    "Searching for plan. Tab Work now filtered to 1 from a total of 3 notes.",
+    // "Reset filters" clears the search too.
+    "Filters and search cleared. Tab Work has 3 notes.",
   ]);
   await page.getByRole("link", { name: "← Notes" }).click();
   await expect(page.getByRole("searchbox", { name: "Search notes" })).toHaveCount(0);

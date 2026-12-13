@@ -610,6 +610,21 @@ describe("filters", () => {
     expect(reply("clear filters", at(1, 2), withChoices({}))).toEqual({ reply: "Tab Work has no filters. It has 4 notes.", place: at(1, 2) });
   });
 
+  it("clears the search too", () => {
+    const searching = (choices: Record<string, FilterRowChoices>) => ({ ...withChoices(choices), searchText: "report" });
+    expect(reply("clear filters", at(1, 4), searching({ 1: { 1: [HIGH] } }))).toEqual({
+      reply: "Filters and search cleared. Tab Work has 4 notes.",
+      place: at(1, 4),
+      change: { kind: "filter", tabId: 1, choices: {}, clearSearch: true },
+    });
+    // A search on its own is cleared as well.
+    expect(reply("reset filters", at(1, 4), searching({}))).toEqual({
+      reply: "Filters and search cleared. Tab Work has 4 notes.",
+      place: at(1, 4),
+      change: { kind: "filter", tabId: 1, choices: {}, clearSearch: true },
+    });
+  });
+
   it("goes through the filtered notes, and says when a tab is filtered", () => {
     const filtered = withChoices({ 1: { 1: [HIGH, LOW] } });
     expect(reply("tab office", at(undefined, 1), filtered)).toEqual({ reply: "Current tab is now Work, filtered to 1 from a total of 4 notes.", place: at(1, 2) });

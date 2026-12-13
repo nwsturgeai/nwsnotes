@@ -420,8 +420,8 @@ export type ConversationChange =
   | { kind: "reset-new" }
   /** The notes page's search set to this text (on), or turned off (""). */
   | { kind: "search"; text: string }
-  /** The filter row's choices for the tab (by its id; undefined for "All") replaced with these. */
-  | { kind: "filter"; tabId: number | undefined; choices: FilterRowChoices };
+  /** The filter row's choices for the tab (by its id; undefined for "All") replaced with these. `clearSearch`: the search turned off too. */
+  | { kind: "filter"; tabId: number | undefined; choices: FilterRowChoices; clearSearch?: true };
 
 /** What a command comes to: the reply to speak, the place after it, and any change to save. */
 export interface ConversationResult {
@@ -445,7 +445,7 @@ const HELP_TOPICS: [string[], string][] = [
   [["add", "add note", "insert", "insert note", "adding", "editing", "adding and editing", "title", "change title", "change", "edit", "update", "amend"], 'Say "add note" and a title to add a note at the end of the tab, or "insert note" and a title to put it above the current note. The new note becomes the current note. Say "change title to" and the new title to change the current note\'s title. You can also say "update", "edit" or "amend" instead of "change", and leave out "title" or "to", but not both. Say "add details" to speak details for the current note, making it a long note: what you say is added to the line, until you tap New line or say "new line". Say "comma" or "full stop" for punctuation, and "separator" or "double separator" for a line across. Tap Undo last or say "undo that" to take out the last thing said, and tap Finish or say "finish details" to save them. Say "cancel details" to leave them out.'],
   [["due", "due date", "due dates", "set due date"], 'Say "set due date" and when, for example "set due date tomorrow at 3pm", to set the current note\'s due date. Say "clear due date" to take it off.'],
   [["tag", "tags", "set tag", "categories", "waiting", "archived", "archive", "active", "lifetime", "reset new", "new", "how many notes are new"], 'Say "set tag" and a tag\'s name to tag the current note. Say "list categories" to hear the categories, and "tags in" and a category\'s name to hear its tags. Say "tags in this tab" to hear how many of the tab\'s notes have each tag. Say "set waiting", "set archived" or "set active" to change the current note\'s lifetime. Say "how many notes are new" to hear how many there are, and "reset new" to make every New note Active.'],
-  [["filter", "filters", "filter out", "exclude", "clear filters", "reset filters"], 'Say "filter down to" and a tag\'s name to list only the tab\'s notes with that tag, or "filter out" and a tag\'s name to leave out its notes (for single-select categories). Each adds to the filters already set, as the notes page\'s filter row does. Say "clear filters" to remove them all.'],
+  [["filter", "filters", "filter out", "exclude", "clear filters", "reset filters"], 'Say "filter down to" and a tag\'s name to list only the tab\'s notes with that tag, or "filter out" and a tag\'s name to leave out its notes (for single-select categories). Each adds to the filters already set, as the notes page\'s filter row does. Say "clear filters" to remove them all, and any search.'],
   [["search", "searching", "find", "search for", "clear search"], 'Say "search for" or "find" and some words to list only the notes with all of them in their title, or in a long note\'s details, as the notes page\'s search does. You can also say "search for notes containing" or "find notes containing". The search stays on as you change tab. Say "clear search" to turn it off.'],
   [["stop", "bye", "done", "stopping"], 'Say "stop", "bye" or "done" to stop listening.'],
 ];
@@ -831,8 +831,10 @@ function filterChange(
   if (!choices) return same("Filters can't be used here.");
   const name = tabName(tab);
   let next: FilterRowChoices;
+  // "Clear filters" turns off the search too.
+  const clearSearch = command.command === "clear-filters" && searchWordsOf(data.searchText ?? "").length > 0;
   if (command.command === "clear-filters") {
-    if (!filterRowFiltering(choices)) return same(`Tab ${name} has no filters. It has ${count(listed.length, "note")}.`);
+    if (!filterRowFiltering(choices) && !clearSearch) return same(`Tab ${name} has no filters. It has ${count(listed.length, "note")}.`);
     next = {};
   } else {
     const words = command.out ? "filter out" : "filter down to";
@@ -866,7 +868,7 @@ function filterChange(
     next = { ...choices, [category.id]: tags };
   }
 
-  const after = notesWithChoices(data, tab, next);
+  const after = notesWithChoices(clearSearch ? { ...data, searchText: "" } : data, tab, next);
   const ids = after.map((note) => note.id);
   const noteId = followCurrentNote(
     listed.map((note) => note.id),
@@ -875,7 +877,7 @@ function filterChange(
   );
   let reply =
     command.command === "clear-filters"
-      ? `Filters cleared. Tab ${name} has ${count(after.length, "note")}.`
+      ? `${clearSearch ? "Filters and search cleared" : "Filters cleared"}. Tab ${name} has ${count(after.length, "note")}.`
       : `Tab ${name} now filtered to ${after.length} from a total of ${count(tabOwnNotes(data, tab).length, "note")}.`;
   if (place.noteId !== undefined && !ids.includes(place.noteId)) {
     const nextNote = after.find((note) => note.id === noteId);
@@ -883,7 +885,7 @@ function filterChange(
       ? ` The current note was filtered out. The new current note has title ${sentence(spokenNoteTitle(nextNote))}`
       : " The current note was filtered out. No notes are left.";
   }
-  return { reply, place: { tabId: place.tabId, noteId }, change: { kind: "filter", tabId: tab?.id, choices: next } };
+  return { reply, place: { tabId: place.tabId, noteId }, change: { kind: "filter", tabId: tab?.id, choices: next, ...(clearSearch && { clearSearch: true as const }) } };
 }
 
 /**

@@ -189,6 +189,7 @@ export function ConversationPage({
       // The search is the app's, as for the notes page's box: on with the words, or closed.
       onSearchChange({ on: result.change.text !== "", text: result.change.text });
     } else if (result.change) {
+      if (result.change.kind === "filter" && result.change.clearSearch) onSearchChange({ on: false, text: "" });
       try {
         const outcome = await saveConversationChange(result.change, conversationData, tab, saved);
         if (outcome.added && result.change.kind === "add" && result.change.becomesCurrent) place = { tabId: place.tabId, noteId: outcome.added.id };
