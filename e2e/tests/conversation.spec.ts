@@ -412,7 +412,12 @@ test("searching by voice is the notes page's search", async ({ page }) => {
 
 test('"reset new" makes every New note Active, by voice in the History', async ({ page }) => {
   await openConversation(page);
-  expect(await converse(page, "reset new", "reset new tags")).toEqual(["1 note made Active.", "There were no New notes."]);
+  expect(await converse(page, "how many notes are new?", "reset new", "reset new tags", "how many new notes")).toEqual([
+    "1 note is New.",
+    "1 note made Active.",
+    "There were no New notes.",
+    "No notes are New.",
+  ]);
   const history = (await (await page.request.get("/api/history")).json()) as { changes: { summary: string }[] };
   expect(history.changes.map((change) => change.summary)).toContain("Reset New (1 note made Active) by voice");
   await page.getByRole("link", { name: "← Notes" }).click();

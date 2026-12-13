@@ -707,6 +707,19 @@ describe("reset new", () => {
     expect(reply("reset new", at(1, 4))).toEqual({ reply: "2 notes made Active.", place: at(1, 4), change: { kind: "reset-new" } });
     expect(resetNewSpoken(1)).toBe("1 note made Active.");
     expect(resetNewSpoken(0)).toBe("There were no New notes.");
-    expect(reply("help reset new", at(1, 4)).reply).toMatch(/Say "reset new" to make every New note Active\.$/);
+    expect(reply("help reset new", at(1, 4)).reply).toMatch(/Say "how many notes are new" to hear how many there are, and "reset new" to make every New note Active\.$/);
+  });
+
+  it("says how many notes are New, and how many of them the tab lists", () => {
+    for (const heard of ["How many notes are new?", "how many new notes", "How many new notes are there?"]) expect(readConversationCommand(heard)).toEqual({ command: "count-new" });
+    expect(reply("how many notes are new?", at(undefined, 1)).reply).toBe("2 notes are New.");
+    expect(reply("how many notes are new?", at(1, 4)).reply).toBe("2 notes are New, 1 of them in tab Work.");
+    expect(reply("how many notes are new?", at(2, 3)).reply).toBe("2 notes are New, none of them in tab Home jobs.");
+    expect(reply("how many notes are new?", at(1, 4), { ...data, notes: notes.filter((n) => n.id !== 5) }).reply).toBe("1 note is New, not in tab Work.");
+    expect(reply("how many notes are new?", at(1, 4), { ...data, notes: notes.filter((n) => n.id !== 1) }).reply).toBe("1 note is New, in tab Work.");
+    expect(reply("how many notes are new?", at(1, 4), { ...data, notes: [...notes, note({ id: 9, titleText: "Call", tagIds: [WORK, LIFETIME_NEW] })].filter((n) => n.id !== 1) }).reply).toBe(
+      "2 notes are New, all of them in tab Work.",
+    );
+    expect(reply("how many notes are new?", at(1, 4), { ...data, notes: [] }).reply).toBe("No notes are New.");
   });
 });
