@@ -5,6 +5,7 @@ import {
   followCurrentNote,
   insertedNoteOrder,
   readConversationCommand,
+  resetNewSpoken,
   spokenNoteTitle,
   type ConversationData,
   type ConversationPlace,
@@ -696,5 +697,86 @@ describe("search", () => {
       change: { kind: "search", text: "" },
     });
     expect(reply("stop searching", at(1, 4)).reply).toBe("There's no search to clear.");
+  });
+});
+
+describe("reset new", () => {
+  it("makes every New note Active, as the Settings button does", () => {
+    for (const heard of ["Reset new", "reset new tags", "Reset New tag please"]) expect(readConversationCommand(heard)).toEqual({ command: "reset-new" });
+    // The reply is said again with the server's count once it's done.
+    expect(reply("reset new", at(1, 4))).toEqual({ reply: "2 notes made Active.", place: at(1, 4), change: { kind: "reset-new" } });
+    expect(resetNewSpoken(1)).toBe("1 note made Active.");
+    expect(resetNewSpoken(0)).toBe("There were no New notes.");
+    expect(reply("help reset new", at(1, 4)).reply).toMatch(/Say "how many notes are new" to hear how many there are, and "reset new" to make every New note Active\.$/);
+  });
+
+  it("says how many notes are New, and how many of them the tab lists", () => {
+    for (const heard of ["How many notes are new?", "how many new notes", "How many new notes are there?"]) expect(readConversationCommand(heard)).toEqual({ command: "count-new" });
+    expect(reply("how many notes are new?", at(undefined, 1)).reply).toBe("2 notes are New.");
+    expect(reply("how many notes are new?", at(1, 4)).reply).toBe("2 notes are New, 1 of them in tab Work.");
+    expect(reply("how many notes are new?", at(2, 3)).reply).toBe("2 notes are New, none of them in tab Home jobs.");
+    expect(reply("how many notes are new?", at(1, 4), { ...data, notes: notes.filter((n) => n.id !== 5) }).reply).toBe("1 note is New, not in tab Work.");
+    expect(reply("how many notes are new?", at(1, 4), { ...data, notes: notes.filter((n) => n.id !== 1) }).reply).toBe("1 note is New, in tab Work.");
+    expect(reply("how many notes are new?", at(1, 4), { ...data, notes: [...notes, note({ id: 9, titleText: "Call", tagIds: [WORK, LIFETIME_NEW] })].filter((n) => n.id !== 1) }).reply).toBe(
+      "2 notes are New, all of them in tab Work.",
+    );
+    expect(reply("how many notes are new?", at(1, 4), { ...data, notes: [] }).reply).toBe("No notes are New.");
+  });
+});
+
+describe("reading a long note's details", () => {
+  /** Line n: ten words. */
+  const line = (n: number) => `Line ${n} has some words in it to make ten`;
+  const long = (detailsText: string) => ({ ...data, notes: [...notes, note({ id: 9, titleText: "Trip", detailsText, tagIds: [WORK, LIFETIME_ACTIVE] })] });
+
+  it("reads the commands", () => {
+    for (const heard of ["Read details", "read the details", "Details"]) expect(readConversationCommand(heard)).toEqual({ command: "details" });
+    expect(readConversationCommand("Read more")).toEqual({ command: "details", more: true });
+    for (const heard of ["Continue", "carry on", "keep going please"]) expect(readConversationCommand(heard)).toEqual({ command: "continue" });
+  });
+
+  it("reads short details whole, a pause after each line", () => {
+    const given = long("*Pack* the bags\n\n- Book https://www.trains.co.uk/tickets\nDone");
+    expect(reply("read details", at(1, 9), given)).toEqual({ reply: "Pack the bags. Book a link to trains.co.uk. Done.", place: at(1, 9) });
+  });
+
+  it("reads long details a page at a time, each page ending at the end of a line", () => {
+    const given = long(Array.from({ length: 25 }, (_, i) => line(i + 1)).join("\n"));
+    const first = reply("read details", at(1, 9), given);
+    expect(first.reply).toBe(`${Array.from({ length: 10 }, (_, i) => `${line(i + 1)}.`).join(" ")} Passed 10 of 25 lines. Say Continue for more.`);
+    expect(first.place).toEqual({ ...at(1, 9), detailsRead: 10 });
+    const second = reply("continue", first.place, given);
+    expect(second.reply).toMatch(/^Line 11 .* Line 20 has some words in it to make ten\. Passed 20 of 25 lines\. Say Continue for more\.$/);
+    // "Read more" carries on too.
+    const last = reply("read more", second.place, given);
+    expect(last).toEqual({ reply: Array.from({ length: 5 }, (_, i) => `${line(i + 21)}.`).join(" "), place: at(1, 9) });
+    expect(reply("continue", last.place, given).reply).toBe("There's nothing more to read.");
+    // Any other command ends the reading; "Read details" starts again.
+    expect(reply("current", first.place, given).place).toEqual(at(1, 9));
+    expect(reply("read details", second.place, given).reply).toMatch(/^Line 1 has/);
+  });
+
+  it("ends a page at a separator, saying it's the end of a section", () => {
+    const given = long("===\nPacking\nBags\n---\nTrains\n  =====  \n\n-----\nHotel\n---");
+    const first = reply("read details", at(1, 9), given);
+    expect(first).toEqual({ reply: "Packing. Bags. End of section. Passed 2 of 4 lines. Say Continue for more.", place: { ...at(1, 9), detailsRead: 2 } });
+    // Separators one after another make one break; one after the last line isn't said.
+    const second = reply("continue", first.place, given);
+    expect(second.reply).toBe("Trains. End of section. Passed 3 of 4 lines. Say Continue for more.");
+    expect(reply("continue", second.place, given)).toEqual({ reply: "Hotel.", place: at(1, 9) });
+  });
+
+  it("reads a line longer than a page whole", () => {
+    const given = long(`${"word ".repeat(150).trim()}\nSecond line`);
+    expect(reply("read details", at(1, 9), given).reply).toMatch(/^(word ){149}word\. Passed 1 of 2 lines\. Say Continue for more\.$/);
+  });
+
+  it("says why there's nothing to read", () => {
+    expect(reply("read details", at(1, 4)).reply).toBe("The current note isn't a long note, so it has no details.");
+    expect(reply("read details", at(1, 6)).reply).toBe("This note has no details.");
+    const drawn = { ...data, notes: [...notes, note({ id: 9, titleText: "Map", detailsImage: PNG, tagIds: [WORK, LIFETIME_ACTIVE] })] };
+    expect(reply("read details", at(1, 9), drawn).reply).toBe("The details of this note are handwritten, so they can't be read out.");
+    expect(reply("continue", at(1, 4)).reply).toBe("There's nothing more to read.");
+    expect(reply("help details", at(1, 4)).reply).toMatch(/say "read details" to hear its details, a page at a time: say "continue" for the next page\.$/);
   });
 });

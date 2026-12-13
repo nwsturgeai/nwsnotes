@@ -6,6 +6,7 @@ import {
   conversationTabNotes,
   FILTER_ROW_COLLAPSED_ID,
   followCurrentNote,
+  resetNewSpoken,
   voiceErrorMessage,
   type FilterRowChoices,
   type ConversationData,
@@ -38,6 +39,8 @@ export interface ConversationLine {
 export interface ConversationNote {
   tabId: number | undefined;
   noteId: number | undefined;
+  /** While its details are being read a page at a time: how many lines have been read (for "Continue"). */
+  detailsRead?: number;
 }
 
 /** "saving": a command's change is being saved, before its reply is spoken. */
@@ -154,7 +157,8 @@ export function ConversationPage({
       filterChoices,
       searchText,
     };
-    const result = conversationReply(heard, conversationData, { tabId, noteId });
+    const detailsRead = current && current.tabId === tabId && current.noteId === noteId ? current.detailsRead : undefined;
+    const result = conversationReply(heard, conversationData, { tabId, noteId, ...(detailsRead !== undefined && { detailsRead }) });
     let place = result.place;
     let reply = result.reply;
     if (result.change?.kind === "search") {
@@ -164,6 +168,7 @@ export function ConversationPage({
       try {
         const outcome = await saveConversationChange(result.change, conversationData, tab, saved);
         if (outcome.added && result.change.kind === "add" && result.change.becomesCurrent) place = { tabId: place.tabId, noteId: outcome.added.id };
+        if (outcome.count !== undefined) reply = resetNewSpoken(outcome.count);
         if (outcome.notPlaced) reply += ` It's at the end of the tab, as it couldn't be moved there: ${outcome.notPlaced}`;
       } catch (error) {
         if (error instanceof ApiError && error.isUnauthorized) {

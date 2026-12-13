@@ -1,12 +1,13 @@
 import { Fragment, type ReactNode } from "react";
-import { formatLine, linkParts, tickboxOf, type FormattedRun } from "@nwsnotes/shared";
+import { formatLine, linkParts, separatorOf, tickboxOf, type FormattedRun } from "@nwsnotes/shared";
 
 /**
  * Text with its *bold*, _underline_, /italic/, -strikethrough- and #highlight# markers applied (see
  * formatLine). The markers are hidden, or with `showMarkers` kept (dimmed), so the text matches what was
  * typed character for character (the long text box's display layer relies on that). With
  * `tickboxes` (long details only), a "[ ]" or "[x]" starting a line is drawn as a tickbox over its
- * characters, and the rest of a ticked line is struck through. With `links` (note titles), web
+ * characters, and the rest of a ticked line is struck through; and a line of just "---" or "===" is a
+ * separator, its characters shown as typed and then one or two grey lines across the rest. With `links` (note titles), web
  * addresses are links that open in a new tab.
  */
 export function FormattedText({
@@ -31,6 +32,18 @@ export function FormattedText({
   return (
     <>
       {text.split("\n").map((line, index) => {
+        const separator = tickboxes ? separatorOf(line) : undefined;
+        if (separator) {
+          // The characters as typed, unformatted, then the line(s) drawn after them (see .fmt-separator).
+          return (
+            <Fragment key={index}>
+              {index > 0 && "\n"}
+              <span className={`fmt-separator ${separator}`}>
+                <span>{line}</span>
+              </span>
+            </Fragment>
+          );
+        }
         const tickbox = tickboxes ? tickboxOf(line) : undefined;
         const rest = tickbox ? line.slice(tickbox.indent.length + tickbox.box.length) : line;
         // On a ticked line, the struck-through text starts after the space following the tickbox.

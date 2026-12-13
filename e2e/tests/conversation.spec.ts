@@ -409,3 +409,28 @@ test("searching by voice is the notes page's search", async ({ page }) => {
   await expect(page.getByRole("searchbox", { name: "Search notes" })).toHaveCount(0);
   await expectTitles(page, ["Plan the team meeting", "Read the quarterly report", "Old invoice"]);
 });
+
+test('"reset new" makes every New note Active, by voice in the History', async ({ page }) => {
+  await openConversation(page);
+  expect(await converse(page, "how many notes are new?", "reset new", "reset new tags", "how many new notes")).toEqual([
+    "1 note is New.",
+    "1 note made Active.",
+    "There were no New notes.",
+    "No notes are New.",
+  ]);
+  const history = (await (await page.request.get("/api/history")).json()) as { changes: { summary: string }[] };
+  expect(history.changes.map((change) => change.summary)).toContain("Reset New (1 note made Active) by voice");
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await expect(noteRow(page, "Buy milk").getByRole("button", { name: "New" })).toHaveCount(0);
+});
+
+test('"read details" reads a long note\'s details', async ({ page }) => {
+  await openConversation(page);
+  expect(await converse(page, "find holiday", "read details", "continue", "clear search", "read details")).toEqual([
+    "Searching for holiday. Tab All now filtered to 1 from a total of 8 notes. The current note isn't found by the search. The new current note has title Long note: Holiday plans.",
+    "Flights. Hotel.",
+    "There's nothing more to read.",
+    "Search cleared. Tab All now has 8 notes.",
+    "Flights. Hotel.",
+  ]);
+});

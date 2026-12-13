@@ -616,6 +616,7 @@ export function App() {
                 onNoteAdded: addNote,
                 onNoteUpdated: updateNote,
                 onNoteOrderChanged: (noteOrder) => applySaved((data) => ({ ...data, noteOrder })),
+                onNotesChanged: () => void refreshNotes(),
               }}
               onSessionExpired={sessionExpired}
             />

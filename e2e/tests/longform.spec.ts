@@ -41,7 +41,7 @@ test.describe("with the page loaded", () => {
   });
 
   test("the empty details box lists the formatting, and until the title is accepted says to accept it", async ({ page }) => {
-    const formatting = "\n\nFormatting:\n*text* for bold\n_text_ for underline\n/text/ for italic\n-text- for strikethrough\n#text# for a yellow highlight\n[ ] or [] at the start of a line for a tickbox";
+    const formatting = "\n\nFormatting:\n*text* for bold\n_text_ for underline\n/text/ for italic\n-text- for strikethrough\n#text# for a yellow highlight\n[ ] or [] at the start of a line for a tickbox\n--- or === on a line by itself for a separator";
     await page.getByRole("button", { name: "Show all tags" }).click();
     await addArea(page).getByRole("button", { name: "Create long note" }).click();
     const details = editor(page).getByRole("textbox", { name: "Details" });
@@ -379,6 +379,36 @@ test.describe("with the page loaded", () => {
     await page.keyboard.press("End");
     await page.keyboard.type(" list[]a");
     await expect(details).toHaveValue("[ ]XEggs list[]a");
+  });
+
+  test("a line of --- or === in the details is a separator, with a grey line after the characters", async ({ page }) => {
+    await startLongForm(page, "Separators");
+    const details = editor(page).getByRole("textbox", { name: "Details" });
+    await details.fill("Top\n---\nMiddle\n  =====  \n-=-\n--- not one\nEnd");
+    const display = editor(page).locator(".lf-text-display");
+    await expect(display.locator(".fmt-separator")).toHaveCount(2);
+    await expect(display.locator(".fmt-separator").first()).toHaveText("---");
+    await expect(display.locator(".fmt-separator").first()).not.toHaveClass(/double/);
+    await expect(display.locator(".fmt-separator.double")).toHaveText("  =====  ");
+    // The dashes stay black and aren't taken as strikethrough markers.
+    await expect(display.locator(".fmt-separator .fmt-strikethrough, .fmt-separator .fmt-marker")).toHaveCount(0);
+    await expect(display.locator(".fmt-separator").first()).toHaveCSS("color", await details.evaluate((el) => getComputedStyle(el.closest(".lf-text")!.querySelector(".lf-text-display")!).color));
+
+    // The line(s) run on across the rest of the box after the characters.
+    const lines = await display.locator(".fmt-separator").evaluateAll((spans) =>
+      spans.map((span) => {
+        const after = getComputedStyle(span, "::after");
+        return { width: parseFloat(after.width), top: after.borderTopWidth, bottom: after.borderBottomWidth, colour: after.borderTopColor };
+      }),
+    );
+    const boxWidth = (await display.boundingBox())!.width;
+    expect(lines[0]!.width).toBeGreaterThan(boxWidth / 2);
+    expect(lines[0]).toMatchObject({ top: "1px", bottom: "0px", colour: "rgb(153, 153, 153)" });
+    expect(lines[1]).toMatchObject({ top: "1px", bottom: "1px", colour: "rgb(153, 153, 153)" });
+
+    // Nothing moves: the text below lines up with the text box, as it would without the separators.
+    const heights = await details.evaluate((el) => [el.scrollHeight, el.closest(".lf-text")!.querySelector(".lf-text-display")!.scrollHeight]);
+    expect(heights[1]).toBe(heights[0]);
   });
 
   test("tickboxes in the details can be ticked and unticked, and a ticked line is struck through", async ({ page }) => {

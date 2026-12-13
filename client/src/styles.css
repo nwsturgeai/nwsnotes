@@ -2435,6 +2435,31 @@ body:has(.note-list li.dragging) {
   -webkit-text-stroke: 0.045em currentColor;
 }
 
+/*
+ * A separator line in long details ("---" or "==="): the characters as typed, then one or two grey
+ * lines across the rest of the width. The line is one box as wide as the text, holding the same
+ * characters from the same place, so every letter stays where it is in the text box above.
+ */
+.fmt-separator {
+  display: inline-flex;
+  width: 100%;
+  align-items: center;
+  vertical-align: top;
+}
+
+.fmt-separator::after {
+  content: "";
+  flex: 1;
+  min-width: 0;
+  margin-left: 0.5ch;
+  border-top: 1px solid #999;
+}
+
+.fmt-separator.double::after {
+  height: 3px;
+  border-bottom: 1px solid #999;
+}
+
 /* A tickbox starting a line of long details, drawn over its "[ ]" or "[x]" (whose letters are hidden). */
 .fmt-tickbox {
   position: relative;
