@@ -755,19 +755,19 @@ describe("reading a long note's details", () => {
 
   it("reads short details whole, a pause after each line", () => {
     const given = long("*Pack* the bags\n\n- Book https://www.trains.co.uk/tickets\nDone");
-    expect(reply("read details", at(1, 9), given)).toEqual({ reply: "Pack the bags. Book a link to trains.co.uk. Done.", place: { ...at(1, 9), detailsRead: 3 } });
+    expect(reply("read details", at(1, 9), given)).toEqual({ reply: "Pack the bags.\nBook a link to trains.co.uk.\nDone.", place: { ...at(1, 9), detailsRead: 3 } });
   });
 
   it("reads long details a page at a time, each page ending at the end of a line", () => {
     const given = long(Array.from({ length: 25 }, (_, i) => line(i + 1)).join("\n"));
     const first = reply("read details", at(1, 9), given);
-    expect(first.reply).toBe(`${Array.from({ length: 10 }, (_, i) => `${line(i + 1)}.`).join(" ")} Passed 10 of 25 lines. Say Continue for more.`);
+    expect(first.reply).toBe(`${Array.from({ length: 10 }, (_, i) => `${line(i + 1)}.`).join("\n")}\nPassed 10 of 25 lines. Say Continue for more.`);
     expect(first.place).toEqual({ ...at(1, 9), detailsRead: 10 });
     const second = reply("continue", first.place, given);
-    expect(second.reply).toMatch(/^Line 11 .* Line 20 has some words in it to make ten\. Passed 20 of 25 lines\. Say Continue for more\.$/);
+    expect(second.reply).toMatch(/^Line 11 [^]*\nLine 20 has some words in it to make ten\.\nPassed 20 of 25 lines\. Say Continue for more\.$/);
     // "Read more" carries on too.
     const last = reply("read more", second.place, given);
-    expect(last).toEqual({ reply: Array.from({ length: 5 }, (_, i) => `${line(i + 21)}.`).join(" "), place: { ...at(1, 9), detailsRead: 25 } });
+    expect(last).toEqual({ reply: Array.from({ length: 5 }, (_, i) => `${line(i + 21)}.`).join("\n"), place: { ...at(1, 9), detailsRead: 25 } });
     expect(reply("continue", last.place, given).reply).toBe("There's nothing more to read.");
     // Any other command ends the reading; "Read details" starts again.
     expect(reply("current", first.place, given).place).toEqual(at(1, 9));
@@ -777,10 +777,10 @@ describe("reading a long note's details", () => {
   it("ends a page at a separator, saying it's the end of a section", () => {
     const given = long("===\nPacking\nBags\n---\nTrains\n  =====  \n\n-----\nHotel\n---");
     const first = reply("read details", at(1, 9), given);
-    expect(first).toEqual({ reply: "Packing. Bags. End of section. Passed 2 of 4 lines. Say Continue for more.", place: { ...at(1, 9), detailsRead: 2 } });
+    expect(first).toEqual({ reply: "Packing.\nBags.\nEnd of section.\nPassed 2 of 4 lines. Say Continue for more.", place: { ...at(1, 9), detailsRead: 2 } });
     // Separators one after another make one break; one after the last line isn't said.
     const second = reply("continue", first.place, given);
-    expect(second.reply).toBe("Trains. End of section. Passed 3 of 4 lines. Say Continue for more.");
+    expect(second.reply).toBe("Trains.\nEnd of section.\nPassed 3 of 4 lines. Say Continue for more.");
     expect(reply("continue", second.place, given)).toEqual({ reply: "Hotel.", place: { ...at(1, 9), detailsRead: 4 } });
   });
 
@@ -794,7 +794,7 @@ describe("reading a long note's details", () => {
     // Just finished the second section: back to its start.
     const back = read("go back", second.place);
     expect(back).toEqual({ reply: `Now at the start of the section starting ${"word ".repeat(20).trim()}.`, place: { ...at(1, 9), detailsRead: 2 } });
-    expect(read("continue", back.place).reply).toMatch(/^(word ){29}word\. Trains\. End of section\./);
+    expect(read("continue", back.place).reply).toMatch(/^(word ){29}word\.\nTrains\.\nEnd of section\./);
     // Again: back to the start of the note.
     expect(read("back a section", back.place)).toEqual({ reply: "Now at the start of the note.", place: { ...at(1, 9), detailsRead: 0 } });
     // After the last page, it goes back to the last section.
@@ -807,7 +807,7 @@ describe("reading a long note's details", () => {
 
   it("reads a line longer than a page whole", () => {
     const given = long(`${"word ".repeat(150).trim()}\nSecond line`);
-    expect(reply("read details", at(1, 9), given).reply).toMatch(/^(word ){149}word\. Passed 1 of 2 lines\. Say Continue for more\.$/);
+    expect(reply("read details", at(1, 9), given).reply).toMatch(/^(word ){149}word\.\nPassed 1 of 2 lines\. Say Continue for more\.$/);
   });
 
   it("says why there's nothing to read", () => {

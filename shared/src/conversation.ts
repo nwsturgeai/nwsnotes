@@ -791,10 +791,11 @@ function readDetails(note: Note, from: number, place: ConversationPlace): Conver
   const page = lines
     .slice(from, end)
     .map((line) => sentence(line.text))
-    .join(" ");
+    // Each line on a line of its own in the conversation too (spoken, a pause).
+    .join("\n");
   if (end === lines.length) return { reply: page, place: { ...place, detailsRead: end } };
-  const sectionEnd = lines[end - 1]!.sectionEnd ? " End of section." : "";
-  return { reply: `${page}${sectionEnd} Passed ${end} of ${lines.length} lines. Say Continue for more.`, place: { ...place, detailsRead: end } };
+  const sectionEnd = lines[end - 1]!.sectionEnd ? "\nEnd of section." : "";
+  return { reply: `${page}${sectionEnd}\nPassed ${end} of ${lines.length} lines. Say Continue for more.`, place: { ...place, detailsRead: end } };
 }
 
 /**
