@@ -130,6 +130,7 @@ The upper part of the page shows the conversation: everything I said, and everyt
 ### Dictating details
 - **Starting:** "Add details" replies "Say the details. Tap Finish when you're done." and then listens for the details. While dictating, the conversation makes way for the details so far, under "Details for {title}", with what's being heard greyed at the end.
 - **Each piece heard is added to the current line,** with a space, as Android stops listening after a short pause, often mid-sentence. Each line starts with a capital. Then it listens again by itself, without speaking.
+- **Spoken punctuation:** "comma" and "full stop", said anywhere in a piece or as a piece by itself, become "," and "." against the word before, and the sentence after a full stop starts with a capital. Only the whole words count ("commas" stays a word). Punctuation the recogniser puts in itself is tidied the same way.
 - **Three buttons** in a row between the details and the microphone button (which keeps its size):
   - **New line:** the next words start a new line. Tapped while a piece is being heard, that listen ends, its words are added, then the new line, and it listens again.
   - **Undo last:** takes out the piece being heard, if any (and listens again), else the last piece or new line.
@@ -138,7 +139,7 @@ The upper part of the page shows the conversation: everything I said, and everyt
 - **A silence** ends the listening but not the dictating: the button says "Tap to carry on". Tapping the button while listening does the same.
 - **Saved once, at Finish:** the note gets the details as typed details, making it a long note: one History entry ("… by voice"), one Undo on the notes page. Then my details appear in the conversation, and it replies "Details added: {n} lines." (lines with text) and listens for commands again. Nothing said: "Nothing was said, so no details were added." If they couldn't be saved it says why (as for other changes) and keeps them, still dictating, to try again.
 - **Only on this page:** leaving the page drops a draft that hasn't been finished.
-- **Not for now:** adding to a long note's details, spoken punctuation, and reading the details back after Finish ("Read details" does that).
+- **Not for now:** adding to a long note's details, other spoken punctuation, and reading the details back after Finish ("Read details" does that).
 
 ### Keeping the conversation
 - The conversation is kept in the app's memory while moving around the app (to the notes and back), until the page is reloaded or closed. It isn't saved on the server or the device, and isn't part of the History or Undo.

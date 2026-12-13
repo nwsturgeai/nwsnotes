@@ -818,6 +818,16 @@ describe("dictating details", () => {
     expect(dictatedDetails([{ words: "one" }, { newLine: true }, { newLine: true }, { words: "two" }])).toBe("One\n\nTwo");
   });
 
+  it('turns "comma" and "full stop" into punctuation, a capital after a full stop', () => {
+    expect(dictatedDetails([{ words: "buy milk comma eggs" }, { words: "comma" }, { words: "and bread full stop" }, { words: "then go home full stop" }])).toBe(
+      "Buy milk, eggs, and bread. Then go home.",
+    );
+    // Said at the start of a line, or put in by the recogniser itself.
+    expect(dictatedDetails([{ words: "one" }, { newLine: true }, { words: "Full Stop" }, { newLine: true }, { words: "two ," }, { words: "three ." }])).toBe("One\n.\nTwo, three.");
+    // Only whole words.
+    expect(dictatedDetails([{ words: "commas and full stops" }])).toBe("Commas and full stops");
+  });
+
   it("says how many lines were added", () => {
     expect(detailsAddedSpoken("Pack the bags\nBook trains")).toBe("Details added: 2 lines.");
     expect(detailsAddedSpoken("One\n\n")).toBe("Details added: 1 line.");
