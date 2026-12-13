@@ -6,6 +6,12 @@ Open the app in Chrome and log in, then open Chrome's menu (the three dots) and 
 
 iPhones and iPads aren't supported yet.
 
+## Sharing text to nwsnotes
+
+Once the app is installed, nwsnotes is in Android's share menu. Share some text from another app (a web page from Chrome, a message, an email) and choose **nwsnotes**: the text is saved as a new long note, with the text as its details, and the note opens so you can change its title and Tags before tapping **Finish**.
+
+The title is the shared page's title or the email's subject when the other app sends one; otherwise it's the first line of the text. A link shared along with the text goes on its own line at the end. It works offline too: the note is sent when the connection is back.
+
 ## Without a connection
 
 The app keeps a copy of your notes on the device, so you can still read them, add notes, and edit or archive them with no connection. A small **cloud with a line through it** at the top shows you're offline, and says how many changes are waiting. They're sent by themselves as soon as the connection is back.

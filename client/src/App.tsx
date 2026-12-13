@@ -14,6 +14,7 @@ import {
   goOffline,
   isOffline,
   markOnline,
+  offlineApi,
   probe,
   rememberData,
   savedData,
@@ -32,6 +33,7 @@ import { EmailPage } from "./EmailPage";
 import { UsersPage } from "./UsersPage";
 import { ServerLogPage } from "./ServerLogPage";
 import { SettingsPage, type SettingsSection } from "./SettingsPage";
+import { takeShare } from "./shareTarget";
 import { tabSharedOut } from "./sharingIcons";
 import { useColumns, useStylusMode, useTabCounts } from "./stylusMode";
 import { chooseColumnTab, columnTabs, sideBySideColumnCount, useAppWidth, useSideBySideSetting, type ColumnTab } from "./sideBySideSetting";
@@ -280,6 +282,36 @@ export function App() {
       ),
     [applySaved],
   );
+
+  /**
+   * Text shared from another app (see "Sharing to nwsnotes" in Specs/offline-and-updates.md): once the
+   * notes have loaded (after logging in, if need be), it's saved as a new long note (offline too), which
+   * then opens in the editor so its title and tags can be changed.
+   */
+  const notesLoaded = state.screen === "notes";
+  useEffect(() => {
+    if (!notesLoaded) return;
+    const shared = takeShare();
+    if (!shared) return;
+    void (async () => {
+      try {
+        const note = await offlineApi.addNote({ titleText: shared.titleText, detailsText: shared.detailsText, tagIds: [] });
+        addNote(note);
+        navigate({ name: "notes", note: note.id }, { newEntry: true });
+        setSyncNotice({
+          text: shared.cut ? "The shared text was too long, so its end was cut off." : "The shared text was saved as a new long note.",
+          error: shared.cut,
+          key: Date.now(),
+        });
+      } catch (error) {
+        setSyncNotice({
+          text: `The shared text wasn't saved: ${error instanceof Error ? error.message : String(error)}`,
+          error: true,
+          key: Date.now(),
+        });
+      }
+    })();
+  }, [notesLoaded, addNote, navigate]);
 
   const saveCategory = useCallback(
     (category: Category) =>
