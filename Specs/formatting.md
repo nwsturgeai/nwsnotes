@@ -66,4 +66,4 @@ The whole app should use the font Atkinson Hyperlegible.
 - **How it looks:** the characters stay as typed, in the normal text colour, then after a small gap (half a character) one or two 1px medium-grey lines (#999) run across the rest of the box, vertically centred on the text. A double separator's two lines are 3px apart.
 - **Beats strikethrough:** without this rule "---" would be a struck-through "-" between hidden markers; a separator line is never formatted.
 - **Nothing moves:** the characters are in the same place as in the text box above, so the cursor still lines up.
-- **Not read aloud:** the Conversation page's "Read details" skips lines with no letters or numbers, so separators aren't spoken or counted.
+- **In Conversation:** "Read details" doesn't speak or count a separator, but ends a page there with "End of section." (see conversation.md).
