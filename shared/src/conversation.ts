@@ -442,7 +442,7 @@ const HELP_TOPICS: [string[], string][] = [
   [["tab", "tabs", "list tabs"], 'Say "list tabs" to hear every tab. Say "tab" and a tab\'s name to make it the current tab, or "current tab" to hear which it is. You can also say "select tab", "go to tab" or "switch to tab".'],
   [["current", "current note", "read", "details", "read details", "continue"], 'Say "current", "current note" or "read" to hear the current note: its title, its tags and its due date. For a long note, say "read details" to hear its details, a page at a time: say "continue" for the next page.'],
   [["next", "previous", "back", "first", "last", "top", "end", "start", "position", "remaining", "left", "moving"], 'Say "next" or "previous" to move to the next or previous note in the tab and hear it. Say "first" or "last" to move to the first or last note. Say "position" to hear which note you are on, and how many notes the tab has.'],
-  [["add", "add note", "insert", "insert note", "adding", "editing", "adding and editing", "title", "change title", "change", "edit", "update", "amend"], 'Say "add note" and a title to add a note at the end of the tab, or "insert note" and a title to put it above the current note. The new note becomes the current note. Say "change title to" and the new title to change the current note\'s title. You can also say "update", "edit" or "amend" instead of "change", and leave out "title" or "to", but not both. Say "add details" to speak details for the current note, making it a long note: what you say is added to the line, until you tap New line or say "new line". Say "comma" or "full stop" for punctuation. Tap Undo last or say "undo that" to take out the last thing said, and tap Finish or say "finish details" to save them. Say "cancel details" to leave them out.'],
+  [["add", "add note", "insert", "insert note", "adding", "editing", "adding and editing", "title", "change title", "change", "edit", "update", "amend"], 'Say "add note" and a title to add a note at the end of the tab, or "insert note" and a title to put it above the current note. The new note becomes the current note. Say "change title to" and the new title to change the current note\'s title. You can also say "update", "edit" or "amend" instead of "change", and leave out "title" or "to", but not both. Say "add details" to speak details for the current note, making it a long note: what you say is added to the line, until you tap New line or say "new line". Say "comma" or "full stop" for punctuation, and "separator" or "double separator" for a line across. Tap Undo last or say "undo that" to take out the last thing said, and tap Finish or say "finish details" to save them. Say "cancel details" to leave them out.'],
   [["due", "due date", "due dates", "set due date"], 'Say "set due date" and when, for example "set due date tomorrow at 3pm", to set the current note\'s due date. Say "clear due date" to take it off.'],
   [["tag", "tags", "set tag", "categories", "waiting", "archived", "archive", "active", "lifetime", "reset new", "new", "how many notes are new"], 'Say "set tag" and a tag\'s name to tag the current note. Say "list categories" to hear the categories, and "tags in" and a category\'s name to hear its tags. Say "tags in this tab" to hear how many of the tab\'s notes have each tag. Say "set waiting", "set archived" or "set active" to change the current note\'s lifetime. Say "how many notes are new" to hear how many there are, and "reset new" to make every New note Active.'],
   [["filter", "filters", "filter out", "exclude", "clear filters", "reset filters"], 'Say "filter down to" and a tag\'s name to list only the tab\'s notes with that tag, or "filter out" and a tag\'s name to leave out its notes (for single-select categories). Each adds to the filters already set, as the notes page\'s filter row does. Say "clear filters" to remove them all.'],
@@ -966,15 +966,17 @@ export function insertedNoteOrder(data: ConversationData, tab: Tab | undefined, 
 
 // ---- Dictating details ("Add details") -------------------------------------------------
 
-/** What's been dictated so far: each piece heard (added to the line), or a new line. */
-export type DictationStep = { words: string } | { newLine: true };
+/** What's been dictated so far: each piece heard (added to the line), a new line, or a separator line ("---" or "==="). */
+export type DictationStep = { words: string } | { newLine: true } | { separator: "single" | "double" };
 
 /** A command while dictating, said as the whole of a piece; anything else is words for the details. */
-export type DictationCommand = "new-line" | "undo" | "finish" | "cancel";
+export type DictationCommand = "new-line" | "separator" | "double-separator" | "undo" | "finish" | "cancel";
 
 const DICTATION_COMMANDS: [string, DictationCommand][] = [
   ["new line", "new-line"],
   ["next line", "new-line"],
+  ["separator", "separator"],
+  ["double separator", "double-separator"],
   ["undo that", "undo"],
   ["undo last", "undo"],
   ["scratch that", "undo"],
@@ -1008,7 +1010,12 @@ export function dictatedDetails(steps: DictationStep[]): string {
   const lines = [""];
   for (const step of steps) {
     if ("newLine" in step) lines.push("");
-    else {
+    else if ("separator" in step) {
+      // On a line of its own: a new line first (unless the line is still empty), and one after.
+      if (lines[lines.length - 1] !== "") lines.push("");
+      lines[lines.length - 1] = step.separator === "single" ? "---" : "===";
+      lines.push("");
+    } else {
       const last = lines.length - 1;
       lines[last] = lines[last] === "" ? step.words.trim() : `${lines[last]} ${step.words.trim()}`;
     }

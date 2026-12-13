@@ -211,7 +211,8 @@ export function ConversationPage({
   /** Saves the dictated details (if anything was said) and goes back to commands. Undefined when the session has expired. */
   const finish = useRef<(dictated: Dictation) => Promise<{ reply: string; saved: boolean } | undefined>>(async () => undefined);
   finish.current = async (dictated) => {
-    const detailsText = dictatedDetails(dictated.steps);
+    // Not ending with an empty line (as after a separator said last).
+    const detailsText = dictatedDetails(dictated.steps).replace(/\n+$/, "");
     if (detailsText.trim() === "") return { reply: "Nothing was said, so no details were added.", saved: true };
     const conversationData: ConversationData = { tabs: data.tabs, categories: data.categories, notes: data.notes, noteOrder: data.noteOrder ?? [], now: new Date() };
     try {
@@ -283,6 +284,7 @@ export function ConversationPage({
       return;
     }
     if (command === "new-line") dictate({ newLine: true });
+    else if (command === "separator" || command === "double-separator") dictate({ separator: command === "separator" ? "single" : "double" });
     else if (command === "undo") dictate("undo");
     else if (heard) dictate({ words: heard });
     if (after === "new-line") dictate({ newLine: true });

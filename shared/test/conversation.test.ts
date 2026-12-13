@@ -805,6 +805,8 @@ describe("dictating details", () => {
   it("reads the commands said while dictating, only as the whole of a piece", () => {
     expect(readDictationCommand("New line")).toBe("new-line");
     expect(readDictationCommand("next line.")).toBe("new-line");
+    expect(readDictationCommand("Separator")).toBe("separator");
+    expect(readDictationCommand("double separator.")).toBe("double-separator");
     expect(readDictationCommand("Undo that")).toBe("undo");
     expect(readDictationCommand("scratch that")).toBe("undo");
     expect(readDictationCommand("Finish details")).toBe("finish");
@@ -826,6 +828,12 @@ describe("dictating details", () => {
     expect(dictatedDetails([{ words: "one" }, { newLine: true }, { words: "Full Stop" }, { newLine: true }, { words: "two ," }, { words: "three ." }])).toBe("One\n.\nTwo, three.");
     // Only whole words.
     expect(dictatedDetails([{ words: "commas and full stops" }])).toBe("Commas and full stops");
+  });
+
+  it('puts "separator" and "double separator" on a line of their own', () => {
+    expect(dictatedDetails([{ words: "packing" }, { separator: "single" }, { words: "trains" }, { separator: "double" }, { words: "hotel" }])).toBe("Packing\n---\nTrains\n===\nHotel");
+    // No blank line when the line is still empty: at the start, or after a new line.
+    expect(dictatedDetails([{ separator: "double" }, { words: "one" }, { newLine: true }, { separator: "single" }])).toBe("===\nOne\n---\n");
   });
 
   it("says how many lines were added", () => {

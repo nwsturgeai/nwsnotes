@@ -131,6 +131,7 @@ The upper part of the page shows the conversation: everything I said, and everyt
 - **Starting:** "Add details" replies "Say the details. Tap Finish when you're done." and then listens for the details. While dictating, the conversation makes way for the details so far, under "Details for {title}", with what's being heard greyed at the end.
 - **Each piece heard is added to the current line,** with a space, as Android stops listening after a short pause, often mid-sentence. Each line starts with a capital. Then it listens again by itself, without speaking.
 - **Spoken punctuation:** "comma" and "full stop", said anywhere in a piece or as a piece by itself, become "," and "." against the word before, and the sentence after a full stop starts with a capital. Only the whole words count ("commas" stays a word). Punctuation the recogniser puts in itself is tidied the same way.
+- **Separators:** "separator" or "double separator", said as a piece by itself, puts a "---" or "===" line in (see formatting.md): a new line first (unless the current line is still empty), then the separator, then a new line. Undo last takes it out in one go. A blank line left at the very end isn't saved.
 - **Three buttons** in a row between the details and the microphone button (which keeps its size):
   - **New line:** the next words start a new line. Tapped while a piece is being heard, that listen ends, its words are added, then the new line, and it listens again.
   - **Undo last:** takes out the piece being heard, if any (and listens again), else the last piece or new line.

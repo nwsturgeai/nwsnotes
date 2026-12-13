@@ -461,11 +461,12 @@ test('"add details" dictates details for the current note, making it a long note
   await expect(draft.locator(".conversation-dictated")).toHaveText("Book the room\nStop");
   await page.getByRole("button", { name: "Undo last" }).click();
   await say(page, "order sandwiches");
-  await expect(draft.locator(".conversation-dictated")).toHaveText("Book the room\nOrder sandwiches");
+  await say(page, "separator");
+  await expect(draft.locator(".conversation-dictated")).toHaveText("Book the room\nOrder sandwiches\n---\n");
   await page.getByRole("button", { name: "Finish" }).click();
   await expect(lines(page)).toHaveCount(before + 2);
-  expect(await lines(page).nth(before).textContent()).toBe("You: Book the room\nOrder sandwiches");
-  expect(await lines(page).last().textContent()).toBe("nwsnotes: Details added: 2 lines.");
+  expect(await lines(page).nth(before).textContent()).toBe("You: Book the room\nOrder sandwiches\n---");
+  expect(await lines(page).last().textContent()).toBe("nwsnotes: Details added: 3 lines.");
   await expect(draft).toHaveCount(0);
   await finishSpeaking(page);
 
@@ -473,5 +474,5 @@ test('"add details" dictates details for the current note, making it a long note
   const history = (await (await page.request.get("/api/history")).json()) as { changes: { summary: string }[] };
   expect(history.changes.map((change) => change.summary).filter((summary) => summary.endsWith(" by voice"))).toHaveLength(1);
   await page.getByRole("link", { name: "← Notes" }).click();
-  await expect(pills(noteRow(page, "Plan the team meeting")).last()).toHaveText("Long (2)");
+  await expect(pills(noteRow(page, "Plan the team meeting")).last()).toHaveText("Long (3)");
 });
