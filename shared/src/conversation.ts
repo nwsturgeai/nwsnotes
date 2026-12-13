@@ -49,6 +49,8 @@ export type ConversationCommand =
   /** "Read details": from the start. `more`: "Read more", which carries on if a reading is under way. */
   | { command: "details"; more?: true }
   | { command: "continue" }
+  /** "Back a section": while reading details, back to the start of the section (or the note). */
+  | { command: "back-section" }
   | { command: "next" }
   | { command: "previous" }
   | { command: "first" }
@@ -109,6 +111,7 @@ const WHOLE_COMMANDS: [string[], ConversationCommand][] = [
   [["current", "tab"], { command: "current-tab" }],
   ...(["read details", "read the details", "details"].map((words) => [words.split(" "), { command: "details" }]) as [string[], ConversationCommand][]),
   [["read", "more"], { command: "details", more: true }],
+  ...(["back a section", "go back", "go back a section"].map((words) => [words.split(" "), { command: "back-section" }]) as [string[], ConversationCommand][]),
   ...(["continue", "carry on", "keep going"].map((words) => [words.split(" "), { command: "continue" }]) as [string[], ConversationCommand][]),
   ...(["current", "current note", "read current", "read current note", "read"].map((words) => [words.split(" "), { command: "current" }]) as [string[], ConversationCommand][]),
   ...(["next", "next note", "read next", "read next note"].map((words) => [words.split(" "), { command: "next" }]) as [string[], ConversationCommand][]),
@@ -440,7 +443,7 @@ const HELP_SHORT =
 /** "Help <topic>": the topic's words (normalised) and what's said for them. */
 const HELP_TOPICS: [string[], string][] = [
   [["tab", "tabs", "list tabs"], 'Say "list tabs" to hear every tab. Say "tab" and a tab\'s name to make it the current tab, or "current tab" to hear which it is. You can also say "select tab", "go to tab" or "switch to tab".'],
-  [["current", "current note", "read", "details", "read details", "continue"], 'Say "current", "current note" or "read" to hear the current note: its title, its tags and its due date. For a long note, say "read details" to hear its details, a page at a time: say "continue" for the next page.'],
+  [["current", "current note", "read", "details", "read details", "continue"], 'Say "current", "current note" or "read" to hear the current note: its title, its tags and its due date. For a long note, say "read details" to hear its details, a page at a time: say "continue" for the next page, or "back a section" (or "go back") to go back to the start of the section, or of the note.'],
   [["next", "previous", "back", "first", "last", "top", "end", "start", "position", "remaining", "left", "moving"], 'Say "next" or "previous" to move to the next or previous note in the tab and hear it. Say "first" or "last" to move to the first or last note. Say "position" to hear which note you are on, and how many notes the tab has.'],
   [["add", "add note", "insert", "insert note", "adding", "editing", "adding and editing", "title", "change title", "change", "edit", "update", "amend"], 'Say "add note" and a title to add a note at the end of the tab, or "insert note" and a title to put it above the current note. The new note becomes the current note. Say "change title to" and the new title to change the current note\'s title. You can also say "update", "edit" or "amend" instead of "change", and leave out "title" or "to", but not both. Say "add details" to speak details for the current note, making it a long note: what you say is added to the line, until you tap New line or say "new line". Say "comma" or "full stop" for punctuation, and "separator" or "double separator" for a line across. Tap Undo last or say "undo that" to take out the last thing said, and tap Finish or say "finish details" to save them. Say "cancel details" to leave them out.'],
   [["due", "due date", "due dates", "set due date"], 'Say "set due date" and when, for example "set due date tomorrow at 3pm", to set the current note\'s due date. Say "clear due date" to take it off.'],
@@ -652,6 +655,9 @@ export function conversationReply(heard: string, data: ConversationData, given: 
     }
     case "details":
       return readDetails(current, command.more && detailsRead !== undefined ? detailsRead : 0, place);
+    case "back-section":
+      if (detailsRead === undefined) return same("Going back only works while reading a long note's details.");
+      return backASection(current, detailsRead, place);
     case "continue":
       if (detailsRead === undefined) return same("There's nothing more to read.");
       return readDetails(current, detailsRead, place);
@@ -781,13 +787,28 @@ function readDetails(note: Note, from: number, place: ConversationPlace): Conver
     end++;
     if (lines[end - 1]!.sectionEnd) break;
   }
+  // At the end, the reading stays under way (with nothing left), so "Back a section" still works.
   const page = lines
     .slice(from, end)
     .map((line) => sentence(line.text))
     .join(" ");
-  if (end === lines.length) return { reply: page, place };
+  if (end === lines.length) return { reply: page, place: { ...place, detailsRead: end } };
   const sectionEnd = lines[end - 1]!.sectionEnd ? " End of section." : "";
   return { reply: `${page}${sectionEnd} Passed ${end} of ${lines.length} lines. Say Continue for more.`, place: { ...place, detailsRead: end } };
+}
+
+/**
+ * "Back a section": the reading goes back to the start of the section with the last line read (one
+ * after a separator), so saying it again goes back another section.
+ */
+function backASection(note: Note, detailsRead: number, place: ConversationPlace): ConversationResult {
+  const lines = detailsLines(note);
+  let start = Math.min(detailsRead, lines.length) - 1;
+  while (start > 0 && !lines[start - 1]!.sectionEnd) start--;
+  if (start <= 0) return { reply: "Now at the start of the note.", place: { ...place, detailsRead: 0 } };
+  const words = lines[start]!.text.split(/\s+/).filter(Boolean);
+  const opening = words.slice(0, 20).join(" ");
+  return { reply: `Now at the start of the section starting ${sentence(opening)}`, place: { ...place, detailsRead: start } };
 }
 
 function wordCount(text: string): number {
