@@ -5226,6 +5226,35 @@ button.note-caret:disabled {
   border-top: 1px solid var(--line);
 }
 
+/* Landscape (wider than tall): the button area is the right-hand third of the page instead,
+   with the conversation (and the dictation buttons under it) on the left. */
+@media (orientation: landscape) {
+  .conversation-page {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  .conversation-lines,
+  .conversation-dictation-buttons {
+    grid-column: 1;
+  }
+
+  .conversation-dictation-buttons {
+    padding-bottom: 0.75rem;
+  }
+
+  .conversation-controls,
+  .conversation-dictation-buttons + .conversation-controls {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    height: auto;
+    min-height: 0;
+    border-top: none;
+    border-left: 1px solid var(--line);
+  }
+}
+
 /* The microphone button: the whole area, so it's easy to hit without looking. */
 .conversation-mic {
   display: flex;
