@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faChevronLeft, faChevronRight, faCloud, faEllipsis, faGear, faSignature, faSlash, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
+import { faChevronLeft, faChevronRight, faCloud, faEllipsis, faGear, faMicrophone, faSignature, faSlash, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
 import { ALL_TAB_NAME, type Category, type SharePermission, type Tab } from "@nwsnotes/shared";
 import { reloadToUpdate } from "./appUpdate";
 import { pathFor, type Page } from "./route";
 import { SharingIcons, tabSharedOut } from "./sharingIcons";
-import { useLeftTabsHidden } from "./stylusMode";
+import { useLeftTabsHidden, type ConversationPlacement } from "./stylusMode";
 import { useUndoButton } from "./UndoButton";
 
 interface Props {
@@ -43,8 +43,10 @@ interface Props {
   sideBySideOffered: boolean;
   /** The "…" menu's "Side by side": turns the mode on. */
   onSideBySide: () => void;
-  /** The "…" menu's "Conversation": opens the Conversation page (see Specs/conversation.md). */
+  /** Opens the Conversation page (see Specs/conversation.md), from the "…" menu or its own tab. */
   onConversation: () => void;
+  /** The Conversation setting: whether its link is in the "…" menu, or a tab of its own in the top strip (or the left one, which NotesPage shows). */
+  conversationPlacement: ConversationPlacement;
   /**
    * Side by side there's no header strip: the Undo button goes in the first column's header (`corner`) and
    * the icons (offline, accounts waiting, stylus mode) in the last one's (`icons`); Settings is in its "…" menu.
@@ -72,6 +74,32 @@ interface Props {
 /** Why the tabs and the cog can't be used while a note is being edited. */
 export const BLOCKED_HINT = "Finish or cancel the edit first";
 export const OFFLINE_HINT = "Not available offline";
+/** The Conversation link's tooltip, wherever it is. */
+const CONVERSATION_HINT = "Speak commands to nwsnotes and hear its replies";
+const CONVERSATION_KEY = "conversation";
+
+/**
+ * The Conversation link as a tab of its own, at the end of the top strip or the left one (by the Conversation
+ * setting): a microphone before its name. Blocked like the tabs while a note is being edited.
+ */
+function ConversationTab({ left, editing, onConversation }: { left: boolean; editing: boolean; onConversation: () => void }) {
+  return (
+    <a
+      data-tab-key={left ? undefined : CONVERSATION_KEY}
+      href={pathFor({ name: "conversation" })}
+      draggable={false}
+      className={left ? "left-tab conversation-tab" : "tab conversation-tab"}
+      aria-disabled={editing || undefined}
+      title={editing ? `Conversation: ${BLOCKED_HINT.toLowerCase()}` : CONVERSATION_HINT}
+      onClick={(event) => onTabClick(event, editing, onConversation)}
+    >
+      <span className={left ? "left-tab-name" : "tab-name"}>
+        <FontAwesomeIcon icon={faMicrophone} className="conversation-tab-icon" />
+        <span className="tab-name-text">Conversation</span>
+      </span>
+    </a>
+  );
+}
 
 /** The strip across the top of the app, plus notices when the notes couldn't be reloaded or a new version is ready. */
 export function Header({
@@ -90,6 +118,7 @@ export function Header({
   sideBySideOffered,
   onSideBySide,
   onConversation,
+  conversationPlacement,
   sideSlots,
   notesPage,
   onNavigate,
@@ -187,6 +216,7 @@ export function Header({
             sideBySideOffered={sideBySideOffered}
             onSideBySide={onSideBySide}
             onConversation={onConversation}
+            conversationPlacement={conversationPlacement}
           />
         )}
         {back && (
@@ -283,11 +313,14 @@ export function LeftTabStrip({
   selectedTabId,
   onSelectTab,
   editing,
+  onConversation,
 }: {
   tabs: TabEntry[];
   selectedTabId: number | undefined;
   onSelectTab: (id: number | undefined) => void;
   editing: boolean;
+  /** With the Conversation setting on Left: the Conversation tab goes after the tabs, and this opens its page. */
+  onConversation?: () => void;
 }) {
   return (
     // The tabs (scrolling when they don't fit), with the button that hides them at the bottom.
@@ -315,6 +348,7 @@ export function LeftTabStrip({
           </a>
         );
       })}
+      {onConversation && <ConversationTab left editing={editing} onConversation={onConversation} />}
     </div>
     <LeftTabsToggle />
     </div>
@@ -402,6 +436,7 @@ function TabStrip({
   sideBySideOffered,
   onSideBySide,
   onConversation,
+  conversationPlacement,
 }: Pick<
   Props,
   | "tabs"
@@ -415,6 +450,7 @@ function TabStrip({
   | "sideBySideOffered"
   | "onSideBySide"
   | "onConversation"
+  | "conversationPlacement"
 >) {
   const all: TabEntry[] = [
     ...(allOnTop ? [{ id: undefined, name: ALL_TAB_NAME, count: tabCounts?.get("all") }] : []),
@@ -434,7 +470,7 @@ function TabStrip({
   }, []);
 
   /** What the tabs' widths depend on: when it changes, they're measured again. */
-  const measureKey = JSON.stringify([selectedTabId ?? null, all.map((tab) => [tab.id ?? null, tab.name, tab.count ?? null, tab.sharedOut ?? null])]);
+  const measureKey = JSON.stringify([conversationPlacement, selectedTabId ?? null, all.map((tab) => [tab.id ?? null, tab.name, tab.count ?? null, tab.sharedOut ?? null])]);
   const [measured, setMeasured] = useState<{ key: string; widths: Map<string, number> }>();
   const measuring = measured?.key !== measureKey;
   useLayoutEffect(() => {
@@ -456,8 +492,14 @@ function TabStrip({
     };
   }, []);
 
-  // The "…" button is always shown, to hold "Conversation" (and "Side by side", when offered).
-  const { shown, hidden } = measuring ? { shown: all, hidden: [] } : splitTabs(all, selectedTabId, width - MORE_BUTTON_PX - TAB_GAP_PX, measured.widths, true);
+  const conversationOnTop = conversationPlacement === "top";
+  // The "…" button is always shown when it holds "Conversation" or "Side by side"; otherwise only when some tabs don't fit.
+  const moreAlways = conversationPlacement === "menu" || sideBySideOffered;
+  // The Conversation tab is always shown (like the selected tab): the tabs fit in the room it leaves.
+  const conversationRoom = conversationOnTop && !measuring ? (measured.widths.get(CONVERSATION_KEY) ?? 0) + TAB_GAP_PX : 0;
+  const { shown, hidden } = measuring
+    ? { shown: all, hidden: [] }
+    : splitTabs(all, selectedTabId, width - conversationRoom - (moreAlways ? MORE_BUTTON_PX + TAB_GAP_PX : 0), measured.widths, moreAlways);
   const stripClass = ["tab-strip", measuring && "measuring"].filter(Boolean).join(" ");
 
   return (
@@ -485,25 +527,28 @@ function TabStrip({
           </a>
         );
       })}
-      {/* Always shown: it holds "Conversation", and "Side by side" when that's offered, after any tabs that don't fit. */}
-      <MoreTabs
-        tabs={hidden}
-        editing={editing}
-        onSelect={(id) => {
-          if (!editing) onSelectTab(id);
-        }}
-        sideBySideHint={sideBySideHint}
-        sideBySideOffered={sideBySideOffered}
-        onSideBySide={onSideBySide}
-        onConversation={onConversation}
-      />
+      {conversationOnTop && <ConversationTab left={false} editing={editing} onConversation={onConversation} />}
+      {/* The tabs that don't fit, then "Side by side" when that's offered, then "Conversation" when it's set to be here. */}
+      {(moreAlways || hidden.length > 0) && (
+        <MoreTabs
+          tabs={hidden}
+          editing={editing}
+          onSelect={(id) => {
+            if (!editing) onSelectTab(id);
+          }}
+          sideBySideHint={sideBySideHint}
+          sideBySideOffered={sideBySideOffered}
+          onSideBySide={onSideBySide}
+          onConversation={conversationPlacement === "menu" ? onConversation : undefined}
+        />
+      )}
     </div>
   );
 }
 
 /**
  * The "…" button at the end of the tab strip, and its menu of the tabs that don't fit, then "Side by
- * side" (when offered) and "Conversation". Choosing a tab selects it, so it moves into the strip (taking the last place there).
+ * side" (when offered) and "Conversation" (when the Conversation setting puts it here). Choosing a tab selects it, so it moves into the strip (taking the last place there).
  */
 function MoreTabs({
   tabs,
@@ -520,7 +565,8 @@ function MoreTabs({
   sideBySideHint: string | undefined;
   sideBySideOffered: boolean;
   onSideBySide: () => void;
-  onConversation: () => void;
+  /** Set when "Conversation" is in this menu. */
+  onConversation: (() => void) | undefined;
 }) {
   /** Where the open menu sits, on the window (below the button, lined up with its right edge). */
   const [position, setPosition] = useState<{ top: number; right: number }>();
@@ -591,7 +637,7 @@ function MoreTabs({
               {tabText(tab)}
             </a>
           ))}
-          {tabs.length > 0 && <div className="tab-more-divider" role="separator" />}
+          {tabs.length > 0 && (sideBySideOffered || onConversation) && <div className="tab-more-divider" role="separator" />}
           {sideBySideOffered && (
             <button
               type="button"
@@ -607,21 +653,23 @@ function MoreTabs({
               Side by side
             </button>
           )}
-          <a
-            href={pathFor({ name: "conversation" })}
-            draggable={false}
-            role="menuitem"
-            className="tag-option"
-            title="Speak commands to nwsnotes and hear its replies"
-            onClick={(event) => {
-              if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-              event.preventDefault();
-              setPosition(undefined);
-              onConversation();
-            }}
-          >
-            Conversation
-          </a>
+          {onConversation && (
+            <a
+              href={pathFor({ name: "conversation" })}
+              draggable={false}
+              role="menuitem"
+              className="tag-option"
+              title={CONVERSATION_HINT}
+              onClick={(event) => {
+                if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                setPosition(undefined);
+                onConversation();
+              }}
+            >
+              Conversation
+            </a>
+          )}
         </div>
       )}
     </div>

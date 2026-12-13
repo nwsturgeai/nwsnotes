@@ -6,6 +6,8 @@ I want to speak commands to nwsnotes, and have nwsnotes talk back with its respo
 
 There's a new "tab type", "Conversation". It's in the top tab bar's "…" menu, under "Side by side". It isn't available in side-by-side mode.
 
+A device setting can instead put it in the top or the left tab bar, as a tab of its own: clicking it like a tab opens the page. By default it's only in the "…" menu.
+
 Choosing it opens a whole new page layout, with no tabs and no new-note area at the bottom. It has its own address and page title.
 
 At the bottom of the page there's a very large microphone button. On my Pixel Fold's (1st generation) outer screen, it takes up about a third of the page's height.
@@ -55,8 +57,12 @@ The upper part of the page shows the conversation: everything I said, and everyt
 ## Agreed technical decisions
 
 ### Opening the page
-- **The menu item:** "Conversation" is the last item of the top tab strip's "…" menu, after "Side by side" (when that's offered), and after the tabs that don't fit, with the line between them as before. Its tooltip is "Speak commands to nwsnotes and hear its replies". It's a link, like the tabs in that menu, so it can be opened in a new browser tab.
-- **The "…" button is always shown** to hold it, even with every tab fitting and side by side not offered (see "Side-by-side tabs" in [tabs.md](tabs.md)). It's greyed out while a note is being edited or in multi-select, as before.
+- **The Conversation setting** (Settings, with Stylus mode, Columns and Tab counts; remembered on this device in local storage, like them): where the link to the page goes. Three choices, buttons like Columns': **Menu** (the default: the "…" menu item below), **Top** or **Left** (a tab of its own, and then not in the "…" menu). Its text: 'Open Conversation from the tabs' "…" menu, or from a tab of its own in the top or left tab strip.'
+- **The Conversation tab** (Top or Left): a link styled as a tab, `fa-microphone` before "Conversation", with the menu item's tooltip; blocked and greyed out like the tabs while a note is being edited or in multi-select, and like them a link, so it can be opened in a new browser tab. It's never shown selected (the Conversation page has no tab strip).
+  - **Top:** at the end of the top tab strip, after the tabs and before the "…" button. It's always shown whole, like the selected tab: the tabs fit in the room it leaves, the rest going into the "…" menu.
+  - **Left:** at the end of the left tab strip, after any Left tabs, its name reading upwards like theirs with the microphone (upright) first. With no tab set to Left, the left strip is shown just for it (and the top tabs line up with it, as usual). Hiding the left strip hides it too.
+- **The menu item** (Menu): "Conversation" is the last item of the top tab strip's "…" menu, after "Side by side" (when that's offered), and after the tabs that don't fit, with the line between them as before. Its tooltip is "Speak commands to nwsnotes and hear its replies". It's a link, like the tabs in that menu, so it can be opened in a new browser tab.
+- **The "…" button is always shown** to hold it (with the setting on Menu), even with every tab fitting and side by side not offered. With Top or Left, it's shown only when it holds something else: "Side by side", or tabs that don't fit (see "Side-by-side tabs" in [tabs.md](tabs.md)). It's greyed out while a note is being edited or in multi-select, as before.
 - **Not side by side:** side by side there's no top tab strip, and the columns' "…" menus don't have it. To get there, expand a tab first.
 - **Address and title:** `/conversation`, a new history entry, so Back returns to the notes. The browser tab's title is "Conversation - nwsnotes".
 - **The header** has "← Notes" on the left (back to the tab, and any long note, as they were left, like Settings' "← Notes") and the header icons (offline, accounts waiting, stylus mode) on the right. No tabs, no Undo button and no cog.
@@ -150,4 +156,4 @@ The upper part of the page shows the conversation: everything I said, and everyt
 
 ### Tests
 - **Unit:** `shared/test/conversation.test.ts`.
-- **End to end (`conversation.spec.ts`):** with fakes for speech recognition and speech synthesis, as in `voice.spec.ts`: opening from the "…" menu (address, title, no tabs or add area, "← Notes"); the button's size on a 412×800 screen; listening, my line and the spoken reply, and stopping speech; an error line that isn't spoken; the conversation kept after going to the notes and back. The "…" menu's items are tested in `side-by-side.spec.ts`.
+- **End to end (`conversation.spec.ts`):** with fakes for speech recognition and speech synthesis, as in `voice.spec.ts`: opening from the "…" menu (address, title, no tabs or add area, "← Notes"); the button's size on a 412×800 screen; listening, my line and the spoken reply, and stopping speech; an error line that isn't spoken; the conversation kept after going to the notes and back; the Conversation setting (Menu by default, Top and Left tabs that open the page, the left strip shown for it alone, kept after a reload). The "…" menu's items are tested in `side-by-side.spec.ts`.
