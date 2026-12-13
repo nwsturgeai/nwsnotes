@@ -15,10 +15,13 @@ import { ResetPasswordPage } from "./ResetPasswordPage";
 import { ShareInvitePage } from "./ShareInvitePage";
 import { SIGN_UP_PATH, SignUpPage } from "./SignUpPage";
 import "./styles.css";
+import { applyZoom, storedZoom } from "./stylusMode";
 
 // Font Awesome's styles are bundled (imported above) rather than added to the page at run time.
 fontAwesomeConfig.autoAddCss = false;
 
+// The Zoom setting, before anything is drawn (the app keeps it up to date from then on).
+applyZoom(storedZoom());
 initAppUpdates();
 // Text shared from another app (the Android share sheet) arrives at /share: kept, and the address made "/".
 captureShare();

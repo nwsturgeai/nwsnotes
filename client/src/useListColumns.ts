@@ -3,7 +3,7 @@
  * them top to bottom, one after another, until they're all full (then balancing them).
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { columnCount, type ColumnsChoice } from "./stylusMode";
+import { columnCount, useZoom, type ColumnsChoice } from "./stylusMode";
 
 /**
  * `listRef`: the scrolling list. `listShown`: whether it's there (not side by side); it's a new element
@@ -29,7 +29,8 @@ export function useListColumns(listRef: RefObject<HTMLDivElement | null>, column
    * Only set, never read: a new height re-renders the page, and so fits the columns again (below).
    */
   const [, setListHeight] = useState(0);
-  const columnTotal = columnCount(columns, listWidth);
+  const [zoom] = useZoom();
+  const columnTotal = columnCount(columns, listWidth, zoom / 100);
   const columnsRef = useRef<HTMLUListElement>(null);
   /**
    * With several columns, the first is filled down to the bottom of the list before notes go on into the next.

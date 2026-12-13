@@ -48,7 +48,19 @@ import { reminderState, turnOffReminders, turnOnReminders, type ReminderState } 
 import { hueColour } from "./colours";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { pathFor, type Page } from "./route";
-import { COLUMN_CHOICES, CONVERSATION_PLACEMENTS, PEN_WIDTHS, usePenWidth, type ColumnsChoice, type ConversationPlacement } from "./stylusMode";
+import {
+  COLUMN_CHOICES,
+  CONVERSATION_PLACEMENTS,
+  PEN_WIDTHS,
+  ZOOM_DEFAULT,
+  ZOOM_MAX,
+  ZOOM_MIN,
+  ZOOM_STEP,
+  usePenWidth,
+  useZoom,
+  type ColumnsChoice,
+  type ConversationPlacement,
+} from "./stylusMode";
 import { DragGrip, draggedStyle, rowsWithGap, useListDrag } from "./listDrag";
 import { SettingsSharingIcon } from "./sharingIcons";
 import { TagPills } from "./TagPills";
@@ -418,6 +430,7 @@ export function SettingsPage({
   const [busy, setBusy] = useState(false);
   /** Read by each canvas when it opens, so there's no need to pass it around. */
   const [penWidth, setPenWidth] = usePenWidth();
+  const [zoom, setZoom] = useZoom();
   /** The result of the last Lifetime button, shown under the buttons. */
   const [result, setResult] = useState<{ text: string; error?: boolean }>();
 
@@ -530,7 +543,7 @@ export function SettingsPage({
         </p>
       )}
 
-      {/* Stylus mode, Columns, Tab counts and Conversation side by side; all are remembered on this device only. */}
+      {/* Stylus mode, Columns, Tab counts, Conversation and Zoom side by side; all are remembered on this device only. */}
       <section className="device-settings">
         <div>
           <label className="switch">
@@ -592,6 +605,36 @@ export function SettingsPage({
             ))}
           </div>
           <p>Open Conversation from the tabs' "…" menu, or from a tab of its own in the top or left tab strip.</p>
+        </div>
+        <div className="columns-cell">
+          <div className="zoom-setting" role="group" aria-labelledby="zoom-label">
+            <span id="zoom-label" className="switch-label">
+              Zoom
+            </span>
+            <button
+              type="button"
+              className="column-choice"
+              aria-label="Zoom out"
+              disabled={zoom <= ZOOM_MIN}
+              onClick={() => setZoom(zoom - ZOOM_STEP)}
+            >
+              −
+            </button>
+            <span className="zoom-value">{zoom}%</span>
+            <button
+              type="button"
+              className="column-choice"
+              aria-label="Zoom in"
+              disabled={zoom >= ZOOM_MAX}
+              onClick={() => setZoom(zoom + ZOOM_STEP)}
+            >
+              +
+            </button>
+            <button type="button" className="column-choice" disabled={zoom === ZOOM_DEFAULT} onClick={() => setZoom(ZOOM_DEFAULT)}>
+              Reset
+            </button>
+          </div>
+          <p>The size of the text. You can also pinch the notes page to change it.</p>
         </div>
         <p className="device-note">These settings are remembered on this device only.</p>
       </section>

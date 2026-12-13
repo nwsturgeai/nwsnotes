@@ -31,6 +31,7 @@ const TABLET_SPECS = [
   "stylus",
   "tabs",
   "whiteboard",
+  "zoom",
 ];
 
 export default defineConfig({

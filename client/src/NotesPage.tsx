@@ -97,6 +97,7 @@ import { columnRows, useColumnDrag } from "./columnDrag";
 import { movingWith, treeDropChoice, treeDropOrder, TreeGap, withParent, type TreeDropChoice } from "./treeDrop";
 import { extendUndo, offerUndo } from "./undo";
 import { useLeftTabsHidden, type ColumnsChoice } from "./stylusMode";
+import { usePinchZoom } from "./pinchZoom";
 import { MicButton, useVoiceInput } from "./voiceInput";
 
 const LONG_FORM_TITLE_FIRST = "Set the long note's title first";
@@ -563,6 +564,8 @@ export function NotesPage({
   const handwrittenLongForm = editors.some((editor) => (editor.note ? editor.note.detailsImage !== undefined : stylusMode));
   /** The page, measured to keep the list some room when the add/edit area is dragged taller. */
   const notesPageRef = useRef<HTMLDivElement>(null);
+  // Pinching changes the Zoom setting; not while a long note is open (its editor would be laid out again under the pen).
+  usePinchZoom(notesPageRef, editors.length === 0 && !pinnedOpen);
   /** The add/edit area's height: dragged with the divider, or one of the standard heights. */
   const area = useAreaHeight({
     handwrittenLongForm,
