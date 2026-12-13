@@ -4,6 +4,7 @@
  * saving and keeps the current tab and note.
  */
 import {
+  separatorOf,
   ALL_TAB_NAME,
   isLongForm,
   LIFETIME_ACTIVE,
@@ -727,18 +728,31 @@ export function conversationReply(heard: string, data: ConversationData, given: 
 const DETAILS_PAGE_WORDS = 100;
 
 /** A long note's typed details as they're read: each line with text, without formatting markers, links said as their domain. */
-function detailsLines(note: Note): string[] {
-  return withoutMarkers(note.detailsText ?? "")
-    .split("\n")
+/** A line of the details to say; `sectionEnd` when a separator ("---" or "===") follows it. */
+interface DetailsLine {
+  text: string;
+  sectionEnd: boolean;
+}
+
+function detailsLines(note: Note): DetailsLine[] {
+  const lines: DetailsLine[] = [];
+  for (const raw of (note.detailsText ?? "").split("\n")) {
+    if (separatorOf(raw)) {
+      if (lines.length > 0) lines[lines.length - 1]!.sectionEnd = true;
+      continue;
+    }
     // A bullet ("- ", "* ", "• ") at the start of a line isn't said.
-    .map((line) => spokenLinks(line).trim().replace(/^[-*•]\s+/u, ""))
-    .filter((line) => /[\p{L}\p{N}]/u.test(line));
+    const text = spokenLinks(withoutMarkers(raw)).trim().replace(/^[-*•]\s+/u, "");
+    if (/[\p{L}\p{N}]/u.test(text)) lines.push({ text, sectionEnd: false });
+  }
+  return lines;
 }
 
 /**
  * "Read details" (from line `from`): a page of the current note's details, each line its own sentence so
  * it's followed by a pause. A page ends at the end of a line, once it has about DETAILS_PAGE_WORDS words;
- * then "Passed {n} of {total} lines. Say Continue for more."
+ * then "Passed {n} of {total} lines. Say Continue for more." A separator line ends a page too, with
+ * "End of section." before that (a separator after the last line, or with no line before it, is passed over).
  */
 function readDetails(note: Note, from: number, place: ConversationPlace): ConversationResult {
   if (note.detailsImage !== undefined) return { reply: "The details of this note are handwritten, so they can't be read out.", place };
@@ -748,13 +762,18 @@ function readDetails(note: Note, from: number, place: ConversationPlace): Conver
   if (from >= lines.length) return { reply: "There's nothing more to read.", place };
   let end = from;
   let words = 0;
-  while (end < lines.length && (end === from || words + wordCount(lines[end]!) <= DETAILS_PAGE_WORDS)) {
-    words += wordCount(lines[end]!);
+  while (end < lines.length && (end === from || words + wordCount(lines[end]!.text) <= DETAILS_PAGE_WORDS)) {
+    words += wordCount(lines[end]!.text);
     end++;
+    if (lines[end - 1]!.sectionEnd) break;
   }
-  const page = lines.slice(from, end).map(sentence).join(" ");
+  const page = lines
+    .slice(from, end)
+    .map((line) => sentence(line.text))
+    .join(" ");
   if (end === lines.length) return { reply: page, place };
-  return { reply: `${page} Passed ${end} of ${lines.length} lines. Say Continue for more.`, place: { ...place, detailsRead: end } };
+  const sectionEnd = lines[end - 1]!.sectionEnd ? " End of section." : "";
+  return { reply: `${page}${sectionEnd} Passed ${end} of ${lines.length} lines. Say Continue for more.`, place: { ...place, detailsRead: end } };
 }
 
 function wordCount(text: string): number {

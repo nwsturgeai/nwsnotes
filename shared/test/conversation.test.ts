@@ -756,6 +756,16 @@ describe("reading a long note's details", () => {
     expect(reply("read details", second.place, given).reply).toMatch(/^Line 1 has/);
   });
 
+  it("ends a page at a separator, saying it's the end of a section", () => {
+    const given = long("===\nPacking\nBags\n---\nTrains\n  =====  \n\n-----\nHotel\n---");
+    const first = reply("read details", at(1, 9), given);
+    expect(first).toEqual({ reply: "Packing. Bags. End of section. Passed 2 of 4 lines. Say Continue for more.", place: { ...at(1, 9), detailsRead: 2 } });
+    // Separators one after another make one break; one after the last line isn't said.
+    const second = reply("continue", first.place, given);
+    expect(second.reply).toBe("Trains. End of section. Passed 3 of 4 lines. Say Continue for more.");
+    expect(reply("continue", second.place, given)).toEqual({ reply: "Hotel.", place: at(1, 9) });
+  });
+
   it("reads a line longer than a page whole", () => {
     const given = long(`${"word ".repeat(150).trim()}\nSecond line`);
     expect(reply("read details", at(1, 9), given).reply).toMatch(/^(word ){149}word\. Passed 1 of 2 lines\. Say Continue for more\.$/);
