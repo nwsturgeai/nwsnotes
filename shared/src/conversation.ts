@@ -61,6 +61,7 @@ export type ConversationCommand =
   | { command: "list-categories" }
   | { command: "tags-in-tab" }
   | { command: "clear-filters" }
+  | { command: "reset-new" }
   /** `words`: what follows "Search for" (and so on), as heard; empty when nothing does. */
   | { command: "search"; words: string }
   | { command: "clear-search" }
@@ -107,6 +108,7 @@ const WHOLE_COMMANDS: [string[], ConversationCommand][] = [
   ...(["position", "remaining", "left", "how many notes left"].map((words) => [words.split(" "), { command: "position" }]) as [string[], ConversationCommand][]),
   [["clear", "due", "date"], { command: "clear-due" }],
   ...(["tags in this tab", "tags in tab", "list tags in this tab"].map((words) => [words.split(" "), { command: "tags-in-tab" }]) as [string[], ConversationCommand][]),
+  ...(["reset new", "reset new tags", "reset new tag"].map((words) => [words.split(" "), { command: "reset-new" }]) as [string[], ConversationCommand][]),
   ...(["clear search", "stop searching", "cancel search", "end search"].map((words) => [words.split(" "), { command: "clear-search" }]) as [string[], ConversationCommand][]),
   ...(["clear filters", "reset filters", "clear filter", "reset filter"].map((words) => [words.split(" "), { command: "clear-filters" }]) as [string[], ConversationCommand][]),
   ...(["list categories", "categories"].map((words) => [words.split(" "), { command: "list-categories" }]) as [string[], ConversationCommand][]),
@@ -395,6 +397,8 @@ export type ConversationChange =
   /** The note's typed title replaced with this. */
   | { kind: "title"; noteId: number; titleText: string }
   | { kind: "lifetime"; noteId: number; to: LifetimeChange }
+  /** Every New note made Active, as the Settings "Reset New" button does (the server counts them). */
+  | { kind: "reset-new" }
   /** The notes page's search set to this text (on), or turned off (""). */
   | { kind: "search"; text: string }
   /** The filter row's choices for the tab (by its id; undefined for "All") replaced with these. */
@@ -419,7 +423,7 @@ const HELP_TOPICS: [string[], string][] = [
   [["next", "previous", "back", "first", "last", "top", "end", "start", "position", "remaining", "left", "moving"], 'Say "next" or "previous" to move to the next or previous note in the tab and hear it. Say "first" or "last" to move to the first or last note. Say "position" to hear which note you are on, and how many notes the tab has.'],
   [["add", "add note", "insert", "insert note", "adding", "editing", "adding and editing", "title", "change title", "change", "edit", "update", "amend"], 'Say "add note" and a title to add a note at the end of the tab, or "insert note" and a title to put it above the current note. The new note becomes the current note. Say "change title to" and the new title to change the current note\'s title. You can also say "update", "edit" or "amend" instead of "change", and leave out "title" or "to", but not both.'],
   [["due", "due date", "due dates", "set due date"], 'Say "set due date" and when, for example "set due date tomorrow at 3pm", to set the current note\'s due date. Say "clear due date" to take it off.'],
-  [["tag", "tags", "set tag", "categories", "waiting", "archived", "archive", "active", "lifetime"], 'Say "set tag" and a tag\'s name to tag the current note. Say "list categories" to hear the categories, and "tags in" and a category\'s name to hear its tags. Say "tags in this tab" to hear how many of the tab\'s notes have each tag. Say "set waiting", "set archived" or "set active" to change the current note\'s lifetime.'],
+  [["tag", "tags", "set tag", "categories", "waiting", "archived", "archive", "active", "lifetime", "reset new", "new"], 'Say "set tag" and a tag\'s name to tag the current note. Say "list categories" to hear the categories, and "tags in" and a category\'s name to hear its tags. Say "tags in this tab" to hear how many of the tab\'s notes have each tag. Say "set waiting", "set archived" or "set active" to change the current note\'s lifetime. Say "reset new" to make every New note Active.'],
   [["filter", "filters", "filter out", "exclude", "clear filters", "reset filters"], 'Say "filter down to" and a tag\'s name to list only the tab\'s notes with that tag, or "filter out" and a tag\'s name to leave out its notes (for single-select categories). Each adds to the filters already set, as the notes page\'s filter row does. Say "clear filters" to remove them all.'],
   [["search", "searching", "find", "search for", "clear search"], 'Say "search for" or "find" and some words to list only the notes with all of them in their title, or in a long note\'s details, as the notes page\'s search does. You can also say "search for notes containing" or "find notes containing". The search stays on as you change tab. Say "clear search" to turn it off.'],
   [["stop", "bye", "done", "stopping"], 'Say "stop", "bye" or "done" to stop listening.'],
@@ -531,6 +535,9 @@ export function conversationReply(heard: string, data: ConversationData, place: 
     }
     case "current-tab":
       return same(`You are currently on tab ${tabName(tab)}, ${howMany(data, tab)}.`);
+    case "reset-new":
+      // The reply is said again with the server's count once it's done.
+      return { reply: resetNewSpoken(data.notes.filter((note) => lifetimeOf(note) === LIFETIME_NEW && note.shared?.permission !== "read").length), place, change: { kind: "reset-new" } };
     case "list-categories": {
       const categories = listedCategories(data.categories);
       return same(`${count(categories.length, "category").replace(/ys$/, "ies")}: ${categories.map((c) => c.name).join(", ")}.`);
@@ -683,6 +690,11 @@ export function conversationReply(heard: string, data: ConversationData, place: 
     }
   }
   return same(`Sorry, I didn't understand '${heard.trim()}'. Say help to hear the commands.`);
+}
+
+/** What "Reset New" says it did, as Alexa does. */
+export function resetNewSpoken(count: number): string {
+  return count === 0 ? "There were no New notes." : `${count === 1 ? "1 note" : `${count} notes`} made Active.`;
 }
 
 /** How many notes a tab has: "which has 5 notes", or "filtered to 2 from a total of 5 notes" while its filter row filters. */

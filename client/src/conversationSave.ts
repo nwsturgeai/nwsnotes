@@ -13,12 +13,16 @@ export interface SavedHandlers {
   onNoteAdded: (note: Note) => void;
   onNoteUpdated: (note: Note) => void;
   onNoteOrderChanged: (noteOrder: number[]) => void;
+  /** Many notes changed at once (Reset New): they're loaded again. */
+  onNotesChanged: () => void;
 }
 
 /** What came of saving: the note added (if one was), and, if it was added but couldn't be moved to its place, why. */
 export interface SavedChange {
   added?: Note;
   notPlaced?: string;
+  /** Reset New: how many notes the server made Active. */
+  count?: number;
 }
 
 /** An update that keeps everything about the note but what's given: its title, details, tags and due date as they are. */
@@ -64,6 +68,12 @@ export async function saveConversationChange(change: ConversationChange, data: C
   }
 
   // The filter row's choices are kept on this device, not on the server: nothing to undo.
+  if (change.kind === "reset-new") {
+    const result = await byVoice(() => api.bulkLifetime("reset-new"));
+    offerUndo(result);
+    if (result.count > 0) handlers.onNotesChanged();
+    return { count: result.count };
+  }
   // The search is the app's, set by the page itself.
   if (change.kind === "search") return {};
   if (change.kind === "filter") {

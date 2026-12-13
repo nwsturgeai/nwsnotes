@@ -5,6 +5,7 @@ import {
   followCurrentNote,
   insertedNoteOrder,
   readConversationCommand,
+  resetNewSpoken,
   spokenNoteTitle,
   type ConversationData,
   type ConversationPlace,
@@ -696,5 +697,16 @@ describe("search", () => {
       change: { kind: "search", text: "" },
     });
     expect(reply("stop searching", at(1, 4)).reply).toBe("There's no search to clear.");
+  });
+});
+
+describe("reset new", () => {
+  it("makes every New note Active, as the Settings button does", () => {
+    for (const heard of ["Reset new", "reset new tags", "Reset New tag please"]) expect(readConversationCommand(heard)).toEqual({ command: "reset-new" });
+    // The reply is said again with the server's count once it's done.
+    expect(reply("reset new", at(1, 4))).toEqual({ reply: "2 notes made Active.", place: at(1, 4), change: { kind: "reset-new" } });
+    expect(resetNewSpoken(1)).toBe("1 note made Active.");
+    expect(resetNewSpoken(0)).toBe("There were no New notes.");
+    expect(reply("help reset new", at(1, 4)).reply).toMatch(/Say "reset new" to make every New note Active\.$/);
   });
 });

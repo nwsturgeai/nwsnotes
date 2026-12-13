@@ -42,6 +42,7 @@ The upper part of the page shows the conversation: everything I said, and everyt
 | "Set waiting", "Make waiting", "Set to waiting" | "The current note is now Waiting"  Optionally then "The current note moved out of this tab. The new current note has title {note-title}." (similar to when setting a tag.) |
 | "Set archived", "Make archived", "Set to archived", "archive" | "The current note is now Archived"  Optionally then "The current note moved out of this tab. The new current note has title {note-title}." (similar to when setting a tag.) |
 | "Set active", "Make active", "Set to active" | "The current note is now Active"  Optionally then "The current note moved out of this tab. The new current note has title {note-title}." (similar to when setting a tag.) |
+| "Reset new", "Reset new tags" | Every New note becomes Active, as the Settings "Reset New" button does (the user's own New notes and the shared ones they may edit), with no question first. Replies, as Alexa does, "{n} notes made Active." ("1 note made Active.") or "There were no New notes.", with the server's count. The History says "Reset New ({n} notes made Active) by voice", and the notes page's Undo offers it. |
 | "Help" | Reads out a short list of the commands |
 | "Help topics" | Lists the help topics. "Help {topic}" reads the help for one |
 

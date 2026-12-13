@@ -6,6 +6,7 @@ import {
   conversationTabNotes,
   FILTER_ROW_COLLAPSED_ID,
   followCurrentNote,
+  resetNewSpoken,
   voiceErrorMessage,
   type FilterRowChoices,
   type ConversationData,
@@ -164,6 +165,7 @@ export function ConversationPage({
       try {
         const outcome = await saveConversationChange(result.change, conversationData, tab, saved);
         if (outcome.added && result.change.kind === "add" && result.change.becomesCurrent) place = { tabId: place.tabId, noteId: outcome.added.id };
+        if (outcome.count !== undefined) reply = resetNewSpoken(outcome.count);
         if (outcome.notPlaced) reply += ` It's at the end of the tab, as it couldn't be moved there: ${outcome.notPlaced}`;
       } catch (error) {
         if (error instanceof ApiError && error.isUnauthorized) {
