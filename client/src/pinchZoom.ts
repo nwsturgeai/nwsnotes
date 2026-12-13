@@ -122,9 +122,9 @@ export function usePinchZoom(pageRef: RefObject<HTMLElement | null>, enabled: bo
     let settling = 0;
 
     // The size the zoom will be when the fingers are lifted, shown above the page while pinching.
-    const label = document.createElement("output");
+    const label = document.createElement("div");
     label.className = "pinch-zoom-label";
-    label.setAttribute("aria-live", "polite");
+    label.setAttribute("aria-hidden", "true");
     document.body.append(label);
     let labelTimer: number | undefined;
 

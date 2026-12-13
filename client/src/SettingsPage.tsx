@@ -620,9 +620,7 @@ export function SettingsPage({
             >
               −
             </button>
-            <output className="zoom-value" aria-live="polite">
-              {zoom}%
-            </output>
+            <span className="zoom-value">{zoom}%</span>
             <button
               type="button"
               className="column-choice"

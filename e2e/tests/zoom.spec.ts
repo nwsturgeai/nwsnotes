@@ -38,13 +38,13 @@ test.beforeEach(async ({ page }) => {
 test("Zoom in Settings: − and + change the text size in steps of 10%, remembered on this device; Reset goes back to 100%", async ({ page }) => {
   await openSettings(page);
   const group = zoomGroup(page);
-  await expect(group.getByRole("status")).toHaveText("100%");
+  await expect(group.locator(".zoom-value")).toHaveText("100%");
   await expect(group.getByRole("button", { name: "Reset" })).toBeDisabled();
   expect(await rootFontSize(page)).toBe(16);
 
   await group.getByRole("button", { name: "Zoom in" }).click();
   await group.getByRole("button", { name: "Zoom in" }).click();
-  await expect(group.getByRole("status")).toHaveText("120%");
+  await expect(group.locator(".zoom-value")).toHaveText("120%");
   expect(await rootFontSize(page)).toBeCloseTo(19.2);
 
   // Kept after a reload, and used on the notes page too.
@@ -54,7 +54,7 @@ test("Zoom in Settings: − and + change the text size in steps of 10%, remember
 
   await openSettings(page);
   await zoomGroup(page).getByRole("button", { name: "Reset" }).click();
-  await expect(zoomGroup(page).getByRole("status")).toHaveText("100%");
+  await expect(zoomGroup(page).locator(".zoom-value")).toHaveText("100%");
   expect(await rootFontSize(page)).toBe(16);
 });
 
@@ -62,10 +62,10 @@ test("Zoom stops at 80% and 160%", async ({ page }) => {
   await openSettings(page);
   const group = zoomGroup(page);
   for (let i = 0; i < 2; i++) await group.getByRole("button", { name: "Zoom out" }).click();
-  await expect(group.getByRole("status")).toHaveText("80%");
+  await expect(group.locator(".zoom-value")).toHaveText("80%");
   await expect(group.getByRole("button", { name: "Zoom out" })).toBeDisabled();
   for (let i = 0; i < 8; i++) await group.getByRole("button", { name: "Zoom in" }).click();
-  await expect(group.getByRole("status")).toHaveText("160%");
+  await expect(group.locator(".zoom-value")).toHaveText("160%");
   await expect(group.getByRole("button", { name: "Zoom in" })).toBeDisabled();
 });
 
@@ -102,7 +102,7 @@ test.describe("pinching", () => {
     await expect(page.locator(".app")).toHaveCSS("transform", "none");
 
     await openSettings(page);
-    await expect(zoomGroup(page).getByRole("status")).toHaveText("130%");
+    await expect(zoomGroup(page).locator(".zoom-value")).toHaveText("130%");
   });
 
   test("the note between the fingers stays in view, with the list scrolled to keep it there", async ({ page }) => {
