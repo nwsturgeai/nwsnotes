@@ -723,3 +723,50 @@ describe("reset new", () => {
     expect(reply("how many notes are new?", at(1, 4), { ...data, notes: [] }).reply).toBe("No notes are New.");
   });
 });
+
+describe("reading a long note's details", () => {
+  /** Line n: ten words. */
+  const line = (n: number) => `Line ${n} has some words in it to make ten`;
+  const long = (detailsText: string) => ({ ...data, notes: [...notes, note({ id: 9, titleText: "Trip", detailsText, tagIds: [WORK, LIFETIME_ACTIVE] })] });
+
+  it("reads the commands", () => {
+    for (const heard of ["Read details", "read the details", "Details"]) expect(readConversationCommand(heard)).toEqual({ command: "details" });
+    expect(readConversationCommand("Read more")).toEqual({ command: "details", more: true });
+    for (const heard of ["Continue", "carry on", "keep going please"]) expect(readConversationCommand(heard)).toEqual({ command: "continue" });
+  });
+
+  it("reads short details whole, a pause after each line", () => {
+    const given = long("*Pack* the bags\n\n- Book https://www.trains.co.uk/tickets\nDone");
+    expect(reply("read details", at(1, 9), given)).toEqual({ reply: "Pack the bags. Book a link to trains.co.uk. Done.", place: at(1, 9) });
+  });
+
+  it("reads long details a page at a time, each page ending at the end of a line", () => {
+    const given = long(Array.from({ length: 25 }, (_, i) => line(i + 1)).join("\n"));
+    const first = reply("read details", at(1, 9), given);
+    expect(first.reply).toBe(`${Array.from({ length: 10 }, (_, i) => `${line(i + 1)}.`).join(" ")} Passed 10 of 25 lines. Say Continue for more.`);
+    expect(first.place).toEqual({ ...at(1, 9), detailsRead: 10 });
+    const second = reply("continue", first.place, given);
+    expect(second.reply).toMatch(/^Line 11 .* Line 20 has some words in it to make ten\. Passed 20 of 25 lines\. Say Continue for more\.$/);
+    // "Read more" carries on too.
+    const last = reply("read more", second.place, given);
+    expect(last).toEqual({ reply: Array.from({ length: 5 }, (_, i) => `${line(i + 21)}.`).join(" "), place: at(1, 9) });
+    expect(reply("continue", last.place, given).reply).toBe("There's nothing more to read.");
+    // Any other command ends the reading; "Read details" starts again.
+    expect(reply("current", first.place, given).place).toEqual(at(1, 9));
+    expect(reply("read details", second.place, given).reply).toMatch(/^Line 1 has/);
+  });
+
+  it("reads a line longer than a page whole", () => {
+    const given = long(`${"word ".repeat(150).trim()}\nSecond line`);
+    expect(reply("read details", at(1, 9), given).reply).toMatch(/^(word ){149}word\. Passed 1 of 2 lines\. Say Continue for more\.$/);
+  });
+
+  it("says why there's nothing to read", () => {
+    expect(reply("read details", at(1, 4)).reply).toBe("The current note isn't a long note, so it has no details.");
+    expect(reply("read details", at(1, 6)).reply).toBe("This note has no details.");
+    const drawn = { ...data, notes: [...notes, note({ id: 9, titleText: "Map", detailsImage: PNG, tagIds: [WORK, LIFETIME_ACTIVE] })] };
+    expect(reply("read details", at(1, 9), drawn).reply).toBe("The details of this note are handwritten, so they can't be read out.");
+    expect(reply("continue", at(1, 4)).reply).toBe("There's nothing more to read.");
+    expect(reply("help details", at(1, 4)).reply).toMatch(/say "read details" to hear its details, a page at a time: say "continue" for the next page\.$/);
+  });
+});

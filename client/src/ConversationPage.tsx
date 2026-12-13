@@ -39,6 +39,8 @@ export interface ConversationLine {
 export interface ConversationNote {
   tabId: number | undefined;
   noteId: number | undefined;
+  /** While its details are being read a page at a time: how many lines have been read (for "Continue"). */
+  detailsRead?: number;
 }
 
 /** "saving": a command's change is being saved, before its reply is spoken. */
@@ -155,7 +157,8 @@ export function ConversationPage({
       filterChoices,
       searchText,
     };
-    const result = conversationReply(heard, conversationData, { tabId, noteId });
+    const detailsRead = current && current.tabId === tabId && current.noteId === noteId ? current.detailsRead : undefined;
+    const result = conversationReply(heard, conversationData, { tabId, noteId, ...(detailsRead !== undefined && { detailsRead }) });
     let place = result.place;
     let reply = result.reply;
     if (result.change?.kind === "search") {

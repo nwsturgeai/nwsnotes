@@ -423,3 +423,14 @@ test('"reset new" makes every New note Active, by voice in the History', async (
   await page.getByRole("link", { name: "← Notes" }).click();
   await expect(noteRow(page, "Buy milk").getByRole("button", { name: "New" })).toHaveCount(0);
 });
+
+test('"read details" reads a long note\'s details', async ({ page }) => {
+  await openConversation(page);
+  expect(await converse(page, "find holiday", "read details", "continue", "clear search", "read details")).toEqual([
+    "Searching for holiday. Tab All now filtered to 1 from a total of 8 notes. The current note isn't found by the search. The new current note has title Long note: Holiday plans.",
+    "Flights. Hotel.",
+    "There's nothing more to read.",
+    "Search cleared. Tab All now has 8 notes.",
+    "Flights. Hotel.",
+  ]);
+});

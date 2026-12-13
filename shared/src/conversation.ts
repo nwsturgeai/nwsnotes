@@ -45,6 +45,9 @@ export type ConversationCommand =
   | { command: "tab"; named: string }
   | { command: "current-tab" }
   | { command: "current" }
+  /** "Read details": from the start. `more`: "Read more", which carries on if a reading is under way. */
+  | { command: "details"; more?: true }
+  | { command: "continue" }
   | { command: "next" }
   | { command: "previous" }
   | { command: "first" }
@@ -101,6 +104,9 @@ const HEARD_AS: Record<string, string> = { tap: "tab", taps: "tabs" };
 const WHOLE_COMMANDS: [string[], ConversationCommand][] = [
   ...(["list tabs", "tabs"].map((words) => [words.split(" "), { command: "list-tabs" }]) as [string[], ConversationCommand][]),
   [["current", "tab"], { command: "current-tab" }],
+  ...(["read details", "read the details", "details"].map((words) => [words.split(" "), { command: "details" }]) as [string[], ConversationCommand][]),
+  [["read", "more"], { command: "details", more: true }],
+  ...(["continue", "carry on", "keep going"].map((words) => [words.split(" "), { command: "continue" }]) as [string[], ConversationCommand][]),
   ...(["current", "current note", "read current", "read current note", "read"].map((words) => [words.split(" "), { command: "current" }]) as [string[], ConversationCommand][]),
   ...(["next", "next note", "read next", "read next note"].map((words) => [words.split(" "), { command: "next" }]) as [string[], ConversationCommand][]),
   ...(["previous", "previous note", "read previous", "read previous note", "back"].map((words) => [words.split(" "), { command: "previous" }]) as [string[], ConversationCommand][]),
@@ -222,6 +228,11 @@ export interface ConversationData {
 export interface ConversationPlace {
   tabId: number | undefined;
   noteId: number | undefined;
+  /**
+   * While the current note's details are being read a page at a time: how many of their lines have been
+   * read, for "Continue". Any other command ends it.
+   */
+  detailsRead?: number;
 }
 
 /** "1 note", "3 notes". */
@@ -421,7 +432,7 @@ const HELP_SHORT =
 /** "Help <topic>": the topic's words (normalised) and what's said for them. */
 const HELP_TOPICS: [string[], string][] = [
   [["tab", "tabs", "list tabs"], 'Say "list tabs" to hear every tab. Say "tab" and a tab\'s name to make it the current tab, or "current tab" to hear which it is. You can also say "select tab", "go to tab" or "switch to tab".'],
-  [["current", "current note", "read"], 'Say "current", "current note" or "read" to hear the current note: its title, its tags and its due date.'],
+  [["current", "current note", "read", "details", "read details", "continue"], 'Say "current", "current note" or "read" to hear the current note: its title, its tags and its due date. For a long note, say "read details" to hear its details, a page at a time: say "continue" for the next page.'],
   [["next", "previous", "back", "first", "last", "top", "end", "start", "position", "remaining", "left", "moving"], 'Say "next" or "previous" to move to the next or previous note in the tab and hear it. Say "first" or "last" to move to the first or last note. Say "position" to hear which note you are on, and how many notes the tab has.'],
   [["add", "add note", "insert", "insert note", "adding", "editing", "adding and editing", "title", "change title", "change", "edit", "update", "amend"], 'Say "add note" and a title to add a note at the end of the tab, or "insert note" and a title to put it above the current note. The new note becomes the current note. Say "change title to" and the new title to change the current note\'s title. You can also say "update", "edit" or "amend" instead of "change", and leave out "title" or "to", but not both.'],
   [["due", "due date", "due dates", "set due date"], 'Say "set due date" and when, for example "set due date tomorrow at 3pm", to set the current note\'s due date. Say "clear due date" to take it off.'],
@@ -509,8 +520,11 @@ function parentForAdded(data: ConversationData, tab: Tab | undefined, ownerId: n
  * Works out the reply to what was heard, the place after it, and any change to save. `place` is the
  * current tab and note (the note one of the tab's, or undefined only when it has none).
  */
-export function conversationReply(heard: string, data: ConversationData, place: ConversationPlace): ConversationResult {
+export function conversationReply(heard: string, data: ConversationData, given: ConversationPlace): ConversationResult {
   const command = readConversationCommand(heard);
+  // A reading of the details goes on only with "Continue" (or "Read more").
+  const detailsRead = given.detailsRead;
+  const place: ConversationPlace = { tabId: given.tabId, noteId: given.noteId };
   const tab = place.tabId === undefined ? undefined : data.tabs.find((t) => t.id === place.tabId);
   const same = (reply: string): ConversationResult => ({ reply, place });
 
@@ -621,6 +635,11 @@ export function conversationReply(heard: string, data: ConversationData, place: 
   switch (command.command) {
     case "current":
       return same(readNoteAloud(current, tab, data));
+    case "details":
+      return readDetails(current, command.more && detailsRead !== undefined ? detailsRead : 0, place);
+    case "continue":
+      if (detailsRead === undefined) return same("There's nothing more to read.");
+      return readDetails(current, detailsRead, place);
     case "next": {
       const next = listed[index + 1];
       if (!next) return same("There are no further notes.");
@@ -702,6 +721,44 @@ export function conversationReply(heard: string, data: ConversationData, place: 
     }
   }
   return same(`Sorry, I didn't understand '${heard.trim()}'. Say help to hear the commands.`);
+}
+
+/** About how many words of a long note's details are read before "Say Continue for more". */
+const DETAILS_PAGE_WORDS = 100;
+
+/** A long note's typed details as they're read: each line with text, without formatting markers, links said as their domain. */
+function detailsLines(note: Note): string[] {
+  return withoutMarkers(note.detailsText ?? "")
+    .split("\n")
+    // A bullet ("- ", "* ", "• ") at the start of a line isn't said.
+    .map((line) => spokenLinks(line).trim().replace(/^[-*•]\s+/u, ""))
+    .filter((line) => /[\p{L}\p{N}]/u.test(line));
+}
+
+/**
+ * "Read details" (from line `from`): a page of the current note's details, each line its own sentence so
+ * it's followed by a pause. A page ends at the end of a line, once it has about DETAILS_PAGE_WORDS words;
+ * then "Passed {n} of {total} lines. Say Continue for more."
+ */
+function readDetails(note: Note, from: number, place: ConversationPlace): ConversationResult {
+  if (note.detailsImage !== undefined) return { reply: "The details of this note are handwritten, so they can't be read out.", place };
+  if (note.detailsText === undefined) return { reply: "The current note isn't a long note, so it has no details.", place };
+  const lines = detailsLines(note);
+  if (lines.length === 0) return { reply: "This note has no details.", place };
+  if (from >= lines.length) return { reply: "There's nothing more to read.", place };
+  let end = from;
+  let words = 0;
+  while (end < lines.length && (end === from || words + wordCount(lines[end]!) <= DETAILS_PAGE_WORDS)) {
+    words += wordCount(lines[end]!);
+    end++;
+  }
+  const page = lines.slice(from, end).map(sentence).join(" ");
+  if (end === lines.length) return { reply: page, place };
+  return { reply: `${page} Passed ${end} of ${lines.length} lines. Say Continue for more.`, place: { ...place, detailsRead: end } };
+}
+
+function wordCount(text: string): number {
+  return text.split(/\s+/).filter(Boolean).length;
 }
 
 /** The New notes "Reset New" changes: the user's own, and those shared with them that they may edit. */
