@@ -170,6 +170,15 @@ interface Props {
   expand?: { hint?: string; onExpand: () => void };
 }
 
+/** The editor proper's props: `LongFormEditor`'s, and what the wrapper gives it. */
+interface BodyProps extends Props {
+  /**
+   * Offline for 5 minutes with typed details locked in stylus mode (see "Offline for 5 minutes"): the editor
+   * opens again on `shown`, the version it showed, read only, rather than closing; back online, it's fetched again.
+   */
+  onOfflineReadOnly?: (shown: Note) => void;
+}
+
 /** See the `tagsPanel` prop. */
 export interface TagsPanel {
   host: HTMLElement;
@@ -355,6 +364,8 @@ export function LongFormEditor(props: Props) {
       // An existing note starts in its own parent, as the server has it.
       initialParentId={opened.note ? opened.note.parentId : props.initialParentId}
       readOnly={opened.readOnly}
+      // Left offline with typed details locked in stylus mode: it stays open, read only, instead of closing.
+      onOfflineReadOnly={(shown) => setOpened((was) => ({ note: shown, readOnly: { reason: "offline" }, key: (was !== undefined && was !== "deleted" ? was.key : 0) + 1 }))}
     />
   );
 }
@@ -394,7 +405,8 @@ function LongFormEditorBody({
   finishRef,
   alongside,
   expand,
-}: Props) {
+  onOfflineReadOnly,
+}: BodyProps) {
   const [noteId, setNoteId] = useState(note?.id);
   /** A new note in stylus mode starts with a suggested title (selected once shown, so typing replaces it). */
   const [suggestTitle] = useState(note === undefined && stylusMode && tabName !== undefined);
@@ -556,6 +568,7 @@ function LongFormEditorBody({
     offerUndo(saved, { longFormNoteId: id });
     base.current = isWaiting(saved.id) ? undefined : saved.lastModifiedDateTime;
     shownVersion.current = saved.lastModifiedDateTime;
+    shownNote.current = saved;
     savedOffline.current = isWaiting(saved.id);
     onSaved(saved, false);
   }
@@ -564,6 +577,8 @@ function LongFormEditorBody({
 
   /** The version of the note this editor shows: its own last save, or the newest saved elsewhere that it has taken in. */
   const shownVersion = useRef(note?.lastModifiedDateTime);
+  /** The saved note this editor shows (when nothing is waiting to be saved): as opened, or its last save, or the version it last took in. */
+  const shownNote = useRef(note);
   /** The last save only went to the offline outbox. */
   const savedOffline = useRef(false);
   /** Set while this editor saves for another window that's taking the note over. */
@@ -584,6 +599,7 @@ function LongFormEditorBody({
   function applyVersion(saved: Note) {
     if (shownVersion.current !== undefined && Date.parse(saved.lastModifiedDateTime) <= Date.parse(shownVersion.current)) return;
     shownVersion.current = saved.lastModifiedDateTime;
+    shownNote.current = saved;
     base.current = isWaiting(saved.id) ? undefined : saved.lastModifiedDateTime;
     window.clearTimeout(timer.current);
     timer.current = undefined;
@@ -946,6 +962,7 @@ function LongFormEditorBody({
         offerUndo(created, { longFormNoteId: created.id });
         base.current = isWaiting(created.id) ? undefined : created.lastModifiedDateTime;
         setNoteId(created.id);
+        shownNote.current = created;
         onSaved(created, true);
       } else {
         await saving.current;
@@ -1545,7 +1562,8 @@ function LongFormEditorBody({
    * counted from when it was last known to be online (before the device slept, if it did) or from the last
    * change here, whichever is later, and only if nothing was changed here since the connection went and
    * everything is on the server. Anything else keeps it open: what's written offline waits in the outbox.
-   * Not in the middle of a stroke, the title, a question or a menu: it's checked again shortly.
+   * Not in the middle of a stroke, the title, a question or a menu: it's checked again shortly. With typed details
+   * locked in stylus mode it doesn't close: it opens again read only, as if it had been opened offline.
    */
   function closeIfOfflineTooLong() {
     if (readOnly || noteId === undefined || noteId <= 0) return;
@@ -1567,6 +1585,11 @@ function LongFormEditorBody({
     if (editedOffline.current || dirty.current || timer.current !== undefined || isWaiting(noteId)) return;
     if (Date.now() - Math.max(lastEdit.current, online) < OFFLINE_CLOSE_MS) return;
     if (busyNow.current || conflictRef.current || !titleLocked || askingSomething || pagePads().some((pad) => pad?.drawing())) return;
+    // Typed details locked in stylus mode: it stays open, but read only, until it's back online and fetched again.
+    if (kind === "text" && stylusMode && detailsLocked && onOfflineReadOnly && shownNote.current) {
+      onOfflineReadOnly(shownNote.current);
+      return;
+    }
     onNotice(`"${withoutMarkers(savedTitle.current)}" was closed after 5 minutes offline. It can be read while offline, and edited once you're back online.`);
     void finish();
   }

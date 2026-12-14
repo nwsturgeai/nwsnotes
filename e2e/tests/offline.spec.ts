@@ -455,6 +455,79 @@ test("a read-only editor stays open offline for more than 5 minutes, and after s
   await expect(page.getByText(/was closed after 5 minutes offline/)).toHaveCount(0);
 });
 
+/** Turns stylus mode on in Settings (it's remembered on this device) and goes back to the notes. */
+async function turnOnStylusMode(page: Page) {
+  await page.getByRole("link", { name: "Settings" }).click();
+  // The switch's check box is hidden behind its drawn track, so its label is tapped.
+  await page.locator("label.switch").filter({ hasText: "Stylus mode" }).click();
+  await expect(page.getByRole("switch", { name: "Stylus mode" })).toBeChecked();
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await expect(page.getByRole("img", { name: "Stylus mode is on" })).toBeVisible();
+}
+
+test("in stylus mode, an editor with its typed details locked turns read only after 5 minutes offline, and is fetched again online", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(90_000);
+  await page.clock.install();
+  await openNotes(page);
+  await turnOnStylusMode(page);
+  await noteRow(page, /^Holiday plans/).getByRole("button", { name: "Edit note" }).click();
+  const editor = longFormEditor(page);
+  const details = editor.getByRole("textbox", { name: "Details" });
+  await expect(details).toHaveValue("Flights\nHotel");
+  await expect(editor.getByRole("button", { name: "Unlock the details for typing" })).toBeVisible();
+  await context.setOffline(true);
+
+  // Past the 5 minutes (the app notices it's offline within a minute of the connection going).
+  await page.clock.runFor(4 * 60_000);
+  await expect(offlineIcon(page)).toBeVisible();
+  for (let step = 0; step < 10 && (await readOnlyLine(page).count()) === 0; step++) await page.clock.runFor(15_000);
+  await expect(readOnlyLine(page)).toBeVisible();
+  await expect(editor.getByRole("button", { name: "Read only" })).toBeVisible();
+  await expect(editor.getByRole("button", { name: "Unlock the details for typing" })).toHaveCount(0);
+  await expect(editor.getByRole("button", { name: "Edit title" })).toBeDisabled();
+  await expect(details).not.toBeEditable();
+  await expect(details).toHaveValue("Flights\nHotel");
+
+  // It stays open, read only, however long it's offline.
+  await page.clock.runFor(10 * 60_000);
+  await expect(editor).toBeVisible();
+  await expect(readOnlyLine(page)).toBeVisible();
+  await expect(page.getByText(/was closed after 5 minutes offline/)).toHaveCount(0);
+
+  // Changed on another device meanwhile: back online, the editor is fetched again and shows that version.
+  await context.setOffline(false);
+  const changed = await page.request.put("/api/notes/7", { data: { titleText: "Holiday plans", tagIds: [2], detailsText: "Flights\nHotel\nChanged elsewhere" } });
+  expect(changed.ok()).toBe(true);
+  for (let step = 0; step < 10 && (await readOnlyLine(page).count()) > 0; step++) await page.clock.runFor(15_000);
+  await expect(readOnlyLine(page)).toHaveCount(0);
+  await expect(details).toHaveValue("Flights\nHotel\nChanged elsewhere");
+  // The details start locked again, and one tap unlocks them.
+  await expect(details).not.toBeEditable();
+  await editor.getByRole("button", { name: "Unlock the details for typing" }).click();
+  await expect(details).toBeEditable();
+});
+
+test("in stylus mode, an editor with its typed details unlocked still closes after 5 minutes offline", async ({ page, context }) => {
+  test.setTimeout(60_000);
+  await page.clock.install();
+  await openNotes(page);
+  await turnOnStylusMode(page);
+  await noteRow(page, /^Holiday plans/).getByRole("button", { name: "Edit note" }).click();
+  const editor = longFormEditor(page);
+  await editor.getByRole("button", { name: "Unlock the details for typing" }).click();
+  await expect(editor.getByRole("textbox", { name: "Details" })).toBeEditable();
+  await context.setOffline(true);
+
+  await page.clock.runFor(4 * 60_000);
+  await expect(offlineIcon(page)).toBeVisible();
+  for (let step = 0; step < 10 && (await editor.count()) > 0; step++) await page.clock.runFor(15_000);
+  await expect(editor).toHaveCount(0);
+  await expect(page.getByText(/"Holiday plans" was closed after 5 minutes offline/)).toBeVisible();
+});
+
 test("an editor written in offline stays open", async ({ page, context }) => {
   test.setTimeout(60_000);
   await page.clock.install();
