@@ -137,6 +137,46 @@ describe("readConversationCommand", () => {
     ["That's all", "stop"],
     ["Finished", "stop"],
     ["Done", "stop"],
+    ["What tabs are there", "list-tabs"],
+    ["Which tabs", "list-tabs"],
+    ["Show tabs", "list-tabs"],
+    ["Which tab", "current-tab"],
+    ["What tab", "current-tab"],
+    ["Which tab am I on?", "current-tab"],
+    ["Read it", "details"],
+    ["Read the note", "details"],
+    ["Read it out", "details"],
+    ["More", "continue"],
+    ["Go on", "continue"],
+    ["Keep reading", "continue"],
+    ["Next page", "continue"],
+    ["Repeat", "current"],
+    ["Say again", "current"],
+    ["Say that again", "current"],
+    ["Again", "current"],
+    ["Skip", "next"],
+    ["Forward", "next"],
+    ["Move on", "next"],
+    ["Go to next", "next"],
+    ["Go to the next note", "next"],
+    ["Back one", "previous"],
+    ["Go to previous", "previous"],
+    ["Go to the previous note", "previous"],
+    ["Where am I?", "position"],
+    ["Which note", "position"],
+    ["How many notes", "position"],
+    ["How many notes are there", "position"],
+    ["Remove due date", "clear-due"],
+    ["Delete due date", "clear-due"],
+    ["No due date", "clear-due"],
+    ["Remove filters", "clear-filters"],
+    ["Show all", "clear-filters"],
+    ["No filters", "clear-filters"],
+    ["What can I say?", "help"],
+    ["Commands", "help"],
+    ["Quit", "stop"],
+    ["Exit", "stop"],
+    ["That's it", "stop"],
   ])("reads %j", (heard, command) => {
     expect(readConversationCommand(heard).command).toBe(command);
   });
@@ -152,11 +192,15 @@ describe("readConversationCommand", () => {
     ["Set active", "Active"],
     ["Make active", "Active"],
     ["Set to active", "Active"],
+    ["Mark waiting", "Waiting"],
+    ["Mark as archived", "Archived"],
+    ["Mark active", "Active"],
+    ["Mark as active", "Active"],
   ])("reads %j as a Lifetime change", (heard, to) => {
     expect(readConversationCommand(heard)).toEqual({ command: "lifetime", to });
   });
 
-  it.each(["Tab Home jobs", "Select tab Home jobs", "Set tab Home jobs", "Go to tab Home jobs", "Move to tab Home jobs", "Switch to tab Home jobs"])(
+  it.each(["Tab Home jobs", "Select tab Home jobs", "Set tab Home jobs", "Go to tab Home jobs", "Move to tab Home jobs", "Switch to tab Home jobs", "Open tab Home jobs", "Show tab Home jobs"])(
     "reads %j as choosing a tab",
     (heard) => {
       expect(readConversationCommand(heard)).toEqual({ command: "tab", named: "Home jobs" });
@@ -197,6 +241,9 @@ describe("readConversationCommand", () => {
 
   it("keeps the words after the other commands as heard", () => {
     expect(readConversationCommand("Set due date tomorrow at 3pm")).toEqual({ command: "due", when: "tomorrow at 3pm" });
+    for (const heard of ["Due tomorrow at 3pm", "Due date tomorrow at 3pm", "Make it due tomorrow at 3pm", "Change due date to tomorrow at 3pm"])
+      expect(readConversationCommand(heard)).toEqual({ command: "due", when: "tomorrow at 3pm" });
+    for (const heard of ["New note buy milk", "Create note buy milk", "Make a note buy milk"]) expect(readConversationCommand(heard)).toEqual({ command: "add", title: "Buy milk" });
     expect(readConversationCommand("Set tag High")).toEqual({ command: "set-tag", named: "High" });
     expect(readConversationCommand("Tags in Priority")).toEqual({ command: "tags-in", named: "Priority" });
     expect(readConversationCommand("List tags in Priority")).toEqual({ command: "tags-in", named: "Priority" });
@@ -706,6 +753,8 @@ describe("search", () => {
     ["Find report please", "report"],
     ["find notes containing: Pat", "Pat"],
     ["search for", ""],
+    ["Search report", "report"],
+    ["Look for report", "report"],
   ])('reads "%s"', (heard, words) => {
     expect(readConversationCommand(heard)).toEqual({ command: "search", words });
   });
@@ -890,6 +939,8 @@ describe("dictating details", () => {
     expect(readDictationCommand("next line.")).toBe("new-line");
     expect(readDictationCommand("Separator")).toBe("separator");
     expect(readDictationCommand("double separator.")).toBe("double-separator");
+    expect(readDictationCommand("New paragraph")).toBe("new-line");
+    expect(readDictationCommand("line break")).toBe("new-line");
     expect(readDictationCommand("Undo that")).toBe("undo");
     expect(readDictationCommand("scratch that")).toBe("undo");
     expect(readDictationCommand("Finish details")).toBe("finish");
@@ -911,6 +962,15 @@ describe("dictating details", () => {
     expect(dictatedDetails([{ words: "one" }, { newLine: true }, { words: "Full Stop" }, { newLine: true }, { words: "two ," }, { words: "three ." }])).toBe("One\n.\nTwo, three.");
     // Only whole words.
     expect(dictatedDetails([{ words: "commas and full stops" }])).toBe("Commas and full stops");
+  });
+
+  it('turns "question mark", "exclamation mark" and "colon" into punctuation, a capital after "?" and "!"', () => {
+    expect(dictatedDetails([{ words: "is it ready question mark" }, { words: "yes exclamation mark" }, { words: "list colon eggs" }])).toBe("Is it ready? Yes! List: eggs");
+  });
+
+  it('takes "period" as a full stop only said as a piece by itself', () => {
+    expect(dictatedDetails([{ words: "buy milk" }, { words: "Period." }, { words: "then go home" }])).toBe("Buy milk. Then go home");
+    expect(dictatedDetails([{ words: "the trial period ends" }, { words: "period ends" }])).toBe("The trial period ends period ends");
   });
 
   it('puts "separator" and "double separator" on a line of their own', () => {
