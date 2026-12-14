@@ -57,4 +57,4 @@ If you close the browser tab or window (or reload it) after changing the note bu
 
 On a wider screen, notes can be shown in several columns. See [Settings](settings.md).
 
-When there are more notes than fit in the columns, the rest carry on in more columns off to the right, a page at a time. Swipe sideways, turn the mouse wheel, or use the arrows under the list to move between pages; the list opens on the last page, with your newest notes. In a single column, the list scrolls up and down as usual.
+When there are more notes than fit in the columns, the rest carry on in more columns off to the right, a page at a time. Swipe sideways, turn the mouse wheel, or use the arrows under the list to move between pages (the double arrows jump to the first or last page); the list opens on the last page, with your newest notes. In a single column, the list scrolls up and down as usual.

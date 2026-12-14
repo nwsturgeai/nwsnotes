@@ -81,6 +81,30 @@ test("the pager's buttons and the mouse wheel move a page at a time", async ({ p
   await expect(pager(page)).toContainText(`${count - 1} / ${count}`);
 });
 
+test("the pager's First page and Last page buttons jump straight to either end", async ({ page }) => {
+  await seedMany(page, 100);
+  await openNarrow(page);
+  const count = Number((await pager(page).textContent())!.split("/")[1]);
+  expect(count).toBeGreaterThan(2);
+  const first = pager(page).getByRole("button", { name: "First page" });
+  const last = pager(page).getByRole("button", { name: "Last page" });
+  // On the last page, Last page goes nowhere.
+  await expect(last).toBeDisabled();
+  await expect(first).toBeEnabled();
+
+  await first.click();
+  await expect(pager(page)).toContainText(`1 / ${count}`);
+  await expect.poll(() => scrollLeft(page)).toBe(0);
+  await expect(noteRow(page, "Plan the team meeting")).toBeInViewport();
+  await expect(first).toBeDisabled();
+  await expect(pager(page).getByRole("button", { name: "Previous page" })).toBeDisabled();
+
+  await last.click();
+  await expect(pager(page)).toContainText(`${count} / ${count}`);
+  await expect.poll(async () => scrollLeft(page)).toBe((count - 1) * (await pageWidth(page)));
+  await expect(noteRow(page, "Extra note 100")).toBeInViewport();
+});
+
 test("adding a note shows the last page, with the new note on it", async ({ page }) => {
   await seedMany(page, 60);
   await openNarrow(page);

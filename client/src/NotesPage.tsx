@@ -14,6 +14,8 @@ import {
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faAlarmClock, faFile, faFileLines } from "@fortawesome/free-regular-svg-icons";
 import {
+  faAnglesLeft,
+  faAnglesRight,
   faArrowDownWideShort,
   faChartDiagram,
   faCheck,
@@ -2550,6 +2552,9 @@ export function NotesPage({
           {/* Paging sideways (more notes than the columns hold): which page shows, and buttons to the others. */}
           {pages.count > 1 && (
             <div className="list-pager" role="group" aria-label="Pages of notes">
+              <button type="button" className="icon-button" aria-label="First page" title="First page" disabled={pages.current === 0} onClick={() => goToPage(0)}>
+                <FontAwesomeIcon icon={faAnglesLeft} />
+              </button>
               <button type="button" className="icon-button" aria-label="Previous page" title="Previous page" disabled={pages.current === 0} onClick={() => goToPage(pages.current - 1)}>
                 <FontAwesomeIcon icon={faChevronLeft} />
               </button>
@@ -2558,6 +2563,9 @@ export function NotesPage({
               </span>
               <button type="button" className="icon-button" aria-label="Next page" title="Next page" disabled={pages.current === pages.count - 1} onClick={() => goToPage(pages.current + 1)}>
                 <FontAwesomeIcon icon={faChevronRight} />
+              </button>
+              <button type="button" className="icon-button" aria-label="Last page" title="Last page" disabled={pages.current === pages.count - 1} onClick={() => goToPage(pages.count - 1)}>
+                <FontAwesomeIcon icon={faAnglesRight} />
               </button>
             </div>
           )}
