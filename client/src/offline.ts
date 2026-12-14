@@ -14,6 +14,8 @@ import {
   type Note,
   type Me,
   type NotesData,
+  type WhiteboardLabel,
+  type WhiteboardLabelRequest,
   type WhiteboardNote,
   type WhiteboardPlaceRequest,
 } from "@nwsnotes/shared";
@@ -32,7 +34,8 @@ import { idbAvailable, idbDelete, idbGet, idbSet } from "./offlineStore";
  *
  * Placing a note on a whiteboard tab, moving it there or benching it (Specs/whiteboard.md) goes the same
  * way: offline it waits in the outbox (behind the add of a note created offline, by its temporary id),
- * and the board shows it straight away.
+ * and the board shows it straight away. Adding, changing or deleting a whiteboard's text label does too; a
+ * label's id is made here (a UUID), so it needs no temporary one.
  *
  * A change that alters a note's tags carries the time it was made (tagsChangedDateTime), so the
  * server records when the tags changed rather than when the change reached it.
@@ -58,6 +61,8 @@ type OutboxEntry = { seq: number; sending?: boolean } & (
   | { kind: "delete"; noteId: number }
   /** A note placed on a whiteboard tab, or moved there (`place`), or taken off it, back onto the bench (`place` missing). */
   | { kind: "whiteboard"; tabId: number; noteId: number; place?: WhiteboardPlaceRequest }
+  /** A text label added to a whiteboard tab or changed (`label`, the whole label), or deleted (`label` missing). */
+  | { kind: "label"; tabId: number; labelId: string; label?: WhiteboardLabelRequest }
 );
 
 /** Everything about the waiting changes, stored as one value so tabs on one device can share it. */
@@ -72,6 +77,8 @@ interface Pending {
    * benched, laid over reloaded data. Missing in waiting changes stored before whiteboards could change offline.
    */
   places?: Record<string, WhiteboardNote | null>;
+  /** The label changes waiting, by label id: the label now, or null when deleted, laid over reloaded data. */
+  labels?: Record<string, WhiteboardLabel | null>;
   nextTempId: number;
   nextSeq: number;
 }
@@ -82,7 +89,7 @@ const FIRST_TEMP_ID = -1001;
 /** While offline, how often to check whether the server can be reached again. */
 const PROBE_MS = 15_000;
 
-const emptyPending = (): Pending => ({ outbox: [], latest: {}, idMap: {}, places: {}, nextTempId: FIRST_TEMP_ID, nextSeq: 1 });
+const emptyPending = (): Pending => ({ outbox: [], latest: {}, idMap: {}, places: {}, labels: {}, nextTempId: FIRST_TEMP_ID, nextSeq: 1 });
 
 /** A whiteboard change's key in `Pending.places`. */
 const placeKey = (tabId: number, noteId: number) => `${tabId}:${noteId}`;
@@ -245,11 +252,13 @@ async function changePending(change: (p: Pending) => void): Promise<void> {
     await reloadPending();
     change(pending);
     // Notes no change refers to any more drop out of `latest`; the reloaded data is right for them.
-    const referenced = new Set(pending.outbox.map((entry) => resolve(entry.kind === "add" ? entry.tempId : entry.noteId)));
+    const referenced = new Set(pending.outbox.flatMap((entry) => (entry.kind === "label" ? [] : [resolve(entry.kind === "add" ? entry.tempId : entry.noteId)])));
     for (const id of Object.keys(pending.latest).map(Number)) if (!referenced.has(id)) delete pending.latest[id];
     // Likewise whiteboard changes no entry still sends.
     const placing = new Set(pending.outbox.flatMap((entry) => (entry.kind === "whiteboard" ? [placeKey(entry.tabId, resolve(entry.noteId))] : [])));
     for (const key of Object.keys(pending.places ?? {})) if (!placing.has(key)) delete pending.places![key];
+    const labelling = new Set(pending.outbox.flatMap((entry) => (entry.kind === "label" ? [entry.labelId] : [])));
+    for (const key of Object.keys(pending.labels ?? {})) if (!labelling.has(key)) delete pending.labels![key];
     stored(await idbSet(pendingKey(id), pending));
   });
   tellOtherTabs({ type: "pending-changed", userId: id });
@@ -383,7 +392,13 @@ export function withPending(server: NotesData): NotesData {
     if (row) rows.set(at, { ...row, noteId: resolve(noteId) });
     else rows.delete(at);
   }
-  return { ...server, notes, whiteboards: [...rows.values()] };
+  // Likewise the label changes waiting.
+  const labels = new Map((server.whiteboardLabels ?? []).map((label) => [label.id, label]));
+  for (const [id, label] of Object.entries(pending.labels ?? {})) {
+    if (label) labels.set(id, label);
+    else labels.delete(id);
+  }
+  return { ...server, notes, whiteboards: [...rows.values()], whiteboardLabels: [...labels.values()] };
 }
 
 // ---- Ids and local notes ---------------------------------------------------
@@ -593,7 +608,7 @@ export async function deleteNote(id: number): Promise<{ ok: true }> {
   const noteId = resolve(id);
   if (pending.outbox.some((e) => e.kind === "add" && e.tempId === noteId && mergeable(e))) {
     await changePending((p) => {
-      p.outbox = p.outbox.filter((e) => (e.kind === "add" ? e.tempId : e.noteId) !== noteId);
+      p.outbox = p.outbox.filter((e) => e.kind === "label" || (e.kind === "add" ? e.tempId : e.noteId) !== noteId);
       // Its child notes stay, without a parent (the server would refuse a parent that doesn't exist).
       for (const entry of p.outbox) {
         if (entry.kind === "add" && entry.body.parentId === noteId) {
@@ -620,7 +635,7 @@ export async function deleteNote(id: number): Promise<{ ok: true }> {
   if (sent !== QUEUE) return sent;
   await changePending((p) => {
     // Its other waiting changes don't matter any more.
-    p.outbox = p.outbox.filter((e) => e.kind === "add" || e.noteId !== noteId || e.sending);
+    p.outbox = p.outbox.filter((e) => e.kind === "add" || e.kind === "label" || e.noteId !== noteId || e.sending);
     p.outbox.push({ seq: p.nextSeq++, kind: "delete", noteId });
     p.latest[noteId] = null;
   });
@@ -663,6 +678,43 @@ export async function placeOnWhiteboard(tabId: number, noteId: number, place: Wh
 
 export async function benchFromWhiteboard(tabId: number, noteId: number): Promise<void> {
   await changeWhiteboard(tabId, noteId, undefined);
+}
+
+/**
+ * Adds a text label to a whiteboard tab or changes it (`label`, the whole label), or deletes it (`label`
+ * undefined). Returns the label as saved (undefined when deleted). Offline, or behind waiting changes, it waits in
+ * the outbox; a later change to the same label replaces one not yet being sent.
+ */
+async function changeLabel(tabId: number, labelId: string, label: WhiteboardLabelRequest | undefined): Promise<WhiteboardLabel | undefined> {
+  const sent = await tryOnline(async () => {
+    if (label) return api.saveWhiteboardLabel(tabId, labelId, label);
+    await api.deleteWhiteboardLabel(tabId, labelId);
+    return undefined;
+  });
+  if (sent !== QUEUE) return sent;
+
+  const local = label && { tabId, id: labelId, ...label };
+  await changePending((p) => {
+    const earlier = p.outbox.find((e) => e.kind === "label" && e.labelId === labelId && mergeable(e));
+    if (earlier?.kind === "label") {
+      earlier.tabId = tabId;
+      if (label) earlier.label = label;
+      else delete earlier.label;
+    } else {
+      p.outbox.push({ seq: p.nextSeq++, kind: "label", tabId, labelId, ...(label && { label }) });
+    }
+    (p.labels ??= {})[labelId] = local ?? null;
+  });
+  queued();
+  return local;
+}
+
+export async function saveWhiteboardLabel(tabId: number, labelId: string, label: WhiteboardLabelRequest): Promise<WhiteboardLabel> {
+  return (await changeLabel(tabId, labelId, label))!;
+}
+
+export async function deleteWhiteboardLabel(tabId: number, labelId: string): Promise<void> {
+  await changeLabel(tabId, labelId, undefined);
 }
 
 // ---- Offline and back ------------------------------------------------------
@@ -783,6 +835,7 @@ let flushing = false;
 
 /** A short description of the note a change was for, for "changes lost" notices. */
 function describe(entry: OutboxEntry): string {
+  if (entry.kind === "label") return entry.label ? `the label "${entry.label.text}"` : "a deleted label";
   const note = localNote(entry.kind === "add" ? entry.tempId : entry.noteId);
   return note?.titleText ? `"${withoutMarkers(note.titleText)}"` : "a handwritten note";
 }
@@ -813,6 +866,15 @@ async function send(entry: OutboxEntry): Promise<Note | undefined> {
         else await api.benchFromWhiteboard(entry.tabId, resolve(entry.noteId));
       } catch (error) {
         // The tab (or the note) has gone meanwhile: there's no board to put it on, and nothing to keep.
+        if (!(error instanceof ApiError && error.status === 404)) throw error;
+      }
+      return undefined;
+    case "label":
+      try {
+        if (entry.label) await api.saveWhiteboardLabel(entry.tabId, entry.labelId, entry.label);
+        else await api.deleteWhiteboardLabel(entry.tabId, entry.labelId);
+      } catch (error) {
+        // The tab has gone meanwhile: there's no board to put the label on.
         if (!(error instanceof ApiError && error.status === 404)) throw error;
       }
       return undefined;
@@ -885,7 +947,7 @@ export async function flush(): Promise<void> {
           if (entry.kind !== "add") return;
           if (outcome === "dropped") {
             // A note the server wouldn't create: its later changes can't be sent either.
-            p.outbox = p.outbox.filter((e) => (e.kind === "add" ? e.tempId : e.noteId) !== entry.tempId);
+            p.outbox = p.outbox.filter((e) => e.kind === "label" || (e.kind === "add" ? e.tempId : e.noteId) !== entry.tempId);
             delete p.latest[entry.tempId];
             return;
           }
@@ -945,4 +1007,4 @@ async function saveAsCopy(entry: OutboxEntry & { kind: "update" }, deleted: bool
 }
 
 /** The note changes, made online or queued while offline; used like `api`. */
-export const offlineApi = { addNote, updateNote, setLifetime, deleteNote, placeOnWhiteboard, benchFromWhiteboard };
+export const offlineApi = { addNote, updateNote, setLifetime, deleteNote, placeOnWhiteboard, benchFromWhiteboard, saveWhiteboardLabel, deleteWhiteboardLabel };

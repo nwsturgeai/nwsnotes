@@ -53,7 +53,10 @@ import {
   type NoteTitle,
   type Tab,
   type TabMoveChange,
+  type WhiteboardLabel,
+  type WhiteboardLabelSize,
   type WhiteboardNote,
+  labelText,
   newNotePlace,
   topZ,
   frontZ,
@@ -64,7 +67,8 @@ import {
 import { ApiError, api } from "./api";
 import { BoardNote, type BoardNoteActions } from "./BoardNote";
 import { estimateNoteSize, Whiteboard, type WhiteboardHandle } from "./Whiteboard";
-import { Bench, BenchToggle } from "./WhiteboardBench";
+import { AddTextButton, Bench, BenchToggle } from "./WhiteboardBench";
+import { BoardLabel, type BoardLabelActions } from "./BoardLabel";
 import { WhiteboardDrag, type DragSource, type WhiteboardDragHandle } from "./WhiteboardDrag";
 import { isWaiting, offlineApi } from "./offline";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -173,6 +177,10 @@ interface Props {
   onWhiteboardPlaced: (place: WhiteboardNote) => void;
   /** A note was taken off a whiteboard tab's board, back onto its bench. */
   onWhiteboardBenched: (tabId: number, noteId: number) => void;
+  /** A text label was added to a whiteboard tab, or changed: the label. */
+  onWhiteboardLabelSaved: (label: WhiteboardLabel) => void;
+  /** A text label was deleted from a whiteboard tab. */
+  onWhiteboardLabelDeleted: (labelId: string) => void;
   /** How many hours back the "Created recently" and "Modified recently" filters look (the user's setting). */
   recentHours: number | undefined;
   /** Several notes changed at once (resetting the New tags); reload them. */
@@ -183,6 +191,8 @@ interface Props {
   noteOrder: number[];
   /** The notes placed on whiteboard tabs (see Specs/whiteboard.md). */
   whiteboards: WhiteboardNote[];
+  /** The text labels on whiteboard tabs. */
+  whiteboardLabels: WhiteboardLabel[];
   /** The note order changed (shown straight away, before it's saved). */
   onNoteOrderChanged: (noteOrder: number[]) => void;
   /** Multi-select mode started or ended; the app blocks the tabs and Settings while it's on, as during an edit. */
@@ -271,6 +281,10 @@ export interface SideBySideView {
 }
 
 const NOTICE_MS = 4000;
+/** How long a notice with a button (such as Undo) stays. */
+const ACTION_NOTICE_MS = 8000;
+/** About how big a new, empty text label is, for putting its centre in the middle of the view. */
+const NEW_LABEL_SIZE = { width: 160, height: 24 };
 /** Holding Add this long adds the note at the top of the tab. */
 
 export function NotesPage({
@@ -296,11 +310,14 @@ export function NotesPage({
   onNoteUpdated,
   onWhiteboardPlaced,
   onWhiteboardBenched,
+  onWhiteboardLabelSaved,
+  onWhiteboardLabelDeleted,
   recentHours,
   onNotesChanged,
   reloadNotes,
   noteOrder,
   whiteboards,
+  whiteboardLabels,
   onNoteOrderChanged,
   onBulkChange,
   onUnsavedChange,
@@ -342,7 +359,7 @@ export function NotesPage({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
   /** A short message over the bottom of the list, e.g. when a new note is hidden by the filters. */
-  const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
+  const [notice, setNotice] = useState<{ text: string; error?: boolean; action?: { label: string; run: () => void } }>();
   /** The note whose archive / reinstate / bin button is being handled. */
   const [busyNoteId, setBusyNoteId] = useState<number>();
   /** Side by side (see Specs/long-form.md, "Long notes side by side"): a column per tab, each of which can have its own editor open. */
@@ -853,6 +870,19 @@ export function NotesPage({
     const placedIds = new Set(tabPlaces.map((place) => place.noteId));
     return whiteboardTab ? visibleNotes.filter((note) => !placedIds.has(note.id)) : [];
   }, [tabPlaces, visibleNotes, whiteboardTab]);
+  /** A new text label that hasn't been saved yet (it is once its text has been typed), and the label being edited. */
+  const [draftLabel, setDraftLabel] = useState<WhiteboardLabel>();
+  const [editingLabelId, setEditingLabelId] = useState<string>();
+  // Another tab's board starts with neither.
+  useEffect(() => {
+    setDraftLabel(undefined);
+    setEditingLabelId(undefined);
+  }, [whiteboardTab?.id]);
+  /** A whiteboard's labels, the one being added included; not filtered (they describe the board, not the notes). */
+  const tabLabels = useMemo(() => {
+    const saved = whiteboardTab ? whiteboardLabels.filter((label) => label.tabId === whiteboardTab.id) : [];
+    return draftLabel && draftLabel.tabId === whiteboardTab?.id ? [...saved, draftLabel] : saved;
+  }, [whiteboardLabels, whiteboardTab, draftLabel]);
   const listedAtDrag = drag && dragList.current ? dragList.current : visibleNotes;
   const listedNotes = drag && oneTabMoving ? listedAtDrag.filter((note) => note.id === drag.noteId || !oneTabMoving.has(note.id)) : listedAtDrag;
   /** Drawn as a tree: where the dragged note would land (shown in the gap). */
@@ -1344,7 +1374,7 @@ export function NotesPage({
   // Notices disappear by themselves.
   useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(undefined), NOTICE_MS);
+    const timer = window.setTimeout(() => setNotice(undefined), notice.action ? ACTION_NOTICE_MS : NOTICE_MS);
     return () => window.clearTimeout(timer);
   }, [notice]);
 
@@ -1795,6 +1825,81 @@ export function NotesPage({
       return !current || frontZ(tabPlaces, note.id, current.z) === current.z;
     },
   };
+
+  /**
+   * Saves a text label (new or changed), shown straight away; if saving fails it goes back to how it was (or away,
+   * if new) with a notice. Offline, the change waits in the outbox.
+   */
+  async function saveLabel(label: WhiteboardLabel, failed = "The label wasn't saved") {
+    const before = whiteboardLabels.find((other) => other.id === label.id);
+    onWhiteboardLabelSaved(label);
+    try {
+      onWhiteboardLabelSaved(await offlineApi.saveWhiteboardLabel(label.tabId, label.id, { x: label.x, y: label.y, text: label.text, size: label.size }));
+    } catch (error) {
+      if (before) onWhiteboardLabelSaved(before);
+      else onWhiteboardLabelDeleted(label.id);
+      if (error instanceof ApiError && error.isUnauthorized) {
+        onSessionExpired();
+        return;
+      }
+      setNotice({ text: `${failed}: ${error instanceof Error ? error.message : String(error)}`, error: true });
+    }
+  }
+
+  /** Deletes a text label, straight away, with a notice whose Undo puts it back as it was. */
+  async function deleteLabel(label: WhiteboardLabel) {
+    onWhiteboardLabelDeleted(label.id);
+    try {
+      await offlineApi.deleteWhiteboardLabel(label.tabId, label.id);
+    } catch (error) {
+      onWhiteboardLabelSaved(label);
+      if (error instanceof ApiError && error.isUnauthorized) {
+        onSessionExpired();
+        return;
+      }
+      setNotice({ text: `The label wasn't deleted: ${error instanceof Error ? error.message : String(error)}`, error: true });
+      return;
+    }
+    setNotice({ text: "Label deleted", action: { label: "Undo", run: () => void saveLabel(label, "The label wasn't put back") } });
+  }
+
+  /** Add text: a new label in the middle of the view, open for typing. It's saved once it has some text. */
+  function addLabel() {
+    const view = boardHandle.current?.view();
+    if (!whiteboardTab || !view) return;
+    const { x, y } = newNotePlace(view, NEW_LABEL_SIZE, tabLabels);
+    const label: WhiteboardLabel = { tabId: whiteboardTab.id, id: crypto.randomUUID(), x, y, text: "", size: "normal" };
+    setDraftLabel(label);
+    setEditingLabelId(label.id);
+  }
+
+  /** What a label on the board can do: be picked up by its text, edited, resized and deleted. */
+  const labelActions: BoardLabelActions | undefined = whiteboardTab && {
+    press: (label, event) => boardDrag.current?.pressLabel(label, event),
+    startEdit: (label) => setEditingLabelId(label.id),
+    finishEdit: (label, typed) => {
+      setEditingLabelId(undefined);
+      const isNew = draftLabel?.id === label.id;
+      if (isNew) setDraftLabel(undefined);
+      // Cancelled: a new label goes, and a changed one stays as it was.
+      if (typed === undefined) return;
+      const text = labelText(typed);
+      if (text.length === 0) {
+        if (!isNew) void deleteLabel(label);
+      } else if (isNew || text !== label.text) {
+        void saveLabel({ ...label, text });
+      }
+    },
+    setSize: (label, size: WhiteboardLabelSize) => {
+      if (label.size !== size) void saveLabel({ ...label, size });
+    },
+    remove: (label) => void deleteLabel(label),
+  };
+
+  /** A label let go over the board: moved to where it was let go. */
+  function dropLabel(label: WhiteboardLabel, at: { x: number; y: number }) {
+    if (label.x !== at.x || label.y !== at.y) void saveLabel({ ...label, ...at }, "The label wasn't moved");
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -2498,15 +2603,29 @@ export function NotesPage({
                 notes={visibleNotes}
                 placed={tabPlaces}
                 renderNote={(note) => <BoardNote note={note} list={oneTabList} ctx={noteItemContext} board={boardActions} />}
+                labels={tabLabels}
+                renderLabel={(label) => <BoardLabel label={label} editing={label.id === editingLabelId} actions={labelActions} />}
                 handle={boardHandle}
                 // The board draws the button bar over its bottom-left corner, with its zoom buttons after these.
-                barStart={<BenchToggle shown={benchShown} onToggle={() => setBenchShown(!benchShown)} count={benched.length} />}
+                barStart={
+                  <>
+                    <BenchToggle shown={benchShown} onToggle={() => setBenchShown(!benchShown)} count={benched.length} />
+                    <AddTextButton onAdd={addLabel} disabled={draftLabel !== undefined} />
+                  </>
+                }
                 pinchAllowed={() => boardDrag.current?.pinchAllowed() ?? true}
               />
               {/* Over the board's bottom-left corner: the bench (the shown notes with no place yet) above the button bar. */}
               {benchShown && <Bench notes={benched} categories={noteItemContext.categories} onPress={(note, event) => boardDrag.current?.press(note, "bench", event)} />}
               {/* The copy of a note being dragged, following the pointer. */}
-              <WhiteboardDrag ref={boardDrag} board={boardHandle} renderNote={(note) => <BoardNote note={note} list={oneTabList} ctx={noteItemContext} />} onDrop={dropOnBoard} />
+              <WhiteboardDrag
+                ref={boardDrag}
+                board={boardHandle}
+                renderNote={(note) => <BoardNote note={note} list={oneTabList} ctx={noteItemContext} />}
+                renderLabel={(label) => <BoardLabel label={label} />}
+                onDrop={dropOnBoard}
+                onDropLabel={dropLabel}
+              />
             </div>
           ) : (
           <div className="note-list" ref={listRef}>
@@ -2573,6 +2692,19 @@ export function NotesPage({
       {notice && (
         <div className={notice.error ? "toast error" : "toast"} role="status">
           {notice.text}
+          {notice.action && (
+            <button
+              type="button"
+              className="toast-action"
+              onClick={() => {
+                const { run } = notice.action!;
+                setNotice(undefined);
+                run();
+              }}
+            >
+              {notice.action.label}
+            </button>
+          )}
         </div>
       )}
 

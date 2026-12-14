@@ -8,11 +8,13 @@
  *
  * Pointer events go to the window while a note is held, so the pointer can leave the note (and the board).
  *
+ * A text label on the board is dragged by its text the same way (it can only be moved, never benched).
+ *
  * At a zoom, the copy is drawn at the board's zoom (scaled from its top-left, where it's held from), so it's the
  * size it has, or will have, on the board.
  */
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
-import { WHITEBOARD_NOTE_MAX_WIDTH, WHITEBOARD_NOTE_MIN_WIDTH, type Note } from "@nwsnotes/shared";
+import { WHITEBOARD_LABEL_MAX_WIDTH, WHITEBOARD_NOTE_MAX_WIDTH, WHITEBOARD_NOTE_MIN_WIDTH, type Note, type WhiteboardLabel } from "@nwsnotes/shared";
 import type { WhiteboardHandle } from "./Whiteboard";
 
 /** How far (px) the pointer must move before the note is picked up, so a click or tap (on a link, say) still works. */
@@ -26,9 +28,14 @@ const BENCH_GRAB = { x: 16, y: 12 };
 /** Where a note came from. */
 export type DragSource = "board" | "bench";
 
+/** What's being dragged: a note, or a text label. */
+type DragItem = { kind: "note"; note: Note } | { kind: "label"; label: WhiteboardLabel };
+
 export interface WhiteboardDragHandle {
   /** A press on a placed note's title, or on a bench row: the note may be picked up (if the pointer moves). */
   press: (note: Note, source: DragSource, event: ReactPointerEvent<HTMLElement>) => void;
+  /** A press on a label's text: the label may be picked up (if the pointer moves). */
+  pressLabel: (label: WhiteboardLabel, event: ReactPointerEvent<HTMLElement>) => void;
   /**
    * Two fingers are down on the board: they may zoom it unless a note has been picked up. A press that hasn't
    * picked its note up yet is let go, so the pinch doesn't move the note.
@@ -37,7 +44,7 @@ export interface WhiteboardDragHandle {
 }
 
 interface Held {
-  note: Note;
+  item: DragItem;
   source: DragSource;
   pointerId: number;
   startX: number;
@@ -58,8 +65,12 @@ export interface WhiteboardDragProps {
   board: RefObject<WhiteboardHandle | null>;
   /** Draws a note as it is on the board (for the copy that follows the pointer). */
   renderNote: (note: Note) => ReactNode;
+  /** Draws a label as it is on the board. */
+  renderLabel: (label: WhiteboardLabel) => ReactNode;
   /** A note was let go over the board, with its top-left here (board coordinates). */
   onDrop: (note: Note, source: DragSource, at: { x: number; y: number }) => void;
+  /** A label was let go over the board, with its top-left here (board coordinates). */
+  onDropLabel: (label: WhiteboardLabel, at: { x: number; y: number }) => void;
 }
 
 /** True if the point is over the board's visible area, and not over the bench or the button bar floating on it. */
@@ -70,20 +81,23 @@ function overBoard(board: WhiteboardHandle, clientX: number, clientY: number): b
   return !under?.closest(".whiteboard-bench, .whiteboard-bar");
 }
 
-export const WhiteboardDrag = forwardRef<WhiteboardDragHandle, WhiteboardDragProps>(function WhiteboardDrag({ board, renderNote, onDrop }, ref) {
+export const WhiteboardDrag = forwardRef<WhiteboardDragHandle, WhiteboardDragProps>(function WhiteboardDrag({ board, renderNote, renderLabel, onDrop, onDropLabel }, ref) {
   const held = useRef<Held | undefined>(undefined);
-  /** The copy following the pointer: which note, and where its top-left is on the screen. */
-  const [copy, setCopy] = useState<{ note: Note; left: number; top: number; zoom: number }>();
+  /** The copy following the pointer: which note or label, and where its top-left is on the screen. */
+  const [copy, setCopy] = useState<{ item: DragItem; left: number; top: number; zoom: number }>();
   const onDropRef = useRef(onDrop);
   onDropRef.current = onDrop;
+  const onDropLabelRef = useRef(onDropLabel);
+  onDropLabelRef.current = onDropLabel;
   /** The listeners on the window while a note is pressed, to take away when it's let go. */
   const detach = useRef<(() => void) | undefined>(undefined);
 
   useEffect(() => () => detach.current?.(), []);
 
-  /** The note itself (on the board) is hidden while its copy is held. */
-  function hideSource(noteId: number, hidden: boolean) {
-    for (const element of document.querySelectorAll<HTMLElement>(`.whiteboard [data-note-id="${noteId}"]`)) {
+  /** The note or label itself (on the board) is hidden while its copy is held. */
+  function hideSource(item: DragItem, hidden: boolean) {
+    const selector = item.kind === "note" ? `[data-note-id="${item.note.id}"]` : `[data-label-id="${item.label.id}"]`;
+    for (const element of document.querySelectorAll<HTMLElement>(`.whiteboard ${selector}`)) {
       element.classList.toggle("drag-source", hidden);
     }
   }
@@ -96,7 +110,7 @@ export const WhiteboardDrag = forwardRef<WhiteboardDragHandle, WhiteboardDragPro
     if (!current) return;
     window.cancelAnimationFrame(current.frame);
     if (!current.lifted) return;
-    hideSource(current.note.id, false);
+    hideSource(current.item, false);
     setCopy(undefined);
     // The click that follows letting go mustn't count (on a link in the title, say).
     const swallow = (event: MouseEvent) => {
@@ -108,7 +122,9 @@ export const WhiteboardDrag = forwardRef<WhiteboardDragHandle, WhiteboardDragPro
     const handle = board.current;
     if (!drop || !handle || !overBoard(handle, current.clientX, current.clientY)) return;
     const at = handle.boardPoint(current.clientX - current.grabX, current.clientY - current.grabY);
-    if (at) onDropRef.current(current.note, current.source, at);
+    if (!at) return;
+    if (current.item.kind === "note") onDropRef.current(current.item.note, current.source, at);
+    else onDropLabelRef.current(current.item.label, at);
   }
 
   /** Each frame while a note is held: near an edge of the board, it scrolls that way. */
@@ -136,12 +152,12 @@ export const WhiteboardDrag = forwardRef<WhiteboardDragHandle, WhiteboardDragPro
     if (!current.lifted) {
       if (Math.hypot(event.clientX - current.startX, event.clientY - current.startY) < PICK_UP) return;
       current.lifted = true;
-      hideSource(current.note.id, true);
+      hideSource(current.item, true);
       current.frame = window.requestAnimationFrame(edgeScroll);
     }
     // While held, the page doesn't scroll or select text under it.
     event.preventDefault();
-    setCopy({ note: current.note, left: event.clientX - current.grabX, top: event.clientY - current.grabY, zoom: board.current?.zoom() ?? 1 });
+    setCopy({ item: current.item, left: event.clientX - current.grabX, top: event.clientY - current.grabY, zoom: board.current?.zoom() ?? 1 });
   }
 
   useImperativeHandle(ref, () => ({
@@ -151,62 +167,70 @@ export const WhiteboardDrag = forwardRef<WhiteboardDragHandle, WhiteboardDragPro
       return true;
     },
     press(note, source, event) {
-      if (held.current || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
-      // A mouse press doesn't start selecting text (or dragging a handwritten title's picture).
-      if (event.pointerType === "mouse") event.preventDefault();
-      const element = event.currentTarget.closest<HTMLElement>("[data-note-id]");
-      const bounds = source === "board" && element ? element.getBoundingClientRect() : undefined;
-      held.current = {
-        note,
-        source,
-        pointerId: event.pointerId,
-        startX: event.clientX,
-        startY: event.clientY,
-        grabX: bounds ? event.clientX - bounds.left : BENCH_GRAB.x,
-        grabY: bounds ? event.clientY - bounds.top : BENCH_GRAB.y,
-        lifted: false,
-        armed: false,
-        clientX: event.clientX,
-        clientY: event.clientY,
-        frame: 0,
-      };
-      const up = (pointer: PointerEvent) => {
-        if (pointer.pointerId === held.current?.pointerId) end(true);
-      };
-      const cancel = (pointer: PointerEvent) => {
-        if (pointer.pointerId === held.current?.pointerId) end(false);
-      };
-      const key = (keyboard: KeyboardEvent) => {
-        if (keyboard.key === "Escape" && held.current?.lifted) end(false);
-      };
-      // Not passive, so a touch held on a note can't scroll the page.
-      window.addEventListener("pointermove", move, { passive: false });
-      window.addEventListener("pointerup", up);
-      window.addEventListener("pointercancel", cancel);
-      window.addEventListener("keydown", key);
-      detach.current = () => {
-        window.removeEventListener("pointermove", move);
-        window.removeEventListener("pointerup", up);
-        window.removeEventListener("pointercancel", cancel);
-        window.removeEventListener("keydown", key);
-      };
+      pick({ kind: "note", note }, source, event);
+    },
+    pressLabel(label, event) {
+      pick({ kind: "label", label }, "board", event);
     },
   }));
 
+  /** A press on something that can be picked up: it is once the pointer moves far enough. */
+  function pick(item: DragItem, source: DragSource, event: ReactPointerEvent<HTMLElement>) {
+    if (held.current || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
+    // A mouse press doesn't start selecting text (or dragging a handwritten title's picture).
+    if (event.pointerType === "mouse") event.preventDefault();
+    const element = event.currentTarget.closest<HTMLElement>(item.kind === "note" ? "[data-note-id]" : "[data-label-id]");
+    const bounds = source === "board" && element ? element.getBoundingClientRect() : undefined;
+    held.current = {
+      item,
+      source,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      grabX: bounds ? event.clientX - bounds.left : BENCH_GRAB.x,
+      grabY: bounds ? event.clientY - bounds.top : BENCH_GRAB.y,
+      lifted: false,
+      armed: false,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      frame: 0,
+    };
+    const up = (pointer: PointerEvent) => {
+      if (pointer.pointerId === held.current?.pointerId) end(true);
+    };
+    const cancel = (pointer: PointerEvent) => {
+      if (pointer.pointerId === held.current?.pointerId) end(false);
+    };
+    const key = (keyboard: KeyboardEvent) => {
+      if (keyboard.key === "Escape" && held.current?.lifted) end(false);
+    };
+    // Not passive, so a touch held on a note can't scroll the page.
+    window.addEventListener("pointermove", move, { passive: false });
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("keydown", key);
+    detach.current = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("keydown", key);
+    };
+  }
+
   if (!copy) return null;
+  const { item } = copy;
   return (
     <div
-      className="whiteboard-item whiteboard-drag-copy"
+      className={item.kind === "note" ? "whiteboard-item whiteboard-drag-copy" : "whiteboard-item whiteboard-label-item whiteboard-drag-copy"}
       aria-hidden
       style={{
         left: copy.left,
         top: copy.top,
-        maxWidth: WHITEBOARD_NOTE_MAX_WIDTH,
-        minWidth: WHITEBOARD_NOTE_MIN_WIDTH,
+        ...(item.kind === "note" ? { maxWidth: WHITEBOARD_NOTE_MAX_WIDTH, minWidth: WHITEBOARD_NOTE_MIN_WIDTH } : { maxWidth: WHITEBOARD_LABEL_MAX_WIDTH }),
         ...(copy.zoom !== 1 && { transform: `scale(${copy.zoom})`, transformOrigin: "0 0" }),
       }}
     >
-      {renderNote(copy.note)}
+      {item.kind === "note" ? renderNote(item.note) : renderLabel(item.label)}
     </div>
   );
 });

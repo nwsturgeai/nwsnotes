@@ -21,8 +21,11 @@ import {
   validateTagIds,
   validateTitle,
   validateTitleImage,
+  isWhiteboardLabelId,
+  validateWhiteboardLabel,
   validateWhiteboardPlace,
   WHITEBOARD_COORDINATE_MAX,
+  WHITEBOARD_LABEL_MAX,
   WHITEBOARD_Z_MAX,
   type Category,
   type Tab,
@@ -387,5 +390,44 @@ describe("validateWhiteboardPlace", () => {
     expect(validateWhiteboardPlace({ x: 1, y: "2", z: 0 })).toMatchObject({ ok: false, error: expect.stringContaining('"y"') });
     expect(validateWhiteboardPlace({ x: WHITEBOARD_COORDINATE_MAX + 1, y: 0, z: 0 })).toMatchObject({ ok: false });
     expect(validateWhiteboardPlace({ x: 0, y: 0, z: WHITEBOARD_Z_MAX + 1 })).toMatchObject({ ok: false });
+  });
+});
+
+describe("validateWhiteboardLabel", () => {
+  const label = { x: 10, y: -20, text: "Ideas", size: "heading" };
+
+  it("accepts each size, with negative and extreme coordinates", () => {
+    expect(validateWhiteboardLabel({ ...label, extra: true })).toEqual({ ok: true, label });
+    for (const size of ["normal", "small"]) expect(validateWhiteboardLabel({ ...label, size })).toMatchObject({ ok: true, label: { size } });
+    expect(validateWhiteboardLabel({ ...label, x: -WHITEBOARD_COORDINATE_MAX, y: WHITEBOARD_COORDINATE_MAX })).toMatchObject({ ok: true });
+  });
+
+  it("trims the text and turns line breaks into spaces", () => {
+    expect(validateWhiteboardLabel({ ...label, text: "  Next\r\n  sprint\nplans \n" })).toMatchObject({ ok: true, label: { text: "Next sprint plans" } });
+  });
+
+  it("checks the text's length once trimmed", () => {
+    expect(validateWhiteboardLabel({ ...label, text: " \n " })).toMatchObject({ ok: false, error: "A label needs some text." });
+    expect(validateWhiteboardLabel({ ...label, text: ` ${"a".repeat(WHITEBOARD_LABEL_MAX)} ` })).toMatchObject({ ok: true });
+    expect(validateWhiteboardLabel({ ...label, text: "a".repeat(WHITEBOARD_LABEL_MAX + 1) })).toMatchObject({ ok: false });
+    expect(validateWhiteboardLabel({ ...label, text: 5 })).toMatchObject({ ok: false, error: expect.stringContaining('"text"') });
+  });
+
+  it("refuses unknown sizes and bad coordinates", () => {
+    expect(validateWhiteboardLabel(null)).toMatchObject({ ok: false });
+    expect(validateWhiteboardLabel({ ...label, size: "huge" })).toMatchObject({ ok: false, error: expect.stringContaining('"size"') });
+    expect(validateWhiteboardLabel({ ...label, size: undefined })).toMatchObject({ ok: false });
+    expect(validateWhiteboardLabel({ ...label, x: 1.5 })).toMatchObject({ ok: false, error: expect.stringContaining('"x"') });
+    expect(validateWhiteboardLabel({ ...label, y: WHITEBOARD_COORDINATE_MAX + 1 })).toMatchObject({ ok: false, error: expect.stringContaining('"y"') });
+  });
+});
+
+describe("isWhiteboardLabelId", () => {
+  it("accepts UUIDs only", () => {
+    expect(isWhiteboardLabelId("3f2b8c1e-9a4d-4e6f-8b2a-1c3d5e7f9a0b")).toBe(true);
+    expect(isWhiteboardLabelId("3F2B8C1E-9A4D-4E6F-8B2A-1C3D5E7F9A0B")).toBe(true);
+    for (const id of ["", "12", "3f2b8c1e9a4d4e6f8b2a1c3d5e7f9a0b", "3f2b8c1e-9a4d-4e6f-8b2a-1c3d5e7f9a0b ", 5, undefined]) {
+      expect(isWhiteboardLabelId(id), String(id)).toBe(false);
+    }
   });
 });
