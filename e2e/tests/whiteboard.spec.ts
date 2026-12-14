@@ -5,7 +5,8 @@ import { expect, filterRow, openFilter, openNotes, seed, shareTag, test } from "
 /*
  * Whiteboard tabs (Specs/whiteboard.md). Stage 1: the data, through the API. Stage 2: the board's display, panning and
  * remembered position. Stage 3: the bench and new notes. Stage 4: dragging, the note menu, offline, and the Layout
- * switch in Settings (most tests still set the layout and places through the API). The seed's tabs are Work (1),
+ * switch in Settings (most tests still set the layout and places through the API). Stage 5: zoom. Stages 6 and 7: text
+ * labels, their data and on the board. The seed's tabs are Work (1),
  * Home (2) and On hold (3); "Buy milk" (note 2) has Home and Shopping (tag 4); "Broken lamp" (5) is in the
  * Bin; "Holiday plans" (7) is a long note; "Garden ideas" (9) has Home.
  */
@@ -31,16 +32,32 @@ interface ApiTab {
   categories: { categoryId: number; tagIds: number[] }[];
   layout?: string;
 }
+interface Label {
+  tabId: number;
+  id: string;
+  x: number;
+  y: number;
+  text: string;
+  size: string;
+}
 interface ApiData {
   notes: { id: number }[];
   tabs: ApiTab[];
   whiteboards: Placed[];
+  whiteboardLabels: Label[];
 }
 
 const data = async (session: APIRequestContext) => (await (await session.get("/api/notes")).json()) as ApiData;
 const place = (session: APIRequestContext, tabId: number, noteId: number, where: { x: unknown; y: unknown; z: unknown }) =>
   session.put(`/api/tabs/${tabId}/whiteboard/${noteId}`, { data: where });
 const bench = (session: APIRequestContext, tabId: number, noteId: number) => session.delete(`/api/tabs/${tabId}/whiteboard/${noteId}`);
+const putLabel = (session: APIRequestContext, tabId: number, id: string, label: Record<string, unknown>) =>
+  session.put(`/api/tabs/${tabId}/whiteboard-labels/${id}`, { data: label });
+const deleteLabel = (session: APIRequestContext, tabId: number, id: string) => session.delete(`/api/tabs/${tabId}/whiteboard-labels/${id}`);
+/** Label ids, in the order they sort in (so they're drawn in this order). */
+const LABEL_A = "0a6f1f42-6c4e-4b1e-9d38-0d8a0b1c2d3e";
+const LABEL_B = "1b7e2e53-7d5f-4c2f-8e49-1e9b1c2d3e4f";
+const LABEL_C = "2c8d3d64-8e6a-4d3a-9f5a-2fac2d3e4f5a";
 const historyCount = async (session: APIRequestContext) =>
   ((await (await session.get("/api/history?limit=200")).json()) as { changes: unknown[] }).changes.length;
 
@@ -203,12 +220,14 @@ test("a note shared read-only can be placed on the recipient's own board, and go
   await sam.dispose();
 });
 
-test("the layout is in the backup (version 3), and restored from one", async ({ page }) => {
+test("the layout and labels are in the backup (version 4), and restored from one", async ({ page }) => {
   const api = page.request;
   expect((await place(api, HOME, GARDEN_IDEAS, { x: 7, y: 8, z: 9 })).ok()).toBe(true);
+  expect((await putLabel(api, HOME, LABEL_A, { x: 1, y: 2, text: "Ideas", size: "heading" })).ok()).toBe(true);
   const file = (await (await api.get("/api/notes/download")).json()) as Record<string, unknown>;
-  expect(file.version).toBe(3);
+  expect(file.version).toBe(4);
   expect(file.whiteboards).toEqual([{ tabId: HOME, noteId: GARDEN_IDEAS, x: 7, y: 8, z: 9 }]);
+  expect(file.whiteboardLabels).toEqual([{ tabId: HOME, id: LABEL_A, x: 1, y: 2, text: "Ideas", size: "heading" }]);
 
   // Restored the way --restore reads a file (as the tests' seed is). Rows for tabs it doesn't have, and
   // badly formed ones, are left out.
@@ -222,10 +241,29 @@ test("the layout is in the backup (version 3), and restored from one", async ({ 
   };
   expect((await api.post("/api/test/reset", { data: restored })).ok()).toBe(true);
   expect((await data(api)).whiteboards).toEqual([{ tabId: HOME, noteId: BUY_MILK, x: -1, y: -2, z: 4 }]);
+  expect((await data(api)).whiteboardLabels).toEqual([{ tabId: HOME, id: LABEL_A, x: 1, y: 2, text: "Ideas", size: "heading" }]);
 
-  // A version 2 file (the seed) has none.
+  // Labels of tabs it doesn't have, badly formed ones, and a second one with the same id, are left out.
+  const labelled = {
+    ...file,
+    whiteboardLabels: [
+      { tabId: WORK, id: LABEL_B, x: 0, y: 0, text: "Kept", size: "small" },
+      { tabId: 42, id: LABEL_A, x: 0, y: 0, text: "No tab", size: "normal" },
+      { tabId: WORK, id: LABEL_B, x: 5, y: 5, text: "Again", size: "normal" },
+      { tabId: WORK, id: "not-a-uuid", x: 0, y: 0, text: "Bad id", size: "normal" },
+      { tabId: WORK, id: LABEL_C, x: 0, y: 0, text: "", size: "normal" },
+    ],
+  };
+  expect((await api.post("/api/test/reset", { data: labelled })).ok()).toBe(true);
+  expect((await data(api)).whiteboardLabels).toEqual([{ tabId: WORK, id: LABEL_B, x: 0, y: 0, text: "Kept", size: "small" }]);
+
+  // Version 3 files have no labels, and a version 2 file (the seed) has neither.
+  expect((await api.post("/api/test/reset", { data: { ...file, version: 3, whiteboardLabels: undefined } })).ok()).toBe(true);
+  expect((await data(api)).whiteboardLabels).toEqual([]);
+  expect((await data(api)).whiteboards).toHaveLength(1);
   expect((await api.post("/api/test/reset", { data: seed })).ok()).toBe(true);
   expect((await data(api)).whiteboards).toEqual([]);
+  expect((await data(api)).whiteboardLabels).toEqual([]);
 });
 
 test("other open pages are told when a note is placed or benched", async ({ page }) => {
@@ -1284,4 +1322,319 @@ test("each device remembers its zoom with its position, and an older saved posit
   await expect(zoomLevel(page)).toHaveText("100%");
   await expect(boardNote(page, "Buy milk")).toBeAttached();
   expect(await viewOf(page, "Buy milk", { x: 0, y: 0 })).toEqual({ x: -40, y: -30 });
+});
+
+// ---- Stages 6 and 7: text labels ----
+
+test("labels are added, changed and deleted, not in the History, and kept after a restart", async ({ page }) => {
+  const api = page.request;
+  const before = await historyCount(api);
+  const added = await putLabel(api, HOME, LABEL_B, { x: -30, y: 40, text: "  Next\nsprint ", size: "normal" });
+  expect(added.ok(), await added.text()).toBe(true);
+  // Trimmed, with the line break as a space.
+  expect(await added.json()).toEqual({ tabId: HOME, id: LABEL_B, x: -30, y: 40, text: "Next sprint", size: "normal" });
+  expect((await putLabel(api, WORK, LABEL_A, { x: 0, y: 0, text: "Work", size: "small" })).ok()).toBe(true);
+  // Sorted by tab, then id.
+  expect((await data(api)).whiteboardLabels).toEqual([
+    { tabId: WORK, id: LABEL_A, x: 0, y: 0, text: "Work", size: "small" },
+    { tabId: HOME, id: LABEL_B, x: -30, y: 40, text: "Next sprint", size: "normal" },
+  ]);
+
+  // The whole label each time; an id in capitals is the same label.
+  expect((await putLabel(api, HOME, LABEL_B.toUpperCase(), { x: 5, y: 6, text: "Later", size: "heading" })).ok()).toBe(true);
+  expect((await data(api)).whiteboardLabels[1]).toEqual({ tabId: HOME, id: LABEL_B, x: 5, y: 6, text: "Later", size: "heading" });
+  expect(await historyCount(api)).toBe(before);
+
+  expect((await api.post("/api/test/reload")).ok()).toBe(true);
+  expect((await data(api)).whiteboardLabels).toHaveLength(2);
+
+  expect((await deleteLabel(api, HOME, LABEL_B)).ok()).toBe(true);
+  // Deleting one that isn't there is fine.
+  expect((await deleteLabel(api, HOME, LABEL_B)).ok()).toBe(true);
+  expect((await deleteLabel(api, HOME, LABEL_C)).ok()).toBe(true);
+  expect((await data(api)).whiteboardLabels).toEqual([{ tabId: WORK, id: LABEL_A, x: 0, y: 0, text: "Work", size: "small" }]);
+  expect((await api.post("/api/test/reload")).ok()).toBe(true);
+  expect((await data(api)).whiteboardLabels).toHaveLength(1);
+  expect(await historyCount(api)).toBe(before);
+});
+
+test("labels are refused for an unknown tab, a pinned note's tab, a bad id or a bad label, and go with their tab", async ({ page }) => {
+  const api = page.request;
+  const label = { x: 0, y: 0, text: "Ideas", size: "normal" };
+  expect((await putLabel(api, 999, LABEL_A, label)).status()).toBe(404);
+  const pinned = (await (await api.post("/api/tabs", { data: { name: "Trip", categories: [], noteId: HOLIDAY_PLANS } })).json()) as ApiTab;
+  expect((await putLabel(api, pinned.id, LABEL_A, label)).status()).toBe(400);
+  expect((await putLabel(api, HOME, "label-1", label)).status()).toBe(400);
+  const empty = await putLabel(api, HOME, LABEL_A, { ...label, text: " \n " });
+  expect(empty.status()).toBe(400);
+  expect(await empty.json()).toEqual({ error: "A label needs some text." });
+  expect((await putLabel(api, HOME, LABEL_A, { ...label, text: "a".repeat(501) })).status()).toBe(400);
+  expect((await putLabel(api, HOME, LABEL_A, { ...label, size: "huge" })).status()).toBe(400);
+  expect((await putLabel(api, HOME, LABEL_A, { ...label, x: 0.5 })).status()).toBe(400);
+  expect((await data(api)).whiteboardLabels).toEqual([]);
+
+  // A deleted tab takes its labels with it, so a new tab given its id starts without them.
+  const tab = (await (await api.post("/api/tabs", { data: { name: "Board", categories: [{ categoryId: 1, tagIds: [2] }], layout: "whiteboard" } })).json()) as ApiTab;
+  expect((await putLabel(api, tab.id, LABEL_A, label)).ok()).toBe(true);
+  expect((await putLabel(api, HOME, LABEL_B, label)).ok()).toBe(true);
+  expect((await api.delete(`/api/tabs/${tab.id}`)).ok()).toBe(true);
+  expect((await data(api)).whiteboardLabels.map((other) => other.id)).toEqual([LABEL_B]);
+  expect((await api.post("/api/test/reload")).ok()).toBe(true);
+  expect((await data(api)).whiteboardLabels.map((other) => other.id)).toEqual([LABEL_B]);
+});
+
+/** The label on the board with this text. */
+const boardLabel = (page: Page, text: string | RegExp): Locator => board(page).locator("[data-label-id]").filter({ hasText: text });
+const labelEditor = (page: Page) => board(page).getByRole("textbox", { name: "Label text" });
+const labelMenu = (page: Page) => page.getByRole("menu", { name: "Label actions" });
+const labels = async (page: Page) => (await data(page.request)).whiteboardLabels.filter((label) => label.tabId === HOME);
+async function openLabelMenu(page: Page, text: string) {
+  await boardLabel(page, text).hover();
+  await boardLabel(page, text).getByRole("button", { name: "Label actions" }).click();
+  await expect(labelMenu(page)).toBeVisible();
+}
+
+test("Add text puts a new label in the middle of the view, open for typing, and an empty one isn't saved", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await page.goto(`/?tab=${HOME}`);
+  await expect(boardNote(page, "Buy milk")).toBeVisible();
+
+  await page.getByRole("button", { name: "Add text" }).click();
+  await expect(labelEditor(page)).toBeFocused();
+  // Only one new label at a time.
+  await expect(page.getByRole("button", { name: "Add text" })).toBeDisabled();
+  // Left empty: nothing is saved, and the label goes.
+  await page.keyboard.press("Enter");
+  await expect(board(page).locator("[data-label-id]")).toHaveCount(0);
+  expect(await labels(page)).toEqual([]);
+
+  await page.getByRole("button", { name: "Add text" }).click();
+  await page.keyboard.type("Shopping list");
+  await page.keyboard.press("Enter");
+  await expect(boardLabel(page, "Shopping list")).toBeVisible();
+  await expect.poll(() => labels(page)).toHaveLength(1);
+  const [label] = await labels(page);
+  expect(label).toMatchObject({ text: "Shopping list", size: "normal" });
+  // Its centre is about the middle of the view (its size is estimated as it's placed).
+  const middle = await viewMiddle(page);
+  const box = await boxOf(boardLabel(page, "Shopping list"));
+  expect(Math.abs(box.x + 80 - middle.x)).toBeLessThan(4);
+  expect(Math.abs(box.y + box.height / 2 - middle.y)).toBeLessThan(15);
+
+  // A press on empty board ends typing too, saving it; Escape on a new label leaves nothing behind.
+  await page.getByRole("button", { name: "Add text" }).click();
+  await page.keyboard.type("Pressed away");
+  const area = await boxOf(board(page));
+  await page.mouse.click(area.x + 30, area.y + 30);
+  await expect(labelEditor(page)).toHaveCount(0);
+  await expect.poll(async () => (await labels(page)).map((other) => other.text).sort()).toEqual(["Pressed away", "Shopping list"]);
+  await page.getByRole("button", { name: "Add text" }).click();
+  await page.keyboard.type("Never mind");
+  await page.keyboard.press("Escape");
+  await expect(board(page).locator("[data-label-id]")).toHaveCount(2);
+
+  // Kept after a reload, and not in the History.
+  await page.reload();
+  await expect(boardLabel(page, "Shopping list")).toBeVisible();
+  expect(((await (await page.request.get("/api/history?limit=1")).json()) as { changes: { summary: string }[] }).changes[0]!.summary).not.toMatch(/Shopping list/);
+});
+
+test("a label is edited by a double-click: Enter saves, Escape cancels, and emptying it deletes it", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Double-clicks; the tablet has its own test");
+  await makeWhiteboard(page, HOME);
+  expect((await putLabel(page.request, HOME, LABEL_A, { x: 0, y: 0, text: "Ideas", size: "heading" })).ok()).toBe(true);
+  await page.goto(`/?tab=${HOME}`);
+
+  await boardLabel(page, "Ideas").locator(".board-label-text").dblclick();
+  await expect(labelEditor(page)).toBeFocused();
+  // The text is selected, so typing replaces it.
+  await page.keyboard.type("Good ideas");
+  await page.keyboard.press("Enter");
+  await expect(boardLabel(page, "Good ideas")).toBeVisible();
+  await expect.poll(() => labels(page)).toEqual([{ tabId: HOME, id: LABEL_A, x: 0, y: 0, text: "Good ideas", size: "heading" }]);
+
+  await boardLabel(page, "Good ideas").locator(".board-label-text").dblclick();
+  await page.keyboard.type("Changed my mind");
+  await page.keyboard.press("Escape");
+  await expect(boardLabel(page, "Good ideas")).toBeVisible();
+  expect((await labels(page))[0]!.text).toBe("Good ideas");
+
+  // Edit from the menu, and save an empty label: it's deleted, with Undo.
+  await openLabelMenu(page, "Good ideas");
+  await labelMenu(page).getByRole("menuitem", { name: "Edit" }).click();
+  await expect(labelEditor(page)).toBeFocused();
+  await page.keyboard.press("Delete");
+  await page.keyboard.press("Enter");
+  await expect(board(page).locator("[data-label-id]")).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "Label deleted" })).toBeVisible();
+  await expect.poll(() => labels(page)).toEqual([]);
+});
+
+test("the label menu changes its size and deletes it, and Undo puts it back", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  expect((await putLabel(page.request, HOME, LABEL_A, { x: 0, y: 0, text: "Ideas", size: "normal" })).ok()).toBe(true);
+  await page.goto(`/?tab=${HOME}`);
+  const normal = await boxOf(boardLabel(page, "Ideas"));
+
+  await openLabelMenu(page, "Ideas");
+  await expect(labelMenu(page).getByRole("menuitemradio", { name: "Normal" })).toHaveAttribute("aria-checked", "true");
+  await labelMenu(page).getByRole("menuitemradio", { name: "Heading" }).click();
+  await expect.poll(async () => (await labels(page))[0]?.size).toBe("heading");
+  // Larger and bold.
+  const heading = await boxOf(boardLabel(page, "Ideas"));
+  expect(heading.height).toBeGreaterThan(normal.height);
+  expect(await boardLabel(page, "Ideas").locator(".board-label").evaluate((element) => getComputedStyle(element).fontWeight)).toBe("700");
+
+  await openLabelMenu(page, "Ideas");
+  await labelMenu(page).getByRole("menuitemradio", { name: "Small" }).click();
+  await expect.poll(async () => (await labels(page))[0]?.size).toBe("small");
+  expect((await boxOf(boardLabel(page, "Ideas"))).height).toBeLessThan(normal.height);
+
+  await openLabelMenu(page, "Ideas");
+  await labelMenu(page).getByRole("menuitem", { name: "Delete" }).click();
+  await expect(board(page).locator("[data-label-id]")).toHaveCount(0);
+  await expect.poll(() => labels(page)).toEqual([]);
+  const notice = page.getByRole("status").filter({ hasText: "Label deleted" });
+  await notice.getByRole("button", { name: "Undo" }).click();
+  await expect(boardLabel(page, "Ideas")).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  await expect.poll(() => labels(page)).toEqual([{ tabId: HOME, id: LABEL_A, x: 0, y: 0, text: "Ideas", size: "small" }]);
+});
+
+test("a label is dragged by its text at any zoom, is always under the notes, and empty board beside it pans", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Mouse drags");
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  expect((await putLabel(page.request, HOME, LABEL_A, { x: 0, y: 150, text: "Groceries", size: "heading" })).ok()).toBe(true);
+  await page.goto(`/?tab=${HOME}`);
+  const label = boardLabel(page, "Groceries");
+  await expect(label).toBeVisible();
+
+  // At 100%: moved by as much as the pointer.
+  const from = centre(await boxOf(label.locator(".board-label-text")));
+  await mouseDrag(page, from, { x: from.x + 100, y: from.y + 40 });
+  await expect.poll(async () => (await labels(page))[0]).toMatchObject({ x: 100, y: 190 });
+
+  // At 50%: twice as far on the board.
+  await zoomTo(page, "50%");
+  const halfway = centre(await boxOf(label.locator(".board-label-text")));
+  await mouseDrag(page, halfway, { x: halfway.x - 50, y: halfway.y + 20 });
+  await expect.poll(async () => (await labels(page))[0]).toMatchObject({ x: 0, y: 230 });
+  await zoomTo(page, "100%");
+
+  // A note dragged over the label is drawn over it: labels come before every note.
+  const text = await boxOf(label.locator(".board-label-text"));
+  const title = centre(await boxOf(boardNote(page, "Buy milk").locator(".board-note-title")));
+  await mouseDrag(page, title, { x: text.x + 20, y: text.y + 10 });
+  await expect.poll(async () => (await row(page, BUY_MILK))?.y).toBeGreaterThan(150);
+  const over = centre(await boxOf(boardNote(page, "Buy milk")));
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("[data-note-id], [data-label-id]")?.hasAttribute("data-note-id"), over)).toBe(true);
+
+  // Empty board beside the label's text pans the board (and doesn't move the label).
+  const before = await boxOf(label);
+  const beside = { x: before.x + before.width + 60, y: before.y + before.height / 2 };
+  await mouseDrag(page, beside, { x: beside.x + 40, y: beside.y + 30 });
+  const after = await boxOf(label);
+  expect(Math.round(after.x - before.x)).toBe(40);
+  expect(Math.round(after.y - before.y)).toBe(30);
+  expect((await labels(page))[0]).toMatchObject({ x: 0, y: 230 });
+});
+
+test("labels stay when the filter row hides notes, and Zoom to fit all includes them", async ({ page }) => {
+  await makeWhiteboard(page, HOME);
+  await page.goto(`/?tab=${HOME}`);
+  await expect(board(page)).toBeVisible();
+  await expect(zoomFit(page)).toBeDisabled();
+
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  // Far from the note: fitting both needs zooming out.
+  expect((await putLabel(page.request, HOME, LABEL_A, { x: 1500, y: 1200, text: "Far away", size: "normal" })).ok()).toBe(true);
+  await page.reload();
+  await expect(boardLabel(page, "Far away")).toHaveCount(1);
+  await (await openFilter(page, "Topic")).getByRole("checkbox", { name: "Ideas" }).check();
+  await expect(board(page).locator("[data-note-id]")).toHaveCount(0);
+  await expect(boardLabel(page, "Far away")).toHaveCount(1);
+  // With no notes shown, a label is still something to fit.
+  await expect(zoomFit(page)).toBeEnabled();
+  await (await openFilter(page, "Topic")).getByRole("checkbox", { name: "Ideas" }).uncheck();
+  await page.keyboard.press("Escape");
+
+  await zoomFit(page).click();
+  await expect(zoomLevel(page)).not.toHaveText("100%");
+  const area = await board(page).evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    return { left: bounds.left, top: bounds.top, right: bounds.left + element.clientWidth, bottom: bounds.top + element.clientHeight };
+  });
+  for (const item of [boardNote(page, "Buy milk"), boardLabel(page, "Far away")]) {
+    const box = await boxOf(item);
+    expect(box.x).toBeGreaterThanOrEqual(area.left);
+    expect(box.y).toBeGreaterThanOrEqual(area.top);
+    expect(box.x + box.width).toBeLessThanOrEqual(area.right);
+    expect(box.y + box.height).toBeLessThanOrEqual(area.bottom);
+  }
+});
+
+test("another page's labels show on an open board, and a label added offline is saved once back online", async ({ page, context }) => {
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await page.goto(`/?tab=${HOME}`);
+  await expect(boardNote(page, "Buy milk")).toBeVisible();
+
+  const other = await newRequest.newContext({ baseURL: page.url().split("/?")[0], storageState: await page.context().storageState() });
+  expect((await putLabel(other, HOME, LABEL_A, { x: 0, y: 120, text: "From elsewhere", size: "normal" })).ok()).toBe(true);
+  await expect(boardLabel(page, "From elsewhere")).toBeVisible();
+  expect((await deleteLabel(other, HOME, LABEL_A)).ok()).toBe(true);
+  await expect(boardLabel(page, "From elsewhere")).toHaveCount(0);
+  await other.dispose();
+
+  await context.setOffline(true);
+  await page.getByRole("button", { name: "Add text" }).click();
+  await page.keyboard.type("Written offline");
+  await page.keyboard.press("Enter");
+  await expect(boardLabel(page, "Written offline")).toBeVisible();
+  expect(await labels(page)).toEqual([]);
+
+  await context.setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(async () => (await labels(page)).map((label) => label.text), { timeout: 15_000 }).toEqual(["Written offline"]);
+  await page.reload();
+  await expect(boardLabel(page, "Written offline")).toBeVisible();
+});
+
+test("on a touchscreen, two taps edit a label, a tap shows its button, and a finger drags it", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "Taps and finger drags need the touchscreen");
+  await makeWhiteboard(page, HOME);
+  expect((await putLabel(page.request, HOME, LABEL_A, { x: 0, y: 0, text: "Tap me", size: "heading" })).ok()).toBe(true);
+  await page.goto(`/?tab=${HOME}`);
+  const text = boardLabel(page, "Tap me").locator(".board-label-text");
+  const button = boardLabel(page, "Tap me").getByRole("button", { name: "Label actions" });
+  await expect(button).toBeHidden();
+
+  // One tap shows the button, which opens the menu.
+  await page.touchscreen.tap(...Object.values(centre(await boxOf(text))) as [number, number]);
+  await expect(button).toBeVisible();
+  await page.waitForTimeout(400);
+  await button.tap();
+  await expect(labelMenu(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // Two taps edit it.
+  const at = centre(await boxOf(text));
+  await page.touchscreen.tap(at.x, at.y);
+  await page.touchscreen.tap(at.x, at.y);
+  await expect(labelEditor(page)).toBeFocused();
+  await page.keyboard.type("Tapped");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await labels(page))[0]?.text).toBe("Tapped");
+
+  // A finger on the text moves it.
+  const cdp = await page.context().newCDPSession(page);
+  const from = centre(await boxOf(boardLabel(page, "Tapped").locator(".board-label-text")));
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: from.x, y: from.y }] });
+  for (let step = 1; step <= 10; step++) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from.x + 6 * step, y: from.y + 4 * step }] });
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect.poll(async () => (await labels(page))[0]).toMatchObject({ x: 60, y: 40 });
 });

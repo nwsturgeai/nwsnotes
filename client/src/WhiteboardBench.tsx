@@ -1,14 +1,14 @@
 /*
  * A whiteboard tab's floating button bar and its bench (Specs/whiteboard.md): the bar sits in the bottom-left
  * corner of the tab area, over the board, and has the button that shows or hides the bench, with how many
- * notes are on it, then the zoom buttons (the board draws the bar, as the zoom is its own). The bench floats above the bar and lists the notes the tab shows that aren't on the board,
+ * notes are on it, then Add text (a new text label), then the zoom buttons (the board draws the bar, as the zoom is its own). The bench floats above the bar and lists the notes the tab shows that aren't on the board,
  * one per row: a drag handle, then the start of the title. A note is dragged from the bench onto the board by its
  * row with a mouse, or by its handle with a finger or pen (so a finger elsewhere on the bench scrolls it). Each row
  * has the note's background colour, as on the board and in the list: its tag's hue shaded by its Lifetime, or
  * the Waiting, Archived or Bin colour.
  */
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faExpand, faGripVertical, faLayerGroup, faMagnifyingGlassMinus, faMagnifyingGlassPlus } from "@fortawesome/free-solid-svg-icons";
+import { faExpand, faFont, faGripVertical, faLayerGroup, faMagnifyingGlassMinus, faMagnifyingGlassPlus } from "@fortawesome/free-solid-svg-icons";
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import {
   lifetimeOf,
@@ -51,6 +51,15 @@ export function BenchToggle({ shown, onToggle, count }: { shown: boolean; onTogg
           {count}
         </span>
       )}
+    </button>
+  );
+}
+
+/** Add text: a new text label in the middle of the view, open for typing. */
+export function AddTextButton({ onAdd, disabled }: { onAdd: () => void; disabled?: boolean }) {
+  return (
+    <button type="button" className="whiteboard-bar-button" aria-label="Add text" title="Add text" disabled={disabled} onClick={onAdd}>
+      <FontAwesomeIcon icon={faFont} />
     </button>
   );
 }

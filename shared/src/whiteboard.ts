@@ -13,6 +13,9 @@ export interface Box {
 
 /** The widest a note on the board is, and the narrowest it's drawn. */
 export const WHITEBOARD_NOTE_MAX_WIDTH = 200;
+
+/** How wide a text label can be (board pixels): longer text wraps. */
+export const WHITEBOARD_LABEL_MAX_WIDTH = 400;
 export const WHITEBOARD_NOTE_MIN_WIDTH = 80;
 
 /** The smallest box holding every box given, or undefined for none. */

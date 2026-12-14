@@ -530,6 +530,68 @@ export function validateWhiteboardPlace(raw: unknown): { ok: true; place: Whiteb
   return { ok: true, place: { x: input.x as number, y: input.y as number, z: input.z as number } };
 }
 
+/** How big a whiteboard label's text is: a heading (larger and bold), the list's size, or smaller. */
+export type WhiteboardLabelSize = "heading" | "normal" | "small";
+
+export const WHITEBOARD_LABEL_SIZES: readonly WhiteboardLabelSize[] = ["heading", "normal", "small"];
+
+/**
+ * A text label on a whiteboard tab (Specs/whiteboard.md): plain text that belongs to the board, not to any note,
+ * drawn under the notes. Not in the History, and only the user's own (like the notes' places).
+ */
+export interface WhiteboardLabel {
+  tabId: number;
+  /** Made by the app (a UUID), so a label added offline needs no temporary id. */
+  id: string;
+  /** The label's top-left corner, in whole board pixels (can be negative). */
+  x: number;
+  y: number;
+  /** Plain text on one line (it wraps when drawn), 1 to `WHITEBOARD_LABEL_MAX` characters. */
+  text: string;
+  size: WhiteboardLabelSize;
+}
+
+/** Body of PUT /api/tabs/:id/whiteboard-labels/:labelId: the whole label. */
+export interface WhiteboardLabelRequest {
+  x: number;
+  y: number;
+  text: string;
+  size: WhiteboardLabelSize;
+}
+
+/** The most characters a whiteboard label's text can have. */
+export const WHITEBOARD_LABEL_MAX = 500;
+
+const LABEL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Whether this is a whiteboard label's id: a UUID. */
+export function isWhiteboardLabelId(id: unknown): id is string {
+  return typeof id === "string" && LABEL_ID.test(id);
+}
+
+/** A label's text as it's saved: line breaks (from pasting, say) become spaces, and it's trimmed. */
+export function labelText(text: string): string {
+  return text.replace(/\s*[\r\n]+\s*/g, " ").trim();
+}
+
+/** Checks the body of PUT /api/tabs/:id/whiteboard-labels/:labelId, with its text as it's saved (see `labelText`). */
+export function validateWhiteboardLabel(raw: unknown): { ok: true; label: WhiteboardLabelRequest } | { ok: false; error: string } {
+  if (typeof raw !== "object" || raw === null) return { ok: false, error: "The label is missing." };
+  const input = raw as Partial<Record<keyof WhiteboardLabelRequest, unknown>>;
+  for (const key of ["x", "y"] as const) {
+    const value = input[key];
+    if (typeof value !== "number" || !Number.isInteger(value) || Math.abs(value) > WHITEBOARD_COORDINATE_MAX) {
+      return { ok: false, error: `"${key}" must be a whole number from -${WHITEBOARD_COORDINATE_MAX} to ${WHITEBOARD_COORDINATE_MAX}.` };
+    }
+  }
+  if (typeof input.text !== "string") return { ok: false, error: '"text" must be text.' };
+  const text = labelText(input.text);
+  if (text.length === 0) return { ok: false, error: "A label needs some text." };
+  if (text.length > WHITEBOARD_LABEL_MAX) return { ok: false, error: `A label can have at most ${WHITEBOARD_LABEL_MAX} characters.` };
+  if (!WHITEBOARD_LABEL_SIZES.includes(input.size as WhiteboardLabelSize)) return { ok: false, error: '"size" must be "heading", "normal" or "small".' };
+  return { ok: true, label: { x: input.x as number, y: input.y as number, text, size: input.size as WhiteboardLabelSize } };
+}
+
 /** Body of PUT /api/tabs/all: the built-in "All" tab's settings. */
 export interface AllTabRequest {
   placement: TabPlacement;
@@ -550,6 +612,8 @@ export interface NotesData {
   noteOrder: number[];
   /** The notes placed on whiteboard tabs (only notes in `notes`); each tab's other notes are on its bench. */
   whiteboards: WhiteboardNote[];
+  /** The text labels on whiteboard tabs, sorted by tab, then id. */
+  whiteboardLabels: WhiteboardLabel[];
 }
 
 /**

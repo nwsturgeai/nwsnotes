@@ -12,6 +12,9 @@
  * scaled (and moved by the extent's top-left) with a transform, so they never need drawing again as the zoom or
  * the extent changes. The zoom buttons are in the button bar, which the board draws (with the page's buttons
  * first); Ctrl/Cmd+wheel, a trackpad pinch and a two-finger touch pinch zoom smoothly.
+ *
+ * Text labels are in the same layer, before the notes, so they're always drawn under them. They count with the
+ * notes for the scroll extent, the starting view and Zoom to fit all. Their text (unlike empty board round it) doesn't pan.
  */
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import {
@@ -20,6 +23,7 @@ import {
   sameBox,
   scrollExtent,
   startingView,
+  WHITEBOARD_LABEL_MAX_WIDTH,
   WHITEBOARD_NOTE_MAX_WIDTH,
   WHITEBOARD_NOTE_MIN_WIDTH,
   withoutMarkers,
@@ -28,6 +32,7 @@ import {
   type BoardView,
   type Box,
   type Note,
+  type WhiteboardLabel,
   type WhiteboardNote,
 } from "@nwsnotes/shared";
 import { WhiteboardBar, ZoomControls } from "./WhiteboardBench";
@@ -113,6 +118,10 @@ export interface BoardProps {
   placed: readonly WhiteboardNote[];
   /** Draws one note's contents; the board gives it its place. */
   renderNote: (note: Note) => ReactNode;
+  /** The tab's text labels (a new one not saved yet included). */
+  labels: readonly WhiteboardLabel[];
+  /** Draws one label's contents; the board gives it its place. */
+  renderLabel: (label: WhiteboardLabel) => ReactNode;
   /** Set to what the page can ask the board. */
   handle?: RefObject<WhiteboardHandle | null>;
   /** The page's buttons for the button bar, before the zoom buttons. */
@@ -132,9 +141,14 @@ function shownNotes(notes: readonly Note[], placed: readonly WhiteboardNote[]) {
     .sort((a, b) => a.z - b.z || a.note.id - b.note.id);
 }
 
-export function Whiteboard({ tabId, notes, placed, renderNote, handle, barStart, pinchAllowed }: BoardProps) {
+/** Where a press doesn't pan the board: on a note, or on a label's text, button or text box. */
+const NOT_PANNING = "[data-note-id], .board-label-text, .board-label-menu, .board-label-editor";
+
+export function Whiteboard({ tabId, notes, placed, renderNote, labels, renderLabel, handle, barStart, pinchAllowed }: BoardProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const shown = useMemo(() => shownNotes(notes, placed), [notes, placed]);
+  /** Labels are drawn in id order, so ones that overlap stay the same way round. */
+  const shownLabels = useMemo(() => [...labels].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), [labels]);
   /** The zoom the board is drawn at, and the same kept where event handlers see it straight away. */
   const [zoom, setZoom] = useState(1);
   const drawnZoom = useRef(1);
@@ -144,6 +158,8 @@ export function Whiteboard({ tabId, notes, placed, renderNote, handle, barStart,
   const [, remeasure] = useReducer((count: number) => count + 1, 0);
   /** Every shown note's size, measured after each render. */
   const sizes = useRef(new Map<number, { width: number; height: number }>());
+  /** Every label's size, likewise. */
+  const labelSizes = useRef(new Map<string, { width: number; height: number }>());
   /** The board coordinate at the view's top-left, and the zoom: the truth about where we are, kept apart from the DOM. */
   const view = useRef<BoardView | undefined>(undefined);
   /** The view's size (screen pixels) when last measured, for saving the middle of the view as the board goes away. */
@@ -155,6 +171,8 @@ export function Whiteboard({ tabId, notes, placed, renderNote, handle, barStart,
   const moved = useRef(false);
   const shownRef = useRef(shown);
   shownRef.current = shown;
+  const labelsRef = useRef(shownLabels);
+  labelsRef.current = shownLabels;
 
   useImperativeHandle(handle, () => ({
     view: () => {
@@ -191,12 +209,17 @@ export function Whiteboard({ tabId, notes, placed, renderNote, handle, barStart,
     return { left, top, right: left + element.clientWidth, bottom: top + element.clientHeight };
   }
 
-  /** The shown notes' boxes, from their measured sizes. */
+  /** The shown notes' and the labels' boxes, from their measured sizes. */
   function noteBoxes(): Box[] {
-    return shownRef.current.map(({ note, x, y }) => {
+    const notes = shownRef.current.map(({ note, x, y }) => {
       const size = sizes.current.get(note.id) ?? { width: WHITEBOARD_NOTE_MAX_WIDTH, height: 0 };
       return { left: x, top: y, right: x + size.width, bottom: y + size.height };
     });
+    const labelBoxes = labelsRef.current.map(({ id, x, y }) => {
+      const size = labelSizes.current.get(id) ?? { width: 0, height: 0 };
+      return { left: x, top: y, right: x + size.width, bottom: y + size.height };
+    });
+    return [...notes, ...labelBoxes];
   }
 
   /** The view's size in screen pixels. */
@@ -270,7 +293,7 @@ export function Whiteboard({ tabId, notes, placed, renderNote, handle, barStart,
     moveView(zoomAround(at, { x: size.width / 2, y: size.height / 2 }, level), true);
   }
 
-  /** "Zoom to fit all": every note the board shows in view, centred, at no more than 100%. */
+  /** "Zoom to fit all": every note the board shows, and every label, in view, centred, at no more than 100%. */
   function zoomToFit() {
     if (!scrollRef.current) return;
     const fit = fitView(noteBoxes(), viewport());
@@ -399,6 +422,11 @@ export function Whiteboard({ tabId, notes, placed, renderNote, handle, barStart,
       measured.set(Number(item.dataset.noteId), { width: item.offsetWidth, height: item.offsetHeight });
     }
     sizes.current = measured;
+    const measuredLabels = new Map<string, { width: number; height: number }>();
+    for (const item of element.querySelectorAll<HTMLElement>("[data-label-id]")) {
+      measuredLabels.set(item.dataset.labelId!, { width: item.offsetWidth, height: item.offsetHeight });
+    }
+    labelSizes.current = measuredLabels;
     if (!view.current) {
       view.current = loadPosition(tabId, viewport()) ?? { ...startingView(noteBoxes(), viewport()), zoom: 1 };
     }
@@ -452,7 +480,7 @@ export function Whiteboard({ tabId, notes, placed, renderNote, handle, barStart,
   function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.pointerType !== "mouse" || event.button !== 0 || !view.current) return;
     // A note's menu is drawn in the page's body, but its events still come here through React.
-    if (!scrollRef.current?.contains(event.target as Node) || (event.target as Element).closest("[data-note-id]")) return;
+    if (!scrollRef.current?.contains(event.target as Node) || (event.target as Element).closest(NOT_PANNING)) return;
     // Over the scrollbars the browser does its own thing: only the content's area counts.
     const element = scrollRef.current!;
     const bounds = element.getBoundingClientRect();
@@ -485,6 +513,16 @@ export function Whiteboard({ tabId, notes, placed, renderNote, handle, barStart,
     [shown, renderNote],
   );
 
+  const labelItems = useMemo(
+    () =>
+      shownLabels.map((label) => (
+        <div key={label.id} className="whiteboard-item whiteboard-label-item" data-label-id={label.id} style={{ left: label.x, top: label.y, maxWidth: WHITEBOARD_LABEL_MAX_WIDTH }}>
+          {renderLabel(label)}
+        </div>
+      )),
+    [shownLabels, renderLabel],
+  );
+
   const left = extent?.left ?? 0;
   const top = extent?.top ?? 0;
   return (
@@ -505,6 +543,8 @@ export function Whiteboard({ tabId, notes, placed, renderNote, handle, barStart,
       >
         <div className="whiteboard-content" style={{ width: extent ? (extent.right - extent.left) * zoom : 0, height: extent ? (extent.bottom - extent.top) * zoom : 0 }}>
           <div className="whiteboard-layer" style={{ transform: `scale(${zoom}) translate(${-left}px, ${-top}px)` }}>
+            {/* Labels first, so every note is drawn over them. */}
+            {labelItems}
             {items}
           </div>
         </div>
@@ -517,7 +557,7 @@ export function Whiteboard({ tabId, notes, placed, renderNote, handle, barStart,
           onZoomIn={() => zoomTo(zoomStep(view.current?.zoom ?? zoom, 1))}
           onReset={() => zoomTo(1)}
           onFit={zoomToFit}
-          canFit={shown.length > 0}
+          canFit={shown.length > 0 || shownLabels.length > 0}
         />
       </WhiteboardBar>
     </>

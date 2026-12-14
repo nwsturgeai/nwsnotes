@@ -738,6 +738,29 @@ export function createApp(
     res.json({ ok: true });
   });
 
+  // Text labels on a whiteboard tab's board: added or changed (the whole label), and deleted. Not in the History.
+  const labelTabId = (req: Request<{ id: string; labelId: string }>, res: Response): number | undefined => {
+    if (/^\d+$/.test(req.params.id)) return Number(req.params.id);
+    res.status(404).json({ error: `There is no tab with id ${req.params.id}.` });
+    return undefined;
+  };
+
+  tabsRouter.put("/:id/whiteboard-labels/:labelId", async (req: Request<{ id: string; labelId: string }>, res) => {
+    const tabId = labelTabId(req, res);
+    if (tabId === undefined) return;
+    const label = await notebookOf(res).saveWhiteboardLabel(tabId, req.params.labelId, req.body);
+    notifyChanged(req, res);
+    res.json(label);
+  });
+
+  tabsRouter.delete("/:id/whiteboard-labels/:labelId", async (req: Request<{ id: string; labelId: string }>, res) => {
+    const tabId = labelTabId(req, res);
+    if (tabId === undefined) return;
+    await notebookOf(res).deleteWhiteboardLabel(tabId, req.params.labelId);
+    notifyChanged(req, res);
+    res.json({ ok: true });
+  });
+
   tabsRouter.delete("/:id", async (req: Request<{ id: string }>, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) {

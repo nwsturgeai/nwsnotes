@@ -46,6 +46,8 @@ import {
   type SmsLinkCode,
   type SmsStatus,
   type TabRequest,
+  type WhiteboardLabel,
+  type WhiteboardLabelRequest,
   type WhiteboardNote,
   type WhiteboardPlaceRequest,
   type SharedTagsRequest,
@@ -255,6 +257,12 @@ export const api = {
   /** Takes a note off a whiteboard tab's board, back onto its bench. */
   benchFromWhiteboard: (tabId: number, noteId: number) =>
     request<{ ok: true }>("DELETE", `/api/tabs/${tabId}/whiteboard/${noteId}`, undefined, changeHeaders()),
+  /** Adds a text label to a whiteboard tab, or changes one (the whole label). */
+  saveWhiteboardLabel: (tabId: number, labelId: string, body: WhiteboardLabelRequest) =>
+    request<WhiteboardLabel>("PUT", `/api/tabs/${tabId}/whiteboard-labels/${labelId}`, body, changeHeaders()),
+  /** Deletes a text label from a whiteboard tab. */
+  deleteWhiteboardLabel: (tabId: number, labelId: string) =>
+    request<{ ok: true }>("DELETE", `/api/tabs/${tabId}/whiteboard-labels/${labelId}`, undefined, changeHeaders()),
   deleteTab: (id: number) => request<{ ok: true }>("DELETE", `/api/tabs/${id}`, undefined, changeHeaders()),
   /** Reminders: the server's public push key, and registering or forgetting this device. */
   history: (before?: number) => request<HistoryPage>("GET", `/api/history${before === undefined ? "" : `?before=${before}`}`),

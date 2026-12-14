@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
-import { ALL_TAB_NAME, noteMatchesFilters, noteMatchesTab, propertyContextOf, type Category, type Me, type Note, type NotesData, type Tab, type WhiteboardNote } from "@nwsnotes/shared";
+import { ALL_TAB_NAME, noteMatchesFilters, noteMatchesTab, propertyContextOf, type Category, type Me, type Note, type NotesData, type Tab, type WhiteboardLabel, type WhiteboardNote } from "@nwsnotes/shared";
 import { ApiError, api } from "./api";
 import { useUpdateReady } from "./appUpdate";
 import { CategoryEditPage } from "./CategoryEditPage";
@@ -374,6 +374,24 @@ export function App() {
         ...data,
         whiteboards: (data.whiteboards ?? []).filter((row) => row.tabId !== tabId || row.noteId !== noteId),
       })),
+    [applySaved],
+  );
+
+  /** A whiteboard's text label was added or changed: it replaces the label's old copy. */
+  const whiteboardLabelSaved = useCallback(
+    (label: WhiteboardLabel) =>
+      applySaved((data) => {
+        const labels = data.whiteboardLabels ?? [];
+        // Changed in place, so a label being edited doesn't move to the top of the others.
+        const index = labels.findIndex((other) => other.id === label.id);
+        return { ...data, whiteboardLabels: index < 0 ? [...labels, label] : labels.map((other, at) => (at === index ? label : other)) };
+      }),
+    [applySaved],
+  );
+
+  /** A whiteboard's text label was deleted. */
+  const whiteboardLabelDeleted = useCallback(
+    (labelId: string) => applySaved((data) => ({ ...data, whiteboardLabels: (data.whiteboardLabels ?? []).filter((label) => label.id !== labelId) })),
     [applySaved],
   );
 
@@ -852,12 +870,15 @@ export function App() {
               onNoteUpdated={updateNote}
               onWhiteboardPlaced={whiteboardPlaced}
               onWhiteboardBenched={whiteboardBenched}
+              onWhiteboardLabelSaved={whiteboardLabelSaved}
+              onWhiteboardLabelDeleted={whiteboardLabelDeleted}
               recentHours={recentHours}
               onNotesChanged={() => void refreshNotes()}
               reloadNotes={refreshNotes}
               noteOrder={state.data.noteOrder ?? []}
               // Copies of the notes saved before whiteboards existed have none.
               whiteboards={state.data.whiteboards ?? []}
+              whiteboardLabels={state.data.whiteboardLabels ?? []}
               onNoteOrderChanged={(noteOrder) => applySaved((data) => ({ ...data, noteOrder }))}
               onBulkChange={setBulkActive}
               onUnsavedChange={setNotesUnsaved}
