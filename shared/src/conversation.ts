@@ -110,39 +110,49 @@ function heardWords(text: string): HeardWord[] {
 /** Speech recognition often hears "tab" as "tap". */
 const HEARD_AS: Record<string, string> = { tap: "tab", taps: "tabs" };
 
+/** The words, each also after "go to", and the words only said after "go to" ("go to the end"). */
+function withGoTo(words: string[], afterGoToOnly: string[]): string[] {
+  return [...words, ...[...words, ...afterGoToOnly].map((w) => `go to ${w}`)];
+}
+
 /** Commands with nothing after them, by their words (normalised, "tap" read as "tab"). */
 const WHOLE_COMMANDS: [string[], ConversationCommand][] = [
-  ...(["list tabs", "tabs"].map((words) => [words.split(" "), { command: "list-tabs" }]) as [string[], ConversationCommand][]),
-  [["current", "tab"], { command: "current-tab" }],
-  ...(["read details", "read the details", "details"].map((words) => [words.split(" "), { command: "details" }]) as [string[], ConversationCommand][]),
+  ...(["list tabs", "tabs", "what tabs are there", "which tabs", "show tabs"].map((words) => [words.split(" "), { command: "list-tabs" }]) as [string[], ConversationCommand][]),
+  ...(["current tab", "which tab", "what tab", "which tab am i on"].map((words) => [words.split(" "), { command: "current-tab" }]) as [string[], ConversationCommand][]),
+  ...(["read details", "read the details", "details", "read it", "read the note", "read it out"].map((words) => [words.split(" "), { command: "details" }]) as [string[], ConversationCommand][]),
   [["read", "more"], { command: "details", more: true }],
   ...(["back a section", "go back", "go back a section"].map((words) => [words.split(" "), { command: "back-section" }]) as [string[], ConversationCommand][]),
-  ...(["continue", "carry on", "keep going"].map((words) => [words.split(" "), { command: "continue" }]) as [string[], ConversationCommand][]),
-  ...(["current", "current note", "read current", "read current note", "read"].map((words) => [words.split(" "), { command: "current" }]) as [string[], ConversationCommand][]),
-  ...(["next", "next note", "read next", "read next note"].map((words) => [words.split(" "), { command: "next" }]) as [string[], ConversationCommand][]),
-  ...(["previous", "previous note", "read previous", "read previous note", "back"].map((words) => [words.split(" "), { command: "previous" }]) as [string[], ConversationCommand][]),
-  ...(["top", "start", "beginning", "first", "first note"].map((words) => [words.split(" "), { command: "first" }]) as [string[], ConversationCommand][]),
-  ...(["end", "last", "last note"].map((words) => [words.split(" "), { command: "last" }]) as [string[], ConversationCommand][]),
-  ...(["position", "remaining", "left", "how many notes left"].map((words) => [words.split(" "), { command: "position" }]) as [string[], ConversationCommand][]),
-  [["clear", "due", "date"], { command: "clear-due" }],
+  ...(["continue", "carry on", "keep going", "more", "go on", "keep reading", "next page"].map((words) => [words.split(" "), { command: "continue" }]) as [string[], ConversationCommand][]),
+  ...(["current", "current note", "read current", "read current note", "read", "repeat", "say again", "say that again", "again"].map((words) => [words.split(" "), { command: "current" }]) as [string[], ConversationCommand][]),
+  ...(["next", "next note", "read next", "read next note", "skip", "forward", "move on", "go to next", "go to next note", "go to the next note"].map((words) => [words.split(" "), { command: "next" }]) as [string[], ConversationCommand][]),
+  ...(["previous", "previous note", "read previous", "read previous note", "back", "back one", "go to previous", "go to previous note", "go to the previous note"].map((words) => [words.split(" "), { command: "previous" }]) as [string[], ConversationCommand][]),
+  ...withGoTo(["top", "start", "beginning", "first", "first note", "start note"], ["the top", "the start", "the beginning", "the first note"]).map(
+    (words) => [words.split(" "), { command: "first" }] as [string[], ConversationCommand],
+  ),
+  ...withGoTo(["end", "last", "last note", "end note"], ["the end", "the last note"]).map(
+    (words) => [words.split(" "), { command: "last" }] as [string[], ConversationCommand],
+  ),
+  ...(["position", "remaining", "left", "how many notes left", "where am i", "which note", "how many notes", "how many notes are there"].map((words) => [words.split(" "), { command: "position" }]) as [string[], ConversationCommand][]),
+  ...(["clear due date", "remove due date", "delete due date", "no due date"].map((words) => [words.split(" "), { command: "clear-due" }]) as [string[], ConversationCommand][]),
   ...(["tags in this tab", "tags in tab", "list tags in this tab"].map((words) => [words.split(" "), { command: "tags-in-tab" }]) as [string[], ConversationCommand][]),
   ...(["how many notes are new", "how many new notes", "how many new notes are there", "how many notes are new ones"].map((words) => [words.split(" "), { command: "count-new" }]) as [string[], ConversationCommand][]),
   ...(["append to details", "append to the details", "append details", "add to details", "add to the details", "add more details"].map((words) => [words.split(" "), { command: "append-details" }]) as [string[], ConversationCommand][]),
   ...(["add details", "add the details", "add some details"].map((words) => [words.split(" "), { command: "add-details" }]) as [string[], ConversationCommand][]),
   ...(["reset new", "reset new tags", "reset new tag"].map((words) => [words.split(" "), { command: "reset-new" }]) as [string[], ConversationCommand][]),
   ...(["clear search", "stop searching", "cancel search", "end search"].map((words) => [words.split(" "), { command: "clear-search" }]) as [string[], ConversationCommand][]),
-  ...(["clear filters", "reset filters", "clear filter", "reset filter"].map((words) => [words.split(" "), { command: "clear-filters" }]) as [string[], ConversationCommand][]),
+  ...(["clear filters", "reset filters", "clear filter", "reset filter", "remove filters", "show all", "no filters"].map((words) => [words.split(" "), { command: "clear-filters" }]) as [string[], ConversationCommand][]),
   ...(["list categories", "categories"].map((words) => [words.split(" "), { command: "list-categories" }]) as [string[], ConversationCommand][]),
-  ...(["set waiting", "make waiting", "set to waiting"].map((words) => [words.split(" "), { command: "lifetime", to: "Waiting" }]) as [string[], ConversationCommand][]),
-  ...(["set archived", "make archived", "set to archived", "archive"].map((words) => [words.split(" "), { command: "lifetime", to: "Archived" }]) as [string[], ConversationCommand][]),
-  ...(["set active", "make active", "set to active"].map((words) => [words.split(" "), { command: "lifetime", to: "Active" }]) as [string[], ConversationCommand][]),
+  ...(["set waiting", "make waiting", "set to waiting", "mark waiting", "mark as waiting"].map((words) => [words.split(" "), { command: "lifetime", to: "Waiting" }]) as [string[], ConversationCommand][]),
+  ...(["set archived", "make archived", "set to archived", "mark archived", "mark as archived", "archive"].map((words) => [words.split(" "), { command: "lifetime", to: "Archived" }]) as [string[], ConversationCommand][]),
+  ...(["set active", "make active", "set to active", "mark active", "mark as active"].map((words) => [words.split(" "), { command: "lifetime", to: "Active" }]) as [string[], ConversationCommand][]),
+  ...(["what can i say", "commands"].map((words) => [words.split(" "), { command: "help", topic: "" }]) as [string[], ConversationCommand][]),
   // "That's all" is read as "that s all".
-  ...(["stop", "cancel", "goodbye", "bye", "that s all", "thats all", "finished", "done"].map((words) => [words.split(" "), { command: "stop" }]) as [string[], ConversationCommand][]),
+  ...(["stop", "cancel", "goodbye", "bye", "that s all", "thats all", "finished", "done", "quit", "exit", "that s it", "thats it"].map((words) => [words.split(" "), { command: "stop" }]) as [string[], ConversationCommand][]),
 ];
 
 /** Commands followed by a name, a title or a date, by their words; the longest that fits is used. */
 const LEADING_COMMANDS: [string[], (rest: string) => ConversationCommand][] = [
-  ...["tab", "select tab", "set tab", "go to tab", "move to tab", "switch to tab"].map(
+  ...["tab", "select tab", "set tab", "go to tab", "move to tab", "switch to tab", "open tab", "show tab"].map(
     (words) => [words.split(" "), (rest: string) => ({ command: "tab", named: rest })] as [string[], (rest: string) => ConversationCommand],
   ),
   [["insert", "note"], (rest) => ({ command: "insert", title: capitalised(rest) })],
@@ -152,8 +162,12 @@ const LEADING_COMMANDS: [string[], (rest: string) => ConversationCommand][] = [
       (words) => [words.split(" "), (rest: string) => ({ command: "title", title: capitalised(rest) })] as [string[], (rest: string) => ConversationCommand],
     ),
   ),
-  [["add", "note"], (rest) => ({ command: "add", title: capitalised(rest) })],
-  [["set", "due", "date"], (rest) => ({ command: "due", when: rest })],
+  ...["add note", "new note", "create note", "make a note"].map(
+    (words) => [words.split(" "), (rest: string) => ({ command: "add", title: capitalised(rest) })] as [string[], (rest: string) => ConversationCommand],
+  ),
+  ...["set due date", "due", "due date", "make it due", "change due date to"].map(
+    (words) => [words.split(" "), (rest: string) => ({ command: "due", when: rest })] as [string[], (rest: string) => ConversationCommand],
+  ),
   ...["tags in category", "list tags in category", "tags in", "list tags in"].map(
     (words) => [words.split(" "), (rest: string) => ({ command: "tags-in", named: rest })] as [string[], (rest: string) => ConversationCommand],
   ),
@@ -161,7 +175,7 @@ const LEADING_COMMANDS: [string[], (rest: string) => ConversationCommand][] = [
   ...["filter out", "exclude"].map(
     (words) => [words.split(" "), (rest: string) => ({ command: "filter", out: true, named: rest })] as [string[], (rest: string) => ConversationCommand],
   ),
-  ...["search for", "search for notes containing", "find", "find notes containing"].map(
+  ...["search for", "search for notes containing", "find", "find notes containing", "search", "look for"].map(
     (words) => [words.split(" "), (rest: string) => ({ command: "search", words: rest })] as [string[], (rest: string) => ConversationCommand],
   ),
   ...["filter down to", "filter to keep"].map(
@@ -461,8 +475,8 @@ const HELP_SHORT =
 const HELP_TOPICS: [string[], string][] = [
   [["tab", "tabs", "list tabs"], 'Say "list tabs" to hear every tab. Say "tab" and a tab\'s name to make it the current tab, or "current tab" to hear which it is. You can also say "select tab", "go to tab" or "switch to tab".'],
   [["current", "current note", "read", "details", "read details", "continue"], 'Say "current", "current note" or "read" to hear the current note: its title, its tags and its due date. For a long note, say "read details" to hear its details, a page at a time: say "continue" for the next page, or "back a section" (or "go back") to go back to the start of the section, or of the note.'],
-  [["next", "previous", "back", "first", "last", "top", "end", "start", "position", "remaining", "left", "moving"], 'Say "next" or "previous" to move to the next or previous note in the tab and hear it. Say "first" or "last" to move to the first or last note. Say "position" to hear which note you are on, and how many notes the tab has.'],
-  [["add", "add note", "insert", "insert note", "adding", "editing", "adding and editing", "title", "change title", "change", "edit", "update", "amend"], 'Say "add note" and a title to add a note at the end of the tab, or "insert note" and a title to put it above the current note. The new note becomes the current note. Say "change title to" and the new title to change the current note\'s title. You can also say "update", "edit" or "amend" instead of "change", and leave out "title" or "to", but not both. Say "add details" to speak details for the current note, making it a long note, or "append to details" to add to the end of a long note\'s details: what you say is added to the line, until you tap New line or say "new line". Say "comma" or "full stop" for punctuation, and "separator" or "double separator" for a line across. Tap Undo last or say "undo that" to take out the last thing said, and tap Finish or say "finish details" to save them. Say "cancel details" to leave them out.'],
+  [["next", "previous", "back", "first", "last", "top", "end", "start", "position", "remaining", "left", "moving"], 'Say "next" or "previous" to move to the next or previous note in the tab and hear it. Say "first" or "last", or "start" or "end", to move to the first or last note; you can say "go to" before them too, as in "go to the end". Say "position" to hear which note you are on, and how many notes the tab has.'],
+  [["add", "add note", "insert", "insert note", "adding", "editing", "adding and editing", "title", "change title", "change", "edit", "update", "amend"], 'Say "add note" and a title to add a note at the end of the tab, or "insert note" and a title to put it above the current note. The new note becomes the current note. Say "change title to" and the new title to change the current note\'s title. You can also say "update", "edit" or "amend" instead of "change", and leave out "title" or "to", but not both. Say "add details" to speak details for the current note, making it a long note, or "append to details" to add to the end of a long note\'s details: what you say is added to the line, until you tap New line or say "new line". Say "comma", "full stop", "question mark", "exclamation mark" or "colon" for punctuation ("period" on its own works as "full stop"), and "new line" (or "new paragraph" or "line break") for a new line, and "separator" or "double separator" for a line across. Tap Undo last or say "undo that" to take out the last thing said, and tap Finish or say "finish details" to save them. Say "cancel details" to leave them out.'],
   [["due", "due date", "due dates", "set due date"], 'Say "set due date" and when, for example "set due date tomorrow at 3pm", to set the current note\'s due date. Say "clear due date" to take it off.'],
   [["tag", "tags", "set tag", "categories", "waiting", "archived", "archive", "active", "lifetime", "reset new", "new", "how many notes are new"], 'Say "set tag" and a tag\'s name to tag the current note. Say "list categories" to hear the categories, and "tags in" and a category\'s name to hear its tags. Say "tags in this tab" to hear how many of the tab\'s notes have each tag. Say "set waiting", "set archived" or "set active" to change the current note\'s lifetime. Say "how many notes are new" to hear how many there are, and "reset new" to make every New note Active.'],
   [["filter", "filters", "filter out", "exclude", "clear filters", "reset filters"], 'Say "filter down to" and a tag\'s name to list only the tab\'s notes with that tag, or "filter out" and a tag\'s name to leave out its notes (for single-select categories). Each adds to the filters already set, as the notes page\'s filter row does. Say "clear filters" to remove them all, and any search.'],
@@ -1034,6 +1048,8 @@ export type DictationCommand = "new-line" | "separator" | "double-separator" | "
 const DICTATION_COMMANDS: [string, DictationCommand][] = [
   ["new line", "new-line"],
   ["next line", "new-line"],
+  ["new paragraph", "new-line"],
+  ["line break", "new-line"],
   ["separator", "separator"],
   ["double separator", "double-separator"],
   ["undo that", "undo"],
@@ -1050,17 +1066,20 @@ export function readDictationCommand(heard: string): DictationCommand | undefine
 }
 
 /**
- * Spoken punctuation in a line: "comma" and "full stop" said anywhere become "," and "." against the
- * word before (as does punctuation the recogniser put in itself), and a sentence after a full stop starts
- * with a capital.
+ * Spoken punctuation in a line: "comma", "full stop", "question mark", "exclamation mark" and "colon" said
+ * anywhere become ",", ".", "?", "!" and ":" against the word before (as does punctuation the recogniser put
+ * in itself), and a sentence after a full stop, question mark or exclamation mark starts with a capital.
  */
 function punctuated(line: string): string {
   return line
     .replace(/\s*\bcomma\b/giu, ",")
     .replace(/\s*\bfull\s+stop\b/giu, ".")
-    .replace(/\s+([,.])/gu, "$1")
-    .replace(/([,.])(?=[\p{L}\p{N}])/gu, "$1 ")
-    .replace(/\.\s+(\p{Ll})/gu, (_, letter: string) => `. ${letter.toUpperCase()}`)
+    .replace(/\s*\bquestion\s+mark\b/giu, "?")
+    .replace(/\s*\bexclamation\s+mark\b/giu, "!")
+    .replace(/\s*\bcolon\b/giu, ":")
+    .replace(/\s+([,.?!])/gu, "$1")
+    .replace(/([,.?!])(?=[\p{L}\p{N}])/gu, "$1 ")
+    .replace(/([.?!])\s+(\p{Ll})/gu, (_, mark: string, letter: string) => `${mark} ${letter.toUpperCase()}`)
     .trim();
 }
 
@@ -1076,7 +1095,9 @@ export function dictatedDetails(steps: DictationStep[]): string {
       lines.push("");
     } else {
       const last = lines.length - 1;
-      lines[last] = lines[last] === "" ? step.words.trim() : `${lines[last]} ${step.words.trim()}`;
+      // "Period" is a full stop only said as a piece by itself (it's a word too).
+      const words = normaliseSpoken(step.words) === "period" ? "full stop" : step.words.trim();
+      lines[last] = lines[last] === "" ? words : `${lines[last]} ${words}`;
     }
   }
   return lines.map((line) => capitalised(punctuated(line))).join("\n");
