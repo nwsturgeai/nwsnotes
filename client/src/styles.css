@@ -695,11 +695,83 @@ a:focus-visible {
   cursor: not-allowed;
 }
 
+.note-list-area {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .note-list {
   flex: 1;
   overflow-y: auto;
   min-height: 0;
   background: var(--surface);
+}
+
+/*
+ * Paging sideways (Specs/notes.md): more notes than the columns hold go on to further pages of columns off
+ * to the right. The list stops at the start of each page (each page's first note is marked from NotesPage),
+ * and has no scrollbar: the pager below shows which page it's on. --pages (set from NotesPage) leaves room
+ * for the whole of the last page, even with only one column of notes on it.
+ */
+.note-list[data-paged] {
+  position: relative;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+
+.note-list[data-paged]::-webkit-scrollbar {
+  display: none;
+}
+
+.note-list[data-paged]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: calc(var(--pages, 1) * (100% + 1px) - 2px);
+  width: 1px;
+  height: 1px;
+}
+
+.note-list[data-paged] > ul > li[data-page-start] {
+  scroll-snap-align: start;
+}
+
+/* Under the list while it pages sideways, in its own strip so it never covers a note: the page showing, with buttons either side. */
+.list-pager {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  /* At the right-hand end, clear of the add area's collapse button in the middle of the line below. */
+  justify-content: flex-end;
+  gap: 0.25rem;
+  height: 30px;
+  padding-right: 0.5rem;
+  border-top: 1px solid rgb(0 0 0 / 0.2);
+  background: var(--surface);
+  font-size: 0.9rem;
+}
+
+.list-pager .icon-button {
+  width: 44px;
+  height: 28px;
+  font-size: 0.95rem;
+  border: none;
+  background: none;
+}
+
+.list-pager .icon-button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.list-pager-count {
+  min-width: 3.5em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---- Whiteboard tabs (Specs/whiteboard.md): the board takes the list's place ---- */
