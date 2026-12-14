@@ -428,6 +428,33 @@ test("an editor left open offline closes after 5 minutes when nothing was writte
   await expect(page.getByText(`"Holiday plans" was closed after 5 minutes offline. It can be read while offline, and edited once you're back online.`)).toBeVisible();
 });
 
+test("a read-only editor stays open offline for more than 5 minutes, and after sleeping", async ({ page, context }) => {
+  test.setTimeout(60_000);
+  await page.clock.install();
+  await openNotes(page);
+  await context.setOffline(true);
+  // The app notices it's offline when a change can't be sent.
+  await addNote(page, "Noticed offline");
+  await expect(offlineIcon(page)).toBeVisible();
+
+  await noteRow(page, /^Holiday plans/).getByRole("button", { name: "Edit note" }).click();
+  const editor = longFormEditor(page);
+  await expect(readOnlyLine(page)).toBeVisible();
+
+  // Left alone well past the 5 minutes, with the editor's checks every 15 seconds.
+  await page.clock.runFor(10 * 60_000);
+  await expect(editor).toBeVisible();
+  await expect(readOnlyLine(page)).toBeVisible();
+
+  // The tablet sleeps and wakes 6 minutes later, still without a connection.
+  await page.clock.fastForward(6 * 60_000);
+  await page.clock.runFor(30_000);
+  await expect(editor).toBeVisible();
+  await expect(readOnlyLine(page)).toBeVisible();
+  await expect(editor.getByRole("textbox", { name: "Details" })).toHaveValue("Flights\nHotel");
+  await expect(page.getByText(/was closed after 5 minutes offline/)).toHaveCount(0);
+});
+
 test("an editor written in offline stays open", async ({ page, context }) => {
   test.setTimeout(60_000);
   await page.clock.install();
