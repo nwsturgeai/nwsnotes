@@ -1962,40 +1962,41 @@ body:has(.note-list li.dragging) {
 }
 
 /*
- * In full-tag-list mode the area itself doesn't scroll: the title box or canvas, any message and the
- * buttons stay put, and only the tags (dropdowns and pills) scroll. The dropdowns' lists are placed on
- * the window, so the scrolling strip doesn't cut them off. Collapsed, the whole area scrolls.
+ * The area itself doesn't scroll: the title box or canvas, any message and the buttons stay put, and
+ * only the tags (dropdowns and pills) scroll. The dropdowns' lists are placed on the window, so the
+ * scrolling strip doesn't cut them off. The one exception is the collapsed area with the canvas, which
+ * may be too short for it: there the whole area scrolls (no tags-scroll class).
  */
-.new-note.full,
-.new-note.full form,
-.new-note.full .new-note-main {
+.new-note.tags-scroll,
+.new-note.tags-scroll form,
+.new-note.tags-scroll .new-note-main {
   display: flex;
   flex-direction: column;
   min-height: 0;
 }
 
-.new-note.full {
+.new-note.tags-scroll {
   overflow: hidden;
   /* The pills scroll right down to the bottom of the page; their own padding (below) is scrolled with them. */
   padding-bottom: 0;
 }
 
-.new-note.full form,
-.new-note.full .new-note-row {
+.new-note.tags-scroll form,
+.new-note.tags-scroll .new-note-row {
   flex: 1;
   min-height: 0;
 }
 
-.new-note.full .new-note-row {
+.new-note.tags-scroll .new-note-row {
   align-items: stretch;
 }
 
-.new-note.full .new-note-main > * {
+.new-note.tags-scroll .new-note-main > * {
   flex: none;
 }
 
-.new-note.full .new-note-main > .tag-mixed-picker,
-.new-note.full .new-note-main > .tag-pill-picker {
+.new-note.tags-scroll .new-note-main > .tag-mixed-picker,
+.new-note.tags-scroll .new-note-main > .tag-pill-picker {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -2282,6 +2283,11 @@ body:has(.note-list li.dragging) {
   gap: 2px;
 }
 
+/* Collapsed, the buttons keep their rows' height rather than stretching down the row. */
+.new-note.tags-scroll:not(.full) .new-note-buttons {
+  align-self: flex-start;
+}
+
 /*
  * In the expanded area there's room for five underneath one another at the tall height (208px of about
  * 230px): with Clear in stylus mode, or editing a handwritten note, there are five, never more. Dragged
@@ -2348,8 +2354,8 @@ body:has(.note-list li.dragging) {
   cursor: default;
 }
 
-/* Expanded, only the tags scroll, as the pills do in the add area. */
-.new-note.full .new-note-main > .long-tags-host {
+/* Only the tags scroll, as the pills do in the add area. */
+.new-note.tags-scroll .new-note-main > .long-tags-host {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;

@@ -176,6 +176,33 @@ test.describe("expanded add area", () => {
   });
 });
 
+test("collapsed, only the tags scroll: the title box and buttons stay put", async ({ page }) => {
+  const sizes = () =>
+    page.evaluate(() => {
+      const area = document.querySelector(".new-note")!;
+      const tags = area.querySelector(".tag-mixed-picker")!;
+      return {
+        areaOverflow: area.scrollHeight - area.clientHeight,
+        tagsOverflow: tags.scrollHeight - tags.clientHeight,
+        areaBottom: area.getBoundingClientRect().bottom,
+        tagsBottom: tags.getBoundingClientRect().bottom,
+      };
+    });
+  await expect(page.locator(".new-note")).not.toHaveClass(/\bfull\b/);
+  const before = await sizes();
+  expect(before.tagsOverflow).toBeGreaterThan(0);
+  expect(before.areaOverflow).toBeLessThanOrEqual(0);
+  expect(before.tagsBottom).toBe(before.areaBottom);
+
+  const title = addArea(page).getByRole("textbox", { name: "New note" });
+  const add = addArea(page).getByRole("button", { name: "Add", exact: true });
+  const titleTop = (await title.boundingBox())!.y;
+  const addTop = (await add.boundingBox())!.y;
+  await page.locator(".new-note .tag-mixed-picker").evaluate((element) => (element.scrollTop = element.scrollHeight));
+  expect((await title.boundingBox())!.y).toBe(titleTop);
+  expect((await add.boundingBox())!.y).toBe(addTop);
+});
+
 test("on a window wider than 1280px, the settings page keeps the usual background; only the sides are darker", async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 800 });
   await openSettings(page);

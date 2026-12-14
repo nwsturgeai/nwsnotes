@@ -2845,7 +2845,8 @@ export function NotesPage({
 
       <div
         ref={setAreaElement}
-        className={["new-note", editingNote && "editing", fullTagList && "full", tagsMode && "long-tags"].filter(Boolean).join(" ")}
+        // Only the tags scroll, except in the collapsed area with the canvas, which may be too short for it.
+        className={["new-note", editingNote && "editing", fullTagList && "full", (fullTagList || !showCanvas) && "tags-scroll", tagsMode && "long-tags"].filter(Boolean).join(" ")}
         style={{ height: areaHeight }}
       >
         <form
