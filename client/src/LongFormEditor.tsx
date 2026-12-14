@@ -106,6 +106,11 @@ interface Props {
    * set to read the note's tags as they are now (a regular note added from there starts with them).
    */
   tagsPanel?: TagsPanel;
+  /**
+   * Side by side: whether a shown column is before and after this editor's (a gutter in the page's colour
+   * separates it from that column's editor), and whether its column is the Active one (a bar across its top).
+   */
+  columnPlace?: { before: boolean; after: boolean; active: boolean };
   /** Side by side: its column is hidden (the window or screen turned), but the editor is kept as it is, unseen. */
   held?: boolean;
   /** Side by side: the column it covers, from 0 (it's placed over the columns). */
@@ -274,6 +279,11 @@ async function openFresh(note: Note): Promise<Opened> {
   }
 }
 
+/** Side by side: the classes for the editor's gutters beside other columns, and for the Active column's bar. */
+function placeClasses(place: Props["columnPlace"]): (string | false)[] {
+  return place ? [place.before && "gutter-before", place.after && "gutter-after", place.active && "active-column"] : [];
+}
+
 /**
  * Creating or editing a long note. An existing note is first fetched from the server (see `openFresh`), with
  * "Opening…" shown meanwhile, and the editor opens on that version. One that can only be read (offline, say)
@@ -337,7 +347,7 @@ export function LongFormEditor(props: Props) {
     };
     return (
       <div
-        className={["long-form-editor", "lf-opening", inColumn && "in-column", pinned && "pinned", held && "held"].filter(Boolean).join(" ")}
+        className={["long-form-editor", "lf-opening", inColumn && "in-column", ...placeClasses(props.columnPlace), pinned && "pinned", held && "held"].filter(Boolean).join(" ")}
         aria-hidden={held || undefined}
         data-column={column}
         style={pinned ? undefined : inColumn ? (column === undefined ? undefined : { gridColumn: column + 1 }) : { bottom }}
@@ -374,6 +384,7 @@ function LongFormEditorBody({
   stylusMode,
   bottom,
   inColumn,
+  columnPlace,
   pinned,
   tagsPanel,
   held,
@@ -1645,7 +1656,7 @@ function LongFormEditorBody({
 
   return (
     <div
-      className={["long-form-editor", inColumn && "in-column", pinned && "pinned", held && "held", locked && "locked-elsewhere"].filter(Boolean).join(" ")}
+      className={["long-form-editor", inColumn && "in-column", ...placeClasses(columnPlace), pinned && "pinned", held && "held", locked && "locked-elsewhere"].filter(Boolean).join(" ")}
       aria-hidden={held || undefined}
       data-column={column}
       style={pinned ? undefined : inColumn ? (column === undefined ? undefined : { gridColumn: column + 1 }) : { bottom }}

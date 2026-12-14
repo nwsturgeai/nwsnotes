@@ -2426,6 +2426,29 @@ body:has(.note-list li.dragging) {
   pointer-events: auto;
 }
 
+/*
+ * Side by side, editors next to each other are kept apart by a gutter in the page's colour (4px from each),
+ * with a faint line along each editor's edge, so each one's bottom row of buttons is clearly its own. The
+ * editor in the Active column has the same green bar across its top as that column's header.
+ */
+.long-form-editor.in-column {
+  box-shadow: var(--lf-active-bar, 0 0 #0000), var(--lf-edge-before, 0 0 #0000), var(--lf-edge-after, 0 0 #0000);
+}
+
+.long-form-editor.in-column.gutter-before {
+  border-left: 4px solid var(--bg);
+  --lf-edge-before: inset 1px 0 0 var(--line);
+}
+
+.long-form-editor.in-column.gutter-after {
+  border-right: 4px solid var(--bg);
+  --lf-edge-after: inset -1px 0 0 var(--line);
+}
+
+.long-form-editor.in-column.active-column {
+  --lf-active-bar: inset 0 3px 0 var(--accent);
+}
+
 /* An editor whose column is hidden: unseen and out of reach, but a pop-up it opens (a choice to make) shows. */
 /*
  * A pinned note (a pseudo-tab): the editor sits in the space the list of notes would have, under the tabs

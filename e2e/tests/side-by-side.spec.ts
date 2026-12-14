@@ -557,6 +557,33 @@ test("every column can have its own editor open, but a note is open in one colum
   await expect(column(page, 0).locator("li[data-note-id]").filter({ hasText: "Holiday plans" }).getByRole("button", { name: "Edit note" }).first()).toBeEnabled();
 });
 
+test("editors side by side are kept apart by a gutter, and the Active column's editor has the green bar", async ({ page }) => {
+  await addWorkPlan(page);
+  await turnOn(page, true);
+  await openEditor(page, 2, "Holiday plans");
+  await openEditor(page, 1, "Work plan");
+  const middle = columnEditor(page, 1);
+  const last = columnEditor(page, 2);
+  // The middle column's editor has a gutter on both sides; the last one only towards the middle.
+  await expect(middle).toHaveCSS("border-left-width", "4px");
+  await expect(middle).toHaveCSS("border-right-width", "4px");
+  await expect(last).toHaveCSS("border-left-width", "4px");
+  await expect(last).toHaveCSS("border-right-width", "0px");
+  // The gutter between them is the page's colour, 8px wide.
+  const gap = (await last.boundingBox())!.x - ((await middle.boundingBox())!.x + (await middle.boundingBox())!.width);
+  expect(Math.abs(gap)).toBeLessThan(1);
+  await expect(middle).toHaveCSS("border-right-color", "rgb(246, 244, 239)");
+  // The bar is on the Active column's editor only, and moves with it.
+  await isActive(page, 1);
+  await expect(middle).toHaveClass(/\bactive-column\b/);
+  await expect(last).not.toHaveClass(/\bactive-column\b/);
+  await last.getByRole("textbox").first().click();
+  await isActive(page, 2);
+  await expect(last).toHaveClass(/\bactive-column\b/);
+  await expect(middle).not.toHaveClass(/\bactive-column\b/);
+  await expect(last).toHaveCSS("box-shadow", /rgb\(\d+, \d+, \d+\) 0px 3px 0px 0px inset/);
+});
+
 test("only one parent button is selected: opening a note selects it, and each button toggles", async ({ page }) => {
   await addWorkPlan(page);
   await turnOn(page, true);

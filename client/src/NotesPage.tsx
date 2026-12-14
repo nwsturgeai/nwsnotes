@@ -2365,6 +2365,11 @@ export function NotesPage({
         tagsPanel={tagsEditor?.key === editor.key ? tagsPanel : undefined}
         held={isHeld(editor)}
         column={isHeld(editor) ? undefined : editor.column}
+        columnPlace={
+          inColumn && sideBySide && !isHeld(editor)
+            ? { before: editor.column > 0, after: editor.column < shownColumns - 1, active: editor.column === sideBySide.active }
+            : undefined
+        }
         parentButton={
           inColumn
             ? {
