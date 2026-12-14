@@ -110,6 +110,11 @@ function heardWords(text: string): HeardWord[] {
 /** Speech recognition often hears "tab" as "tap". */
 const HEARD_AS: Record<string, string> = { tap: "tab", taps: "tabs" };
 
+/** The words, each also after "go to", and the words only said after "go to" ("go to the end"). */
+function withGoTo(words: string[], afterGoToOnly: string[]): string[] {
+  return [...words, ...[...words, ...afterGoToOnly].map((w) => `go to ${w}`)];
+}
+
 /** Commands with nothing after them, by their words (normalised, "tap" read as "tab"). */
 const WHOLE_COMMANDS: [string[], ConversationCommand][] = [
   ...(["list tabs", "tabs"].map((words) => [words.split(" "), { command: "list-tabs" }]) as [string[], ConversationCommand][]),
@@ -121,8 +126,12 @@ const WHOLE_COMMANDS: [string[], ConversationCommand][] = [
   ...(["current", "current note", "read current", "read current note", "read"].map((words) => [words.split(" "), { command: "current" }]) as [string[], ConversationCommand][]),
   ...(["next", "next note", "read next", "read next note"].map((words) => [words.split(" "), { command: "next" }]) as [string[], ConversationCommand][]),
   ...(["previous", "previous note", "read previous", "read previous note", "back"].map((words) => [words.split(" "), { command: "previous" }]) as [string[], ConversationCommand][]),
-  ...(["top", "start", "beginning", "first", "first note", "start note"].map((words) => [words.split(" "), { command: "first" }]) as [string[], ConversationCommand][]),
-  ...(["end", "last", "last note", "end note"].map((words) => [words.split(" "), { command: "last" }]) as [string[], ConversationCommand][]),
+  ...withGoTo(["top", "start", "beginning", "first", "first note", "start note"], ["the top", "the start", "the beginning", "the first note"]).map(
+    (words) => [words.split(" "), { command: "first" }] as [string[], ConversationCommand],
+  ),
+  ...withGoTo(["end", "last", "last note", "end note"], ["the end", "the last note"]).map(
+    (words) => [words.split(" "), { command: "last" }] as [string[], ConversationCommand],
+  ),
   ...(["position", "remaining", "left", "how many notes left"].map((words) => [words.split(" "), { command: "position" }]) as [string[], ConversationCommand][]),
   [["clear", "due", "date"], { command: "clear-due" }],
   ...(["tags in this tab", "tags in tab", "list tags in this tab"].map((words) => [words.split(" "), { command: "tags-in-tab" }]) as [string[], ConversationCommand][]),
@@ -461,7 +470,7 @@ const HELP_SHORT =
 const HELP_TOPICS: [string[], string][] = [
   [["tab", "tabs", "list tabs"], 'Say "list tabs" to hear every tab. Say "tab" and a tab\'s name to make it the current tab, or "current tab" to hear which it is. You can also say "select tab", "go to tab" or "switch to tab".'],
   [["current", "current note", "read", "details", "read details", "continue"], 'Say "current", "current note" or "read" to hear the current note: its title, its tags and its due date. For a long note, say "read details" to hear its details, a page at a time: say "continue" for the next page, or "back a section" (or "go back") to go back to the start of the section, or of the note.'],
-  [["next", "previous", "back", "first", "last", "top", "end", "start", "position", "remaining", "left", "moving"], 'Say "next" or "previous" to move to the next or previous note in the tab and hear it. Say "first" or "last", or "start" or "end", to move to the first or last note. Say "position" to hear which note you are on, and how many notes the tab has.'],
+  [["next", "previous", "back", "first", "last", "top", "end", "start", "position", "remaining", "left", "moving"], 'Say "next" or "previous" to move to the next or previous note in the tab and hear it. Say "first" or "last", or "start" or "end", to move to the first or last note; you can say "go to" before them too, as in "go to the end". Say "position" to hear which note you are on, and how many notes the tab has.'],
   [["add", "add note", "insert", "insert note", "adding", "editing", "adding and editing", "title", "change title", "change", "edit", "update", "amend"], 'Say "add note" and a title to add a note at the end of the tab, or "insert note" and a title to put it above the current note. The new note becomes the current note. Say "change title to" and the new title to change the current note\'s title. You can also say "update", "edit" or "amend" instead of "change", and leave out "title" or "to", but not both. Say "add details" to speak details for the current note, making it a long note, or "append to details" to add to the end of a long note\'s details: what you say is added to the line, until you tap New line or say "new line". Say "comma" or "full stop" for punctuation, and "separator" or "double separator" for a line across. Tap Undo last or say "undo that" to take out the last thing said, and tap Finish or say "finish details" to save them. Say "cancel details" to leave them out.'],
   [["due", "due date", "due dates", "set due date"], 'Say "set due date" and when, for example "set due date tomorrow at 3pm", to set the current note\'s due date. Say "clear due date" to take it off.'],
   [["tag", "tags", "set tag", "categories", "waiting", "archived", "archive", "active", "lifetime", "reset new", "new", "how many notes are new"], 'Say "set tag" and a tag\'s name to tag the current note. Say "list categories" to hear the categories, and "tags in" and a category\'s name to hear its tags. Say "tags in this tab" to hear how many of the tab\'s notes have each tag. Say "set waiting", "set archived" or "set active" to change the current note\'s lifetime. Say "how many notes are new" to hear how many there are, and "reset new" to make every New note Active.'],
