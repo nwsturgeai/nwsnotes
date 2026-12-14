@@ -418,7 +418,8 @@ function TagDropdown({
     setFolded(next);
   }
 
-  const classes = ["tag-dropdown-button", names.length === 0 && "unset", fullyLocked && "locked"].filter(Boolean);
+  // Grey ticks (collapsed notes in the Long filter) count as a choice too: the filter row's thick border shows.
+  const classes = ["tag-dropdown-button", names.length === 0 && (greyed?.ids.size ?? 0) === 0 && "unset", fullyLocked && "locked"].filter(Boolean);
 
   return (
     <div className="tag-dropdown" ref={rootRef}>

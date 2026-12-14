@@ -193,7 +193,9 @@ test("show in hierarchy: a note's caret hides the notes inside it, shown with a 
   await expect(showCaret.locator("svg")).toHaveClass(/fa-caret-right/);
   await expect(page.getByRole("button", { name: "Reset filters" })).toBeVisible();
 
-  // The Long filter shows it with a grey tick, folded there too.
+  // The Long filter shows it with a grey tick, folded there too, and has the thick border of a dropdown with a choice.
+  await expect(longFormButton(page)).not.toHaveClass(/\bunset\b/);
+  await expect(longFormButton(page)).toHaveCSS("border-top-width", "2px");
   await longFormButton(page).click();
   const list = longFormFilter(page);
   const holidayBox = list.getByRole("checkbox", { name: /^Holiday plans/ });
@@ -210,6 +212,8 @@ test("show in hierarchy: a note's caret hides the notes inside it, shown with a 
   expect(shown.slice(shown.indexOf("Holiday plans"))).toEqual(["Holiday plans", "Book flights", "Hotels", "Pick a hotel", "Garden ideas"]);
   await expect(noteList(page).getByRole("button", { name: "Hide the notes inside Holiday plans" })).toBeVisible();
   await page.keyboard.press("Escape");
+  // Nothing ticked or grey: no thick border.
+  await expect(longFormButton(page)).toHaveClass(/\bunset\b/);
 
   // Collapsing an inner note hides only what's inside it; expanding from the caret leaves it unticked in the filter.
   await noteList(page).getByRole("button", { name: "Hide the notes inside Hotels" }).click();

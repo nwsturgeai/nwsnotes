@@ -2365,6 +2365,11 @@ export function NotesPage({
         tagsPanel={tagsEditor?.key === editor.key ? tagsPanel : undefined}
         held={isHeld(editor)}
         column={isHeld(editor) ? undefined : editor.column}
+        columnPlace={
+          inColumn && sideBySide && !isHeld(editor)
+            ? { before: editor.column > 0, after: editor.column < shownColumns - 1, active: editor.column === sideBySide.active }
+            : undefined
+        }
         parentButton={
           inColumn
             ? {
@@ -2845,7 +2850,8 @@ export function NotesPage({
 
       <div
         ref={setAreaElement}
-        className={["new-note", editingNote && "editing", fullTagList && "full", tagsMode && "long-tags"].filter(Boolean).join(" ")}
+        // Only the tags scroll, except in the collapsed area with the canvas, which may be too short for it.
+        className={["new-note", editingNote && "editing", fullTagList && "full", (fullTagList || !showCanvas) && "tags-scroll", tagsMode && "long-tags"].filter(Boolean).join(" ")}
         style={{ height: areaHeight }}
       >
         <form
