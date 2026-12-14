@@ -14,9 +14,13 @@ import {
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faAlarmClock, faFile, faFileLines } from "@fortawesome/free-regular-svg-icons";
 import {
+  faAnglesLeft,
+  faAnglesRight,
   faArrowDownWideShort,
   faChartDiagram,
   faCheck,
+  faChevronLeft,
+  faChevronRight,
   faCircleCheck,
   faCirclePlus,
   faCircleUp,
@@ -117,7 +121,7 @@ import {
   type TagSelection,
 } from "./TagPickers";
 import {  } from "./TagPills";
-import { useListColumns } from "./useListColumns";
+import { isPaged, useListColumns } from "./useListColumns";
 import { AreaDivider, collapsedButtonSlots, useAreaHeight } from "./AreaDivider";
 import { useNoteListing } from "./useNoteListing";
 import { NoteItem, type NoteItemContext, type NoteListView } from "./NoteItem";
@@ -350,7 +354,7 @@ export function NotesPage({
   const boardDrag = useRef<WhiteboardDragHandle>(null);
   /** The bench is showing (it's a new one for each whiteboard tab). */
   const [benchShown, setBenchShown] = useState(true);
-  const { columnTotal, columnsRef, fitColumns } = useListColumns(listRef, columns, sideBySide === undefined && !whiteboardTab);
+  const { columnTotal, columnsRef, fitColumns, pages, goToPage, showPageOf, jumpTo } = useListColumns(listRef, columns, sideBySide === undefined && !whiteboardTab);
   const inputRef = useRef<HTMLInputElement>(null);
   const padRef = useRef<StylusPadHandle>(null);
   const [title, setTitle] = useState("");
@@ -1324,8 +1328,13 @@ export function NotesPage({
     const anchorRow = anchor && list?.querySelector(`[data-note-id="${anchor.noteId}"]`);
     if (list && anchor && anchorRow) {
       // Expanding or collapsing a note's children: it's put back where it was in the window, not jumped to the bottom.
-      list.scrollTop += anchorRow.getBoundingClientRect().top - list.getBoundingClientRect().top - anchor.top;
-    } else if (list && jump) list.scrollTop = scrollToTop.current ? 0 : list.scrollHeight;
+      // Paging sideways, its page shows.
+      if (isPaged(list)) showPageOf(anchorRow);
+      else list.scrollTop += anchorRow.getBoundingClientRect().top - list.getBoundingClientRect().top - anchor.top;
+    } else if (list && jump) {
+      // Paging sideways, the newest notes are on the last page (or, added at the top, the first).
+      jumpTo(scrollToTop.current ? "start" : "end");
+    }
     scrollToTop.current = false;
   }, [visibleNotes.length, selectedTab?.id, allFilters, noneFilters, properties, longFormTicks, searchWords, sideBySideOn]);
 
@@ -2628,6 +2637,7 @@ export function NotesPage({
               />
             </div>
           ) : (
+          <div className="note-list-area">
           <div className="note-list" ref={listRef}>
             {visibleNotes.length === 0 ? (
               <p className="empty">
@@ -2657,6 +2667,27 @@ export function NotesPage({
                 })}
               </ul>
             )}
+          </div>
+          {/* Paging sideways (more notes than the columns hold): which page shows, and buttons to the others. */}
+          {pages.count > 1 && (
+            <div className="list-pager" role="group" aria-label="Pages of notes">
+              <button type="button" className="icon-button" aria-label="First page" title="First page" disabled={pages.current === 0} onClick={() => goToPage(0)}>
+                <FontAwesomeIcon icon={faAnglesLeft} />
+              </button>
+              <button type="button" className="icon-button" aria-label="Previous page" title="Previous page" disabled={pages.current === 0} onClick={() => goToPage(pages.current - 1)}>
+                <FontAwesomeIcon icon={faChevronLeft} />
+              </button>
+              <span className="list-pager-count" aria-live="polite">
+                {pages.current + 1} / {pages.count}
+              </span>
+              <button type="button" className="icon-button" aria-label="Next page" title="Next page" disabled={pages.current === pages.count - 1} onClick={() => goToPage(pages.current + 1)}>
+                <FontAwesomeIcon icon={faChevronRight} />
+              </button>
+              <button type="button" className="icon-button" aria-label="Last page" title="Last page" disabled={pages.current === pages.count - 1} onClick={() => goToPage(pages.count - 1)}>
+                <FontAwesomeIcon icon={faAnglesRight} />
+              </button>
+            </div>
+          )}
           </div>
           )}
             </>

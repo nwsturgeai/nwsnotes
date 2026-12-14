@@ -10,6 +10,8 @@ import { faGripVertical } from "@fortawesome/free-solid-svg-icons";
 /** How close (px) to the scrolling area's top or bottom edge the pointer must be to scroll it, and how fast (px per frame). */
 const EDGE = 40;
 const SCROLL_SPEED = 10;
+/** A list paging sideways (the note list): how long (ms) the pointer must stay near its left or right edge to move a page. */
+const PAGE_DWELL = 600;
 /** With levels (a list drawn as a tree): how far (px) the dragged row must move sideways to go one level deeper or shallower. */
 export const LEVEL_STEP = 40;
 
@@ -56,6 +58,8 @@ interface Active {
   frame: number;
   /** The drop zone outside the list the pointer is over (see `DropZones`), if any. */
   zone: HTMLElement | undefined;
+  /** Paging sideways: when the pointer came near the left or right edge (and which), to move a page once it has stayed there. */
+  edge: { side: -1 | 1; since: number } | undefined;
 }
 
 /**
@@ -146,11 +150,13 @@ export function useListDrag(
     const list = listRef.current;
     if (!list) return;
     const scroll = a.scroller.scrollTop;
+    // A list paging sideways has columns off to the side, so where they are is measured with its sideways scroll too.
+    const scrollX = a.scroller.scrollLeft;
     a.others = [...list.querySelectorAll<HTMLElement>(itemSelector)]
       .filter((item) => idOf(item) !== a.id)
       .map((item) => {
         const r = item.getBoundingClientRect();
-        return { left: Math.round(r.left), mid: (r.top + r.bottom) / 2 + scroll };
+        return { left: Math.round(r.left + scrollX), mid: (r.top + r.bottom) / 2 + scroll };
       });
   }
   // With levels, measured once the list has drawn the drag's start (rows it leaves out meanwhile gone).
@@ -164,8 +170,9 @@ export function useListDrag(
     a.target = targetAt(a);
     if (!levels || !a.others) return;
     const columns = [...new Set(a.others.map((slot) => slot.left))].sort((p, q) => p - q);
-    const column = columns.filter((left) => left <= a.clientX).pop() ?? columns[0] ?? a.left;
-    a.shift = Math.round((a.clientX - a.grabX - column) / LEVEL_STEP);
+    const x = a.clientX + a.scroller.scrollLeft;
+    const column = columns.filter((left) => left <= x).pop() ?? columns[0] ?? a.left;
+    a.shift = Math.round((x - a.grabX - column) / LEVEL_STEP);
   }
 
   /** The index among the other rows where the pointer would drop the dragged one. */
@@ -177,7 +184,7 @@ export function useListDrag(
   /** The index among the other rows the pointer is at. */
   function pointerTarget(a: Active): number {
     if (!a.others) return a.start;
-    const x = a.clientX;
+    const x = a.clientX + a.scroller.scrollLeft;
     const y = a.clientY + a.scroller.scrollTop;
     // Rows in the same column share a left edge; pick the column the pointer is over.
     const columns = [...new Set(a.others.map((slot) => slot.left))].sort((p, q) => p - q);
@@ -236,6 +243,7 @@ export function useListDrag(
       shift: 0,
       frame: 0,
       zone: undefined,
+      edge: undefined,
     };
     // Without levels the list draws the same rows, so they're measured now (with the dragged one where it is).
     if (!levels) measure(a);
@@ -254,7 +262,20 @@ export function useListDrag(
       const before = scroller.scrollTop;
       if (a.clientY < bounds.top + EDGE) scroller.scrollTop -= SCROLL_SPEED;
       else if (a.clientY > bounds.bottom - EDGE) scroller.scrollTop += SCROLL_SPEED;
-      if (scroller.scrollTop !== before) {
+      // A list paging sideways moves a page when the pointer has stayed near its left or right edge for a moment.
+      const beforeX = scroller.scrollLeft;
+      if (scroller.scrollWidth > scroller.clientWidth + 1) {
+        const rect = scroller.getBoundingClientRect();
+        const side = a.clientX < rect.left + EDGE ? -1 : a.clientX > rect.right - EDGE ? 1 : undefined;
+        const now = performance.now();
+        if (side === undefined) a.edge = undefined;
+        else if (a.edge?.side !== side) a.edge = { side, since: now };
+        else if (now - a.edge.since >= PAGE_DWELL) {
+          scroller.scrollLeft += side * (scroller.clientWidth + 1);
+          a.edge = { side, since: now };
+        }
+      }
+      if (scroller.scrollTop !== before || scroller.scrollLeft !== beforeX) {
         place(a);
         show(a);
       }

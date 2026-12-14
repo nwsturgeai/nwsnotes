@@ -82,8 +82,14 @@ test("Columns: the first column is filled to the bottom of the list before notes
   await expect.poll(columnLefts).toBeGreaterThan(1);
 });
 
-test("Columns: the list stays where it's scrolled to when the page re-renders by itself (the once-a-minute due-date check)", async ({ page }) => {
+test("Columns: balanced, the list stays where it's scrolled to when the page re-renders by itself (the once-a-minute due-date check)", async ({ page }) => {
   await page.clock.install();
+  // A note too tall to fit on a short screen, so the columns are balanced rather than paging sideways (see paging.spec.ts).
+  const data = structuredClone(seed) as { notes: { id: number; titleText: string }[] };
+  const words = Array.from({ length: 80 }, (_, i) => `word${i}`).join(" ");
+  data.notes.find((note) => note.id === 1)!.titleText = `Plan the team meeting ${words}`;
+  expect((await page.request.post("/api/test/reset", { data })).ok()).toBe(true);
+  await page.reload();
   await page.setViewportSize({ width: 1000, height: 1000 });
   await openSettings(page);
   await columnChoice(page, "Narrow").click();
@@ -91,7 +97,7 @@ test("Columns: the list stays where it's scrolled to when the page re-renders by
   const ul = page.locator(".note-list ul").first();
   await expect(ul).toHaveCSS("column-count", "3");
 
-  // On a short screen the notes fill every column, so the columns are balanced and the list scrolls.
+  // On a short screen the long note doesn't fit in a column, so the columns are balanced and the list scrolls.
   await page.setViewportSize({ width: 1000, height: 300 });
   const list = page.locator(".note-list");
   await expect.poll(() => list.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(20);
