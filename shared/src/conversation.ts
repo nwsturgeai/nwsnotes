@@ -1029,6 +1029,9 @@ function addChild(heardTitle: string, data: ConversationData, tab: Tab | undefin
   };
 }
 
+/** Said when a tap stops the speaking part-way through a page of a long note's details. */
+export const DETAILS_PAUSED = "Paused. For more, say Continue or Repeat.";
+
 /** About how many words of a long note's details are read before "Say Continue for more". */
 const DETAILS_PAGE_WORDS = 100;
 

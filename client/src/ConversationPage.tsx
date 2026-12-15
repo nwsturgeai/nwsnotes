@@ -9,6 +9,7 @@ import {
   dictatedDetails,
   readDictationCommand,
   conversationTabOrder,
+  DETAILS_PAUSED,
   FILTER_ROW_COLLAPSED_ID,
   followCurrentNote,
   resetNewSpoken,
@@ -192,7 +193,7 @@ export function ConversationPage({
    * Works out the reply to what was heard, saves any change it makes, and moves to the tab and note it
    * says (read at the time, as recognition ends later). Undefined when the session has expired.
    */
-  const respond = useRef<(heard: string) => Promise<{ reply: string; stop?: true; onScreen?: true } | undefined>>(async () => ({ reply: "" }));
+  const respond = useRef<(heard: string) => Promise<{ reply: string; stop?: true; onScreen?: true; details?: true } | undefined>>(async () => ({ reply: "" }));
   respond.current = async (heard) => {
     const conversationData: ConversationData = {
       tabs: data.tabs,
@@ -237,7 +238,13 @@ export function ConversationPage({
     if (place.tabId !== tabId) onTabChange(place.tabId);
     onCurrentChange(place);
     if (result.dictate !== undefined) setDictation({ ...result.dictate, steps: [] });
-    return { reply, ...(result.stop && { stop: true as const }), ...(result.onScreen && { onScreen: true as const }) };
+    return {
+      reply,
+      ...(result.stop && { stop: true as const }),
+      ...(result.onScreen && { onScreen: true as const }),
+      // A page of a long note's details (where it started is kept for "Repeat").
+      ...(result.place.detailsFrom !== undefined && { details: true as const }),
+    };
   };
 
   /** Saves the dictated details (if anything was said) and goes back to commands. Undefined when the session has expired. */
@@ -336,6 +343,8 @@ export function ConversationPage({
     }
   }
 
+  /** Whether what's being spoken is a page of a long note's details (a tap then says it's paused). */
+  const speakingDetails = useRef(false);
   /** What finishes the part being spoken (also called if the browser stops speaking without saying so). */
   const partDone = useRef<() => void>(undefined);
   /** The gap before the next part, while there is one. */
@@ -345,7 +354,8 @@ export function ConversationPage({
    * Speaks `text` (already in the conversation), then listens again or goes back to ready. A blank line
    * in it is a longer pause: the parts either side are spoken in turn, BLANK_LINE_PAUSE_MS apart.
    */
-  function speak(text: string) {
+  function speak(text: string, details = false) {
+    speakingDetails.current = details;
     if (typeof window.speechSynthesis === "undefined") {
       afterReply();
       return;
@@ -444,7 +454,7 @@ export function ConversationPage({
           // Saved after the page was left: the reply is in the conversation, but not spoken.
           // "Help … on screen": shown, not spoken, then listening goes on as after a spoken reply.
           if (mounted.current && answer.onScreen) afterReply();
-          else if (mounted.current) speak(answer.reply);
+          else if (mounted.current) speak(answer.reply, answer.details);
           else setActivity("idle");
         });
         return;
@@ -472,8 +482,15 @@ export function ConversationPage({
     if (activity === "listening") {
       handsFree.current = false;
       recognition.current?.stop();
-    } else if (activity === "speaking") stopSpeaking();
-    else if (activity === "idle") startListening();
+    } else if (activity === "speaking") {
+      const pausedDetails = speakingDetails.current;
+      stopSpeaking();
+      // Part-way through a page of details: says how to go on, then back to ready.
+      if (pausedDetails) {
+        addLine("nwsnotes", DETAILS_PAUSED);
+        speak(DETAILS_PAUSED);
+      }
+    } else if (activity === "idle") startListening();
   }
 
   /** New line or Finish: at once, or (while a piece is being heard) once it's added. */
