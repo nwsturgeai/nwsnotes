@@ -7,6 +7,7 @@ export * from "./calendarText";
 export * from "./alexa";
 export * from "./properties";
 export * from "./treeDrop";
+export * from "./hierarchy";
 export * from "./conversation";
 export * from "./filterRow";
 export * from "./voice";

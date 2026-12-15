@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, expectTitles, filterRow, noteRow, openNotes, pills, selectTab, test } from "./fixtures";
+import { expect, expectTitles, filterRow, noteRow, noteTitles, openNotes, pills, selectTab, test } from "./fixtures";
 
 /**
  * The Conversation page (Specs/conversation.md). Headless Chromium can neither hear nor speak, so the
@@ -581,4 +581,35 @@ test('"append to details" adds dictated text to the end of a long note\'s detail
   await expect(lines(page).last()).toHaveText("nwsnotes: Added 1 line to the details.");
   await finishSpeaking(page);
   expect(await converse(page, "read details")).toEqual(["Flights.\nHotel.\nBook a taxi."]);
+});
+
+test("in a tab shown in hierarchy, the commands move through the tree, and add child adds a note inside the current one", async ({ page }) => {
+  // Home with Show in hierarchy: Buy milk, a handwritten note, Holiday plans (long, with Book flights inside
+  // it) and Garden ideas.
+  const data = (await (await page.request.get("/api/notes")).json()) as { tabs: { id: number; name: string }[] };
+  const { id, ...home } = data.tabs.find((tab) => tab.name === "Home")!;
+  const saved = await page.request.put(`/api/tabs/${id}`, { data: { ...home, hierarchy: true } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await openNotes(page, `/?tab=${id}`);
+  await page.getByRole("tablist", { name: "Tabs", exact: true }).locator(".tab-more-button").click();
+  await page.getByRole("menuitem", { name: "Conversation" }).click();
+
+  expect(await converse(page, "end", "back", "down", "next", "up", "add child pack bags", "position", "back", "up and next", "top")).toEqual([
+    "Moved to the end of 4 notes at the top level.",
+    "Long note: Holiday plans. 1 child.",
+    "Book flights. Only child, 1 parent in the tree.",
+    "There are no more notes at this level. Say up to go to Holiday plans.",
+    "Long note: Holiday plans. 1 child.",
+    "Added a child note to Holiday plans with title Pack bags. This is now the current note.",
+    "You are on 2 of 2 children inside Holiday plans, in tab Home.",
+    "Book flights. First child, 1 parent in the tree.",
+    "Garden ideas. Tagged with Ideas.",
+    "Moved to the start of 4 notes at the top level.",
+  ]);
+
+  // Pack bags was saved inside Holiday plans, and the notes page lists it there.
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await expect(noteRow(page, "Pack bags")).toBeVisible();
+  const titles = await noteTitles(page);
+  expect(titles.slice(titles.indexOf("Holiday plans"), titles.indexOf("Holiday plans") + 3)).toEqual(["Holiday plans", "Book flights", "Pack bags"]);
 });

@@ -1,4 +1,6 @@
-import { descendantIds, FILTER_ROW_COLLAPSED_ID, FILTER_ROW_LONG_ID, isLongForm, lifetimeOf, LIFETIME_BIN, orderNotes, withoutMarkers, type Category, type Note } from "@nwsnotes/shared";
+import { descendantIds, FILTER_ROW_COLLAPSED_ID, FILTER_ROW_LONG_ID, isLongForm, lifetimeOf, LIFETIME_BIN, orderNotes, withoutMarkers, type Category, type Note, type TreeEntry } from "@nwsnotes/shared";
+
+export { hierarchyTree, type TreeEntry } from "@nwsnotes/shared";
 
 /**
  * The filter row's "Long" dropdown: one option per long note in the tab, each child long
@@ -21,11 +23,6 @@ export function shortTitle(note: Note, max: number): string {
   return title.length > max ? `${title.slice(0, max - 1)}…` : title;
 }
 
-/** A long note in a tree: how many parents above it are in the same list. */
-export interface TreeEntry {
-  note: Note;
-  depth: number;
-}
 
 /**
  * Long notes as a tree, in the notes' shared order: each note followed by the long notes under
@@ -49,46 +46,6 @@ export function longFormTree(longForms: Note[], noteOrder: number[]): TreeEntry[
   for (const note of ordered) if (note.parentId === undefined || !ids.has(note.parentId)) visit(note, 0);
   // Anything left over would be in a loop (the server never allows one): listed at the top level anyway.
   for (const note of ordered) visit(note, 0);
-  return tree;
-}
-
-/**
- * A list of notes with the Show in hierarchy setting: each note followed by the notes under it, indented
- * one more level, keeping `listed`'s order otherwise. A note goes under its nearest ancestor in the list
- * (its parent, or failing that its parent's parent, and so on, looked up among `all`); with none listed,
- * it stays where it is at the top level. Off, every note is at the top level in `listed`'s order.
- */
-export function hierarchyTree(listed: Note[], all: Note[], on: boolean): TreeEntry[] {
-  if (!on) return listed.map((note) => ({ note, depth: 0 }));
-  const byId = new Map(all.map((note) => [note.id, note]));
-  const shown = new Set(listed.map((note) => note.id));
-  const shownAncestor = (note: Note): number | undefined => {
-    const seen = new Set<number>([note.id]);
-    let parentId = note.parentId;
-    while (parentId !== undefined && !seen.has(parentId)) {
-      if (shown.has(parentId)) return parentId;
-      seen.add(parentId);
-      parentId = byId.get(parentId)?.parentId;
-    }
-    return undefined;
-  };
-  const above = new Map(listed.map((note) => [note.id, shownAncestor(note)]));
-  const children = new Map<number, Note[]>();
-  for (const note of listed) {
-    const parentId = above.get(note.id);
-    if (parentId !== undefined) children.set(parentId, [...(children.get(parentId) ?? []), note]);
-  }
-  const tree: TreeEntry[] = [];
-  const placed = new Set<number>();
-  const visit = (note: Note, depth: number) => {
-    if (placed.has(note.id)) return;
-    placed.add(note.id);
-    tree.push({ note, depth });
-    for (const child of children.get(note.id) ?? []) visit(child, depth + 1);
-  };
-  for (const note of listed) if (above.get(note.id) === undefined) visit(note, 0);
-  // Anything left over would be in a loop (the server never allows one): listed at the top level anyway.
-  for (const note of listed) visit(note, 0);
   return tree;
 }
 
