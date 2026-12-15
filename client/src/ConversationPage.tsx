@@ -47,6 +47,8 @@ export interface ConversationNote {
   noteId: number | undefined;
   /** While its details are being read a page at a time: how many lines have been read (for "Continue"). */
   detailsRead?: number;
+  /** Where the page last read started (for "Repeat"). */
+  detailsFrom?: number;
 }
 
 /** "Add details": the note the details are for, and what's been dictated so far. `append`: "Append to details", for the end of a long note's details. */
@@ -203,8 +205,15 @@ export function ConversationPage({
       searchText,
       allTabHierarchy: data.allTabHierarchy ?? false,
     };
-    const detailsRead = current && current.tabId === tabId && current.noteId === noteId ? current.detailsRead : undefined;
-    const result = conversationReply(heard, conversationData, { tabId, noteId, ...(detailsRead !== undefined && { detailsRead }) });
+    const reading = current && current.tabId === tabId && current.noteId === noteId ? current : undefined;
+    const detailsRead = reading?.detailsRead;
+    const detailsFrom = reading?.detailsFrom;
+    const result = conversationReply(heard, conversationData, {
+      tabId,
+      noteId,
+      ...(detailsRead !== undefined && { detailsRead }),
+      ...(detailsFrom !== undefined && { detailsFrom }),
+    });
     let place = result.place;
     let reply = result.reply;
     if (result.change?.kind === "search") {
