@@ -1041,6 +1041,25 @@ describe("reading a long note's details", () => {
     expect(reply("continue", second.place, given)).toEqual({ reply: "Hotel.", place: { ...at(1, 9), detailsRead: 4, detailsFrom: 3 } });
   });
 
+  it("keeps the place in the details after help or something not understood", () => {
+    const given = long("Packing\n---\nTrains\n---\nHotel");
+    const read = (heard: string, place: ConversationPlace) => reply(heard, place, given);
+    const second = read("continue", read("read details", at(1, 9)).place);
+    for (const heard of ["help", "help details", "help on screen", "what can I say", "banana split"]) {
+      const aside = read(heard, second.place);
+      expect(aside).toMatchObject({ place: second.place, keepsReading: true });
+      expect(read("continue", aside.place).reply).toBe("Hotel.");
+      expect(read("repeat", aside.place)).toEqual(second);
+      expect(read("go back", aside.place)).toEqual(read("go back", second.place));
+    }
+    // Several in a row, and after "back a section".
+    expect(read("continue", read("help", read("banana split", second.place).place).place).reply).toBe("Hotel.");
+    const back = read("go back", second.place);
+    expect(read("help", back.place).place).toEqual(back.place);
+    // With nothing being read, there's no place to keep.
+    expect(read("help", at(1, 9))).toEqual({ reply: read("help", at(1, 9)).reply, place: at(1, 9) });
+  });
+
   it('"repeat" reads the page just read again, then the reading goes on from after it', () => {
     const given = long(`Packing\nBags\n---\n${Array.from({ length: 12 }, (_, i) => line(i + 1)).join("\n")}\n---\nHotel`);
     const read = (heard: string, place: ConversationPlace) => reply(heard, place, given);

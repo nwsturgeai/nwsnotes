@@ -289,7 +289,7 @@ export interface ConversationPlace {
   noteId: number | undefined;
   /**
    * While the current note's details are being read a page at a time: how many of their lines have been
-   * read, for "Continue". Any other command ends it.
+   * read, for "Continue". Help, and anything not understood, keep it; any other command ends it.
    */
   detailsRead?: number;
   /** Where the page of the details last read started, for "Repeat" (none after "Back a section"). */
@@ -561,6 +561,8 @@ export interface ConversationResult {
   stop?: true;
   /** "Help … on screen": the reply is shown in the conversation but not spoken. */
   onScreen?: true;
+  /** Help, or something not understood, while details are being read: the reply isn't a page of them, but the reading can go on. */
+  keepsReading?: true;
   /** "Add details" (or, `append`, "Append to details"): the page starts dictating details for this note (see `dictatedDetails`). */
   dictate?: { noteId: number; append?: true };
 }
@@ -674,19 +676,21 @@ function parentForAdded(data: ConversationData, tab: Tab | undefined, ownerId: n
  */
 export function conversationReply(heard: string, data: ConversationData, given: ConversationPlace): ConversationResult {
   const command = readConversationCommand(heard);
-  // A reading of the details goes on only with "Continue" (or "Read more").
+  // A reading of the details goes on with "Continue" (or "Read more"), also after help or something not understood.
   const detailsRead = given.detailsRead;
   const place: ConversationPlace = { tabId: given.tabId, noteId: given.noteId };
   const tab = place.tabId === undefined ? undefined : data.tabs.find((t) => t.id === place.tabId);
   const same = (reply: string): ConversationResult => ({ reply, place });
+  /** As `same`, but keeping the place in the details being read, if any. */
+  const aside = (reply: string): ConversationResult => (detailsRead === undefined ? same(reply) : { reply, place: given, keepsReading: true });
 
   switch (command.command) {
     case "unknown":
-      return same(`Sorry, I didn't understand '${command.heard}'. Say help to hear the commands.`);
+      return aside(`Sorry, I didn't understand '${command.heard}'. Say help to hear the commands.`);
     case "stop":
       return { reply: "Bye.", place, stop: true };
     case "help":
-      return { ...same(help(command.topic)), ...(command.onScreen && { onScreen: true as const }) };
+      return { ...aside(help(command.topic)), ...(command.onScreen && { onScreen: true as const }) };
     case "list-tabs": {
       const names = [ALL_TAB_NAME, ...data.tabs.map((t) => t.name)];
       return same(`${count(names.length, "tab")}: ${names.join(", ")}.`);

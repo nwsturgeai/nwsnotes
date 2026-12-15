@@ -242,8 +242,8 @@ export function ConversationPage({
       reply,
       ...(result.stop && { stop: true as const }),
       ...(result.onScreen && { onScreen: true as const }),
-      // A page of a long note's details (where it started is kept for "Repeat").
-      ...(result.place.detailsFrom !== undefined && { details: true as const }),
+      // A page of a long note's details (where it started is kept for "Repeat"), not help said part-way through them.
+      ...(result.place.detailsFrom !== undefined && !result.keepsReading && { details: true as const }),
     };
   };
 
