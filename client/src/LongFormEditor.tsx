@@ -21,6 +21,7 @@ import {
   faCircleCheck,
   faEllipsis,
   faUpRightAndDownLeftFromCenter,
+  faDeleteLeft,
   faEraser,
   faHighlighter,
   faPen,
@@ -1724,16 +1725,32 @@ function LongFormEditorBody({
             <FontAwesomeIcon icon={faPen} />
           </button>
         ) : (
-          <button
-            type="button"
-            className="icon-button primary"
-            aria-label="Accept title"
-            title="Accept title"
-            disabled={busy || locked}
-            onClick={() => void acceptTitle()}
-          >
-            <FontAwesomeIcon icon={faCheck} />
-          </button>
+          <>
+            {/* Empties the title box (nothing is saved until the title is accepted). */}
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Clear title"
+              title="Clear title"
+              disabled={busy || locked || title === ""}
+              onClick={() => {
+                setTitle("");
+                titleRef.current?.focus();
+              }}
+            >
+              <FontAwesomeIcon icon={faDeleteLeft} />
+            </button>
+            <button
+              type="button"
+              className="icon-button primary"
+              aria-label="Accept title"
+              title="Accept title"
+              disabled={busy || locked}
+              onClick={() => void acceptTitle()}
+            >
+              <FontAwesomeIcon icon={faCheck} />
+            </button>
+          </>
         )}
         {/* Print is in the "…" menu, by Finish. */}
         {printView.view}

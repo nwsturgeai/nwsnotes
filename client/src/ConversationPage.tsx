@@ -8,7 +8,7 @@ import {
   detailsAppendedSpoken,
   dictatedDetails,
   readDictationCommand,
-  conversationTabNotes,
+  conversationTabOrder,
   FILTER_ROW_COLLAPSED_ID,
   followCurrentNote,
   resetNewSpoken,
@@ -148,7 +148,8 @@ export function ConversationPage({
   // ---- The current note: the tab's first, until a command moves it; it follows the tab's notes as they change ----
   const tab = data.tabs.find((t) => t.id === tabId);
   // The filter row's choices, as the notes page has them on this device: the commands go through the
-  // notes it lets through. Collapsed notes are left out, as the hierarchy is ignored here.
+  // notes it lets through. Collapsed notes are left out: with Show in hierarchy, voice commands still go
+  // into a collapsed note.
   const [rowChoices] = useExtraFilters(tabId);
   const filterChoices = useCallback(
     (id: number | undefined): FilterRowChoices => {
@@ -161,8 +162,18 @@ export function ConversationPage({
   const searchText = search.on ? search.text : "";
   const listedIds = useMemo(
     () =>
-      conversationTabNotes(
-        { tabs: data.tabs, categories: data.categories, notes: data.notes, noteOrder: data.noteOrder ?? [], now: new Date(), recentHours, filterChoices, searchText },
+      conversationTabOrder(
+        {
+          tabs: data.tabs,
+          categories: data.categories,
+          notes: data.notes,
+          noteOrder: data.noteOrder ?? [],
+          now: new Date(),
+          recentHours,
+          filterChoices,
+          searchText,
+          allTabHierarchy: data.allTabHierarchy ?? false,
+        },
         tab,
       ).map((note) => note.id),
     [data, tab, recentHours, filterChoices, searchText],
@@ -190,6 +201,7 @@ export function ConversationPage({
       recentHours,
       filterChoices,
       searchText,
+      allTabHierarchy: data.allTabHierarchy ?? false,
     };
     const detailsRead = current && current.tabId === tabId && current.noteId === noteId ? current.detailsRead : undefined;
     const result = conversationReply(heard, conversationData, { tabId, noteId, ...(detailsRead !== undefined && { detailsRead }) });

@@ -79,6 +79,40 @@ test.describe("with the page loaded", () => {
     await waitForSavedNote(page, "Renamed by clicking the details");
   });
 
+  test("Clear title, just left of Accept title, empties the title box while the title is being edited", async ({ page }) => {
+    await page.getByRole("button", { name: "Show all tags" }).click();
+    await addArea(page).getByRole("button", { name: "Create long note" }).click();
+    const title = editor(page).getByRole("textbox", { name: "Long note title" });
+    const clear = editor(page).getByRole("button", { name: "Clear title" });
+    const accept = editor(page).getByRole("button", { name: "Accept title" });
+    // Greyed out while the title is empty.
+    await expect(clear).toBeDisabled();
+    await title.fill("Trip to Rome");
+    await expect(clear).toBeEnabled();
+    const clearBox = (await clear.boundingBox())!;
+    const acceptBox = (await accept.boundingBox())!;
+    expect(clearBox.x + clearBox.width).toBeLessThanOrEqual(acceptBox.x);
+    expect(clearBox.x + clearBox.width).toBeGreaterThan(acceptBox.x - 10);
+    await clear.click();
+    await expect(title).toHaveValue("");
+    await expect(title).toBeFocused();
+    await page.keyboard.type("Trip to Paris");
+    await title.press("Enter");
+    // Once accepted it's gone, with Accept title: Edit title is there instead.
+    await expect(editor(page).getByRole("button", { name: "Edit title" })).toBeVisible();
+    await expect(clear).toHaveCount(0);
+    await waitForSavedNote(page, "Trip to Paris");
+
+    // Editing the title of a saved note: it clears the box, and nothing is saved until the new title is accepted.
+    await editor(page).getByRole("button", { name: "Edit title" }).click();
+    await clear.click();
+    await expect(title).toHaveValue("");
+    expect(await savedNote(page, "Trip to Paris")).toBeDefined();
+    await page.keyboard.type("Trip to Lyon");
+    await accept.click();
+    await waitForSavedNote(page, "Trip to Lyon");
+  });
+
   test("Tab types a tab character in the details instead of moving the focus", async ({ page }) => {
     await page.getByRole("button", { name: "Show all tags" }).click();
     await addArea(page).getByRole("button", { name: "Create long note" }).click();

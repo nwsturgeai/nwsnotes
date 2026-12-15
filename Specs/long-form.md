@@ -10,7 +10,7 @@ After clicking "create long note", the long note editing area should be shown, a
 
 The long note editing area contains the following:
 A textbox to type the title, across most of the top of the screen.
-An "accept title" icon button (fa-check) in the top-right.
+An "accept title" icon button (fa-check) in the top-right. Just to its left, while the title is being edited, a "Clear title" icon button (fa-delete-left, outlined, like the add area's Clear) empties the title box and puts the cursor in it; it's greyed out while the box is empty. Nothing is saved until the title is accepted (an empty title shows its error, as usual). While the title is locked, neither shows: "edit title" takes their place.
 A set of dropdowns for setting tags.  These appear underneath the title textbox.
 A large textarea (multiline text accepted) or canvas for entering the details of this note (canvas if in stylus-mode, textarea otherwise).
 A "Finish" icon button at the right-hand end of the strip below the textarea/canvas.  The textarea/canvas should occupy all the vertical space between the dropdowns and that strip.

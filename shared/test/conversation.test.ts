@@ -154,11 +154,25 @@ describe("readConversationCommand", () => {
     ["Say again", "current"],
     ["Say that again", "current"],
     ["Again", "current"],
-    ["Skip", "next"],
     ["Forward", "next"],
     ["Move on", "next"],
     ["Go to next", "next"],
     ["Go to the next note", "next"],
+    ["Down", "down"],
+    ["Go down", "down"],
+    ["Children", "down"],
+    ["Child", "down"],
+    ["First child", "down"],
+    ["Go into", "down"],
+    ["Up", "up"],
+    ["Go up", "up"],
+    ["Parent", "up"],
+    ["Parent note", "up"],
+    ["Go to the parent", "up"],
+    ["Up and next", "up-next"],
+    ["Next parent", "up-next"],
+    ["List children", "list-children"],
+    ["Read the children", "list-children"],
     ["Back one", "previous"],
     ["Go to previous", "previous"],
     ["Go to the previous note", "previous"],
@@ -220,9 +234,25 @@ describe("readConversationCommand", () => {
     expect(readConversationCommand("please add note buy milk please")).toEqual({ command: "add", title: "Buy milk" });
   });
 
+  it('tells "first" and "last" (the level) from "top" and "end" (the top level)', () => {
+    expect(readConversationCommand("first")).toEqual({ command: "first" });
+    expect(readConversationCommand("go to the first note")).toEqual({ command: "first" });
+    expect(readConversationCommand("top")).toEqual({ command: "first", top: true });
+    expect(readConversationCommand("go to the beginning")).toEqual({ command: "first", top: true });
+    expect(readConversationCommand("last note")).toEqual({ command: "last" });
+    expect(readConversationCommand("go to the end")).toEqual({ command: "last", top: true });
+  });
+
+  it('reads "add child" and its title', () => {
+    expect(readConversationCommand("add child note pool")).toEqual({ command: "add-child", title: "Pool" });
+    expect(readConversationCommand("add a child sun cream")).toEqual({ command: "add-child", title: "Sun cream" });
+    expect(readConversationCommand("add child")).toEqual({ command: "add-child", title: "" });
+  });
+
   it("needs the whole of what was heard to be a command", () => {
     expect(readConversationCommand("read me the next note")).toEqual({ command: "unknown", heard: "read me the next note" });
     expect(readConversationCommand("next note now")).toEqual({ command: "unknown", heard: "next note now" });
+    expect(readConversationCommand("skip")).toEqual({ command: "unknown", heard: "skip" });
     expect(readConversationCommand("")).toEqual({ command: "unknown", heard: "" });
     expect(readConversationCommand("please")).toEqual({ command: "unknown", heard: "please" });
   });
@@ -365,6 +395,154 @@ describe("reading notes", () => {
     for (const heard of ["read", "next", "previous", "first", "last", "position", "set waiting", "set tag high", "set due date tomorrow"]) {
       expect(reply(heard, at(6, undefined))).toEqual({ reply: "There are no notes in this tab.", place: at(6, undefined) });
     }
+  });
+});
+
+describe("Show in hierarchy", () => {
+  // Holiday (long): Hotels (long; Book room inside it), Packing, Passports. Then Garden (long, High), and
+  // Lawn (long; Mow inside it).
+  const HOLIDAY = 50;
+  const HOTELS = 51;
+  const PACKING = 52;
+  const BOOK = 53;
+  const PASSPORTS = 54;
+  const GARDEN = 60;
+  const LAWN = 61;
+  const MOW = 62;
+  const treeNotes: Note[] = [
+    note({ id: HOLIDAY, titleText: "Holiday", detailsText: "", tagIds: [LIFETIME_ACTIVE] }),
+    note({ id: HOTELS, titleText: "Hotels", detailsText: "", parentId: HOLIDAY, tagIds: [LIFETIME_ACTIVE] }),
+    note({ id: PACKING, titleText: "Packing", parentId: HOLIDAY, tagIds: [LIFETIME_ACTIVE] }),
+    note({ id: BOOK, titleText: "Book room", parentId: HOTELS, tagIds: [LIFETIME_ACTIVE] }),
+    note({ id: PASSPORTS, titleText: "Passports", parentId: HOLIDAY, tagIds: [LIFETIME_ACTIVE] }),
+    note({ id: GARDEN, titleText: "Garden", detailsText: "", tagIds: [HIGH, LIFETIME_ACTIVE] }),
+    note({ id: LAWN, titleText: "Lawn", detailsText: "", tagIds: [LIFETIME_ACTIVE] }),
+    note({ id: MOW, titleText: "Mow", parentId: LAWN, tagIds: [LIFETIME_ACTIVE] }),
+  ];
+  const TREE = 7;
+  const treeData: ConversationData = {
+    tabs: [...tabs, { id: TREE, name: "Projects", categories: [], hierarchy: true }],
+    categories,
+    notes: treeNotes,
+    // Book room comes before its parent in the shared order: the tree still lists it under Hotels.
+    noteOrder: [BOOK, HOLIDAY, HOTELS, PACKING, PASSPORTS, GARDEN, LAWN, MOW],
+    now,
+  };
+  const inTree = (heard: string, noteId: number) => reply(heard, at(TREE, noteId), treeData);
+
+  it("lists the notes as the tree, the first top-level note first", () => {
+    expect(reply("tab projects", at(1, 2), treeData)).toEqual({ reply: "Current tab is now Projects, which has 8 notes.", place: at(TREE, HOLIDAY) });
+  });
+
+  it("says how many children a note has, after its tags", () => {
+    expect(inTree("read", HOLIDAY).reply).toBe("Long note: Holiday. 3 children.");
+    expect(inTree("read", HOTELS).reply).toBe("Long note: Hotels. 1 child.");
+    expect(inTree("read", GARDEN).reply).toBe("Long note: Garden. Tagged with High.");
+  });
+
+  it("moves along the top level with next and previous", () => {
+    expect(inTree("next", HOLIDAY)).toEqual({ reply: "Long note: Garden. Tagged with High.", place: at(TREE, GARDEN) });
+    expect(inTree("next", GARDEN)).toEqual({ reply: "Long note: Lawn. 1 child.", place: at(TREE, LAWN) });
+    expect(inTree("next", LAWN)).toEqual({ reply: "There are no further notes.", place: at(TREE, LAWN) });
+    expect(inTree("previous", HOLIDAY)).toEqual({ reply: "There are no earlier notes.", place: at(TREE, HOLIDAY) });
+  });
+
+  it("goes down to the first child, saying how many there are and how many parents are above", () => {
+    expect(inTree("down", HOLIDAY)).toEqual({ reply: "Long note: Hotels. 1 child. First of 3 children, 1 parent in the tree.", place: at(TREE, HOTELS) });
+    expect(inTree("children", HOTELS)).toEqual({ reply: "Book room. Only child, 2 parents in the tree.", place: at(TREE, BOOK) });
+    expect(inTree("down", BOOK)).toEqual({ reply: "This note has no children.", place: at(TREE, BOOK) });
+  });
+
+  it("moves among the children, saying when it reaches the last, or (going back) the first", () => {
+    expect(inTree("next", HOTELS)).toEqual({ reply: "Packing.", place: at(TREE, PACKING) });
+    expect(inTree("next", PACKING)).toEqual({ reply: "Passports. Last child, 1 parent in the tree.", place: at(TREE, PASSPORTS) });
+    expect(inTree("next", PASSPORTS)).toEqual({ reply: "There are no more notes at this level. Say up to go to Holiday.", place: at(TREE, PASSPORTS) });
+    expect(inTree("back", PASSPORTS)).toEqual({ reply: "Packing.", place: at(TREE, PACKING) });
+    expect(inTree("back", PACKING)).toEqual({ reply: "Long note: Hotels. 1 child. First child, 1 parent in the tree.", place: at(TREE, HOTELS) });
+    expect(inTree("previous", HOTELS)).toEqual({ reply: "There are no earlier notes at this level. Say up to go to Holiday.", place: at(TREE, HOTELS) });
+  });
+
+  it("goes up to the parent", () => {
+    expect(inTree("up", BOOK)).toEqual({ reply: "Long note: Hotels. 1 child.", place: at(TREE, HOTELS) });
+    expect(inTree("parent", PACKING)).toEqual({ reply: "Long note: Holiday. 3 children.", place: at(TREE, HOLIDAY) });
+    expect(inTree("up", HOLIDAY)).toEqual({ reply: "This note is at the top level.", place: at(TREE, HOLIDAY) });
+  });
+
+  it("goes up and on to the parent's next note", () => {
+    expect(inTree("up and next", BOOK)).toEqual({ reply: "Packing.", place: at(TREE, PACKING) });
+    expect(inTree("up and next", PASSPORTS)).toEqual({ reply: "Long note: Garden. Tagged with High.", place: at(TREE, GARDEN) });
+    expect(inTree("up and next", MOW)).toEqual({ reply: "There are no more notes after Lawn.", place: at(TREE, MOW) });
+    expect(inTree("up and next", GARDEN)).toEqual({ reply: "This note is at the top level.", place: at(TREE, GARDEN) });
+  });
+
+  it("goes to the first or last note at the level, or with top and end at the top level", () => {
+    expect(inTree("first", PASSPORTS)).toEqual({ reply: "Moved to the first of 3 children of Holiday.", place: at(TREE, HOTELS) });
+    expect(inTree("last", HOTELS)).toEqual({ reply: "Moved to the last of 3 children of Holiday.", place: at(TREE, PASSPORTS) });
+    expect(inTree("last", BOOK)).toEqual({ reply: "Moved to the only child of Hotels.", place: at(TREE, BOOK) });
+    expect(inTree("first", LAWN)).toEqual({ reply: "Moved to the start of 3 notes at the top level.", place: at(TREE, HOLIDAY) });
+    expect(inTree("top", PASSPORTS)).toEqual({ reply: "Moved to the start of 3 notes at the top level.", place: at(TREE, HOLIDAY) });
+    expect(inTree("end", BOOK)).toEqual({ reply: "Moved to the end of 3 notes at the top level.", place: at(TREE, LAWN) });
+  });
+
+  it("says where the current note is in the tree", () => {
+    expect(inTree("position", BOOK).reply).toBe("You are on 1 of 1 child inside Hotels, inside Holiday, in tab Projects.");
+    expect(inTree("where am i", PACKING).reply).toBe("You are on 2 of 3 children inside Holiday, in tab Projects.");
+    expect(inTree("position", GARDEN).reply).toBe("You are on 2 of 3 notes at the top level of tab Projects.");
+  });
+
+  it("lists the current note's children", () => {
+    expect(inTree("list children", HOLIDAY).reply).toBe("3 children: Long note: Hotels. Packing. Passports.");
+    expect(inTree("list children", PACKING).reply).toBe("This note has no children.");
+  });
+
+  it("follows the All tab's own setting", () => {
+    const all = { ...treeData, allTabHierarchy: true };
+    expect(reply("read", at(undefined, HOLIDAY), all).reply).toBe("Long note: Holiday. 3 children.");
+    expect(reply("next", at(undefined, HOLIDAY), all).place).toEqual(at(undefined, GARDEN));
+    expect(reply("read", at(undefined, HOLIDAY), treeData).reply).toBe("Long note: Holiday.");
+  });
+
+  it("has help", () => {
+    expect(inTree("help down", HOLIDAY).reply).toMatch(/^In a tab shown in hierarchy, "next" and "previous" stay among the notes at the current level/);
+    expect(inTree("help moving", HOLIDAY).reply).toMatch(/say help hierarchy to hear how to move between levels\.$/);
+  });
+
+  it("says a tab without Show in hierarchy has no levels", () => {
+    const flat: ConversationData = { ...treeData, tabs: [{ id: TREE, name: "Projects", categories: [] }] };
+    for (const heard of ["down", "up", "up and next", "list children"]) {
+      expect(reply(heard, at(TREE, HOLIDAY), flat)).toEqual({
+        reply: "Tab Projects isn't shown in hierarchy. Turn on Show in hierarchy in its settings to move between levels.",
+        place: at(TREE, HOLIDAY),
+      });
+    }
+    expect(reply("next", at(TREE, HOLIDAY), flat).place).toEqual(at(TREE, HOTELS));
+  });
+
+  it("adds and inserts notes at the current note's level", () => {
+    expect(inTree("add note sun cream", PACKING)).toEqual({
+      reply: "Added a note to the end of this level with title Sun cream. This is now the current note.",
+      place: at(TREE, PACKING),
+      change: { kind: "add", title: "Sun cream", tagIds: [], parentId: HOLIDAY, becomesCurrent: true },
+    });
+    expect(inTree("insert note visas", PASSPORTS).change).toEqual({ kind: "add", title: "Visas", tagIds: [], parentId: HOLIDAY, insertAbove: PASSPORTS, becomesCurrent: true });
+    expect(inTree("add note shed", GARDEN).change).toEqual({ kind: "add", title: "Shed", tagIds: [], becomesCurrent: true });
+  });
+
+  it("adds a child note inside the current long note", () => {
+    expect(inTree("add child pool", HOTELS)).toEqual({
+      reply: "Added a child note to Hotels with title Pool. This is now the current note.",
+      place: at(TREE, HOTELS),
+      change: { kind: "add", title: "Pool", tagIds: [], parentId: HOTELS, becomesCurrent: true },
+    });
+    // On a tab without Show in hierarchy too, with the tab's tags.
+    expect(reply("add child note plan b", at(1, 6)).change).toEqual({ kind: "add", title: "Plan b", tagIds: [WORK], parentId: 6, becomesCurrent: true });
+    expect(inTree("add child sun cream", PACKING).reply).toBe("Only long notes can have notes inside them, and the current note isn't a long note.");
+    expect(inTree("add child", HOTELS).reply).toBe('Say the new note\'s title after "add child".');
+    const shared: ConversationData = {
+      ...treeData,
+      notes: treeNotes.map((n) => (n.id === HOTELS ? { ...n, shared: { ownerId: 2, ownerName: "Sam", permission: "edit" as const } } : n)),
+    };
+    expect(reply("add child pool", at(TREE, HOTELS), shared).reply).toBe("You can't add a note inside this note: it's in Sam's notebook.");
   });
 });
 
@@ -546,7 +724,7 @@ describe("help, stopping and not understood", () => {
   it("reads the short list of commands, or one command's help", () => {
     expect(reply("help", at(1, 4)).reply).toBe("You can say: tab and a tab name, current, next, previous, and add note and a title. Say help topics to hear what help there is.");
     expect(reply("help topics", at(1, 4)).reply).toBe(
-      "Help topics: tabs, current, moving, adding and editing, due dates, tags, filters, search and stopping. Say help and a topic, for example help filters. Add on screen to see any help without hearing it.",
+      "Help topics: tabs, current, moving, hierarchy, adding and editing, due dates, tags, filters, search and stopping. Say help and a topic, for example help filters. Add on screen to see any help without hearing it.",
     );
     // Each topic named there finds its help.
     for (const topic of ["tabs", "current", "moving", "adding", "editing", "adding and editing", "due dates", "tags", "filters", "search", "stopping"]) {

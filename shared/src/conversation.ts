@@ -29,6 +29,7 @@ import {
   type Tag,
 } from "./index";
 import { propertyContextOf } from "./properties";
+import { hierarchyTree } from "./hierarchy";
 import { filterRowCategories, filterRowFiltering, filterRowNotes, FILTER_ROW_NONE_ID, matchesSearch, searchWordsOf, type FilterRowChoices } from "./filterRow";
 import { emailTabTarget, matchSpokenTab, normaliseSpoken } from "./sms";
 import { spokenDueForSpeech } from "./alexa";
@@ -53,12 +54,25 @@ export type ConversationCommand =
   | { command: "back-section" }
   | { command: "next" }
   | { command: "previous" }
-  | { command: "first" }
-  | { command: "last" }
+  /**
+   * "First" and "Last": the first or last note at the current note's level, with Show in hierarchy. `top`:
+   * "Top", "Start", "End" and the like, the first or last note at the top level. Without Show in hierarchy,
+   * both are the tab's first or last note.
+   */
+  | { command: "first"; top?: true }
+  | { command: "last"; top?: true }
+  /** With Show in hierarchy: "Down" to the current note's first child, "Up" to its parent, "Up and next" to its parent's next note. */
+  | { command: "down" }
+  | { command: "up" }
+  | { command: "up-next" }
+  /** With Show in hierarchy: the titles of the current note's children. */
+  | { command: "list-children" }
   | { command: "position" }
   /** `title`: what follows "Insert note" or "Add note", as heard (first letter a capital); empty when nothing does. */
   | { command: "insert"; title: string }
   | { command: "add"; title: string }
+  /** `title`: what follows "Add child", as heard (first letter a capital); empty when nothing does. */
+  | { command: "add-child"; title: string }
   /** `title`: the new title after "Change title to" (and so on), as heard (first letter a capital); empty when nothing follows. */
   | { command: "title"; title: string }
   /** `when`: what follows "Set due date", as heard. */
@@ -124,14 +138,18 @@ const WHOLE_COMMANDS: [string[], ConversationCommand][] = [
   ...(["back a section", "go back", "go back a section"].map((words) => [words.split(" "), { command: "back-section" }]) as [string[], ConversationCommand][]),
   ...(["continue", "carry on", "keep going", "more", "go on", "keep reading", "next page"].map((words) => [words.split(" "), { command: "continue" }]) as [string[], ConversationCommand][]),
   ...(["current", "current note", "read current", "read current note", "read", "repeat", "say again", "say that again", "again"].map((words) => [words.split(" "), { command: "current" }]) as [string[], ConversationCommand][]),
-  ...(["next", "next note", "read next", "read next note", "skip", "forward", "move on", "go to next", "go to next note", "go to the next note"].map((words) => [words.split(" "), { command: "next" }]) as [string[], ConversationCommand][]),
+  ...(["next", "next note", "read next", "read next note", "forward", "move on", "go to next", "go to next note", "go to the next note"].map((words) => [words.split(" "), { command: "next" }]) as [string[], ConversationCommand][]),
   ...(["previous", "previous note", "read previous", "read previous note", "back", "back one", "go to previous", "go to previous note", "go to the previous note"].map((words) => [words.split(" "), { command: "previous" }]) as [string[], ConversationCommand][]),
-  ...withGoTo(["top", "start", "beginning", "first", "first note", "start note"], ["the top", "the start", "the beginning", "the first note"]).map(
-    (words) => [words.split(" "), { command: "first" }] as [string[], ConversationCommand],
+  ...withGoTo(["first", "first note"], ["the first note"]).map((words) => [words.split(" "), { command: "first" }] as [string[], ConversationCommand]),
+  ...withGoTo(["top", "start", "beginning", "start note"], ["the top", "the start", "the beginning"]).map(
+    (words) => [words.split(" "), { command: "first", top: true }] as [string[], ConversationCommand],
   ),
-  ...withGoTo(["end", "last", "last note", "end note"], ["the end", "the last note"]).map(
-    (words) => [words.split(" "), { command: "last" }] as [string[], ConversationCommand],
-  ),
+  ...withGoTo(["last", "last note"], ["the last note"]).map((words) => [words.split(" "), { command: "last" }] as [string[], ConversationCommand]),
+  ...withGoTo(["end", "end note"], ["the end"]).map((words) => [words.split(" "), { command: "last", top: true }] as [string[], ConversationCommand]),
+  ...(["down", "go down", "children", "child", "first child", "go to first child", "go to the first child", "into", "go into"].map((words) => [words.split(" "), { command: "down" }]) as [string[], ConversationCommand][]),
+  ...(["up", "go up", "parent", "parent note", "go to parent", "go to the parent", "go to parent note", "go to the parent note"].map((words) => [words.split(" "), { command: "up" }]) as [string[], ConversationCommand][]),
+  ...(["up and next", "go up and next", "next parent"].map((words) => [words.split(" "), { command: "up-next" }]) as [string[], ConversationCommand][]),
+  ...(["list children", "read children", "read the children", "what are the children", "which children"].map((words) => [words.split(" "), { command: "list-children" }]) as [string[], ConversationCommand][]),
   ...(["position", "remaining", "left", "how many notes left", "where am i", "which note", "how many notes", "how many notes are there"].map((words) => [words.split(" "), { command: "position" }]) as [string[], ConversationCommand][]),
   ...(["clear due date", "remove due date", "delete due date", "no due date"].map((words) => [words.split(" "), { command: "clear-due" }]) as [string[], ConversationCommand][]),
   ...(["tags in this tab", "tags in tab", "list tags in this tab"].map((words) => [words.split(" "), { command: "tags-in-tab" }]) as [string[], ConversationCommand][]),
@@ -164,6 +182,9 @@ const LEADING_COMMANDS: [string[], (rest: string) => ConversationCommand][] = [
   ),
   ...["add note", "new note", "create note", "make a note"].map(
     (words) => [words.split(" "), (rest: string) => ({ command: "add", title: capitalised(rest) })] as [string[], (rest: string) => ConversationCommand],
+  ),
+  ...["add child", "add a child", "add child note", "add a child note", "new child", "new child note", "create child", "create child note"].map(
+    (words) => [words.split(" "), (rest: string) => ({ command: "add-child", title: capitalised(rest) })] as [string[], (rest: string) => ConversationCommand],
   ),
   ...["set due date", "due", "due date", "make it due", "change due date to"].map(
     (words) => [words.split(" "), (rest: string) => ({ command: "due", when: rest })] as [string[], (rest: string) => ConversationCommand],
@@ -255,6 +276,8 @@ export interface ConversationData {
   filterChoices?: (tabId: number | undefined) => FilterRowChoices;
   /** The notes page's search, while it's on: the tab's notes are only those it finds. */
   searchText?: string;
+  /** Whether the built-in "All" tab has Show in hierarchy on (other tabs have their own `hierarchy`). */
+  allTabHierarchy?: boolean;
 }
 
 /** The current tab (undefined for "All") and note (undefined when the tab has none). */
@@ -290,14 +313,72 @@ function tabName(tab: Tab | undefined): string {
 
 /**
  * A tab's notes as the commands go through them: those its own filters and the filter row's choices (if
- * given) show, not the search; Bin notes only where they tick Bin. In the shared order, sorted by the
- * tab's category if it has one. The hierarchy setting is ignored: they're a flat list.
+ * given) show, and the search; Bin notes only where they tick Bin. In the shared order, sorted by the
+ * tab's category if it has one, as a flat list (see `conversationTabOrder` for the order with Show in
+ * hierarchy).
  */
 export function conversationTabNotes(data: ConversationData, tab: Tab | undefined, notes: Note[] = data.notes): Note[] {
   const choices = data.filterChoices?.(tab?.id);
   if (choices) return notesWithChoices(data, tab, choices, notes);
   const words = searchWordsOf(data.searchText ?? "");
   return tabOwnNotes(data, tab, notes).filter((note) => matchesSearch(note, words));
+}
+
+/** Whether the tab (undefined: "All") has Show in hierarchy on. */
+function hierarchyOn(data: ConversationData, tab: Tab | undefined): boolean {
+  return tab ? tab.hierarchy === true : data.allTabHierarchy === true;
+}
+
+/**
+ * A tab's notes in the order the notes page lists them: with Show in hierarchy, each note followed by
+ * the notes under it (collapsed notes are ignored: their notes are still listed); otherwise as
+ * `conversationTabNotes`.
+ */
+export function conversationTabOrder(data: ConversationData, tab: Tab | undefined, notes: Note[] = data.notes): Note[] {
+  const listed = conversationTabNotes(data, tab, notes);
+  return hierarchyOn(data, tab) ? hierarchyTree(listed, notes, true).map((entry) => entry.note) : listed;
+}
+
+/** A tab's notes as a tree, with Show in hierarchy: each note's parent and children as the list shows them. */
+export interface ConversationTree {
+  /** The note's parent in the list (its nearest ancestor the list shows), or undefined at the top level. */
+  parent(note: Note): Note | undefined;
+  /** The notes straight under this one in the list (undefined: the top level), in the list's order. */
+  children(note: Note | undefined): Note[];
+  /** How many notes are above it in the tree: 0 at the top level. */
+  depth(note: Note): number;
+}
+
+/** The tree of a tab's notes (`ordered`, from `conversationTabOrder`), or undefined without Show in hierarchy. */
+function conversationTree(data: ConversationData, tab: Tab | undefined, ordered: Note[]): ConversationTree | undefined {
+  if (!hierarchyOn(data, tab)) return undefined;
+  const parents = new Map<number, Note | undefined>();
+  const depths = new Map<number, number>();
+  const children = new Map<number | undefined, Note[]>();
+  const above: Note[] = [];
+  for (const { note, depth } of hierarchyTree(ordered, data.notes, true)) {
+    above.length = depth;
+    const parent = above[depth - 1];
+    parents.set(note.id, parent);
+    depths.set(note.id, depth);
+    children.set(parent?.id, [...(children.get(parent?.id) ?? []), note]);
+    above.push(note);
+  }
+  return {
+    parent: (note) => parents.get(note.id),
+    children: (note) => children.get(note?.id) ?? [],
+    depth: (note) => depths.get(note.id) ?? 0,
+  };
+}
+
+/** "1 child", "3 children". */
+function childCount(n: number): string {
+  return n === 1 ? "1 child" : `${n} children`;
+}
+
+/** "1 parent in the tree", "2 parents in the tree". */
+function parentsInTree(depth: number): string {
+  return `${count(depth, "parent")} in the tree`;
 }
 
 /** A tab's notes with these filter-row choices, and the search. */
@@ -354,15 +435,19 @@ function spokenLinks(text: string): string {
 }
 
 export function spokenNoteTitle(note: Note): string {
-  const title =
-    note.titleImage !== undefined
-      ? "a handwritten note"
-      : withoutMarkers(note.titleText ?? "")
-          .split("\n")
-          .map((line) => spokenLinks(line).trim())
-          .filter(Boolean)
-          .join(". ");
+  const title = spokenTitleText(note);
   return isLongForm(note) ? `Long note: ${title}` : capitalised(title);
+}
+
+/** A note's title as it's spoken, without "Long note:" (as parents are named: only long notes have children). */
+function spokenTitleText(note: Note): string {
+  return note.titleImage !== undefined
+    ? "a handwritten note"
+    : withoutMarkers(note.titleText ?? "")
+        .split("\n")
+        .map((line) => spokenLinks(line).trim())
+        .filter(Boolean)
+        .join(". ");
 }
 
 /**
@@ -396,16 +481,23 @@ function tagsInTab(listed: Note[], tab: Tab | undefined, categories: Category[])
   return sorted.map(({ tag, notes }) => `${count(notes, "note")} ${notes === 1 ? "has" : "have"} tag '${tag.name}'.`).join(" ");
 }
 
-/** A note read out: its title, then the tags it shows on the tab ("Tagged with …"), then its due date. */
-export function readNoteAloud(note: Note, tab: Tab | undefined, data: ConversationData): string {
+/**
+ * A note read out: its title, then the tags it shows on the tab ("Tagged with …"), then, with Show in
+ * hierarchy (`tree`), how many children it has, then its due date. `ending`: said last, e.g. "Last child, 1
+ * parent in the tree."
+ */
+export function readNoteAloud(note: Note, tab: Tab | undefined, data: ConversationData, tree?: ConversationTree, ending?: string): string {
   const parts = [sentence(spokenNoteTitle(note))];
   const tags = shownTags(note, tab, data.categories);
   if (tags.length > 0) parts.push(`Tagged with ${tags.map((tag) => tag.name).join(", ")}.`);
+  const children = tree?.children(note).length ?? 0;
+  if (children > 0) parts.push(`${childCount(children)}.`);
   // Waiting and Archived never show as pills, so they're said here.
   const lifetime = lifetimeOf(note);
   if (lifetime === LIFETIME_WAITING) parts.push("This note is Waiting.");
   else if (lifetime === LIFETIME_ARCHIVED) parts.push("This note is Archived.");
   if (note.dueDateTime) parts.push(`Due ${spokenDueForSpeech(note.dueDateTime, data.now)}.`);
+  if (ending) parts.push(sentence(ending));
   return parts.join(" ");
 }
 
@@ -475,7 +567,8 @@ const HELP_SHORT =
 const HELP_TOPICS: [string[], string][] = [
   [["tab", "tabs", "list tabs"], 'Say "list tabs" to hear every tab. Say "tab" and a tab\'s name to make it the current tab, or "current tab" to hear which it is. You can also say "select tab", "go to tab" or "switch to tab".'],
   [["current", "current note", "read", "details", "read details", "continue"], 'Say "current", "current note" or "read" to hear the current note: its title, its tags and its due date. For a long note, say "read details" to hear its details, a page at a time: say "continue" for the next page, or "back a section" (or "go back") to go back to the start of the section, or of the note.'],
-  [["next", "previous", "back", "first", "last", "top", "end", "start", "position", "remaining", "left", "moving"], 'Say "next" or "previous" to move to the next or previous note in the tab and hear it. Say "first" or "last", or "start" or "end", to move to the first or last note; you can say "go to" before them too, as in "go to the end". Say "position" to hear which note you are on, and how many notes the tab has.'],
+  [["next", "previous", "back", "first", "last", "top", "end", "start", "position", "remaining", "left", "moving"], 'Say "next" or "previous" to move to the next or previous note in the tab and hear it. Say "first" or "last", or "start" or "end", to move to the first or last note; you can say "go to" before them too, as in "go to the end". Say "position" to hear which note you are on, and how many notes the tab has. In a tab shown in hierarchy, say help hierarchy to hear how to move between levels.'],
+  [["hierarchy", "down", "up", "parent", "children", "child", "up and next", "list children", "add child", "levels"], 'In a tab shown in hierarchy, "next" and "previous" stay among the notes at the current level, and "first" and "last" go to the first or last of them; "top" and "end" go to the first or last note at the top level. Say "down" (or "children") to go to the current note\'s first child, and "up" (or "parent") to go to its parent. Say "up and next" to go to the note after its parent. Say "list children" to hear the titles of its children, and "add child" and a title to add a note inside it, if it\'s a long note. "Position" says where the current note is in the tree.'],
   [["add", "add note", "insert", "insert note", "adding", "editing", "adding and editing", "title", "change title", "change", "edit", "update", "amend"], 'Say "add note" and a title to add a note at the end of the tab, or "insert note" and a title to put it above the current note. The new note becomes the current note. Say "change title to" and the new title to change the current note\'s title. You can also say "update", "edit" or "amend" instead of "change", and leave out "title" or "to", but not both. Say "add details" to speak details for the current note, making it a long note, or "append to details" to add to the end of a long note\'s details: what you say is added to the line, until you tap New line or say "new line". Say "comma", "full stop", "question mark", "exclamation mark" or "colon" for punctuation ("period" on its own works as "full stop"), and "new line" (or "new paragraph" or "line break") for a new line, and "separator" or "double separator" for a line across. Tap Undo last or say "undo that" to take out the last thing said, and tap Finish or say "finish details" to save them. Say "cancel details" to leave them out.'],
   [["due", "due date", "due dates", "set due date"], 'Say "set due date" and when, for example "set due date tomorrow at 3pm", to set the current note\'s due date. Say "clear due date" to take it off.'],
   [["tag", "tags", "set tag", "categories", "waiting", "archived", "archive", "active", "lifetime", "reset new", "new", "how many notes are new"], 'Say "set tag" and a tag\'s name to tag the current note. Say "list categories" to hear the categories, and "tags in" and a category\'s name to hear its tags. Say "tags in this tab" to hear how many of the tab\'s notes have each tag. Say "set waiting", "set archived" or "set active" to change the current note\'s lifetime. Say "how many notes are new" to hear how many there are, and "reset new" to make every New note Active.'],
@@ -485,7 +578,7 @@ const HELP_TOPICS: [string[], string][] = [
 ];
 
 /** "Help topics": each topic by a word that finds it. */
-const HELP_TOPIC_NAMES = "tabs, current, moving, adding and editing, due dates, tags, filters, search and stopping";
+const HELP_TOPIC_NAMES = "tabs, current, moving, hierarchy, adding and editing, due dates, tags, filters, search and stopping";
 
 function help(topic: string): string {
   if (topic === "") return HELP_SHORT;
@@ -535,9 +628,9 @@ function cantChange(note: Note, what: "lifetime" | "tags" | "due" | "title" | "d
  * new current note (the next one in the list, else the previous one).
  */
 function afterChange(data: ConversationData, tab: Tab | undefined, before: Note, after: Note, place: ConversationPlace): { more: string; place: ConversationPlace } {
-  const listed = conversationTabNotes(data, tab);
+  const listed = conversationTabOrder(data, tab);
   const changed = data.notes.map((note) => (note.id === after.id ? after : note));
-  const nowListed = conversationTabNotes(data, tab, changed);
+  const nowListed = conversationTabOrder(data, tab, changed);
   if (nowListed.some((note) => note.id === after.id)) return { more: "", place };
   const ids = nowListed.map((note) => note.id);
   const next = followCurrentNote(listed.map((note) => note.id), ids, before.id);
@@ -548,6 +641,18 @@ function afterChange(data: ConversationData, tab: Tab | undefined, before: Note,
       : " The current note moved out of this tab. There are no notes left in this tab.",
     place: { tabId: place.tabId, noteId: nextNote?.id },
   };
+}
+
+/**
+ * The parent a voice-added note gets with Show in hierarchy, to go beside note `beside`: the same parent,
+ * if it's in the notebook the note goes into (none, if `beside` is at the top level); otherwise as
+ * `parentForAdded`.
+ */
+function parentForAddedBeside(data: ConversationData, tab: Tab | undefined, ownerId: number | undefined, beside: Note): number | undefined {
+  if (beside.parentId === undefined) return undefined;
+  const parent = data.notes.find((note) => note.id === beside.parentId);
+  if (parent !== undefined && isLongForm(parent) && parent.shared?.ownerId === ownerId) return parent.id;
+  return parentForAdded(data, tab, ownerId);
 }
 
 /** The parent a voice-added note gets on a tab: its first parent note that's a long note in the notebook the note goes into. */
@@ -587,7 +692,7 @@ export function conversationReply(heard: string, data: ConversationData, given: 
       const chosen = target === "all" ? undefined : target;
       const why = notAList(chosen);
       if (why) return same(why);
-      const listed = conversationTabNotes(data, chosen);
+      const listed = conversationTabOrder(data, chosen);
       const noteId = chosen?.id === tab?.id && listed.some((note) => note.id === place.noteId) ? place.noteId : listed[0]?.id;
       return { reply: `Current tab is now ${tabName(chosen)}, ${howMany(data, chosen)}.`, place: { tabId: chosen?.id, noteId } };
     }
@@ -624,9 +729,10 @@ export function conversationReply(heard: string, data: ConversationData, given: 
   // The commands below are about the tab's notes.
   const why = notAList(tab);
   if (why) return same(why);
-  const listed = conversationTabNotes(data, tab);
+  const listed = conversationTabOrder(data, tab);
   const index = listed.findIndex((note) => note.id === place.noteId);
   const current = listed[index];
+  const tree = conversationTree(data, tab, listed);
 
   if (command.command === "add" || command.command === "insert") {
     if (command.title === "") return same(`Say the note's title after "${command.command} note".`);
@@ -642,7 +748,9 @@ export function conversationReply(heard: string, data: ConversationData, given: 
     const ownerId = shared
       ? data.categories.find((category) => category.id === SHARED_CATEGORY_ID)?.tags.find((tag) => tag.id === shared.tagIds[0])?.ownerId
       : undefined;
-    const parentId = parentForAdded(data, tab, ownerId);
+    // With Show in hierarchy, beside the current note: inside the same note (if it's in the same notebook).
+    const parentId = tree && current ? parentForAddedBeside(data, tab, ownerId, current) : parentForAdded(data, tab, ownerId);
+    const atLevel = tree !== undefined && current !== undefined && parentId === current.parentId;
     const title = command.title.slice(0, TITLE_MAX_LENGTH).trim();
     const now = data.now.toISOString();
     const added: Note = {
@@ -664,7 +772,7 @@ export function conversationReply(heard: string, data: ConversationData, given: 
       ? `Added a note with title ${title}, but it doesn't show in this tab.`
       : command.command === "insert"
         ? `Inserted a note with title ${sentence(title)} This is now the current note.`
-        : `Added a note to the end of this tab with title ${sentence(title)} This is now the current note.`;
+        : `Added a note to the end of ${atLevel ? "this level" : "this tab"} with title ${sentence(title)} This is now the current note.`;
     return { reply, place, change };
   }
 
@@ -676,7 +784,7 @@ export function conversationReply(heard: string, data: ConversationData, given: 
 
   switch (command.command) {
     case "current":
-      return same(readNoteAloud(current, tab, data));
+      return same(readNoteAloud(current, tab, data, tree));
     case "add-details": {
       const refused = cantChange(current, "details");
       if (refused) return same(refused);
@@ -700,22 +808,18 @@ export function conversationReply(heard: string, data: ConversationData, given: 
     case "continue":
       if (detailsRead === undefined) return same("There's nothing more to read.");
       return readDetails(current, detailsRead, place);
-    case "next": {
-      const next = listed[index + 1];
-      if (!next) return same("There are no further notes.");
-      return { reply: readNoteAloud(next, tab, data), place: { tabId: place.tabId, noteId: next.id } };
-    }
-    case "previous": {
-      const previous = listed[index - 1];
-      if (!previous) return same("There are no earlier notes.");
-      return { reply: readNoteAloud(previous, tab, data), place: { tabId: place.tabId, noteId: previous.id } };
-    }
+    case "next":
+    case "previous":
     case "first":
-      return { reply: `Moved to the start of ${count(listed.length, "note")} in this tab.`, place: { tabId: place.tabId, noteId: listed[0]!.id } };
     case "last":
-      return { reply: `Moved to the end of ${count(listed.length, "note")} in this tab.`, place: { tabId: place.tabId, noteId: listed[listed.length - 1]!.id } };
     case "position":
-      return same(`You are on ${index + 1} of ${count(listed.length, "note")} in tab ${tabName(tab)}.`);
+    case "down":
+    case "up":
+    case "up-next":
+    case "list-children":
+      return tree ? moveInTree(command, data, tab, tree, current, place) : moveInList(command, data, tab, listed, index, place);
+    case "add-child":
+      return addChild(command.title, data, tab, current, place);
     case "due": {
       const refused = cantChange(current, "due");
       if (refused) return same(refused);
@@ -781,6 +885,138 @@ export function conversationReply(heard: string, data: ConversationData, given: 
     }
   }
   return same(`Sorry, I didn't understand '${heard.trim()}'. Say help to hear the commands.`);
+}
+
+/** The commands that move through the tab's notes (or say where the current note is). */
+type MoveCommand = Extract<ConversationCommand, { command: "next" | "previous" | "first" | "last" | "position" | "down" | "up" | "up-next" | "list-children" }>;
+
+/** The moving commands without Show in hierarchy: the notes are a flat list. */
+function moveInList(command: MoveCommand, data: ConversationData, tab: Tab | undefined, listed: Note[], index: number, place: ConversationPlace): ConversationResult {
+  const same = (reply: string): ConversationResult => ({ reply, place });
+  const go = (note: Note): ConversationResult => ({ reply: readNoteAloud(note, tab, data), place: { tabId: place.tabId, noteId: note.id } });
+  switch (command.command) {
+    case "next": {
+      const next = listed[index + 1];
+      return next ? go(next) : same("There are no further notes.");
+    }
+    case "previous": {
+      const previous = listed[index - 1];
+      return previous ? go(previous) : same("There are no earlier notes.");
+    }
+    case "first":
+      return { reply: `Moved to the start of ${count(listed.length, "note")} in this tab.`, place: { tabId: place.tabId, noteId: listed[0]!.id } };
+    case "last":
+      return { reply: `Moved to the end of ${count(listed.length, "note")} in this tab.`, place: { tabId: place.tabId, noteId: listed[listed.length - 1]!.id } };
+    case "position":
+      return same(`You are on ${index + 1} of ${count(listed.length, "note")} in tab ${tabName(tab)}.`);
+    default:
+      return same(`Tab ${tabName(tab)} isn't shown in hierarchy. Turn on Show in hierarchy in its settings to move between levels.`);
+  }
+}
+
+/**
+ * The moving commands with Show in hierarchy: "Next" and "Previous" (and "First" and "Last") stay at the
+ * current note's level, "Down" and "Up" change level. A move onto the first or last note inside a note
+ * says so at the end, with how many levels are above it.
+ */
+function moveInTree(command: MoveCommand, data: ConversationData, tab: Tab | undefined, tree: ConversationTree, current: Note, place: ConversationPlace): ConversationResult {
+  const same = (reply: string): ConversationResult => ({ reply, place });
+  const go = (note: Note, ending?: string): ConversationResult => ({ reply: readNoteAloud(note, tab, data, tree, ending), place: { tabId: place.tabId, noteId: note.id } });
+  const indexIn = (notes: Note[], note: Note) => notes.findIndex((other) => other.id === note.id);
+  const name = (note: Note) => sentence(spokenTitleText(note));
+  /** "Last child, 1 parent in the tree": said after a move onto the first or last note inside a note. */
+  const atEdge = (note: Note, edge: "First" | "Last"): string | undefined => {
+    const depth = tree.depth(note);
+    return depth > 0 ? `${edge} child, ${parentsInTree(depth)}` : undefined;
+  };
+  const parent = tree.parent(current);
+  const level = tree.children(parent);
+  const at = indexIn(level, current);
+  switch (command.command) {
+    case "next": {
+      const next = level[at + 1];
+      if (!next) return same(parent ? `There are no more notes at this level. Say up to go to ${name(parent)}` : "There are no further notes.");
+      return go(next, at + 1 === level.length - 1 ? atEdge(next, "Last") : undefined);
+    }
+    case "previous": {
+      const previous = level[at - 1];
+      if (!previous) return same(parent ? `There are no earlier notes at this level. Say up to go to ${name(parent)}` : "There are no earlier notes.");
+      return go(previous, at - 1 === 0 ? atEdge(previous, "First") : undefined);
+    }
+    case "first":
+    case "last": {
+      const first = command.command === "first";
+      if (command.top || !parent) {
+        const top = tree.children(undefined);
+        const note = first ? top[0]! : top[top.length - 1]!;
+        return { reply: `Moved to the ${first ? "start" : "end"} of ${count(top.length, "note")} at the top level.`, place: { tabId: place.tabId, noteId: note.id } };
+      }
+      const note = first ? level[0]! : level[level.length - 1]!;
+      const which = level.length === 1 ? "only child" : `${first ? "first" : "last"} of ${childCount(level.length)}`;
+      return { reply: `Moved to the ${which} of ${spokenTitleText(parent)}.`, place: { tabId: place.tabId, noteId: note.id } };
+    }
+    case "position": {
+      if (!parent) return same(`You are on ${at + 1} of ${count(level.length, "note")} at the top level of tab ${tabName(tab)}.`);
+      const path: string[] = [];
+      for (let above: Note | undefined = parent; above; above = tree.parent(above)) path.push(`inside ${spokenTitleText(above)}`);
+      return same(`You are on ${at + 1} of ${childCount(level.length)} ${path.join(", ")}, in tab ${tabName(tab)}.`);
+    }
+    case "down": {
+      const children = tree.children(current);
+      const child = children[0];
+      if (!child) return same("This note has no children.");
+      return go(child, `${children.length === 1 ? "Only child" : `First of ${childCount(children.length)}`}, ${parentsInTree(tree.depth(child))}`);
+    }
+    case "up":
+      return parent ? go(parent) : same("This note is at the top level.");
+    case "up-next": {
+      if (!parent) return same("This note is at the top level.");
+      const parentLevel = tree.children(tree.parent(parent));
+      const from = indexIn(parentLevel, parent);
+      const next = parentLevel[from + 1];
+      if (!next) return same(`There are no more notes after ${name(parent)}`);
+      return go(next, from + 1 === parentLevel.length - 1 ? atEdge(next, "Last") : undefined);
+    }
+    case "list-children": {
+      const children = tree.children(current);
+      if (children.length === 0) return same("This note has no children.");
+      return same(`${childCount(children.length)}: ${children.map((child) => sentence(spokenNoteTitle(child))).join(" ")}`);
+    }
+  }
+}
+
+/**
+ * "Add child": a new note inside the current note (a long note in my own notebook), with the tab's tags
+ * as for "Add note". It goes where new notes go, so it's the last of the notes inside it.
+ */
+function addChild(heardTitle: string, data: ConversationData, tab: Tab | undefined, current: Note, place: ConversationPlace): ConversationResult {
+  const same = (reply: string): ConversationResult => ({ reply, place });
+  if (heardTitle === "") return same('Say the new note\'s title after "add child".');
+  if (current.shared) return same(`You can't add a note inside this note: it's in ${current.shared.ownerName}'s notebook.`);
+  if (!isLongForm(current)) return same("Only long notes can have notes inside them, and the current note isn't a long note.");
+  const tagIds = (tab?.categories ?? [])
+    .filter((filter) => filter.categoryId !== LIFETIME_CATEGORY_ID && filter.categoryId !== SHARED_CATEGORY_ID)
+    .flatMap((filter) => filter.tagIds.slice(0, 1));
+  const title = heardTitle.slice(0, TITLE_MAX_LENGTH).trim();
+  const now = data.now.toISOString();
+  const added: Note = {
+    id: -1,
+    titleText: title,
+    tagIds: [...tagIds, LIFETIME_NEW],
+    createdDateTime: now,
+    lastModifiedDateTime: now,
+    tagsChangedDateTime: now,
+    parentId: current.id,
+  };
+  const shows = conversationTabNotes(data, tab, [...data.notes, added]).some((note) => note.id === added.id);
+  const parentName = spokenTitleText(current);
+  return {
+    reply: shows
+      ? `Added a child note to ${parentName} with title ${sentence(title)} This is now the current note.`
+      : `Added a child note to ${parentName} with title ${title}, but it doesn't show in this tab.`,
+    place,
+    change: { kind: "add", title, tagIds, parentId: current.id, becomesCurrent: shows },
+  };
 }
 
 /** About how many words of a long note's details are read before "Say Continue for more". */
