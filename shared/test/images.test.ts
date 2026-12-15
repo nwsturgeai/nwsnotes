@@ -10,6 +10,8 @@ import {
   imageIdsOf,
   imageLineOf,
   imageLinesFor,
+  imageMaxLinesFor,
+  imageBlockText,
   imageRepairEdit,
   imageSafeEdit,
   imageStoredSize,
@@ -208,5 +210,18 @@ describe("pasted image sizes", () => {
   it("recognise a JPEG", () => {
     expect(isJpeg(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toBe(true);
     expect(isJpeg(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toBe(false);
+  });
+});
+
+describe("imageMaxLinesFor and imageBlockText", () => {
+  it("gives the most lines an image's shape allows", () => {
+    expect(imageMaxLinesFor({ width: 10, height: 10 }, 24, 1000)).toBe(20);
+    expect(imageMaxLinesFor({ width: 1920, height: 1080 }, 24, 1000)).toBe(16);
+    expect(imageMaxLinesFor({ width: 1920, height: 1080 }, 24, 340)).toBe(7);
+    expect(imageMaxLinesFor({ width: 10000, height: 1 }, 24, 1000)).toBe(1);
+  });
+  it("writes an image as the text box holds it", () => {
+    expect(imageBlockText({ id: "0123456789abcdef", lines: 1 })).toBe("[image:0123456789abcdef 1]");
+    expect(imageBlockText({ id: "0123456789abcdef", lines: 3 })).toBe("[image:0123456789abcdef 3]\n\u2060\n\u2060");
   });
 });

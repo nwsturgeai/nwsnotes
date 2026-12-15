@@ -54,6 +54,11 @@ export function imageLineText(image: ImageLine): string {
   return `[image:${image.id} ${image.lines}]`;
 }
 
+/** An image as the text box holds it: its line, then a filler line for each further line it's high. */
+export function imageBlockText(image: ImageLine): string {
+  return [imageLineText(image), ...Array.from({ length: image.lines - 1 }, () => IMAGE_FILLER)].join("\n");
+}
+
 /** The distinct images long details have, in the order they first come. */
 export function imageIdsOf(text: string | undefined): string[] {
   if (!text || !text.includes("[image:")) return [];
@@ -164,11 +169,18 @@ export function savedOffsetOf(boxText: string, offset: number): number {
  * in CSS pixels): then as many whole lines as fit. At least 1 line.
  */
 export function imageLinesFor(size: { width: number; height: number }, lineHeight: number, roomWidth: number): number {
-  const aspect = size.width / Math.max(1, size.height);
   const own = Math.round(size.height / lineHeight);
+  return Math.max(1, Math.min(own, imageMaxLinesFor(size, lineHeight, roomWidth)));
+}
+
+/**
+ * The most lines high an image of this shape can be: IMAGE_MAX_LINES, and no wider than IMAGE_MAX_WIDTH_LINES
+ * lines or `roomWidth` (CSS pixels). At least 1. (The size chosen in the paste and resize pop-up goes up to this.)
+ */
+export function imageMaxLinesFor(size: { width: number; height: number }, lineHeight: number, roomWidth: number): number {
+  const aspect = size.width / Math.max(1, size.height);
   const widest = Math.min(IMAGE_MAX_WIDTH_LINES * lineHeight, roomWidth);
-  const byWidth = Math.floor(widest / (lineHeight * aspect));
-  return Math.max(1, Math.min(own, IMAGE_MAX_LINES, byWidth));
+  return Math.max(1, Math.min(IMAGE_MAX_LINES, Math.floor(widest / (lineHeight * aspect))));
 }
 
 /**

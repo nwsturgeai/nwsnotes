@@ -11,7 +11,7 @@ import {
   type RefObject,
   type SyntheticEvent,
 } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faBullseye,
@@ -59,7 +59,9 @@ import {
   caretOutsideImages,
   imageDeleteEdit,
   imageIdsOf,
-  imageLineText,
+  imageBlockText,
+  imageBlocksOf,
+  type ImageBlock,
   imageRepairEdit,
   imageSafeEdit,
   savedOffsetOf,
@@ -83,7 +85,8 @@ import { StylusPad, type StylusPadHandle } from "./StylusPad";
 import { BLACK_PEN, HIGHLIGHTER_COLOURS, PEN_WIDTHS, useHighlighterColour, usePenColour, usePenWidth } from "./stylusMode";
 import { PenColourDialog } from "./PenColourDialog";
 import { usePrintView } from "./PrintView";
-import { prepareImage } from "./images";
+import { makeImage, readPastedImage, type ImageCrop } from "./images";
+import { ImageDialog } from "./ImageDialog";
 import { MixedTagPicker, selectedTagIds, type TagSelection } from "./TagPickers";
 import { useWarnBeforeLeaving } from "./unsavedWork";
 
@@ -993,6 +996,16 @@ function LongFormEditorBody({
 
   // ---- Pasted images (see "Pasted images" in Specs/long-form.md) ----
 
+  /**
+   * The image pop-up, while it's open: after Ctrl+V, to crop the pasted image and choose its size; or, after a tap
+   * on an image, to change its size.
+   */
+  const [imageDialog, setImageDialog] = useState<
+    (
+      | { mode: "paste"; bitmap: ImageBitmap }
+      | { mode: "resize"; block: ImageBlock }
+    ) & { src: string; size: { width: number; height: number }; pixelRatio: number; lineHeight: number; roomWidth: number }
+  >();
   /** Where the cursor last was in the text box, to tell which way it was going when it's moved out of an image. */
   const lastCaret = useRef<number>(undefined);
   /** A phone's keyboard is working on a word: the text box's text and cursor are left alone meanwhile. */
@@ -1095,6 +1108,15 @@ function LongFormEditorBody({
     void pasteImage(file);
   }
 
+  /** The text box's line height and width for text (CSS px), for sizing images. */
+  function textBoxRoom(box: HTMLTextAreaElement): { lineHeight: number; roomWidth: number } {
+    const style = window.getComputedStyle(box);
+    const lineHeight = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.5;
+    const roomWidth = box.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+    return { lineHeight, roomWidth };
+  }
+
+  /** Ctrl+V with an image: it's read, then the pop-up opens to crop it and choose its size. */
   async function pasteImage(file: File) {
     const box = detailsRef.current;
     if (!box) return;
@@ -1102,17 +1124,49 @@ function LongFormEditorBody({
       setError(`This note already has ${MAX_IMAGES_PER_NOTE} images, the most allowed.`);
       return;
     }
-    const style = window.getComputedStyle(box);
-    const lineHeight = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.5;
-    const room = box.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
-    let image;
+    let bitmap: ImageBitmap;
     try {
-      image = await prepareImage(file, lineHeight, room);
+      bitmap = await readPastedImage(file);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       return;
     }
-    if (lockedRef.current || box.readOnly) return;
+    setError(undefined);
+    setImageDialog({
+      mode: "paste",
+      bitmap,
+      src: URL.createObjectURL(file),
+      size: { width: bitmap.width, height: bitmap.height },
+      // Its own size on the screen: a screenshot from a 2× screen is shown at the size it had there.
+      pixelRatio: window.devicePixelRatio || 1,
+      ...textBoxRoom(box),
+    });
+  }
+
+  /** The image pop-up is closed: what it showed is let go, and the text box has the focus again. */
+  function closeImageDialog() {
+    if (imageDialog?.mode === "paste") {
+      imageDialog.bitmap.close();
+      URL.revokeObjectURL(imageDialog.src);
+    }
+    // Closed first: while the pop-up is open, nothing else on the page can take the focus.
+    flushSync(() => setImageDialog(undefined));
+    detailsRef.current?.focus();
+  }
+
+  /** "Paste" in the pop-up: the kept part, at the chosen size, made into a JPEG and put in on lines of its own. */
+  async function pasteChosenImage(bitmap: ImageBitmap, crop: ImageCrop, lines: number) {
+    let image;
+    try {
+      image = await makeImage(bitmap, crop, lines);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      return;
+    } finally {
+      closeImageDialog();
+    }
+    const box = detailsRef.current;
+    if (!box || lockedRef.current || box.readOnly) return;
     const text = latest.current.detailsText;
     const ids = imageIdsOf(detailsFromTextBox(text));
     if (!ids.includes(image.id) && ids.length >= MAX_IMAGES_PER_NOTE) {
@@ -1122,10 +1176,53 @@ function LongFormEditorBody({
     // On lines of its own: a line break before it unless it's at the start of a line, and always one after it,
     // so there's a line below it to type on.
     const { selectionStart: from, selectionEnd: to } = box;
-    const lines = [imageLineText(image), ...Array.from({ length: image.lines - 1 }, () => IMAGE_FILLER)].join("\n");
-    const insert = `${from > 0 && text[from - 1] !== "\n" ? "\n" : ""}${lines}${to < text.length && text[to] === "\n" ? "" : "\n"}`;
-    setError(undefined);
+    const insert = `${from > 0 && text[from - 1] !== "\n" ? "\n" : ""}${imageBlockText(image)}${to < text.length && text[to] === "\n" ? "" : "\n"}`;
     replaceInBox(imageSafeEdit(text, { from, to, insert }));
+    keepCaretOutOfImages();
+  }
+
+  /**
+   * A tap or click on an image in the text box (where it's drawn, not the empty part of its lines beside it):
+   * the pop-up opens to change its size. Not while text is selected, nor while the details can't be changed.
+   */
+  function onDetailsClick(event: ReactMouseEvent<HTMLTextAreaElement>) {
+    const box = event.currentTarget;
+    if (!detailsEditable || box.readOnly || box.selectionStart !== box.selectionEnd || !displayRef.current) return;
+    for (const img of displayRef.current.querySelectorAll<HTMLImageElement>("img.fmt-image[data-line]")) {
+      if (!img.complete || img.naturalWidth === 0) continue;
+      const rect = img.getBoundingClientRect();
+      // Drawn against the left, as big as fits (object-fit: contain).
+      const scale = Math.min(rect.width / img.naturalWidth, rect.height / img.naturalHeight);
+      const inside =
+        event.clientX >= rect.left &&
+        event.clientX <= rect.left + img.naturalWidth * scale &&
+        event.clientY >= rect.top &&
+        event.clientY <= rect.top + img.naturalHeight * scale;
+      if (!inside) continue;
+      const lineIndex = Number(img.dataset.line);
+      const text = latest.current.detailsText;
+      const lineStart = text.split("\n").slice(0, lineIndex).reduce((at, line) => at + line.length + 1, 0);
+      const block = imageBlocksOf(text).find((b) => b.from === lineStart);
+      if (!block) return;
+      setImageDialog({
+        mode: "resize",
+        block,
+        src: img.currentSrc,
+        size: { width: img.naturalWidth, height: img.naturalHeight },
+        pixelRatio: 1,
+        ...textBoxRoom(box),
+      });
+      return;
+    }
+  }
+
+  /** "Done" in the size pop-up: the image's line says its new height, with filler lines to match (Undo takes it back). */
+  function resizeImage(block: ImageBlock, lines: number) {
+    closeImageDialog();
+    if (lines === block.lines) return;
+    const current = imageBlocksOf(latest.current.detailsText).find((b) => b.from === block.from && b.id === block.id);
+    if (!current) return;
+    replaceInBox({ from: current.from, to: current.to, insert: imageBlockText({ id: current.id, lines }) });
     keepCaretOutOfImages();
   }
 
@@ -2011,6 +2108,7 @@ function LongFormEditorBody({
               onCompositionStart={() => (composing.current = true)}
               onCompositionEnd={onDetailsCompositionEnd}
               onPaste={onDetailsPaste}
+              onClick={onDetailsClick}
               onKeyDown={(event) => {
                 // Tab types a tab character (replacing any selection) instead of moving the focus; Shift+Tab still moves it.
                 if (event.key !== "Tab" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing) return;
@@ -2689,6 +2787,22 @@ function LongFormEditorBody({
           cancelLabel="No"
           onConfirm={deletePage}
           onCancel={() => setConfirmingDeletePage(false)}
+        />
+      )}
+      {imageDialog && (
+        <ImageDialog
+          mode={imageDialog.mode}
+          src={imageDialog.src}
+          size={imageDialog.size}
+          pixelRatio={imageDialog.pixelRatio}
+          lineHeight={imageDialog.lineHeight}
+          roomWidth={imageDialog.roomWidth}
+          lines={imageDialog.mode === "resize" ? imageDialog.block.lines : undefined}
+          onDone={(crop, lines) => {
+            if (imageDialog.mode === "paste") void pasteChosenImage(imageDialog.bitmap, crop, lines);
+            else resizeImage(imageDialog.block, lines);
+          }}
+          onCancel={closeImageDialog}
         />
       )}
       {confirmingCancel && (

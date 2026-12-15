@@ -4527,6 +4527,118 @@ body:has(.dragging) {
   color: var(--text);
 }
 
+/*
+ * The pop-up for an image in long details (ImageDialog): after Ctrl+V, crop it and choose its size; tapping
+ * one, change its size. It scrolls if the preview is taller than the window.
+ */
+.confirm-dialog.image-dialog {
+  width: min(48rem, calc(100vw - 1rem));
+  max-width: none;
+  max-height: 90vh;
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+
+.image-dialog-title {
+  margin: 0 0 0.4rem;
+  font-size: 1.1rem;
+}
+
+/* The whole image, made smaller to fit, with the crop box over it. */
+.image-crop-stage {
+  display: flex;
+  justify-content: center;
+  margin: 0.6rem 0;
+  padding: 0.5rem;
+  border-radius: 6px;
+  background: #e8e8e8;
+}
+
+.image-crop-frame {
+  position: relative;
+  overflow: hidden;
+  line-height: 0;
+  /* Dragging is the crop box's, not the page's scrolling or zooming. */
+  touch-action: none;
+  user-select: none;
+}
+
+.image-crop-frame > img {
+  display: block;
+  max-width: 100%;
+  max-height: 40vh;
+}
+
+/* What's kept: the rest of the image is dimmed by its shadow. */
+.image-crop-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #fff;
+  outline: 1px solid rgb(0 0 0 / 0.6);
+  box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.5);
+  cursor: move;
+  touch-action: none;
+}
+
+/* The handles: on each corner and in the middle of each edge, with a bigger area to grab than is drawn. */
+.image-crop-grip {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border: 2px solid var(--accent);
+  border-radius: 3px;
+  background: #fff;
+  touch-action: none;
+}
+
+.image-crop-grip::before {
+  content: "";
+  position: absolute;
+  inset: -10px;
+}
+
+.image-crop-grip.nw { left: 0; top: 0; cursor: nwse-resize; }
+.image-crop-grip.n { left: 50%; top: 0; cursor: ns-resize; }
+.image-crop-grip.ne { left: 100%; top: 0; cursor: nesw-resize; }
+.image-crop-grip.e { left: 100%; top: 50%; cursor: ew-resize; }
+.image-crop-grip.se { left: 100%; top: 100%; cursor: nwse-resize; }
+.image-crop-grip.s { left: 50%; top: 100%; cursor: ns-resize; }
+.image-crop-grip.sw { left: 0; top: 100%; cursor: nesw-resize; }
+.image-crop-grip.w { left: 0; top: 50%; cursor: ew-resize; }
+
+.image-size {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.6rem 0;
+}
+
+.image-size input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+/* The kept part as it will be in the note: as many lines high as chosen (made narrower to fit the pop-up, if need be). */
+.image-preview-holder {
+  overflow: hidden;
+  padding: 0.25rem;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+}
+
+.image-preview {
+  position: relative;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.image-preview > img {
+  position: absolute;
+  max-width: none;
+}
+
 /* More in a confirmation, under its message (e.g. what deleting a category changes). */
 .confirm-details {
   display: flex;

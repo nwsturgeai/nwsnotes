@@ -3,7 +3,6 @@ import {
   IMAGE_ID_LENGTH,
   IMAGE_MAX_BYTES,
   USER_ID_HEADER,
-  imageLinesFor,
   imageStoredSize,
   type MissingImagesBody,
 } from "@nwsnotes/shared";
@@ -102,50 +101,53 @@ export interface PreparedImage {
   lines: number;
 }
 
-/**
- * Makes a pasted image into a JPEG to store: sized to a whole number of lines (`lineHeight`, the text box's, in
- * CSS pixels) that fits `roomWidth` (see imageLinesFor), at IMAGE_PIXEL_SCALE times the app's normal size,
- * with anything see-through made white. Its id is the start of its SHA-256 hash. It's kept on this device,
- * ready to upload. Throws (with a message to show) if it can't be read or made small enough.
- */
-export async function prepareImage(file: Blob, lineHeight: number, roomWidth: number): Promise<PreparedImage> {
-  let bitmap: ImageBitmap;
+/** The part of an image kept (in its own pixels): all of it, or as cropped in the paste pop-up. */
+export interface ImageCrop {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Reads a pasted image, turned the right way up as it's shown (phone photos). Throws, with a message to show, if it can't be. */
+export async function readPastedImage(file: Blob): Promise<ImageBitmap> {
   try {
-    // Phone photos are turned the right way up, as they're shown.
-    bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    return await createImageBitmap(file, { imageOrientation: "from-image" });
   } catch {
     throw new Error("That image couldn't be read.");
   }
-  try {
-    // Its own size on the screen: a screenshot from a 2× screen shows at the size it had there.
-    const ratio = window.devicePixelRatio || 1;
-    const lines = imageLinesFor({ width: bitmap.width / ratio, height: bitmap.height / ratio }, lineHeight, roomWidth);
-    const size = imageStoredSize({ width: bitmap.width, height: bitmap.height }, lines);
-    const canvas = document.createElement("canvas");
-    canvas.width = size.width;
-    canvas.height = size.height;
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("That image couldn't be read.");
-    // A JPEG can't be see-through: such parts are white, like the text box.
-    context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, size.width, size.height);
-    context.imageSmoothingQuality = "high";
-    context.drawImage(bitmap, 0, 0, size.width, size.height);
-    let blob: Blob | undefined;
-    for (const quality of JPEG_QUALITIES) {
-      blob = await new Promise<Blob | undefined>((resolve) => canvas.toBlob((made) => resolve(made ?? undefined), "image/jpeg", quality));
-      if (blob && blob.size <= IMAGE_MAX_BYTES) break;
-    }
-    if (!blob) throw new Error("That image couldn't be read.");
-    if (blob.size > IMAGE_MAX_BYTES) throw new Error("That image is too detailed to save, even made smaller.");
-    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()));
-    const id = [...hash].map((byte) => byte.toString(16).padStart(2, "0")).join("").slice(0, IMAGE_ID_LENGTH);
-    remember(id, blob);
-    await idbSet(keyOf(id), blob);
-    return { id, lines };
-  } finally {
-    bitmap.close();
+}
+
+/**
+ * Makes the kept part (`crop`) of a pasted image into a JPEG to store, `lines` lines high: at IMAGE_PIXEL_SCALE
+ * times the app's normal size (or its own size, if that's smaller), with anything see-through made white. Its id
+ * is the start of its SHA-256 hash. It's kept on this device, ready to upload. Throws (with a message to show) if
+ * it can't be made small enough.
+ */
+export async function makeImage(bitmap: ImageBitmap, crop: ImageCrop, lines: number): Promise<PreparedImage> {
+  const size = imageStoredSize({ width: crop.width, height: crop.height }, lines);
+  const canvas = document.createElement("canvas");
+  canvas.width = size.width;
+  canvas.height = size.height;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("That image couldn't be read.");
+  // A JPEG can't be see-through: such parts are white, like the text box.
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, size.width, size.height);
+  context.imageSmoothingQuality = "high";
+  context.drawImage(bitmap, crop.x, crop.y, crop.width, crop.height, 0, 0, size.width, size.height);
+  let blob: Blob | undefined;
+  for (const quality of JPEG_QUALITIES) {
+    blob = await new Promise<Blob | undefined>((resolve) => canvas.toBlob((made) => resolve(made ?? undefined), "image/jpeg", quality));
+    if (blob && blob.size <= IMAGE_MAX_BYTES) break;
   }
+  if (!blob) throw new Error("That image couldn't be read.");
+  if (blob.size > IMAGE_MAX_BYTES) throw new Error("That image is too detailed to save, even made smaller.");
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()));
+  const id = [...hash].map((byte) => byte.toString(16).padStart(2, "0")).join("").slice(0, IMAGE_ID_LENGTH);
+  remember(id, blob);
+  await idbSet(keyOf(id), blob);
+  return { id, lines };
 }
 
 /** Uploads an image this device has to the user's own notebook; false if it doesn't have it. */

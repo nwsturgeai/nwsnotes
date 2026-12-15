@@ -23,23 +23,36 @@ async function startLongForm(page: Page, title: string) {
   await expect(details(page)).toBeFocused();
 }
 
-/** Pastes a PNG of `width` x `height` pixels in `colour` into the details, as Ctrl+V with an image on the clipboard does. */
-async function pasteImage(page: Page, width: number, height: number, colour = "#3366cc") {
+const pastePopUp = (page: Page) => page.getByRole("dialog", { name: "Paste image" });
+
+/**
+ * Pastes a PNG of `width` x `height` pixels in `colour` into the details, as Ctrl+V with an image on the clipboard
+ * does, and (unless `accept` is false) chooses Paste in the pop-up that opens, as it is. With `rightColour`, the
+ * image's right half is that colour.
+ */
+async function pasteImage(page: Page, width: number, height: number, colour = "#3366cc", { accept = true, rightColour }: { accept?: boolean; rightColour?: string } = {}) {
   await details(page).evaluate(
-    async (box, { width, height, colour }) => {
+    async (box, { width, height, colour, rightColour }) => {
       const canvas = document.createElement("canvas");
       canvas.width = width;
       canvas.height = height;
       const context = canvas.getContext("2d")!;
       context.fillStyle = colour;
       context.fillRect(0, 0, width, height);
+      if (rightColour) {
+        context.fillStyle = rightColour;
+        context.fillRect(width / 2, 0, width / 2, height);
+      }
       const blob = await new Promise<Blob>((resolve) => canvas.toBlob((made) => resolve(made!), "image/png"));
       const data = new DataTransfer();
       data.items.add(new File([blob], "pasted.png", { type: "image/png" }));
       box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
     },
-    { width, height, colour },
+    { width, height, colour, rightColour },
   );
+  if (!accept) return;
+  await pastePopUp(page).getByRole("button", { name: "Paste", exact: true }).click();
+  await expect(pastePopUp(page)).toBeHidden();
 }
 
 const IMAGE_LINE = /^\[image:([0-9a-f]{16}) (\d+)\]$/;
@@ -144,7 +157,8 @@ test("a note can have at most 10 images", async ({ page }) => {
     await pasteImage(page, 48, 24, `rgb(${index * 20}, 100, 100)`);
     await expect(editor(page).locator(".lf-text-display img.fmt-image")).toHaveCount(index + 1);
   }
-  await pasteImage(page, 48, 24, "#000000");
+  await pasteImage(page, 48, 24, "#000000", { accept: false });
+  await expect(pastePopUp(page)).toBeHidden();
   await expect(editor(page)).toContainText("This note already has 10 images, the most allowed.");
   await expect(editor(page).locator(".lf-text-display img.fmt-image")).toHaveCount(10);
 });
@@ -207,4 +221,87 @@ test("Download backup includes the images, and they come back with it", async ({
   // Starting again from the backup (as --restore does) brings the image back too.
   expect((await page.request.post("/api/test/reset", { data: file })).ok()).toBe(true);
   expect((await page.request.get(`/api/images/${id}`)).status()).toBe(200);
+});
+
+test("the paste pop-up crops the image and chooses its size, and Cancel pastes nothing", async ({ page }) => {
+  await startLongForm(page, "Cropped");
+  // Blue on the left, red on the right; 8 lines high by itself.
+  await pasteImage(page, 400, 200, "#0000ff", { accept: false, rightColour: "#ff0000" });
+  await expect(pastePopUp(page)).toBeVisible();
+  await expect(pastePopUp(page)).toContainText("Size: 8 lines high");
+
+  // Cancel (or Escape) pastes nothing.
+  await pastePopUp(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(pastePopUp(page)).toBeHidden();
+  expect(await details(page).inputValue()).toBe("");
+  await expect(details(page)).toBeFocused();
+
+  // Dragging the left edge to the middle keeps just the red half.
+  await pasteImage(page, 400, 200, "#0000ff", { accept: false, rightColour: "#ff0000" });
+  const frame = pastePopUp(page).locator(".image-crop-frame");
+  const box = (await frame.boundingBox())!;
+  const grip = pastePopUp(page).locator('[data-grip="w"]');
+  const at = (await grip.boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, at.y + at.height / 2, { steps: 5 });
+  await page.mouse.up();
+  // Still 8 lines high by itself; the slider chooses 3.
+  await expect(pastePopUp(page)).toContainText("Size: 8 lines high");
+  await pastePopUp(page).getByRole("slider", { name: "Size in lines" }).fill("3");
+  await expect(pastePopUp(page)).toContainText("Size: 3 lines high");
+  await pastePopUp(page).getByRole("button", { name: "Paste", exact: true }).click();
+  await expect(pastePopUp(page)).toBeHidden();
+
+  expect((await details(page).inputValue()).split("\n")[0]).toMatch(/^\[image:[0-9a-f]{16} 3\]$/);
+  const image = editor(page).locator(".lf-text-display img.fmt-image");
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+  // Square (the right half of 400 x 200), stored at twice 3 lines' height, and red all over.
+  const stored = await image.evaluate((img: HTMLImageElement) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const context = canvas.getContext("2d")!;
+    context.drawImage(img, 0, 0);
+    const [r, g, b] = context.getImageData(2, Math.floor(img.naturalHeight / 2), 1, 1).data;
+    return { width: img.naturalWidth, height: img.naturalHeight, r, g, b };
+  });
+  expect(Math.abs(stored.width - stored.height)).toBeLessThanOrEqual(3);
+  expect(stored.height).toBe(3 * 24 * 2);
+  expect(stored.r).toBeGreaterThan(200);
+  expect(stored.b).toBeLessThan(60);
+});
+
+test("tapping an image opens its size, and Done changes how many lines it has, which Undo takes back", async ({ page }) => {
+  await startLongForm(page, "Resized");
+  await details(page).pressSequentially("Above");
+  await pasteImage(page, 240, 120);
+  await details(page).pressSequentially("Below");
+  const before = await details(page).inputValue();
+  const [, id] = IMAGE_LINE.exec(before.split("\n")[1]!)!;
+  expect(before).toContain(`[image:${id} 5]`);
+
+  // A tap beside the image (on its lines, but where it isn't drawn) doesn't open it.
+  const image = editor(page).locator(".lf-text-display img.fmt-image");
+  const where = (await image.boundingBox())!;
+  await page.mouse.click(where.x + where.width - 5, where.y + 10);
+  await expect(page.getByRole("dialog", { name: "Image size" })).toBeHidden();
+
+  await page.mouse.click(where.x + 20, where.y + 20);
+  const sizePopUp = page.getByRole("dialog", { name: "Image size" });
+  await expect(sizePopUp).toBeVisible();
+  await expect(sizePopUp).toContainText("Size: 5 lines high");
+  // No cropping here: just the size.
+  await expect(sizePopUp.locator(".image-crop-frame")).toHaveCount(0);
+  await sizePopUp.getByRole("slider", { name: "Size in lines" }).fill("2");
+  await sizePopUp.getByRole("button", { name: "Done" }).click();
+  await expect(sizePopUp).toBeHidden();
+
+  const after = await details(page).inputValue();
+  expect(after).toBe(`Above\n[image:${id} 2]\n${FILLER}\nBelow`);
+  await details(page).press("Control+z");
+  await expect.poll(() => details(page).inputValue()).toBe(before);
+
+  await editor(page).getByRole("button", { name: "Finish" }).click();
+  await expect.poll(async () => (await savedNote(page, "Resized"))?.detailsText).toBe(`Above\n[image:${id} 5]\nBelow`);
 });

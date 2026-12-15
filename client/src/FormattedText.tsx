@@ -50,7 +50,7 @@ export function FormattedText({
               {showMarkers ? (
                 <span className="fmt-image-line">
                   <span className="fmt-image-anchor">
-                    <PastedImage image={image} noteId={noteId} />
+                    <PastedImage image={image} noteId={noteId} lineIndex={index} />
                   </span>
                   {line}
                 </span>
@@ -106,7 +106,7 @@ export function FormattedText({
  * (Print); otherwise placed over the text box's lines (see .fmt-image-anchor). Until it's loaded, or if it
  * can't be (offline, and never opened on this device), a box says so.
  */
-function PastedImage({ image, noteId, inline = false }: { image: ImageLine; noteId?: number; inline?: boolean }) {
+function PastedImage({ image, noteId, inline = false, lineIndex }: { image: ImageLine; noteId?: number; inline?: boolean; lineIndex?: number }) {
   const url = useImageUrl(image.id, noteId);
   const style = { "--image-lines": image.lines } as CSSProperties;
   const className = inline ? "fmt-image inline" : "fmt-image";
@@ -117,7 +117,8 @@ function PastedImage({ image, noteId, inline = false }: { image: ImageLine; note
       </span>
     );
   }
-  return <img className={className} style={style} src={url} alt="" draggable={false} />;
+  // `data-line`: which line it's on, so a tap on it in the text box can find it (to change its size).
+  return <img className={className} style={style} src={url} alt="" draggable={false} data-line={lineIndex} />;
 }
 
 function withLinks(text: string): ReactNode {
