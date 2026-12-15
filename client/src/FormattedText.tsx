@@ -8,8 +8,8 @@ import { useImageUrl } from "./images";
  * typed character for character (the long text box's display layer relies on that). With
  * `details` (long details only), @red@ and $green$ highlights count too, and a "[ ]" or "[x]" starting a line is drawn as a tickbox over its
  * characters, and the rest of a ticked line is struck through; and a line of just "---" or "===" is a
- * separator, its characters shown as typed and then one or two grey lines across the rest. With `links` (note titles), web
- * addresses are links that open in a new tab.
+ * separator, its characters shown as typed and then one or two grey lines across the rest. With `links` (note titles, and
+ * the long text box's display layer), web addresses are links that open in a new tab.
  *
  * A pasted image's line ("[image:<id> <lines>]", long details only) shows the image, as many lines high as it
  * says (`noteId`: the note it's in, whose notebook it's fetched from). In the long text box (`showMarkers`) its
@@ -149,38 +149,77 @@ function runClass(run: FormattedRun): string | undefined {
 }
 
 /**
- * The long text box's tickboxes as things to click, for a layer above the text box: the text is
- * plain and invisible (plain letters are the same widths as the formatted ones), so each tickbox lands
- * exactly over the one drawn underneath. Only the tickboxes take clicks; everything else reaches the text box.
+ * The long text box's tickboxes and web addresses as things to click, for a layer above the text box: the
+ * text is plain and invisible (plain letters are the same widths as the formatted ones), so each tickbox and
+ * link lands exactly over the one drawn underneath. Only they take clicks; everything else reaches the text
+ * box. Without `onToggle` (the details can't be changed), the tickboxes are just text, but links still open.
  */
-export function TickboxTargets({ text, onToggle }: { text: string; onToggle: (lineIndex: number) => void }) {
+export function DetailsTargets({ text, onToggle }: { text: string; onToggle?: (lineIndex: number) => void }) {
   return (
     <>
       {text.split("\n").map((line, index): ReactNode => {
         const tickbox = tickboxOf(line);
+        const rest = tickbox ? line.slice(tickbox.indent.length + tickbox.box.length) : line;
+        // Split as FormattedText splits it, so links are found in the same runs.
+        const gap = tickbox?.ticked ? /^[ \t]*/.exec(rest)![0] : "";
         return (
           <Fragment key={index}>
             {index > 0 && "\n"}
-            {tickbox ? (
+            {tickbox && (
               <>
                 {tickbox.indent}
-                <span
-                  className="fmt-tickbox-target"
-                  title={tickbox.ticked ? "Untick" : "Tick"}
-                  // Keep the text box focused (or not), so a tap on a phone doesn't bring up the keyboard.
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => onToggle(index)}
-                >
-                  {tickbox.box}
-                </span>
-                {line.slice(tickbox.indent.length + tickbox.box.length)}
+                {onToggle ? (
+                  <span
+                    className="fmt-tickbox-target"
+                    title={tickbox.ticked ? "Untick" : "Tick"}
+                    // Keep the text box focused (or not), so a tap on a phone doesn't bring up the keyboard.
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => onToggle(index)}
+                  >
+                    {tickbox.box}
+                  </span>
+                ) : (
+                  tickbox.box
+                )}
               </>
-            ) : (
-              line
             )}
+            {gap}
+            {linkTargets(rest.slice(gap.length))}
           </Fragment>
         );
       })}
     </>
+  );
+}
+
+/** A line's text, plain, with its web addresses (found in each formatted run, as FormattedText does) as links to click. */
+function linkTargets(line: string): ReactNode {
+  if (!linkParts(line).some((part) => part.href)) return line;
+  return formatLine(line, true).map((run, runIndex) =>
+    run.marker ? (
+      run.text
+    ) : (
+      <Fragment key={runIndex}>
+        {linkParts(run.text).map((part, partIndex) =>
+          part.href ? (
+            <a
+              key={partIndex}
+              className="title-link fmt-link-target"
+              href={part.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              // Keep the text box focused (or not), so a tap on a phone doesn't bring up the keyboard.
+              onMouseDown={(event) => event.preventDefault()}
+              // Only the link opens: the click doesn't reach the details area.
+              onClick={(event) => event.stopPropagation()}
+            >
+              {part.text}
+            </a>
+          ) : (
+            part.text
+          ),
+        )}
+      </Fragment>
+    ),
   );
 }

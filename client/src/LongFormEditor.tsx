@@ -79,7 +79,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { DueDateDialog, dueOf, dueRequest, dueTitle, sameDue, withoutWaitNow, type Due } from "./DueDateDialog";
 import { ParentDialog, ParentPill } from "./ParentDialog";
 import { NewNoteTitleDialog, PageTargetDialog, pageTargets, TextTargetDialog, textTargets } from "./ExtractPageDialogs";
-import { FormattedText, TickboxTargets } from "./FormattedText";
+import { DetailsTargets, FormattedText } from "./FormattedText";
 import { flashIgnoredTap } from "./ignoredTap";
 import { StylusPad, type StylusPadHandle } from "./StylusPad";
 import { BLACK_PEN, HIGHLIGHTER_COLOURS, PEN_WIDTHS, useHighlighterColour, usePenColour, usePenWidth } from "./stylusMode";
@@ -2086,11 +2086,11 @@ function LongFormEditorBody({
         {kind === "text" ? (
           // Exactly overlapping layers: the formatted text underneath, the real text box on top with
           // invisible text, so typing, the cursor and selection work as usual, and above that only the
-          // tickboxes, to click on. Every letter is the same width in all three (see .lf-text in
+          // tickboxes and links, to click on. Every letter is the same width in all three (see .lf-text in
           // styles.css), so the cursor lines up with what's shown.
           <div className="lf-text">
             <div className="lf-text-display" ref={displayRef} aria-hidden>
-              <FormattedText text={detailsText} showMarkers details noteId={noteId} />
+              <FormattedText text={detailsText} showMarkers details links noteId={noteId} />
               {/* A last empty line still takes its height, as it does in the text box. */}
               {detailsText.endsWith("\n") && " "}
             </div>
@@ -2124,8 +2124,8 @@ function LongFormEditorBody({
                 if (targetsRef.current) targetsRef.current.scrollTop = event.currentTarget.scrollTop;
               }}
             />
-            {/* Above the text box: the tickboxes, to click on. */}
-            {detailsEditable && (
+            {/* Above the text box: the tickboxes (while the details can be changed) and links, to click on. */}
+            {titleDone && (
               <div
                 className="lf-text-targets"
                 ref={(layer) => {
@@ -2134,7 +2134,7 @@ function LongFormEditorBody({
                 }}
                 aria-hidden
               >
-                <TickboxTargets text={detailsText} onToggle={toggleTickbox} />
+                <DetailsTargets text={detailsText} onToggle={detailsEditable ? toggleTickbox : undefined} />
                 {detailsText.endsWith("\n") && " "}
               </div>
             )}
