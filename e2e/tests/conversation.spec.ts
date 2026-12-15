@@ -524,10 +524,18 @@ test("a tap part-way through reading details stops it and says it's paused; Repe
   await expect(lines(page).last()).toHaveText("nwsnotes: Paused. For more, say Continue or Repeat.");
   expect((await spoken(page)).at(-1)?.text).toBe("Paused. For more, say Continue or Repeat.");
   await expect(mic(page)).toHaveAccessibleName("Speaking… tap to stop");
-  // Then back to ready, not listening.
+  // Then it listens straight away, so "repeat" needs no tap.
   await finishSpeaking(page);
+  await expect(mic(page)).toHaveAccessibleName("Listening… tap to stop");
+  const heard = await lines(page).count();
+  await say(page, "repeat");
+  await expect(lines(page)).toHaveCount(heard + 2);
+  await expect(lines(page).last()).toHaveText("nwsnotes: Flights.\nHotel.");
+  await finishSpeaking(page);
+  // Tapping to stop listening, back to ready.
+  await expect(mic(page)).toHaveAccessibleName("Listening… tap to stop");
+  await mic(page).click();
   await expect(mic(page)).toHaveAccessibleName("Tap to speak");
-  expect(await converse(page, "repeat")).toEqual(["Flights.\nHotel."]);
 
   // A tap while saying anything else just stops it.
   await mic(page).click();

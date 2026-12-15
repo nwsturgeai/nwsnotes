@@ -485,9 +485,10 @@ export function ConversationPage({
     } else if (activity === "speaking") {
       const pausedDetails = speakingDetails.current;
       stopSpeaking();
-      // Part-way through a page of details: says how to go on, then back to ready.
+      // Part-way through a page of details: says how to go on, then listens for it (hands-free).
       if (pausedDetails) {
         addLine("nwsnotes", DETAILS_PAUSED);
+        handsFree.current = true;
         speak(DETAILS_PAUSED);
       }
     } else if (activity === "idle") startListening();
