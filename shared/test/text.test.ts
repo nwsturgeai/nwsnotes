@@ -14,8 +14,8 @@ import {
 } from "../src/index";
 
 /** Each run as "text" with its styles, markers shown as [*]. */
-function runs(line: string): string[] {
-  return formatLine(line).map((run) => (run.marker ? `[${run.text}]` : run.styles.length > 0 ? `${run.text}:${run.styles.join("+")}` : run.text));
+function runs(line: string, details = false): string[] {
+  return formatLine(line, details).map((run) => (run.marker ? `[${run.text}]` : run.styles.length > 0 ? `${run.text}:${run.styles.join("+")}` : run.text));
 }
 
 function apply(text: string, edit: TextEdit | undefined): string {
@@ -52,6 +52,24 @@ describe("formatLine", () => {
     for (const line of ["", "plain", "*a* _b_ /c/", "x *y _z_* w", "#urgent# -done-!", "*a", "*_x*_"]) {
       expect(formatLine(line).map((run) => run.text).join(""), line).toBe(line);
     }
+  });
+
+  it("has red and green highlights in long details only", () => {
+    expect(runs("@red@ $green$")).toEqual(["@red@ $green$"]);
+    expect(runs("@red@ and $green$", true)).toEqual([
+      "[@]",
+      "red:highlight-red",
+      "[@]",
+      " and ",
+      "[$]",
+      "green:highlight-green",
+      "[$]",
+    ]);
+    for (const line of ["mail a@b.com", "$5 to $10", "$5-$10", "@home and @work"]) {
+      expect(formatLine(line, true), line).toEqual([{ text: line, styles: [], marker: false }]);
+    }
+    expect(withoutMarkers("@Call@ *Bob* $done$", true)).toBe("Call Bob done");
+    expect(withoutMarkers("@Call@ $done$")).toBe("@Call@ $done$");
   });
 
   it("takes the markers out for plain text, line by line", () => {

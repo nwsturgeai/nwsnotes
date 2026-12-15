@@ -7,6 +7,7 @@ _text_ renders as underline, with the underscores disappearing.
 /text/ renders as italic, with the slashes disappearing.
 -text- renders as strikethrough, with the dashes disappearing.
 #text# renders with a bright yellow background (highlighted), with the hashes disappearing.
+In long note details only (not titles), @text@ renders with a red/pink background and $text$ with a green background, with the markers disappearing.
 Formatting resets at the start of a new line.
 In long note details only (not titles), "[ ] " at the start of a line is a tickbox. "[x] " is a ticked one, and the rest of its line is struck through. Clicking or tapping a tickbox ticks or unticks it. Typing "[]" and then text spaces it out to "[ ] " once the text starts.
 In the long editor's text box, the formatting should show while typing (the markers can stay visible there).
@@ -35,6 +36,7 @@ The whole app should use the font Atkinson Hyperlegible.
   - Both layers use the same font, size, line height, padding and wrapping, and scroll together.
 - **In the list:** bold uses the font's real bold weight, as nothing needs to line up there.
 - **Highlight:** a bright yellow background (`#ffff00`) with black text, so it reads the same whatever the text colour around it. Underline and strikethrough together show both lines.
+- **Red and green highlights (long details only):** `@text@` has a pink-red background (`#ff9eb5`) and `$text$` a green one (`#7dff8a`), both with black text. They follow the same marker rules as the others, so "a@b.com", "$5 to $10" and "@home and @work" stay as typed. In titles "@" and "$" are always just text. They show in the long editor's text box (markers dimmed) and in Print, and "Read details" in Conversation leaves the markers out. The placeholder's formatting list includes "@text@ for a red highlight" and "$text$ for a green highlight".
 - **Search** matches the text as typed, so searching "bold" finds `*bold*`.
 - **Handwritten titles and drawn details** aren't affected.
 

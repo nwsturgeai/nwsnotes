@@ -41,7 +41,7 @@ test.describe("with the page loaded", () => {
   });
 
   test("the empty details box lists the formatting, and until the title is accepted says to accept it", async ({ page }) => {
-    const formatting = "\n\nFormatting:\n*text* for bold\n_text_ for underline\n/text/ for italic\n-text- for strikethrough\n#text# for a yellow highlight\n[ ] or [] at the start of a line for a tickbox\n--- or === on a line by itself for a separator";
+    const formatting = "\n\nFormatting:\n*text* for bold\n_text_ for underline\n/text/ for italic\n-text- for strikethrough\n#text# for a yellow highlight\n@text@ for a red highlight\n$text$ for a green highlight\n[ ] or [] at the start of a line for a tickbox\n--- or === on a line by itself for a separator";
     await page.getByRole("button", { name: "Show all tags" }).click();
     await addArea(page).getByRole("button", { name: "Create long note" }).click();
     const details = editor(page).getByRole("textbox", { name: "Details" });
@@ -531,6 +531,20 @@ test.describe("with the page loaded", () => {
     await editor(page).getByRole("button", { name: "Edit title" }).click();
     await expect(editor(page).locator(".lf-text-display .fmt-tickbox")).toHaveCount(1);
     await expect(editor(page).locator(".lf-text-targets")).toHaveCount(0);
+  });
+
+  test("@red@ and $green$ highlight the details, but not the title", async ({ page }) => {
+    await startLongForm(page, "Costs @not red@ $5 to $10");
+    const details = editor(page).getByRole("textbox", { name: "Details" });
+    await details.fill("@Urgent@ and $done$, but a@b.com and $5 to $10 stay as typed");
+    const display = editor(page).locator(".lf-text-display");
+    await expect(display).toHaveText("@Urgent@ and $done$, but a@b.com and $5 to $10 stay as typed");
+    await expect(display.locator(".fmt-highlight-red:not(.fmt-marker)")).toHaveText("Urgent");
+    await expect(display.locator(".fmt-highlight-red:not(.fmt-marker)")).toHaveCSS("background-color", "rgb(255, 158, 181)");
+    await expect(display.locator(".fmt-highlight-green:not(.fmt-marker)")).toHaveText("done");
+    await expect(display.locator(".fmt-highlight-green:not(.fmt-marker)")).toHaveCSS("background-color", "rgb(125, 255, 138)");
+    await expect(display.locator(".fmt-marker")).toHaveCount(4);
+    await expect(page.locator(".fmt-highlight-red, .fmt-highlight-green").filter({ hasText: "not red" })).toHaveCount(0);
   });
 
   test("the formatted details line up exactly with the text being typed", async ({ page }) => {

@@ -2671,7 +2671,7 @@ body:has(.note-list li.dragging) {
   outline-offset: 2px;
 }
 
-/* Formatting: *bold*, _underline_, /italic/, -strikethrough- and #highlight#. In the list, bold is the font's real bold. */
+/* Formatting: *bold*, _underline_, /italic/, -strikethrough- and #highlight# (and in long details @red@ and $green$). In the list, bold is the font's real bold. */
 .fmt-bold {
   font-weight: 700;
 }
@@ -2696,6 +2696,17 @@ body:has(.note-list li.dragging) {
 
 .fmt-highlight {
   background-color: #ffff00;
+  color: #000;
+}
+
+/* Long details only: @red@ (a pink-red) and $green$ highlights, with black text like the yellow one. */
+.fmt-highlight-red {
+  background-color: #ff9eb5;
+  color: #000;
+}
+
+.fmt-highlight-green {
+  background-color: #7dff8a;
   color: #000;
 }
 
