@@ -39,6 +39,7 @@ The whole app should use the font Atkinson Hyperlegible.
 - **Red and green highlights (long details only):** `@text@` has a pink-red background (`#ff9eb5`) and `$text$` a green one (`#7dff8a`), both with black text. They follow the same marker rules as the others, so "a@b.com", "$5 to $10" and "@home and @work" stay as typed. In titles "@" and "$" are always just text. They show in the long editor's text box (markers dimmed) and in Print, and "Read details" in Conversation leaves the markers out. The placeholder's formatting list includes "@text@ for a red highlight" and "$text$ for a green highlight".
 - **Search** matches the text as typed, so searching "bold" finds `*bold*`.
 - **Handwritten titles and drawn details** aren't affected.
+- **Pasted images:** a line of long details that's an image (`[image:<id> <lines>]`) is never formatted: it shows the image (see "Pasted images" in [long-form.md](long-form.md)).
 
 ### Links in titles
 - **What counts:** text starting "https://", "http://" or "www." at the start of a word, up to the next space. "www." addresses open with "https://". Punctuation that ends the sentence (`. , ; : ! ? " '` and the formatting markers) isn't part of the link, nor is a closing bracket without its opening one in the address, so "(see https://a.com/x)." links just "https://a.com/x" while "https://en.wikipedia.org/wiki/Foo_(bar)" keeps its brackets. Found by `linkParts` in `shared/`.

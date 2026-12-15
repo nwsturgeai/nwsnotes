@@ -3,6 +3,7 @@
  * and which notes a tab lists with some choices in it. The notes page and the Conversation page's voice
  * commands both use these, so they agree.
  */
+import { withoutImageLines } from "./images";
 import {
   descendantIds,
   isLongForm,
@@ -152,11 +153,12 @@ export function searchWordsOf(text: string): string[] {
 
 /**
  * Search: whether every word appears (ignoring case) in the note's typed title or typed long
- * details. With words to find, a handwritten title never matches. No words: every note matches.
+ * details (not their images). With words to find, a handwritten title never matches. No words: every note matches.
  */
 export function matchesSearch(note: Note, words: string[]): boolean {
   if (words.length === 0) return true;
   if (note.titleText === undefined) return false;
-  const text = `${note.titleText}\n${note.detailsText ?? ""}`.toLowerCase();
+  // An image's line ("[image:…]") isn't searched.
+  const text = `${note.titleText}\n${withoutImageLines(note.detailsText ?? "")}`.toLowerCase();
   return words.every((word) => text.includes(word));
 }

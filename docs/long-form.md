@@ -40,9 +40,22 @@ This works in the list and in side-by-side columns, but not on a whiteboard, and
 
 Opening a long note is like opening a new page. The browser's **Back** button (or your phone's back button) saves and closes it, as Finish does, and **Forward** opens it again. Reloading the page keeps it open. If the note has since been deleted or put in the Bin, it doesn't open: you'll see "That note has been deleted" instead. A new note you deleted with Cancel is simply skipped.
 
+## Pasting images
+
+You can paste an image, such as a screenshot, into a long note's typed details with **Ctrl+V** (Cmd+V on a Mac). It goes on lines of its own where the cursor is, and you carry on typing on the line below it.
+
+- **Size:** an image keeps its own size, made a whole number of lines high, but at most 20 lines high and 30 lines wide (and no wider than the details when you paste it). A bigger one is made smaller to fit. On a narrower screen it's made smaller again, and the lines it would have filled are left empty.
+- **Deleting one:** press Backspace at the start of the line after it, or Delete at the end of the line before it. Undo (Ctrl+Z) brings it back.
+- **The cursor can't go inside an image**, so nothing can be typed on its lines: it jumps to the line before or after it.
+- **Up to 10 images** in a note.
+- **Copying:** copy or cut text with an image in it and paste it into a long note, and the image comes too.
+- **If the clipboard has text as well** (for example cells copied from a spreadsheet), the text is pasted.
+- Every image is saved as a JPEG, with anything see-through made white. Hidden details in photos, such as where they were taken, aren't kept.
+- **Offline**, you'll see an image once the note has been opened on that device while online.
+
 ## Printing it
 
-To print a long note, tap **…** at the bottom of the long editor and choose **Print** (or press Ctrl+P, Cmd+P on a Mac, while you're in the editor). Only the title and details are printed, without the buttons, tags or other notes around them, and without the notes that belong to it. Typed details print in full, however long, with their formatting applied. Handwritten details print every page with writing on it, one under another.
+To print a long note, tap **…** at the bottom of the long editor and choose **Print** (or press Ctrl+P, Cmd+P on a Mac, while you're in the editor). Only the title and details are printed, without the buttons, tags or other notes around them, and without the notes that belong to it. Typed details print in full, however long, with their formatting and images. Handwritten details print every page with writing on it, one under another.
 
 ## Moving text to another note
 

@@ -2626,6 +2626,8 @@ body:has(.note-list li.dragging) {
   overflow-y: hidden;
   color: var(--text);
   pointer-events: none;
+  /* Pasted images are as wide as its text (100cqw) at most. */
+  container-type: inline-size;
 }
 
 .lf-text-targets {
@@ -2750,6 +2752,61 @@ body:has(.note-list li.dragging) {
 .fmt-separator.double::after {
   height: 3px;
   border-bottom: 1px solid #999;
+}
+
+/*
+ * A pasted image in long details (see FormattedText): `--image-lines` lines of text high, made smaller to fit
+ * a narrower box, keeping its shape, against the left. In the text box, its line ("[image:…]") and its filler
+ * lines are there but invisible, and the image is drawn over them from a zero-size anchor at the start of its
+ * line (at the line's top, so it doesn't change the line's height).
+ */
+.fmt-image-line {
+  color: transparent;
+}
+
+.fmt-image-anchor {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  height: 0;
+  vertical-align: top;
+}
+
+.fmt-image {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 100cqw;
+  height: calc(var(--image-lines) * 1.5em);
+  height: calc(var(--image-lines) * 1lh);
+  object-fit: contain;
+  object-position: left top;
+}
+
+/* In Print: in place of its line, as high as its lines. */
+.fmt-image.inline {
+  position: static;
+  display: inline-block;
+  vertical-align: top;
+  width: 100%;
+}
+
+/* Until it's loaded, or when it can't be: a box saying so. */
+.fmt-image-waiting {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: min(100cqw, 16em);
+  border: 1px dashed #999;
+  border-radius: 4px;
+  color: var(--muted);
+  white-space: normal;
+}
+
+.fmt-image-waiting.inline {
+  display: inline-flex;
+  width: 16em;
 }
 
 /* A tickbox starting a line of long details, drawn over its "[ ]" or "[x]" (whose letters are hidden). */

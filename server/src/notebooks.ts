@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Db } from "./db.js";
+import { deleteUnusedImages } from "./images.js";
 import { emptyNotebook, pruneHistory } from "./persist.js";
 import { HISTORY_DAYS, NoteStore } from "./store.js";
 import { ADMIN_ID, binDaysOf, newDaysOf, type Users } from "./users.js";
@@ -93,7 +94,8 @@ export class Notebooks {
    * Once a day, for all users: one small query, so Supabase sees the database as in use (free projects are
    * paused after a week without activity); each user's backup file in `backups/<user id>/`, keeping the last
    * seven; each user's notes that have been New for their number of days made Active; each user's notes that have been in the Bin for their number of days deleted (after the backup, so
-   * it still has them); and every user's history older than 30 days deleted. Failures are logged, and tried
+   * it still has them); every user's history older than 30 days deleted; and pasted images nothing names any more
+   * deleted. Failures are logged, and tried
    * again the next day.
    */
   async daily(): Promise<void> {
@@ -136,6 +138,13 @@ export class Notebooks {
     } catch (error) {
       console.warn("Couldn't tidy the history:", error instanceof Error ? error.message : error);
     }
+    // After the history, so images only its deleted changes named go too.
+    try {
+      const unused = await deleteUnusedImages(this.db);
+      if (unused > 0) console.log(`Deleted ${unused} image(s) no note or history named any more.`);
+    } catch (error) {
+      console.warn("Couldn't tidy the images:", error instanceof Error ? error.message : error);
+    }
   }
 
   /**
@@ -147,7 +156,7 @@ export class Notebooks {
     await this.db.transaction(async (query) => {
       for (const id of removed) await emptyNotebook(query, id);
       // Anything else left by a user no longer there.
-      for (const table of ["changes", "notes", "categories", "tabs", "meta"]) {
+      for (const table of ["changes", "notes", "categories", "tabs", "meta", "images"]) {
         // (`meta` rows of user 0 belong to no user, and are kept.)
         await query(`DELETE FROM nwsnotes.${table} WHERE user_id <> $1${table === "meta" ? " AND user_id <> 0" : ""}`, [ADMIN_ID]);
       }

@@ -220,12 +220,12 @@ test("a note shared read-only can be placed on the recipient's own board, and go
   await sam.dispose();
 });
 
-test("the layout and labels are in the backup (version 4), and restored from one", async ({ page }) => {
+test("the layout and labels are in the backup (version 5), and restored from one", async ({ page }) => {
   const api = page.request;
   expect((await place(api, HOME, GARDEN_IDEAS, { x: 7, y: 8, z: 9 })).ok()).toBe(true);
   expect((await putLabel(api, HOME, LABEL_A, { x: 1, y: 2, text: "Ideas", size: "heading" })).ok()).toBe(true);
   const file = (await (await api.get("/api/notes/download")).json()) as Record<string, unknown>;
-  expect(file.version).toBe(4);
+  expect(file.version).toBe(5);
   expect(file.whiteboards).toEqual([{ tabId: HOME, noteId: GARDEN_IDEAS, x: 7, y: 8, z: 9 }]);
   expect(file.whiteboardLabels).toEqual([{ tabId: HOME, id: LABEL_A, x: 1, y: 2, text: "Ideas", size: "heading" }]);
 

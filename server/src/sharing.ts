@@ -30,6 +30,7 @@ import {
 } from "@nwsnotes/shared";
 import type { Db } from "./db.js";
 import { changeOwners } from "./persist.js";
+import { requireImages } from "./images.js";
 import { RequestError } from "./errors.js";
 import type { Notebooks } from "./notebooks.js";
 import type { NoteStore } from "./store.js";
@@ -362,6 +363,7 @@ export class Sharing {
         }
       }
       const store = await this.notebooks.for(user.id);
+      await requireImages(this.db, user.id, user.id, details?.detailsText);
       return store.add(title, rawTagIds, details, rawParentId, {
         ...options,
         createdByUserId: user.id,
@@ -391,6 +393,7 @@ export class Sharing {
       this.require(parent, "edit");
       parentId = parent.note.id;
     }
+    await requireImages(this.db, owner.id, user.id, details?.detailsText);
     const { note, created } = await shared.store.add(title, chosen.map((tag) => tag.id), details, parentId, {
       clientId: options.clientId,
       createdDateTime: options.createdDateTime,
@@ -433,6 +436,7 @@ export class Sharing {
       if (parent?.kind === "shared") {
         throw new RequestError(400, `Your note can't go inside ${parent.owner.displayName}'s long note: a note's parent must belong to the same person.`);
       }
+      await requireImages(this.db, user.id, user.id, details?.detailsText, resolved.note.detailsText);
       return resolved.store.updateNote(id, title, rawTagIds, details, { ...options, stylusNoteLimit: stylusNoteLimitOf(noteLimitOf(user)) });
     }
     this.require(resolved, "edit");
@@ -456,6 +460,7 @@ export class Sharing {
     ) {
       throw new RequestError(400, `Only ${owner.displayName} can change the due dates of their notes.`);
     }
+    await requireImages(this.db, owner.id, user.id, details?.detailsText, resolved.note.detailsText);
     const note = await resolved.store.updateNote(id, title, withoutLifetime(resolved.note.tagIds), details, {
       // It keeps the owner's due date and its options, long notes included.
       dueDateTime: resolved.note.dueDateTime,

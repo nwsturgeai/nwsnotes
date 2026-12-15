@@ -7,6 +7,8 @@ import {
   CHANGES_HEADER,
   CHANGE_SOURCE_HEADER,
   CONNECTION_ID_HEADER,
+  IMAGE_MAX_BYTES,
+  imageIdsOf,
   validateDueDate,
   validateNoteDetails,
   validateNoteTitle,
@@ -14,6 +16,7 @@ import {
   type UndoReply,
 } from "@nwsnotes/shared";
 import { RequestError } from "./errors.js";
+import { MissingImagesError, readImage, saveImage } from "./images.js";
 import { DEV_ADMIN_LOGIN_NAME, DEV_PASSWORD } from "./config.js";
 import { SESSION_COOKIE, SESSION_LENGTH_MS, createSessionToken, hashPassword, readCookie, requireSession, userOf } from "./auth.js";
 import type { Config } from "./config.js";
@@ -101,7 +104,8 @@ export function createApp(
 
   const app = express();
   app.disable("x-powered-by");
-  app.use(helmet());
+  // Images pasted into long notes are shown from the browser's own copies (blob: addresses) too.
+  app.use(helmet({ contentSecurityPolicy: { directives: { "img-src": ["'self'", "data:", "blob:"] } } }));
   app.use(redirectToSiteHost(config));
   // --- Adding notes by Alexa (only when it's set up) ------------------------
   // Before the JSON parser: Alexa's signature is of the body exactly as it arrived.
@@ -556,14 +560,47 @@ export function createApp(
   }
 
   // Everything, in the save-file format, as a download (for manual backups).
-  notesRouter.get("/download", (_req, res) => {
-    const file = notebookOf(res).backup();
+  notesRouter.get("/download", async (_req, res) => {
+    const file = await notebookOf(res).backup();
     res.set("Cache-Control", "no-store");
     res.attachment(file.name);
     res.type("application/json").send(file.content);
   });
 
   app.use("/api/notes", notesRouter);
+
+  // --- Images pasted into typed long details (images.ts) ---------------------
+
+  const imagesRouter = express.Router();
+  imagesRouter.use(requireSession(users, config.sessionSecret), withNotebook);
+
+  // Uploads an image (a JPEG, its id the start of its SHA-256 hash) into the user's own notebook. A note
+  // saved with it in someone else's notebook (one shared with the user) has it copied there.
+  imagesRouter.put("/:id", express.raw({ type: "image/jpeg", limit: IMAGE_MAX_BYTES + 1024 }), async (req: Request<{ id: string }>, res) => {
+    const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    await saveImage(db, userOf(res).id, req.params.id, bytes);
+    res.json({ ok: true });
+  });
+
+  // An image. With `note` (a note the user can see whose details name it): from that note's notebook, which
+  // may be someone else's; otherwise from the user's own. It never changes, so the browser keeps it.
+  imagesRouter.get("/:id", async (req: Request<{ id: string }, unknown, unknown, { note?: string }>, res) => {
+    const id = req.params.id;
+    let ownerId = userOf(res).id;
+    if (req.query.note !== undefined) {
+      const noteId = Number(req.query.note);
+      if (!Number.isInteger(noteId)) throw new RequestError(404, "There is no such image.");
+      const resolved = await sharing.resolve(userOf(res).id, noteId);
+      if (!imageIdsOf(resolved.note.detailsText).includes(id)) throw new RequestError(404, "There is no such image.");
+      if (resolved.kind === "shared") ownerId = resolved.owner.id;
+    }
+    const bytes = await readImage(db, ownerId, id);
+    if (!bytes) throw new RequestError(404, "There is no such image.");
+    res.set("Cache-Control", "private, max-age=31536000, immutable");
+    res.type("image/jpeg").send(bytes);
+  });
+
+  app.use("/api/images", imagesRouter);
 
   // --- Categories (and their tags) ------------------------------------------
 
@@ -956,6 +993,11 @@ export function createApp(
       serverLog.printOnly(error);
     }
     const message = error instanceof Error ? error.message : String(error);
+    // A save naming images the server doesn't have says which, so the app can upload them and try again.
+    if (error instanceof MissingImagesError) {
+      res.status(status).json(error.body());
+      return;
+    }
     res.status(status).json({ error: status === 500 ? `Server error: ${message}` : message });
   });
 
