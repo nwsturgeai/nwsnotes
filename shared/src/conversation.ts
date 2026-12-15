@@ -47,6 +47,8 @@ export type ConversationCommand =
   | { command: "tab"; named: string }
   | { command: "current-tab" }
   | { command: "current" }
+  /** "Repeat": while reading details, the page just read again; otherwise as "Current". */
+  | { command: "repeat" }
   /** "Read details": from the start. `more`: "Read more", which carries on if a reading is under way. */
   | { command: "details"; more?: true }
   | { command: "continue" }
@@ -137,7 +139,8 @@ const WHOLE_COMMANDS: [string[], ConversationCommand][] = [
   [["read", "more"], { command: "details", more: true }],
   ...(["back a section", "go back", "go back a section"].map((words) => [words.split(" "), { command: "back-section" }]) as [string[], ConversationCommand][]),
   ...(["continue", "carry on", "keep going", "more", "go on", "keep reading", "next page"].map((words) => [words.split(" "), { command: "continue" }]) as [string[], ConversationCommand][]),
-  ...(["current", "current note", "read current", "read current note", "read", "repeat", "say again", "say that again", "again"].map((words) => [words.split(" "), { command: "current" }]) as [string[], ConversationCommand][]),
+  ...(["current", "current note", "read current", "read current note", "read"].map((words) => [words.split(" "), { command: "current" }]) as [string[], ConversationCommand][]),
+  ...(["repeat", "say again", "say that again", "again", "repeat that", "read that again"].map((words) => [words.split(" "), { command: "repeat" }]) as [string[], ConversationCommand][]),
   ...(["next", "next note", "read next", "read next note", "forward", "move on", "go to next", "go to next note", "go to the next note"].map((words) => [words.split(" "), { command: "next" }]) as [string[], ConversationCommand][]),
   ...(["previous", "previous note", "read previous", "read previous note", "back", "back one", "go to previous", "go to previous note", "go to the previous note"].map((words) => [words.split(" "), { command: "previous" }]) as [string[], ConversationCommand][]),
   ...withGoTo(["first", "first note"], ["the first note"]).map((words) => [words.split(" "), { command: "first" }] as [string[], ConversationCommand]),
@@ -289,6 +292,8 @@ export interface ConversationPlace {
    * read, for "Continue". Any other command ends it.
    */
   detailsRead?: number;
+  /** Where the page of the details last read started, for "Repeat" (none after "Back a section"). */
+  detailsFrom?: number;
 }
 
 /** "1 note", "3 notes". */
@@ -566,7 +571,7 @@ const HELP_SHORT =
 /** "Help <topic>": the topic's words (normalised) and what's said for them. */
 const HELP_TOPICS: [string[], string][] = [
   [["tab", "tabs", "list tabs"], 'Say "list tabs" to hear every tab. Say "tab" and a tab\'s name to make it the current tab, or "current tab" to hear which it is. You can also say "select tab", "go to tab" or "switch to tab".'],
-  [["current", "current note", "read", "details", "read details", "continue"], 'Say "current", "current note" or "read" to hear the current note: its title, its tags and its due date. For a long note, say "read details" to hear its details, a page at a time: say "continue" for the next page, or "back a section" (or "go back") to go back to the start of the section, or of the note.'],
+  [["current", "current note", "read", "details", "read details", "continue", "repeat"], 'Say "current", "current note" or "read" to hear the current note: its title, its tags and its due date. For a long note, say "read details" to hear its details, a page at a time: say "continue" for the next page, "repeat" to hear the page just read again, or "back a section" (or "go back") to go back to the start of the section, or of the note.'],
   [["next", "previous", "back", "first", "last", "top", "end", "start", "position", "remaining", "left", "moving"], 'Say "next" or "previous" to move to the next or previous note in the tab and hear it. Say "first" or "last", or "start" or "end", to move to the first or last note; you can say "go to" before them too, as in "go to the end". Say "position" to hear which note you are on, and how many notes the tab has. In a tab shown in hierarchy, say help hierarchy to hear how to move between levels.'],
   [["hierarchy", "down", "up", "parent", "children", "child", "up and next", "list children", "add child", "levels"], 'In a tab shown in hierarchy, "next" and "previous" stay among the notes at the current level, and "first" and "last" go to the first or last of them; "top" and "end" go to the first or last note at the top level. Say "down" (or "children") to go to the current note\'s first child, and "up" (or "parent") to go to its parent. Say "up and next" to go to the note after its parent. Say "list children" to hear the titles of its children, and "add child" and a title to add a note inside it, if it\'s a long note. "Position" says where the current note is in the tree.'],
   [["add", "add note", "insert", "insert note", "adding", "editing", "adding and editing", "title", "change title", "change", "edit", "update", "amend"], 'Say "add note" and a title to add a note at the end of the tab, or "insert note" and a title to put it above the current note. The new note becomes the current note. Say "change title to" and the new title to change the current note\'s title. You can also say "update", "edit" or "amend" instead of "change", and leave out "title" or "to", but not both. Say "add details" to speak details for the current note, making it a long note, or "append to details" to add to the end of a long note\'s details: what you say is added to the line, until you tap New line or say "new line". Say "comma", "full stop", "question mark", "exclamation mark" or "colon" for punctuation ("period" on its own works as "full stop"), and "new line" (or "new paragraph" or "line break") for a new line, and "separator" or "double separator" for a line across. Tap Undo last or say "undo that" to take out the last thing said, and tap Finish or say "finish details" to save them. Say "cancel details" to leave them out.'],
@@ -784,6 +789,11 @@ export function conversationReply(heard: string, data: ConversationData, given: 
 
   switch (command.command) {
     case "current":
+      return same(readNoteAloud(current, tab, data, tree));
+    case "repeat":
+      // While reading details: the page just read, again. The reading then goes on from after it.
+      if (detailsRead !== undefined && given.detailsFrom !== undefined) return readDetails(current, given.detailsFrom, place);
+      if (detailsRead !== undefined) return { reply: 'Say "continue" to read on from here.', place: { ...place, detailsRead } };
       return same(readNoteAloud(current, tab, data, tree));
     case "add-details": {
       const refused = cantChange(current, "details");
@@ -1019,6 +1029,9 @@ function addChild(heardTitle: string, data: ConversationData, tab: Tab | undefin
   };
 }
 
+/** Said when a tap stops the speaking part-way through a page of a long note's details. */
+export const DETAILS_PAUSED = "Paused. For more, say Continue or Repeat.";
+
 /** About how many words of a long note's details are read before "Say Continue for more". */
 const DETAILS_PAGE_WORDS = 100;
 
@@ -1078,9 +1091,12 @@ function readDetails(note: Note, from: number, place: ConversationPlace): Conver
     .slice(from, end)
     .map((line, index) => `${index > 0 && line.gapBefore ? "\n" : ""}${sentence(line.text)}`)
     .join("\n");
-  if (end === lines.length) return { reply: page, place: { ...place, detailsRead: end } };
+  if (end === lines.length) return { reply: page, place: { ...place, detailsRead: end, detailsFrom: from } };
   const sectionEnd = lines[end - 1]!.sectionEnd ? "\nEnd of section." : "";
-  return { reply: `${page}${sectionEnd}\nPassed ${end} of ${lines.length} lines. Say Continue for more.`, place: { ...place, detailsRead: end } };
+  return {
+    reply: `${page}${sectionEnd}\nPassed ${end} of ${lines.length} lines. Say Continue for more.`,
+    place: { ...place, detailsRead: end, detailsFrom: from },
+  };
 }
 
 /**

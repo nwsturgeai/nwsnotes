@@ -501,13 +501,51 @@ test('"reset new" makes every New note Active, by voice in the History', async (
 
 test('"read details" reads a long note\'s details', async ({ page }) => {
   await openConversation(page);
-  expect(await converse(page, "find holiday", "read details", "continue", "clear search", "read details")).toEqual([
+  expect(await converse(page, "find holiday", "read details", "repeat", "continue", "clear search", "read details")).toEqual([
     "Searching for holiday. Tab All now filtered to 1 from a total of 8 notes. The current note isn't found by the search. The new current note has title Long note: Holiday plans.",
+    "Flights.\nHotel.",
+    // "Repeat" reads the page just read again.
     "Flights.\nHotel.",
     "There's nothing more to read.",
     "Search cleared. Tab All now has 8 notes.",
     "Flights.\nHotel.",
   ]);
+});
+
+test("a tap part-way through reading details stops it and says it's paused; Repeat reads the page again", async ({ page }) => {
+  await openConversation(page);
+  await converse(page, "find holiday");
+  // Listening again by itself after the reply.
+  await expect(mic(page)).toHaveAccessibleName("Listening… tap to stop");
+  await say(page, "read details");
+  await expect(lines(page).last()).toHaveText("nwsnotes: Flights.\nHotel.");
+  await expect(mic(page)).toHaveAccessibleName("Speaking… tap to stop");
+  await mic(page).click();
+  await expect(lines(page).last()).toHaveText("nwsnotes: Paused. For more, say Continue or Repeat.");
+  expect((await spoken(page)).at(-1)?.text).toBe("Paused. For more, say Continue or Repeat.");
+  await expect(mic(page)).toHaveAccessibleName("Speaking… tap to stop");
+  // Then it listens straight away, so "repeat" needs no tap.
+  await finishSpeaking(page);
+  await expect(mic(page)).toHaveAccessibleName("Listening… tap to stop");
+  const heard = await lines(page).count();
+  await say(page, "repeat");
+  await expect(lines(page)).toHaveCount(heard + 2);
+  await expect(lines(page).last()).toHaveText("nwsnotes: Flights.\nHotel.");
+  await finishSpeaking(page);
+  // Tapping to stop listening, back to ready.
+  await expect(mic(page)).toHaveAccessibleName("Listening… tap to stop");
+  await mic(page).click();
+  await expect(mic(page)).toHaveAccessibleName("Tap to speak");
+
+  // A tap while saying anything else just stops it.
+  await mic(page).click();
+  await expect(mic(page)).toHaveAccessibleName("Listening… tap to stop");
+  const count = await lines(page).count();
+  await say(page, "current tab");
+  await expect(lines(page)).toHaveCount(count + 2);
+  await mic(page).click();
+  await expect(mic(page)).toHaveAccessibleName("Tap to speak");
+  await expect(lines(page)).toHaveCount(count + 2);
 });
 
 test('"add details" dictates details for the current note, making it a long note', async ({ page }) => {
