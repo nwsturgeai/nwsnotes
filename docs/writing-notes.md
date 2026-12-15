@@ -43,7 +43,7 @@ The markers disappear in the list. They only count around whole words, so things
 
 ## Links
 
-A web address in a title (starting `https://`, `http://` or `www.`) is a link: tap it to open the page in a new tab. In the Android app it opens in a browser screen over nwsnotes; close it to come back. In multi-select, tapping a link selects the note instead.
+A web address in a title, or in a long note's typed text (starting `https://`, `http://` or `www.`), is a link: tap it to open the page in a new tab. In the Android app it opens in a browser screen over nwsnotes; close it to come back. In multi-select, tapping a link in a title selects the note instead. In a long note's text, tapping a link opens it rather than putting the cursor there: to edit an address, tap just before or after it and use the arrow keys.
 
 ## Editing a note
 

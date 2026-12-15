@@ -2646,6 +2646,22 @@ body:has(.note-list li.dragging) {
   cursor: pointer;
 }
 
+/* A link in the details opens with a click or tap (see DetailsTargets); the one drawn underneath shows it. */
+.fmt-link-target {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* In the long text box a link mustn't wrap differently from the text box's own text. */
+.lf-text-display .title-link,
+.lf-text-targets .title-link {
+  overflow-wrap: inherit;
+}
+
+.lf-text-targets .title-link {
+  color: transparent;
+}
+
 /* A bigger area to tap than the tickbox's few letters. */
 .fmt-tickbox-target::before {
   content: "";

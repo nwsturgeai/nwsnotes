@@ -533,6 +533,40 @@ test.describe("with the page loaded", () => {
     await expect(editor(page).locator(".lf-text-targets")).toHaveCount(0);
   });
 
+  test("web addresses in the details are links that open in a new tab", async ({ page, context }) => {
+    // Opened pages don't go out to the internet.
+    await context.route("https://example.com/**", (route) => route.fulfill({ body: "<title>Example</title>" }));
+    await startLongForm(page, "Reading list");
+    const details = editor(page).getByRole("textbox", { name: "Details" });
+    await details.fill("Read *https://example.com/a?b=1* first\n[ ] then www.example.com/c.\nnot a link: example.com");
+    const display = editor(page).locator(".lf-text-display .title-link");
+    await expect(display).toHaveText(["https://example.com/a?b=1", "www.example.com/c"]);
+    // Formatting still applies to a link.
+    await expect(editor(page).locator(".lf-text-display .fmt-bold .title-link")).toHaveCount(1);
+
+    const targets = editor(page).locator(".lf-text-targets .fmt-link-target");
+    await expect(targets).toHaveCount(2);
+    await expect(targets.nth(0)).toHaveAttribute("href", "https://example.com/a?b=1");
+    await expect(targets.nth(0)).toHaveAttribute("target", "_blank");
+    await expect(targets.nth(1)).toHaveAttribute("href", "https://www.example.com/c");
+    // Each one to click is exactly over the link drawn underneath.
+    for (let index = 0; index < 2; index++) {
+      expect(await targets.nth(index).boundingBox()).toEqual(await display.nth(index).boundingBox());
+    }
+
+    const opened = context.waitForEvent("page");
+    await targets.nth(0).click();
+    const tab = await opened;
+    await expect(tab).toHaveURL("https://example.com/a?b=1");
+    await tab.close();
+    // The editor stays open, its text as it was.
+    await expect(details).toHaveValue("Read *https://example.com/a?b=1* first\n[ ] then www.example.com/c.\nnot a link: example.com");
+
+    // While the title is being edited, links (like tickboxes) don't take clicks.
+    await editor(page).getByRole("button", { name: "Edit title" }).click();
+    await expect(editor(page).locator(".lf-text-targets")).toHaveCount(0);
+  });
+
   test("@red@ and $green$ highlight the details, but not the title", async ({ page }) => {
     await startLongForm(page, "Costs @not red@ $5 to $10");
     const details = editor(page).getByRole("textbox", { name: "Details" });
