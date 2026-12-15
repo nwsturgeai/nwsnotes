@@ -3,8 +3,8 @@ import { useState, type ReactNode } from "react";
 import { FormattedText } from "./FormattedText";
 import { INK_SCALE } from "./StylusPad";
 
-/** What's printed of a long note: its title, then its typed details or its handwritten pages. */
-export type PrintContent = { title: string } & ({ text: string } | { pages: HTMLCanvasElement[] });
+/** What's printed of a long note: its title, then its typed details (as saved; `noteId` for its pasted images) or its handwritten pages. */
+export type PrintContent = { title: string } & ({ text: string; noteId?: number } | { pages: HTMLCanvasElement[] });
 
 /**
  * Printing a long note. `print` shows only the note (title and details, without the editor around it)
@@ -35,7 +35,7 @@ function PrintView({ content }: { content: PrintContent }) {
       <h1 className="print-title">{content.title}</h1>
       {"text" in content ? (
         <div className="print-details">
-          <FormattedText text={content.text} details />
+          <FormattedText text={content.text} details noteId={content.noteId} />
         </div>
       ) : (
         <div

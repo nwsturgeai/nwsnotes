@@ -1,6 +1,7 @@
 import { mkdir, readdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
+  imageIdsOf,
   CLIENT_ID_MAX_LENGTH,
   detailsPagesOf,
   isAllDayTime,
@@ -51,6 +52,7 @@ import {
 import { actingUser } from "./context.js";
 import { databaseUnreachable, type Db } from "./db.js";
 import { RequestError } from "./errors.js";
+import { imagesForBackup, restoreImages } from "./images.js";
 import {
   emptyNotebook,
   idList,
@@ -83,11 +85,11 @@ export { RequestError };
 export const DAILY_BACKUP_PATTERN = /^notes-\d{4}-\d{2}-\d{2}\.json$/;
 
 /**
- * Contents of each save-file. Version 3 added `whiteboards`, and version 4 `whiteboardLabels`; older files are read
- * the same way, without them.
+ * Contents of each save-file. Version 3 added `whiteboards`, version 4 `whiteboardLabels`, and version 5 `images`;
+ * older files are read the same way, without them.
  */
 interface SaveFile {
-  version: 2 | 3 | 4;
+  version: 2 | 3 | 4 | 5;
   savedDateTime: string;
   notes: Note[];
   /** User categories only; the built-in Lifetime category isn't stored. */
@@ -109,6 +111,8 @@ interface SaveFile {
   whiteboards?: WhiteboardNote[];
   /** The text labels on whiteboard tabs. Missing before version 4 (then none). */
   whiteboardLabels?: WhiteboardLabel[];
+  /** The images pasted into the notes' typed details, as base64 JPEGs by id. Missing before version 5 (then none). */
+  images?: Record<string, string>;
 }
 
 /** The data the store keeps and saves. */
@@ -283,7 +287,7 @@ function parseSaveFile(name: string, text: string): ParsedSaveFile {
   }
   if (content.version === 1) {
     return {
-      version: 4,
+      version: 5,
       savedDateTime: content.savedDateTime,
       notes: content.notes.map((note) => ({ ...note, tagIds: [] })),
       categories: [],
@@ -293,9 +297,10 @@ function parseSaveFile(name: string, text: string): ParsedSaveFile {
       noteOrder: [],
       whiteboards: [],
       whiteboardLabels: [],
+      images: {},
     };
   }
-  if ((content.version !== 2 && content.version !== 3 && content.version !== 4) || !Array.isArray(content.categories)) {
+  if ((content.version !== 2 && content.version !== 3 && content.version !== 4 && content.version !== 5) || !Array.isArray(content.categories)) {
     throw new Error(`Save-file ${name} has an unknown format (version ${String((content as { version?: unknown }).version)}).`);
   }
   // Files saved before tabs existed have no "tabs" list.
@@ -314,6 +319,8 @@ function parseSaveFile(name: string, text: string): ParsedSaveFile {
     allTabHierarchy: content.allTabHierarchy === true,
     whiteboards: readWhiteboards(content.whiteboards),
     whiteboardLabels: readWhiteboardLabels(content.whiteboardLabels),
+    // Checked as they're restored (see restoreImages).
+    images: typeof content.images === "object" && content.images !== null ? content.images : {},
   };
 }
 
@@ -456,11 +463,13 @@ export class NoteStore {
     return [...this.categories, LIFETIME_CATEGORY];
   }
 
-  /** Everything, in the save-file format (version 4): for "Download backup" and the daily backup files. */
-  backup(now = new Date()): { name: string; content: string } {
+  /** Everything, in the save-file format (version 5), images included: for "Download backup" and the daily backup files. */
+  async backup(now = new Date()): Promise<{ name: string; content: string }> {
     if (!this.ready) throw databaseUnreachable();
+    const notes = this.notes;
+    const images = await imagesForBackup(this.db, this.userId, [...new Set(notes.flatMap((note) => imageIdsOf(note.detailsText)))]);
     const content: SaveFile = {
-      version: 4,
+      version: 5,
       savedDateTime: now.toISOString(),
       notes: this.notes,
       categories: this.categories,
@@ -470,6 +479,7 @@ export class NoteStore {
       noteOrder: this.noteOrder,
       whiteboards: this.whiteboards,
       whiteboardLabels: this.whiteboardLabels,
+      images,
     };
     return { name: fileNameFor(now), content: JSON.stringify(content, null, 2) };
   }
@@ -592,7 +602,8 @@ export class NoteStore {
    */
   restore(name: string, text: string): Promise<number> {
     return this.enqueue(async () => {
-      const content = snapshotOf(parseSaveFile(name, text));
+      const parsed = parseSaveFile(name, text);
+      const content = snapshotOf(parsed);
       // Ids are unique across all users, so a file holding someone else's ids is from another notebook.
       const others = await idsOfOtherUsers(this.db, this.userId, content.notes.map((note) => note.id), tagIdsOf(content.categories));
       if (others.notes.length > 0 || others.tags.length > 0) {
@@ -602,6 +613,8 @@ export class NoteStore {
         ].filter(Boolean).join(" and ");
         throw new Error(`${name} has ${which}, which belong${others.notes.length + others.tags.length === 1 ? "s" : ""} to another user, so it isn't this user's backup. Nothing was restored.`);
       }
+      // The images first, so the notes naming them have them.
+      await this.db.transaction((query) => restoreImages(query, this.userId, parsed.images));
       await this.save(this.nextSaveTime(), content, { record: { summary: `Restored from ${name}` } });
       // New ids must come after the restored ones.
       await this.db.transaction((query) => syncIdSequences(query));
@@ -613,7 +626,7 @@ export class NoteStore {
   async writeDailyBackup(dir: string, kept: number): Promise<void> {
     await mkdir(dir, { recursive: true });
     const now = new Date();
-    await writeFile(path.join(dir, `notes-${now.toISOString().slice(0, 10)}.json`), this.backup(now).content, "utf8");
+    await writeFile(path.join(dir, `notes-${now.toISOString().slice(0, 10)}.json`), (await this.backup(now)).content, "utf8");
     const old = (await readdir(dir)).filter((name) => DAILY_BACKUP_PATTERN.test(name)).sort().slice(0, -kept);
     for (const name of old) await unlink(path.join(dir, name));
   }
@@ -1739,10 +1752,12 @@ export class NoteStore {
    */
   resetTo(seedText: string): Promise<void> {
     return this.enqueue(async () => {
-      const seed = snapshotOf(parseSaveFile("seed", seedText));
+      const parsed = parseSaveFile("seed", seedText);
+      const seed = snapshotOf(parsed);
       await this.db.transaction(async (query) => {
         await emptyNotebook(query, this.userId);
         await markSetUp(query, this.userId);
+        await restoreImages(query, this.userId, parsed.images);
       });
       this.apply(EMPTY);
       this.lastLongFormUpdate = undefined;

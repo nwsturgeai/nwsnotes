@@ -55,6 +55,7 @@ import {
   type TagShare,
   type TagSharesRequest,
 } from "@nwsnotes/shared";
+import { withImagesUploaded } from "./images";
 import { connectionId } from "./live";
 
 /** An API call that failed, with everything needed to show the error in full. */
@@ -210,10 +211,21 @@ export const api = {
   ping: () => request<{ ok: true }>("GET", PING_URL),
   /** One note, as the server has it now (a long note is always opened from this). */
   getNote: (id: number) => request<Note>("GET", `/api/notes/${id}`),
-  addNote: (body: NewNoteRequest) => request<Note>("POST", "/api/notes", body, changeHeaders()),
-  /** `base`: the note's lastModifiedDateTime when the edit started; refused (isNoteChanged) if it has changed since. */
-  updateNote: (id: number, body: NewNoteRequest, base?: string) =>
-    request<Note>("PUT", `/api/notes/${id}`, { ...body, ...(base !== undefined && { baseModifiedDateTime: base }) }, changeHeaders()),
+  /** Images its details name that the server doesn't have yet are uploaded from this device (see withImagesUploaded). */
+  addNote: (body: NewNoteRequest) => {
+    const headers = changeHeaders();
+    return withImagesUploaded(() => request<Note>("POST", "/api/notes", body, headers));
+  },
+  /**
+   * `base`: the note's lastModifiedDateTime when the edit started; refused (isNoteChanged) if it has changed since.
+   * Images its details name that the server doesn't have yet are uploaded from this device (see withImagesUploaded).
+   */
+  updateNote: (id: number, body: NewNoteRequest, base?: string) => {
+    const headers = changeHeaders();
+    return withImagesUploaded(() =>
+      request<Note>("PUT", `/api/notes/${id}`, { ...body, ...(base !== undefined && { baseModifiedDateTime: base }) }, headers),
+    );
+  },
   deleteNote: (id: number) => request<{ ok: true }>("DELETE", `/api/notes/${id}`, undefined, changeHeaders()),
   /** Multi-select: add and remove tags on several notes in one save; returns the updated notes. */
   bulkTags: (body: BulkTagsRequest) => request<Note[]>("PUT", "/api/notes/bulk-tags", body, changeHeaders()),

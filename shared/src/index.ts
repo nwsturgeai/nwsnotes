@@ -1,4 +1,5 @@
 import { nameClashesWithSpokenName, spokenNameError } from "./sms";
+import { MAX_IMAGES_PER_NOTE, imageIdsOf, withImageFillers, withoutImageFillers } from "./images";
 import { noteMatchesProperties, noteUnderParents, PROPERTIES_CATEGORY, type PropertyContext } from "./properties";
 
 export * from "./sms";
@@ -11,6 +12,7 @@ export * from "./hierarchy";
 export * from "./conversation";
 export * from "./filterRow";
 export * from "./voice";
+export * from "./images";
 export * from "./whiteboard";
 export * from "./shareTarget";
 
@@ -1279,6 +1281,10 @@ export function validateNoteDetails(body: unknown): { ok: true; details?: NoteDe
         error: `The details are ${detailsText.length} characters long; the maximum is ${DETAILS_TEXT_MAX_LENGTH}.`,
       };
     }
+    const images = imageIdsOf(detailsText).length;
+    if (images > MAX_IMAGES_PER_NOTE) {
+      return { ok: false, error: `The details have ${images} images; the most a note can have is ${MAX_IMAGES_PER_NOTE}.` };
+    }
     return { ok: true, details: { detailsText } };
   }
   if (detailsImage !== undefined) {
@@ -1978,14 +1984,18 @@ function swapTickboxInsides(text: string, from: RegExp, to: string): string {
     .join("\n");
 }
 
-/** Long details as the text box holds them: ticked boxes with TICKED_IN_TEXT_BOX inside. Same length. */
+/**
+ * Long details as the text box holds them: ticked boxes with TICKED_IN_TEXT_BOX inside (the same length), and
+ * after each image's line a filler line for each further line it's high (see withImageFillers), so with
+ * images it's longer: savedOffsetOf finds where a place in it is in the saved text.
+ */
 export function detailsForTextBox(text: string): string {
-  return swapTickboxInsides(text, /^[xX]$/, TICKED_IN_TEXT_BOX);
+  return withImageFillers(swapTickboxInsides(text, /^[xX]$/, TICKED_IN_TEXT_BOX));
 }
 
-/** The text box's text as it's saved: ticked boxes back to "[x]". Same length. */
+/** The text box's text as it's saved: ticked boxes back to "[x]", and images' filler lines taken out. */
 export function detailsFromTextBox(text: string): string {
-  return swapTickboxInsides(text, new RegExp(`^${TICKED_IN_TEXT_BOX}$`), "x");
+  return withoutImageFillers(swapTickboxInsides(text, new RegExp(`^${TICKED_IN_TEXT_BOX}$`), "x"));
 }
 
 /**

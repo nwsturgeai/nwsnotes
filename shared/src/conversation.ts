@@ -34,6 +34,7 @@ import { filterRowCategories, filterRowFiltering, filterRowNotes, FILTER_ROW_NON
 import { emailTabTarget, matchSpokenTab, normaliseSpoken } from "./sms";
 import { spokenDueForSpeech } from "./alexa";
 import { readSpokenDue } from "./spokenDue";
+import { imageLineOf } from "./images";
 
 /** Who said a line of the conversation: me (recognised speech), or nwsnotes (spoken back). */
 export type ConversationSpeaker = "me" | "nwsnotes";
@@ -1054,6 +1055,12 @@ function detailsLines(note: Note): DetailsLine[] {
   const lines: DetailsLine[] = [];
   let blank = false;
   for (const raw of (note.detailsText ?? "").split("\n")) {
+    // A pasted image is said as "Image".
+    if (imageLineOf(raw)) {
+      lines.push({ text: "Image", sectionEnd: false, ...(blank && lines.length > 0 && { gapBefore: true as const }) });
+      blank = false;
+      continue;
+    }
     if (separatorOf(raw)) {
       if (lines.length > 0) lines[lines.length - 1]!.sectionEnd = true;
       blank = false;

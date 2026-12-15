@@ -1,5 +1,6 @@
-import { Fragment, type ReactNode } from "react";
-import { formatLine, linkParts, separatorOf, tickboxOf, type FormattedRun } from "@nwsnotes/shared";
+import { Fragment, type CSSProperties, type ReactNode } from "react";
+import { IMAGE_FILLER, formatLine, imageLineOf, linkParts, separatorOf, tickboxOf, type FormattedRun, type ImageLine } from "@nwsnotes/shared";
+import { useImageUrl } from "./images";
 
 /**
  * Text with its *bold*, _underline_, /italic/, -strikethrough- and #highlight# markers applied (see
@@ -9,17 +10,24 @@ import { formatLine, linkParts, separatorOf, tickboxOf, type FormattedRun } from
  * characters, and the rest of a ticked line is struck through; and a line of just "---" or "===" is a
  * separator, its characters shown as typed and then one or two grey lines across the rest. With `links` (note titles), web
  * addresses are links that open in a new tab.
+ *
+ * A pasted image's line ("[image:<id> <lines>]", long details only) shows the image, as many lines high as it
+ * says (`noteId`: the note it's in, whose notebook it's fetched from). In the long text box (`showMarkers`) its
+ * line and its filler lines stay, invisible, and the image is drawn over them; elsewhere (Print) it takes the
+ * line's place.
  */
 export function FormattedText({
   text,
   showMarkers = false,
   details = false,
   links = false,
+  noteId,
 }: {
   text: string;
   showMarkers?: boolean;
   details?: boolean;
   links?: boolean;
+  noteId?: number;
 }) {
   const runs = (line: string) =>
     formatLine(line, details).map((run, runIndex) =>
@@ -29,9 +37,29 @@ export function FormattedText({
         </span>
       ),
     );
+  const lines = text.split("\n");
   return (
     <>
-      {text.split("\n").map((line, index) => {
+      {lines.map((line, index) => {
+        const image = details ? imageLineOf(line) : undefined;
+        // In the text box, only an image with all its filler lines is one (an image's line being typed isn't).
+        if (image && (!showMarkers || lines.slice(index + 1, index + image.lines).filter((next) => next === IMAGE_FILLER).length === image.lines - 1)) {
+          return (
+            <Fragment key={index}>
+              {index > 0 && "\n"}
+              {showMarkers ? (
+                <span className="fmt-image-line">
+                  <span className="fmt-image-anchor">
+                    <PastedImage image={image} noteId={noteId} lineIndex={index} />
+                  </span>
+                  {line}
+                </span>
+              ) : (
+                <PastedImage image={image} noteId={noteId} inline />
+              )}
+            </Fragment>
+          );
+        }
         const separator = details ? separatorOf(line) : undefined;
         if (separator) {
           // The characters as typed, unformatted, then the line(s) drawn after them (see .fmt-separator).
@@ -70,6 +98,27 @@ export function FormattedText({
       })}
     </>
   );
+}
+
+/**
+ * A pasted image, `image.lines` lines of text high, as wide as its shape allows up to the width there is (it's
+ * made smaller to fit a narrower box, keeping its shape, against the left). `inline`: in a line of its own
+ * (Print); otherwise placed over the text box's lines (see .fmt-image-anchor). Until it's loaded, or if it
+ * can't be (offline, and never opened on this device), a box says so.
+ */
+function PastedImage({ image, noteId, inline = false, lineIndex }: { image: ImageLine; noteId?: number; inline?: boolean; lineIndex?: number }) {
+  const url = useImageUrl(image.id, noteId);
+  const style = { "--image-lines": image.lines } as CSSProperties;
+  const className = inline ? "fmt-image inline" : "fmt-image";
+  if (url === undefined || url === "missing") {
+    return (
+      <span className={`${className} fmt-image-waiting`} style={style}>
+        {url === "missing" ? "Image not available" : "Loading image…"}
+      </span>
+    );
+  }
+  // `data-line`: which line it's on, so a tap on it in the text box can find it (to change its size).
+  return <img className={className} style={style} src={url} alt="" draggable={false} data-line={lineIndex} />;
 }
 
 function withLinks(text: string): ReactNode {

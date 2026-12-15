@@ -11,7 +11,7 @@ import {
   type RefObject,
   type SyntheticEvent,
 } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faBullseye,
@@ -54,6 +54,18 @@ import {
   detailsForTextBox,
   detailsFromTextBox,
   TICKED_IN_TEXT_BOX,
+  IMAGE_FILLER,
+  MAX_IMAGES_PER_NOTE,
+  caretOutsideImages,
+  imageDeleteEdit,
+  imageIdsOf,
+  imageBlockText,
+  imageBlocksOf,
+  type ImageBlock,
+  imageRepairEdit,
+  imageSafeEdit,
+  savedOffsetOf,
+  withImageFillers,
   suggestedLongNoteTitle,
   tickboxSpacing,
   tickboxToggle,
@@ -73,6 +85,8 @@ import { StylusPad, type StylusPadHandle } from "./StylusPad";
 import { BLACK_PEN, HIGHLIGHTER_COLOURS, PEN_WIDTHS, useHighlighterColour, usePenColour, usePenWidth } from "./stylusMode";
 import { PenColourDialog } from "./PenColourDialog";
 import { usePrintView } from "./PrintView";
+import { makeImage, readPastedImage, type ImageCrop } from "./images";
+import { ImageDialog } from "./ImageDialog";
 import { MixedTagPicker, selectedTagIds, type TagSelection } from "./TagPickers";
 import { useWarnBeforeLeaving } from "./unsavedWork";
 
@@ -841,7 +855,8 @@ function LongFormEditorBody({
    */
   function editDetails({ from, to, insert }: TextEdit) {
     const text = latest.current.detailsText;
-    if (text.length - (to - from) + insert.length > DETAILS_TEXT_MAX_LENGTH) return;
+    // The limit is on the details as saved, without images' filler lines.
+    if (detailsFromTextBox(text.slice(0, from) + insert + text.slice(to)).length > DETAILS_TEXT_MAX_LENGTH) return;
     const shift = (at: number) => (at >= to ? at + insert.length - (to - from) : at);
     // A tickbox being typed further on, while this one is spaced out, has moved along.
     const fresh = freshTickbox.current;
@@ -897,6 +912,10 @@ function LongFormEditorBody({
   function onDetailsInput(box: HTMLTextAreaElement, input: InputEvent | undefined) {
     changeDetails(box.value);
     if (editing.current) return;
+    // A change that broke an image (one made in a way onDetailsBeforeInput couldn't foresee): put right straight after.
+    if (!input?.isComposing && box.value.includes(IMAGE_FILLER) && input?.inputType !== "historyUndo" && input?.inputType !== "historyRedo") {
+      queueMicrotask(repairImages);
+    }
     const undone = beforeEdit.current;
     beforeEdit.current = undefined;
     if (input?.inputType === "historyUndo" && undone?.text === box.value) box.setSelectionRange(undone.start, undone.end);
@@ -926,18 +945,290 @@ function LongFormEditorBody({
     spaceTickbox(lineStart);
   }
 
-  /** Copied or cut text has "[x]" for a ticked box, as saved, not the text box's no-break space. */
+  /**
+   * Copied or cut text is as saved: "[x]" for a ticked box, not the text box's no-break space, and an image's
+   * line without its filler lines. A selection reaching into an image takes in all of it.
+   */
   function onDetailsCopy(event: ClipboardEvent<HTMLTextAreaElement>, cut: boolean) {
     const box = event.currentTarget;
     const { selectionStart, selectionEnd, value } = box;
-    if (selectionStart === selectionEnd || !value.slice(selectionStart, selectionEnd).includes(TICKED_IN_TEXT_BOX)) return;
+    if (selectionStart === selectionEnd) return;
+    const whole = imageSafeEdit(value, { from: selectionStart, to: selectionEnd, insert: "" });
+    const piece = value.slice(whole.from, whole.to);
+    if (whole.from === selectionStart && whole.to === selectionEnd && !piece.includes(TICKED_IN_TEXT_BOX) && !piece.includes(IMAGE_FILLER)) return;
     event.preventDefault();
-    event.clipboardData.setData("text/plain", detailsFromTextBox(value).slice(selectionStart, selectionEnd));
+    event.clipboardData.setData("text/plain", savedSlice(value, whole.from, whole.to));
     // Deleted as an edit of the text box, so Undo puts it back.
-    if (cut && !box.disabled) document.execCommand("delete");
+    if (cut && !box.disabled && !box.readOnly) replaceInBox(whole);
+  }
+
+  /** Part of the text box's text ([from, to)) as it's saved. */
+  function savedSlice(boxText: string, from: number, to: number): string {
+    return detailsFromTextBox(boxText).slice(savedOffsetOf(boxText, from), savedOffsetOf(boxText, to));
+  }
+
+  /**
+   * Makes a change in the text box as an edit of it (so Undo takes it back), leaving the cursor after what's
+   * put in; or, if the text box doesn't have the focus, just changes the text. Within the length limit only.
+   */
+  function replaceInBox({ from, to, insert }: TextEdit) {
+    const box = detailsRef.current;
+    const text = latest.current.detailsText;
+    const next = text.slice(0, from) + insert + text.slice(to);
+    if (detailsFromTextBox(next).length > DETAILS_TEXT_MAX_LENGTH) {
+      setError(`The details can be at most ${DETAILS_TEXT_MAX_LENGTH} characters long.`);
+      return;
+    }
+    freshTickbox.current = undefined;
+    if (box && document.activeElement === box) {
+      box.setSelectionRange(from, to);
+      editing.current = true;
+      const done = insert === "" ? document.execCommand("delete") : document.execCommand("insertText", false, insert);
+      editing.current = false;
+      if (done) {
+        lastCaret.current = box.selectionStart;
+        return;
+      }
+    }
+    changeDetails(next);
+    if (box) window.requestAnimationFrame(() => box.setSelectionRange(from + insert.length, from + insert.length));
+  }
+
+  // ---- Pasted images (see "Pasted images" in Specs/long-form.md) ----
+
+  /**
+   * The image pop-up, while it's open: after Ctrl+V, to crop the pasted image and choose its size; or, after a tap
+   * on an image, to change its size.
+   */
+  const [imageDialog, setImageDialog] = useState<
+    (
+      | { mode: "paste"; bitmap: ImageBitmap }
+      | { mode: "resize"; block: ImageBlock }
+    ) & { src: string; size: { width: number; height: number }; pixelRatio: number; lineHeight: number; roomWidth: number }
+  >();
+  /** Where the cursor last was in the text box, to tell which way it was going when it's moved out of an image. */
+  const lastCaret = useRef<number>(undefined);
+  /** A phone's keyboard is working on a word: the text box's text and cursor are left alone meanwhile. */
+  const composing = useRef(false);
+
+  /** The cursor never rests inside an image: it's moved to the line before or after it. */
+  function keepCaretOutOfImages() {
+    const box = detailsRef.current;
+    if (!box || document.activeElement !== box || composing.current || editing.current) return;
+    const { selectionStart, selectionEnd, value } = box;
+    if (selectionStart !== selectionEnd) return;
+    const caret = caretOutsideImages(value, selectionStart, lastCaret.current);
+    if (caret !== selectionStart) box.setSelectionRange(caret, caret);
+    lastCaret.current = caret;
+  }
+
+  /**
+   * Before typing, Enter, Backspace or Delete changes the text box: a change that would harm an image is made
+   * instead so it doesn't (see imageSafeEdit and imageDeleteEdit). Others go ahead as usual.
+   */
+  function onDetailsBeforeInput(event: InputEvent) {
+    const box = detailsRef.current;
+    if (!box || event.isComposing || editing.current || !box.value.includes(IMAGE_FILLER) && !box.value.includes("[image:")) return;
+    const text = box.value;
+    const { selectionStart: start, selectionEnd: end } = box;
+    const type = event.inputType;
+    let edit: TextEdit | null | undefined;
+    if (start === end && type.startsWith("delete")) {
+      const backward = type.endsWith("Backward");
+      edit = imageDeleteEdit(text, start, backward);
+      if (edit === undefined) {
+        // Only a single character's deletion is known here; others are put right afterwards if need be.
+        const usual =
+          type === "deleteContentBackward" && start > 0
+            ? { from: start - 1, to: start, insert: "" }
+            : type === "deleteContentForward" && start < text.length
+              ? { from: start, to: start + 1, insert: "" }
+              : undefined;
+        if (!usual) return;
+        edit = imageSafeEdit(text, usual);
+        if (edit === usual) return;
+      }
+    } else if (type.startsWith("delete") || type === "insertText" || type === "insertReplacementText" || type === "insertLineBreak" || type === "insertParagraph") {
+      const insert = type === "insertLineBreak" || type === "insertParagraph" ? "\n" : type.startsWith("delete") ? "" : (event.data ?? "");
+      const usual = { from: start, to: end, insert };
+      edit = imageSafeEdit(text, usual);
+      if (edit === usual) return;
+    } else {
+      return;
+    }
+    event.preventDefault();
+    if (edit) replaceInBox(edit);
+  }
+
+  // React has no "beforeinput" with its inputType, so the text box's own event is listened to.
+  const beforeInputRef = useRef(onDetailsBeforeInput);
+  beforeInputRef.current = onDetailsBeforeInput;
+  useEffect(() => {
+    const box = detailsRef.current;
+    if (!box) return;
+    const listener = (event: Event) => beforeInputRef.current(event as InputEvent);
+    box.addEventListener("beforeinput", listener);
+    return () => box.removeEventListener("beforeinput", listener);
+  }, [kind]);
+
+  /** After a change made some other way (e.g. a word deleted, or text dragged): what's left of a broken image goes. */
+  function repairImages() {
+    const box = detailsRef.current;
+    if (!box || composing.current) return;
+    const edit = imageRepairEdit(box.value);
+    if (edit) replaceInBox(edit);
+  }
+
+  /**
+   * Pasting: an image (with no text to paste instead) is made into a JPEG and put in on lines of its own;
+   * text naming images (copied from long details) gets their filler lines. Other text is pasted as usual.
+   */
+  function onDetailsPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const box = event.currentTarget;
+    if (box.readOnly || box.disabled) return;
+    const plain = event.clipboardData.getData("text/plain");
+    if (plain !== "") {
+      const insert = withImageFillers(plain.replace(/\r\n?/g, "\n"));
+      const text = box.value;
+      const usual = { from: box.selectionStart, to: box.selectionEnd, insert };
+      const edit = imageSafeEdit(text, usual);
+      if (edit === usual && insert === plain) return;
+      event.preventDefault();
+      const next = detailsFromTextBox(text.slice(0, edit.from) + edit.insert + text.slice(edit.to));
+      if (imageIdsOf(next).length > MAX_IMAGES_PER_NOTE) {
+        setError(`A note can have at most ${MAX_IMAGES_PER_NOTE} images, so that wasn't pasted.`);
+        return;
+      }
+      replaceInBox(edit);
+      return;
+    }
+    const file = [...event.clipboardData.items].find((item) => item.kind === "file" && item.type.startsWith("image/"))?.getAsFile();
+    if (!file) return;
+    event.preventDefault();
+    void pasteImage(file);
+  }
+
+  /** The text box's line height and width for text (CSS px), for sizing images. */
+  function textBoxRoom(box: HTMLTextAreaElement): { lineHeight: number; roomWidth: number } {
+    const style = window.getComputedStyle(box);
+    const lineHeight = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.5;
+    const roomWidth = box.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+    return { lineHeight, roomWidth };
+  }
+
+  /** Ctrl+V with an image: it's read, then the pop-up opens to crop it and choose its size. */
+  async function pasteImage(file: File) {
+    const box = detailsRef.current;
+    if (!box) return;
+    if (imageIdsOf(detailsFromTextBox(latest.current.detailsText)).length >= MAX_IMAGES_PER_NOTE) {
+      setError(`This note already has ${MAX_IMAGES_PER_NOTE} images, the most allowed.`);
+      return;
+    }
+    let bitmap: ImageBitmap;
+    try {
+      bitmap = await readPastedImage(file);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      return;
+    }
+    setError(undefined);
+    setImageDialog({
+      mode: "paste",
+      bitmap,
+      src: URL.createObjectURL(file),
+      size: { width: bitmap.width, height: bitmap.height },
+      // Its own size on the screen: a screenshot from a 2× screen is shown at the size it had there.
+      pixelRatio: window.devicePixelRatio || 1,
+      ...textBoxRoom(box),
+    });
+  }
+
+  /** The image pop-up is closed: what it showed is let go, and the text box has the focus again. */
+  function closeImageDialog() {
+    if (imageDialog?.mode === "paste") {
+      imageDialog.bitmap.close();
+      URL.revokeObjectURL(imageDialog.src);
+    }
+    // Closed first: while the pop-up is open, nothing else on the page can take the focus.
+    flushSync(() => setImageDialog(undefined));
+    detailsRef.current?.focus();
+  }
+
+  /** "Paste" in the pop-up: the kept part, at the chosen size, made into a JPEG and put in on lines of its own. */
+  async function pasteChosenImage(bitmap: ImageBitmap, crop: ImageCrop, lines: number) {
+    let image;
+    try {
+      image = await makeImage(bitmap, crop, lines);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      return;
+    } finally {
+      closeImageDialog();
+    }
+    const box = detailsRef.current;
+    if (!box || lockedRef.current || box.readOnly) return;
+    const text = latest.current.detailsText;
+    const ids = imageIdsOf(detailsFromTextBox(text));
+    if (!ids.includes(image.id) && ids.length >= MAX_IMAGES_PER_NOTE) {
+      setError(`This note already has ${MAX_IMAGES_PER_NOTE} images, the most allowed.`);
+      return;
+    }
+    // On lines of its own: a line break before it unless it's at the start of a line, and always one after it,
+    // so there's a line below it to type on.
+    const { selectionStart: from, selectionEnd: to } = box;
+    const insert = `${from > 0 && text[from - 1] !== "\n" ? "\n" : ""}${imageBlockText(image)}${to < text.length && text[to] === "\n" ? "" : "\n"}`;
+    replaceInBox(imageSafeEdit(text, { from, to, insert }));
+    keepCaretOutOfImages();
+  }
+
+  /**
+   * A tap or click on an image in the text box (where it's drawn, not the empty part of its lines beside it):
+   * the pop-up opens to change its size. Not while text is selected, nor while the details can't be changed.
+   */
+  function onDetailsClick(event: ReactMouseEvent<HTMLTextAreaElement>) {
+    const box = event.currentTarget;
+    if (!detailsEditable || box.readOnly || box.selectionStart !== box.selectionEnd || !displayRef.current) return;
+    for (const img of displayRef.current.querySelectorAll<HTMLImageElement>("img.fmt-image[data-line]")) {
+      if (!img.complete || img.naturalWidth === 0) continue;
+      const rect = img.getBoundingClientRect();
+      // Drawn against the left, as big as fits (object-fit: contain).
+      const scale = Math.min(rect.width / img.naturalWidth, rect.height / img.naturalHeight);
+      const inside =
+        event.clientX >= rect.left &&
+        event.clientX <= rect.left + img.naturalWidth * scale &&
+        event.clientY >= rect.top &&
+        event.clientY <= rect.top + img.naturalHeight * scale;
+      if (!inside) continue;
+      const lineIndex = Number(img.dataset.line);
+      const text = latest.current.detailsText;
+      const lineStart = text.split("\n").slice(0, lineIndex).reduce((at, line) => at + line.length + 1, 0);
+      const block = imageBlocksOf(text).find((b) => b.from === lineStart);
+      if (!block) return;
+      setImageDialog({
+        mode: "resize",
+        block,
+        src: img.currentSrc,
+        size: { width: img.naturalWidth, height: img.naturalHeight },
+        pixelRatio: 1,
+        ...textBoxRoom(box),
+      });
+      return;
+    }
+  }
+
+  /** "Done" in the size pop-up: the image's line says its new height, with filler lines to match (Undo takes it back). */
+  function resizeImage(block: ImageBlock, lines: number) {
+    closeImageDialog();
+    if (lines === block.lines) return;
+    const current = imageBlocksOf(latest.current.detailsText).find((b) => b.from === block.from && b.id === block.id);
+    if (!current) return;
+    replaceInBox({ from: current.from, to: current.to, insert: imageBlockText({ id: current.id, lines }) });
+    keepCaretOutOfImages();
   }
 
   function onDetailsCompositionEnd() {
+    composing.current = false;
+    queueMicrotask(repairImages);
     const lineStart = spaceAfterComposing.current;
     spaceAfterComposing.current = undefined;
     freshTickbox.current = undefined;
@@ -1310,6 +1601,7 @@ function LongFormEditorBody({
   /** Whether any of the typed details is selected now. */
   function updateHasSelection() {
     const box = detailsRef.current;
+    keepCaretOutOfImages();
     setHasSelection(box !== null && box.selectionStart !== box.selectionEnd);
   }
   // The text box's selection can change without an event on it (e.g. selected with the mouse, or the text replaced).
@@ -1335,8 +1627,9 @@ function LongFormEditorBody({
     setSelectionMenu(undefined);
     const box = detailsRef.current;
     if (!box || box.selectionStart === box.selectionEnd) return;
-    const { selectionStart: from, selectionEnd: to } = box;
-    setMovingSelection({ from, to, text: detailsFromTextBox(latest.current.detailsText).slice(from, to), cut, where });
+    // A selection reaching into an image takes in all of it.
+    const { from, to } = imageSafeEdit(box.value, { from: box.selectionStart, to: box.selectionEnd, insert: "" });
+    setMovingSelection({ from, to, text: savedSlice(latest.current.detailsText, from, to), cut, where });
   }
 
   /**
@@ -1344,11 +1637,11 @@ function LongFormEditorBody({
    * away. If the details have changed since it was chosen, it's left where it is.
    */
   function removeMovedSelection({ from, to, text }: { from: number; to: number; text: string }) {
-    if (detailsFromTextBox(latest.current.detailsText).slice(from, to) !== text) {
+    if (savedSlice(latest.current.detailsText, from, to) !== text) {
       setError("The selection was copied, not cut: the details changed meanwhile");
       return;
     }
-    editDetails({ from, to, insert: "" });
+    editDetails(imageSafeEdit(latest.current.detailsText, { from, to, insert: "" }));
     setHasSelection(false);
     dirty.current = true;
     void flush();
@@ -1484,7 +1777,7 @@ function LongFormEditorBody({
 
   /** Prints the note's title and details (every handwritten page with writing, packed together). */
   function printNote() {
-    if (kind === "text") printView.print({ title, text: detailsText });
+    if (kind === "text") printView.print({ title, text: detailsFromTextBox(detailsText), noteId });
     else
       printView.print({
         title,
@@ -1797,7 +2090,7 @@ function LongFormEditorBody({
           // styles.css), so the cursor lines up with what's shown.
           <div className="lf-text">
             <div className="lf-text-display" ref={displayRef} aria-hidden>
-              <FormattedText text={detailsText} showMarkers details />
+              <FormattedText text={detailsText} showMarkers details noteId={noteId} />
               {/* A last empty line still takes its height, as it does in the text box. */}
               {detailsText.endsWith("\n") && " "}
             </div>
@@ -1806,12 +2099,16 @@ function LongFormEditorBody({
               aria-label="Details"
               placeholder={titleDone ? DETAILS_PLACEHOLDER : LOCKED_DETAILS_PLACEHOLDER}
               value={detailsText}
-              maxLength={DETAILS_TEXT_MAX_LENGTH}
+              // The limit is on the details as saved: images' filler lines don't count.
+              maxLength={DETAILS_TEXT_MAX_LENGTH + detailsText.length - detailsFromTextBox(detailsText).length}
               disabled={!titleDone}
               // Locked by another window, or by the padlock (stylus mode): it can't be typed in, so tapping it doesn't bring up the keyboard.
               readOnly={locked || (stylusMode && detailsLocked)}
               onChange={(event) => onDetailsInput(event.currentTarget, event.nativeEvent as InputEvent)}
+              onCompositionStart={() => (composing.current = true)}
               onCompositionEnd={onDetailsCompositionEnd}
+              onPaste={onDetailsPaste}
+              onClick={onDetailsClick}
               onKeyDown={(event) => {
                 // Tab types a tab character (replacing any selection) instead of moving the focus; Shift+Tab still moves it.
                 if (event.key !== "Tab" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing) return;
@@ -2490,6 +2787,22 @@ function LongFormEditorBody({
           cancelLabel="No"
           onConfirm={deletePage}
           onCancel={() => setConfirmingDeletePage(false)}
+        />
+      )}
+      {imageDialog && (
+        <ImageDialog
+          mode={imageDialog.mode}
+          src={imageDialog.src}
+          size={imageDialog.size}
+          pixelRatio={imageDialog.pixelRatio}
+          lineHeight={imageDialog.lineHeight}
+          roomWidth={imageDialog.roomWidth}
+          lines={imageDialog.mode === "resize" ? imageDialog.block.lines : undefined}
+          onDone={(crop, lines) => {
+            if (imageDialog.mode === "paste") void pasteChosenImage(imageDialog.bitmap, crop, lines);
+            else resizeImage(imageDialog.block, lines);
+          }}
+          onCancel={closeImageDialog}
         />
       )}
       {confirmingCancel && (

@@ -139,6 +139,13 @@ const TABLES = [
      x integer NOT NULL, y integer NOT NULL, text text NOT NULL, size text NOT NULL,
      PRIMARY KEY (user_id, label_id)
    )`,
+  // Images pasted into typed long details (images.ts, Specs/long-form.md "Pasted images"): JPEGs, by an id made
+  // from their bytes, in the notebook whose notes name them. Kept apart from the notes, so the History's copies
+  // of a note only name them. Not in the History themselves: one is deleted only once nothing there names it.
+  `CREATE TABLE IF NOT EXISTS nwsnotes.images (
+     user_id integer NOT NULL, id text NOT NULL, data bytea NOT NULL, created timestamptz NOT NULL,
+     PRIMARY KEY (user_id, id)
+   )`,
 ];
 
 /**
@@ -371,7 +378,7 @@ export async function loadSnapshot(db: Db, userId: number): Promise<{ snapshot: 
 
 /** Deletes one user's whole notebook, history included (their change items go with their changes). */
 export async function emptyNotebook(query: Query, userId: number): Promise<void> {
-  for (const table of ["changes", "notes", "categories", "tabs", "meta", "whiteboard_notes", "whiteboard_labels"]) {
+  for (const table of ["changes", "notes", "categories", "tabs", "meta", "whiteboard_notes", "whiteboard_labels", "images"]) {
     await query(`DELETE FROM nwsnotes.${table} WHERE user_id = $1`, [userId]);
   }
 }
