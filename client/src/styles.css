@@ -723,6 +723,11 @@ a:focus-visible {
   overscroll-behavior-x: contain;
 }
 
+/* Sliding to another page (the wheel or the pager): no snapping on the way, which could pull it back part way. */
+.note-list[data-paged][data-slide-to] {
+  scroll-snap-type: none;
+}
+
 .note-list[data-paged]::-webkit-scrollbar {
   display: none;
 }

@@ -9,6 +9,9 @@ import { columnCount, useZoom, type ColumnsChoice } from "./stylusMode";
 /** How long (ms) the wheel must be still before another turn of it moves another page. */
 const WHEEL_GESTURE_GAP = 200;
 
+/** The longest (ms) a slide to another page is waited for, should the browser never say it has stopped. */
+const SLIDE_LONGEST = 1500;
+
 /** Paging sideways: how many pages there are and which one shows (counted from 0). */
 export interface ListPages {
   count: number;
@@ -37,9 +40,25 @@ function pageOf(list: HTMLElement, element: Element): number {
   return Math.max(0, Math.floor((left + 2) / pageStride(list)));
 }
 
-/** The page showing: the nearest page start to where the list is scrolled to. */
+/**
+ * The page sliding to, while the list slides to another page (`slideTo`), or undefined. Meanwhile the list
+ * doesn't snap to page starts: a browser re-snapping part way (to the page the slide started from, when the
+ * columns are laid out again or a stray scroll comes in) would pull the list back to where it was.
+ */
+function slideTarget(list: HTMLElement): number | undefined {
+  const target = list.dataset.slideTo;
+  return target === undefined ? undefined : Number(target);
+}
+
+/** Stops treating the list as sliding to another page: it snaps to page starts again. */
+function endSlide(list: HTMLElement) {
+  delete list.dataset.slideTo;
+}
+
+/** The page showing: the one it's sliding to, or else the nearest page start to where the list is scrolled to. */
 function currentPage(list: HTMLElement): number {
-  return isPaged(list) ? Math.round(list.scrollLeft / pageStride(list)) : 0;
+  if (!isPaged(list)) return 0;
+  return slideTarget(list) ?? Math.round(list.scrollLeft / pageStride(list));
 }
 
 /**
@@ -79,8 +98,11 @@ export function useListColumns(listRef: RefObject<HTMLDivElement | null>, column
    */
   const position = useRef({ atEnd: false, page: 0 });
   const notePosition = useCallback((list: HTMLElement) => {
+    const target = slideTarget(list);
     const atEnd = isPaged(list)
-      ? list.scrollLeft >= list.scrollWidth - list.clientWidth - 2
+      ? target !== undefined
+        ? target >= (Number(list.style.getPropertyValue("--pages")) || 1) - 1
+        : list.scrollLeft >= list.scrollWidth - list.clientWidth - 2
       : list.scrollHeight > list.clientHeight + 1 && list.scrollTop >= list.scrollHeight - list.clientHeight - 2;
     position.current = { atEnd, page: currentPage(list) };
   }, []);
@@ -140,8 +162,12 @@ export function useListColumns(listRef: RefObject<HTMLDivElement | null>, column
       // (Setting where the list is scrolled to, even to where it is, would stop a slide to another page part way.)
       if (list.scrollTop !== 0) list.scrollTop = 0;
       const target = atEnd ? pages - 1 : anchor?.isConnected ? pageOf(list, anchor) : Math.min(pageBefore, pages - 1);
-      if (target !== pageBefore || !wasPaged) list.scrollLeft = target * pageStride(list);
+      if (target !== pageBefore || !wasPaged) {
+        endSlide(list);
+        list.scrollLeft = target * pageStride(list);
+      }
     } else {
+      endSlide(list);
       list.style.removeProperty("--pages");
       if (list.scrollLeft !== 0) list.scrollLeft = 0;
       if (wasPaged && atEnd) list.scrollTop = list.scrollHeight;
@@ -168,6 +194,7 @@ export function useListColumns(listRef: RefObject<HTMLDivElement | null>, column
     (end: "start" | "end") => {
       const list = listRef.current;
       if (!list) return;
+      endSlide(list);
       list.scrollTop = end === "start" ? 0 : list.scrollHeight;
       list.scrollLeft = end === "start" ? 0 : list.scrollWidth;
       notePosition(list);
@@ -175,17 +202,56 @@ export function useListColumns(listRef: RefObject<HTMLDivElement | null>, column
     [notePosition],
   );
 
+  /** When a slide to another page is given up on, should the browser never say it has stopped. */
+  const slideTimer = useRef<number>(undefined);
+  /** The list has arrived at the page it was sliding to (or the slide was given up on): it snaps to page starts again. */
+  const finishSlide = useCallback(
+    (list: HTMLElement) => {
+      window.clearTimeout(slideTimer.current);
+      if (slideTarget(list) === undefined) return;
+      endSlide(list);
+      setPage(currentPage(list));
+      notePosition(list);
+    },
+    [notePosition],
+  );
+
+  /** Slides the list to page `p` (counted from 0), not snapping to page starts on the way. */
+  const slideTo = useCallback(
+    (list: HTMLElement, p: number) => {
+      const pages = Number(list.style.getPropertyValue("--pages")) || 1;
+      const target = Math.max(0, Math.min(pages - 1, p));
+      // Already there (the wheel turned on past the last page): nothing to slide.
+      if (Math.abs(list.scrollLeft - target * pageStride(list)) < 1) return finishSlide(list);
+      list.dataset.slideTo = String(target);
+      setPage(target);
+      notePosition(list);
+      window.clearTimeout(slideTimer.current);
+      slideTimer.current = window.setTimeout(() => finishSlide(list), SLIDE_LONGEST);
+      list.scrollTo({ left: target * pageStride(list), behavior: "smooth" });
+    },
+    [finishSlide, notePosition],
+  );
+
   /** Shows page `p` (counted from 0), sliding to it unless `instant`. */
-  const goToPage = useCallback((p: number, instant = false) => {
-    const list = listRef.current;
-    if (!list || !isPaged(list)) return;
-    list.scrollTo({ left: p * pageStride(list), behavior: instant ? "instant" : "smooth" });
-  }, []);
+  const goToPage = useCallback(
+    (p: number, instant = false) => {
+      const list = listRef.current;
+      if (!list || !isPaged(list)) return;
+      if (instant) {
+        endSlide(list);
+        list.scrollTo({ left: p * pageStride(list), behavior: "instant" });
+      } else slideTo(list, p);
+    },
+    [slideTo],
+  );
 
   /** Paging: shows the page with this note (or anything in it) on, straight away. */
   const showPageOf = useCallback((element: Element) => {
     const list = listRef.current;
-    if (list && isPaged(list)) list.scrollLeft = pageOf(list, element) * pageStride(list);
+    if (!list || !isPaged(list)) return;
+    endSlide(list);
+    list.scrollLeft = pageOf(list, element) * pageStride(list);
   }, []);
 
   // Paging: which page shows, as the list scrolls; the wheel (up and down) moves a page at a time; and
@@ -194,35 +260,51 @@ export function useListColumns(listRef: RefObject<HTMLDivElement | null>, column
     const list = listRef.current;
     if (!list) return;
     const onScroll = () => {
+      // Arrived at the page it was sliding to.
+      const target = slideTarget(list);
+      if (target !== undefined && Math.abs(list.scrollLeft - target * pageStride(list)) < 1) finishSlide(list);
       setPage(currentPage(list));
       notePosition(list);
     };
+    const onScrollEnd = () => finishSlide(list);
     let lastWheel = 0;
     const onWheel = (event: WheelEvent) => {
-      if (!isPaged(list) || event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      if (!isPaged(list) || event.ctrlKey) return;
+      const sliding = slideTarget(list) !== undefined;
+      // A sideways swipe (a trackpad) scrolls the list itself, snapping to a page; but not during a slide to
+      // another page, which it would stop part way. Every other wheel event (even one that moves nothing, as
+      // some mice send after a turn) is kept from scrolling the list, for the same reason.
+      if (!sliding && Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
       event.preventDefault();
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
       // One page for each turn of the wheel (a trackpad's flick sends many events, with its momentum).
       const now = event.timeStamp;
       const newTurn = now - lastWheel > WHEEL_GESTURE_GAP;
       lastWheel = now;
       if (!newTurn) return;
-      const pages = Number(list.style.getPropertyValue("--pages")) || 1;
-      const next = Math.max(0, Math.min(pages - 1, currentPage(list) + Math.sign(event.deltaY)));
-      list.scrollTo({ left: next * pageStride(list), behavior: "smooth" });
+      // Turned again while sliding: on from the page it's sliding to.
+      slideTo(list, currentPage(list) + Math.sign(event.deltaY));
     };
     const onFocusIn = (event: FocusEvent) => {
       const row = event.target instanceof Element ? event.target.closest("li") : null;
-      if (row && isPaged(list) && pageOf(list, row) !== currentPage(list)) list.scrollLeft = pageOf(list, row) * pageStride(list);
+      if (row && isPaged(list) && pageOf(list, row) !== currentPage(list)) {
+        endSlide(list);
+        list.scrollLeft = pageOf(list, row) * pageStride(list);
+      }
     };
     list.addEventListener("scroll", onScroll, { passive: true });
+    list.addEventListener("scrollend", onScrollEnd);
     list.addEventListener("wheel", onWheel, { passive: false });
     list.addEventListener("focusin", onFocusIn);
     return () => {
+      window.clearTimeout(slideTimer.current);
+      endSlide(list);
       list.removeEventListener("scroll", onScroll);
+      list.removeEventListener("scrollend", onScrollEnd);
       list.removeEventListener("wheel", onWheel);
       list.removeEventListener("focusin", onFocusIn);
     };
-  }, [listShown]);
+  }, [listShown, finishSlide, notePosition, slideTo]);
 
   const pages: ListPages = { count: pageCount, current: Math.min(page, pageCount - 1) };
   return { columnTotal, columnsRef, fitColumns, pages, goToPage, showPageOf, jumpTo };
