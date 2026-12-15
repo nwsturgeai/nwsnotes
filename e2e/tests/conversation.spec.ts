@@ -512,6 +512,25 @@ test('"read details" reads a long note\'s details', async ({ page }) => {
   ]);
 });
 
+test("help and something not understood keep the place while reading details", async ({ page }) => {
+  await openConversation(page);
+  const replies = await converse(page, "find holiday", "read details", "banana split", "help", "repeat");
+  expect(replies[2]).toBe("Sorry, I didn't understand 'banana split'. Say help to hear the commands.");
+  expect(replies[3]).toMatch(/^You can say:/);
+  expect(replies[4]).toBe("Flights.\nHotel.");
+  // A tap while help is spoken just stops it: it isn't a page of the details being paused.
+  await expect(mic(page)).toHaveAccessibleName("Listening… tap to stop");
+  await say(page, "help");
+  await expect(mic(page)).toHaveAccessibleName("Speaking… tap to stop");
+  await mic(page).click();
+  await expect(mic(page)).toHaveAccessibleName("Tap to speak");
+  await expect(lines(page).last()).toHaveText(/^nwsnotes: You can say:/);
+  // The place is still kept.
+  await mic(page).click();
+  await say(page, "go back");
+  await expect(lines(page).last()).toHaveText("nwsnotes: Now at the start of the note.");
+});
+
 test("a tap part-way through reading details stops it and says it's paused; Repeat reads the page again", async ({ page }) => {
   await openConversation(page);
   await converse(page, "find holiday");

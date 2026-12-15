@@ -52,7 +52,7 @@ export type ConversationCommand =
   /** "Read details": from the start. `more`: "Read more", which carries on if a reading is under way. */
   | { command: "details"; more?: true }
   | { command: "continue" }
-  /** "Back a section": while reading details, back to the start of the section (or the note). */
+  /** "Back a section": while reading details, back to the start of the section before the one being read (or of the note). */
   | { command: "back-section" }
   | { command: "next" }
   | { command: "previous" }
@@ -137,7 +137,7 @@ const WHOLE_COMMANDS: [string[], ConversationCommand][] = [
   ...(["current tab", "which tab", "what tab", "which tab am i on"].map((words) => [words.split(" "), { command: "current-tab" }]) as [string[], ConversationCommand][]),
   ...(["read details", "read the details", "details", "read it", "read the note", "read it out"].map((words) => [words.split(" "), { command: "details" }]) as [string[], ConversationCommand][]),
   [["read", "more"], { command: "details", more: true }],
-  ...(["back a section", "go back", "go back a section"].map((words) => [words.split(" "), { command: "back-section" }]) as [string[], ConversationCommand][]),
+  ...(["back a section", "go back", "go back a section", "previous section", "go to previous section", "go to the previous section"].map((words) => [words.split(" "), { command: "back-section" }]) as [string[], ConversationCommand][]),
   ...(["continue", "carry on", "keep going", "more", "go on", "keep reading", "next page"].map((words) => [words.split(" "), { command: "continue" }]) as [string[], ConversationCommand][]),
   ...(["current", "current note", "read current", "read current note", "read"].map((words) => [words.split(" "), { command: "current" }]) as [string[], ConversationCommand][]),
   ...(["repeat", "say again", "say that again", "again", "repeat that", "read that again"].map((words) => [words.split(" "), { command: "repeat" }]) as [string[], ConversationCommand][]),
@@ -289,7 +289,7 @@ export interface ConversationPlace {
   noteId: number | undefined;
   /**
    * While the current note's details are being read a page at a time: how many of their lines have been
-   * read, for "Continue". Any other command ends it.
+   * read, for "Continue". Help, and anything not understood, keep it; any other command ends it.
    */
   detailsRead?: number;
   /** Where the page of the details last read started, for "Repeat" (none after "Back a section"). */
@@ -561,6 +561,8 @@ export interface ConversationResult {
   stop?: true;
   /** "Help … on screen": the reply is shown in the conversation but not spoken. */
   onScreen?: true;
+  /** Help, or something not understood, while details are being read: the reply isn't a page of them, but the reading can go on. */
+  keepsReading?: true;
   /** "Add details" (or, `append`, "Append to details"): the page starts dictating details for this note (see `dictatedDetails`). */
   dictate?: { noteId: number; append?: true };
 }
@@ -571,7 +573,7 @@ const HELP_SHORT =
 /** "Help <topic>": the topic's words (normalised) and what's said for them. */
 const HELP_TOPICS: [string[], string][] = [
   [["tab", "tabs", "list tabs"], 'Say "list tabs" to hear every tab. Say "tab" and a tab\'s name to make it the current tab, or "current tab" to hear which it is. You can also say "select tab", "go to tab" or "switch to tab".'],
-  [["current", "current note", "read", "details", "read details", "continue", "repeat"], 'Say "current", "current note" or "read" to hear the current note: its title, its tags and its due date. For a long note, say "read details" to hear its details, a page at a time: say "continue" for the next page, "repeat" to hear the page just read again, or "back a section" (or "go back") to go back to the start of the section, or of the note.'],
+  [["current", "current note", "read", "details", "read details", "continue", "repeat"], 'Say "current", "current note" or "read" to hear the current note: its title, its tags and its due date. For a long note, say "read details" to hear its details, a page at a time: say "continue" for the next page, "repeat" to hear the page just read again, or "back a section" (or "previous section" or "go back") to go back to the section before the one you\'ve just heard.'],
   [["next", "previous", "back", "first", "last", "top", "end", "start", "position", "remaining", "left", "moving"], 'Say "next" or "previous" to move to the next or previous note in the tab and hear it. Say "first" or "last", or "start" or "end", to move to the first or last note; you can say "go to" before them too, as in "go to the end". Say "position" to hear which note you are on, and how many notes the tab has. In a tab shown in hierarchy, say help hierarchy to hear how to move between levels.'],
   [["hierarchy", "down", "up", "parent", "children", "child", "up and next", "list children", "add child", "levels"], 'In a tab shown in hierarchy, "next" and "previous" stay among the notes at the current level, and "first" and "last" go to the first or last of them; "top" and "end" go to the first or last note at the top level. Say "down" (or "children") to go to the current note\'s first child, and "up" (or "parent") to go to its parent. Say "up and next" to go to the note after its parent. Say "list children" to hear the titles of its children, and "add child" and a title to add a note inside it, if it\'s a long note. "Position" says where the current note is in the tree.'],
   [["add", "add note", "insert", "insert note", "adding", "editing", "adding and editing", "title", "change title", "change", "edit", "update", "amend"], 'Say "add note" and a title to add a note at the end of the tab, or "insert note" and a title to put it above the current note. The new note becomes the current note. Say "change title to" and the new title to change the current note\'s title. You can also say "update", "edit" or "amend" instead of "change", and leave out "title" or "to", but not both. Say "add details" to speak details for the current note, making it a long note, or "append to details" to add to the end of a long note\'s details: what you say is added to the line, until you tap New line or say "new line". Say "comma", "full stop", "question mark", "exclamation mark" or "colon" for punctuation ("period" on its own works as "full stop"), and "new line" (or "new paragraph" or "line break") for a new line, and "separator" or "double separator" for a line across. Tap Undo last or say "undo that" to take out the last thing said, and tap Finish or say "finish details" to save them. Say "cancel details" to leave them out.'],
@@ -674,19 +676,21 @@ function parentForAdded(data: ConversationData, tab: Tab | undefined, ownerId: n
  */
 export function conversationReply(heard: string, data: ConversationData, given: ConversationPlace): ConversationResult {
   const command = readConversationCommand(heard);
-  // A reading of the details goes on only with "Continue" (or "Read more").
+  // A reading of the details goes on with "Continue" (or "Read more"), also after help or something not understood.
   const detailsRead = given.detailsRead;
   const place: ConversationPlace = { tabId: given.tabId, noteId: given.noteId };
   const tab = place.tabId === undefined ? undefined : data.tabs.find((t) => t.id === place.tabId);
   const same = (reply: string): ConversationResult => ({ reply, place });
+  /** As `same`, but keeping the place in the details being read, if any. */
+  const aside = (reply: string): ConversationResult => (detailsRead === undefined ? same(reply) : { reply, place: given, keepsReading: true });
 
   switch (command.command) {
     case "unknown":
-      return same(`Sorry, I didn't understand '${command.heard}'. Say help to hear the commands.`);
+      return aside(`Sorry, I didn't understand '${command.heard}'. Say help to hear the commands.`);
     case "stop":
       return { reply: "Bye.", place, stop: true };
     case "help":
-      return { ...same(help(command.topic)), ...(command.onScreen && { onScreen: true as const }) };
+      return { ...aside(help(command.topic)), ...(command.onScreen && { onScreen: true as const }) };
     case "list-tabs": {
       const names = [ALL_TAB_NAME, ...data.tabs.map((t) => t.name)];
       return same(`${count(names.length, "tab")}: ${names.join(", ")}.`);
@@ -814,7 +818,7 @@ export function conversationReply(heard: string, data: ConversationData, given: 
       return readDetails(current, command.more && detailsRead !== undefined ? detailsRead : 0, place);
     case "back-section":
       if (detailsRead === undefined) return same("Going back only works while reading a long note's details.");
-      return backASection(current, detailsRead, place);
+      return backASection(current, detailsRead, given.detailsFrom !== undefined, place);
     case "continue":
       if (detailsRead === undefined) return same("There's nothing more to read.");
       return readDetails(current, detailsRead, place);
@@ -1100,13 +1104,20 @@ function readDetails(note: Note, from: number, place: ConversationPlace): Conver
 }
 
 /**
- * "Back a section": the reading goes back to the start of the section with the last line read (one
- * after a separator), so saying it again goes back another section.
+ * "Back a section": the reading goes back to the start of the section before the one last heard, all or
+ * part of it (sections are split by separators), or to the start of the note. `heard`: a page has been
+ * read since last going back; if not, the reading is at the start of a section, and goes to the one before.
  */
-function backASection(note: Note, detailsRead: number, place: ConversationPlace): ConversationResult {
+function backASection(note: Note, detailsRead: number, heard: boolean, place: ConversationPlace): ConversationResult {
   const lines = detailsLines(note);
-  let start = Math.min(detailsRead, lines.length) - 1;
-  while (start > 0 && !lines[start - 1]!.sectionEnd) start--;
+  /** The first line of the section that line `at` is in. */
+  const sectionStart = (at: number): number => {
+    let start = at;
+    while (start > 0 && !lines[start - 1]!.sectionEnd) start--;
+    return start;
+  };
+  const read = Math.min(detailsRead, lines.length);
+  const start = sectionStart((heard ? sectionStart(read - 1) : read) - 1);
   if (start <= 0) return { reply: "Now at the start of the note.", place: { ...place, detailsRead: 0 } };
   const words = lines[start]!.text.split(/\s+/).filter(Boolean);
   const opening = words.slice(0, 20).join(" ");

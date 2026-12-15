@@ -1041,6 +1041,25 @@ describe("reading a long note's details", () => {
     expect(reply("continue", second.place, given)).toEqual({ reply: "Hotel.", place: { ...at(1, 9), detailsRead: 4, detailsFrom: 3 } });
   });
 
+  it("keeps the place in the details after help or something not understood", () => {
+    const given = long("Packing\n---\nTrains\n---\nHotel");
+    const read = (heard: string, place: ConversationPlace) => reply(heard, place, given);
+    const second = read("continue", read("read details", at(1, 9)).place);
+    for (const heard of ["help", "help details", "help on screen", "what can I say", "banana split"]) {
+      const aside = read(heard, second.place);
+      expect(aside).toMatchObject({ place: second.place, keepsReading: true });
+      expect(read("continue", aside.place).reply).toBe("Hotel.");
+      expect(read("repeat", aside.place)).toEqual(second);
+      expect(read("go back", aside.place)).toEqual(read("go back", second.place));
+    }
+    // Several in a row, and after "back a section".
+    expect(read("continue", read("help", read("banana split", second.place).place).place).reply).toBe("Hotel.");
+    const back = read("go back", second.place);
+    expect(read("help", back.place).place).toEqual(back.place);
+    // With nothing being read, there's no place to keep.
+    expect(read("help", at(1, 9))).toEqual({ reply: read("help", at(1, 9)).reply, place: at(1, 9) });
+  });
+
   it('"repeat" reads the page just read again, then the reading goes on from after it', () => {
     const given = long(`Packing\nBags\n---\n${Array.from({ length: 12 }, (_, i) => line(i + 1)).join("\n")}\n---\nHotel`);
     const read = (heard: string, place: ConversationPlace) => reply(heard, place, given);
@@ -1064,25 +1083,46 @@ describe("reading a long note's details", () => {
     expect(reply("repeat", at(1, 2)).reply).toBe("Email Pat. Tagged with High. Due Tuesday 15th December at 3pm.");
   });
 
-  it('goes back to the start of the section, then the one before, with "back a section"', () => {
-    for (const heard of ["Back a section", "go back", "Go back a section please"]) expect(readConversationCommand(heard)).toEqual({ command: "back-section" });
+  it('goes back to the section before the one just heard, then the one before that, with "back a section"', () => {
+    for (const heard of ["Back a section", "go back", "Go back a section please", "Previous section", "go to previous section", "go to the previous section"])
+      expect(readConversationCommand(heard)).toEqual({ command: "back-section" });
+    expect(readConversationCommand("previous")).toEqual({ command: "previous" });
     const given = long(`Packing\nBags\n---\n${"word ".repeat(30).trim()}\nTrains\n---\nHotel`);
     const read = (heard: string, place: ConversationPlace) => reply(heard, place, given);
+    const toStart = { reply: "Now at the start of the note.", place: { ...at(1, 9), detailsRead: 0 } };
+    const toSecond = { reply: `Now at the start of the section starting ${"word ".repeat(20).trim()}.`, place: { ...at(1, 9), detailsRead: 2 } };
     const first = read("read details", at(1, 9));
+    expect(read("go back", first.place)).toEqual(toStart);
+    // Just heard section 2: back to section 1.
     const second = read("continue", first.place);
     expect(second.place.detailsRead).toBe(4);
-    // Just finished the second section: back to its start.
-    const back = read("go back", second.place);
-    expect(back).toEqual({ reply: `Now at the start of the section starting ${"word ".repeat(20).trim()}.`, place: { ...at(1, 9), detailsRead: 2 } });
-    expect(read("continue", back.place).reply).toMatch(/^(word ){29}word\.\nTrains\.\nEnd of section\./);
-    // Again: back to the start of the note.
-    expect(read("back a section", back.place)).toEqual({ reply: "Now at the start of the note.", place: { ...at(1, 9), detailsRead: 0 } });
-    // After the last page, it goes back to the last section.
+    expect(read("previous section", second.place)).toEqual(toStart);
+    // Just heard section 3 (the last): back to section 2, then section 1, and no further.
     const end = read("continue", second.place);
     expect(end.reply).toBe("Hotel.");
-    expect(read("go back", end.place)).toEqual({ reply: "Now at the start of the section starting Hotel.", place: { ...at(1, 9), detailsRead: 4 } });
+    const back = read("go back", end.place);
+    expect(back).toEqual(toSecond);
+    expect(read("back a section", back.place)).toEqual(toStart);
+    expect(read("back a section", toStart.place)).toEqual(toStart);
+    // "Continue" reads the section gone back to; going back from there goes to the one before it.
+    const again = read("continue", back.place);
+    expect(again.reply).toMatch(/^(word ){29}word\.\nTrains\.\nEnd of section\./);
+    expect(read("go back", again.place)).toEqual(toStart);
     // Only while reading.
     expect(read("go back", at(1, 9)).reply).toBe("Going back only works while reading a long note's details.");
+  });
+
+  it('"back a section" part-way through a section goes to the section before it', () => {
+    const given = long(`Packing\n---\nTrains\n---\n${Array.from({ length: 25 }, (_, i) => line(i + 1)).join("\n")}`);
+    const read = (heard: string, place: ConversationPlace) => reply(heard, place, given);
+    // Two pages into section 3.
+    let place = read("read details", at(1, 9)).place;
+    for (let i = 0; i < 3; i++) place = read("continue", place).place;
+    expect(place.detailsRead).toBe(22);
+    expect(read("previous section", place)).toEqual({ reply: "Now at the start of the section starting Trains.", place: { ...at(1, 9), detailsRead: 1 } });
+    // With no separators, the start of the note.
+    const whole = long(Array.from({ length: 25 }, (_, i) => line(i + 1)).join("\n"));
+    expect(reply("go back", { ...at(1, 9), detailsRead: 20, detailsFrom: 10 }, whole).reply).toBe("Now at the start of the note.");
   });
 
   it("reads a line longer than a page whole", () => {
@@ -1096,7 +1136,7 @@ describe("reading a long note's details", () => {
     const drawn = { ...data, notes: [...notes, note({ id: 9, titleText: "Map", detailsImage: PNG, tagIds: [WORK, LIFETIME_ACTIVE] })] };
     expect(reply("read details", at(1, 9), drawn).reply).toBe("The details of this note are handwritten, so they can't be read out.");
     expect(reply("continue", at(1, 4)).reply).toBe("There's nothing more to read.");
-    expect(reply("help details", at(1, 4)).reply).toMatch(/say "read details" to hear its details, a page at a time: say "continue" for the next page, "repeat" to hear the page just read again, or "back a section" \(or "go back"\) to go back to the start of the section, or of the note\.$/);
+    expect(reply("help details", at(1, 4)).reply).toMatch(/say "read details" to hear its details, a page at a time: say "continue" for the next page, "repeat" to hear the page just read again, or "back a section" \(or "previous section" or "go back"\) to go back to the section before the one you've just heard\.$/);
   });
 });
 
