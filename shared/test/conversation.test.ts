@@ -154,7 +154,6 @@ describe("readConversationCommand", () => {
     ["Say again", "current"],
     ["Say that again", "current"],
     ["Again", "current"],
-    ["Skip", "next"],
     ["Forward", "next"],
     ["Move on", "next"],
     ["Go to next", "next"],
@@ -223,6 +222,7 @@ describe("readConversationCommand", () => {
   it("needs the whole of what was heard to be a command", () => {
     expect(readConversationCommand("read me the next note")).toEqual({ command: "unknown", heard: "read me the next note" });
     expect(readConversationCommand("next note now")).toEqual({ command: "unknown", heard: "next note now" });
+    expect(readConversationCommand("skip")).toEqual({ command: "unknown", heard: "skip" });
     expect(readConversationCommand("")).toEqual({ command: "unknown", heard: "" });
     expect(readConversationCommand("please")).toEqual({ command: "unknown", heard: "please" });
   });

@@ -124,7 +124,7 @@ const WHOLE_COMMANDS: [string[], ConversationCommand][] = [
   ...(["back a section", "go back", "go back a section"].map((words) => [words.split(" "), { command: "back-section" }]) as [string[], ConversationCommand][]),
   ...(["continue", "carry on", "keep going", "more", "go on", "keep reading", "next page"].map((words) => [words.split(" "), { command: "continue" }]) as [string[], ConversationCommand][]),
   ...(["current", "current note", "read current", "read current note", "read", "repeat", "say again", "say that again", "again"].map((words) => [words.split(" "), { command: "current" }]) as [string[], ConversationCommand][]),
-  ...(["next", "next note", "read next", "read next note", "skip", "forward", "move on", "go to next", "go to next note", "go to the next note"].map((words) => [words.split(" "), { command: "next" }]) as [string[], ConversationCommand][]),
+  ...(["next", "next note", "read next", "read next note", "forward", "move on", "go to next", "go to next note", "go to the next note"].map((words) => [words.split(" "), { command: "next" }]) as [string[], ConversationCommand][]),
   ...(["previous", "previous note", "read previous", "read previous note", "back", "back one", "go to previous", "go to previous note", "go to the previous note"].map((words) => [words.split(" "), { command: "previous" }]) as [string[], ConversationCommand][]),
   ...withGoTo(["top", "start", "beginning", "first", "first note", "start note"], ["the top", "the start", "the beginning", "the first note"]).map(
     (words) => [words.split(" "), { command: "first" }] as [string[], ConversationCommand],
