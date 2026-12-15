@@ -81,6 +81,34 @@ test("the pager's buttons and the mouse wheel move a page at a time", async ({ p
   await expect(pager(page)).toContainText(`${count - 1} / ${count}`);
 });
 
+test("a turn of the wheel slides to the next page without snapping back part way", async ({ page }) => {
+  await seedMany(page, 100);
+  await openNarrow(page);
+  const count = Number((await pager(page).textContent())!.split("/")[1]);
+  const width = await pageWidth(page);
+  await pager(page).getByRole("button", { name: "First page" }).click();
+  await expect.poll(() => scrollLeft(page)).toBe(0);
+  await expect(list(page)).not.toHaveAttribute("data-slide-to");
+
+  const box = (await list(page).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 100);
+  // On the way, the list doesn't snap to page starts (a browser re-snapping would pull it back), and the
+  // pager already shows the page it's going to.
+  await expect(list(page)).toHaveAttribute("data-slide-to", "1");
+  await expect(list(page)).toHaveCSS("scroll-snap-type", "none");
+  await expect(pager(page)).toContainText(`2 / ${count}`);
+  // A stray sideways wheel event (some mice send them after a turn) doesn't stop it part way.
+  await page.mouse.wheel(1, 0);
+  await expect.poll(() => scrollLeft(page)).toBe(width);
+  // Arrived: it snaps to page starts again.
+  await expect(list(page)).not.toHaveAttribute("data-slide-to");
+  await expect(list(page)).toHaveCSS("scroll-snap-type", "x mandatory");
+  await page.waitForTimeout(500);
+  expect(await scrollLeft(page)).toBe(width);
+  await expect(pager(page)).toContainText(`2 / ${count}`);
+});
+
 test("the pager's First page and Last page buttons jump straight to either end", async ({ page }) => {
   await seedMany(page, 100);
   await openNarrow(page);
