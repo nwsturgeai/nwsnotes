@@ -35,7 +35,7 @@ function PrintView({ content }: { content: PrintContent }) {
       <h1 className="print-title">{content.title}</h1>
       {"text" in content ? (
         <div className="print-details">
-          <FormattedText text={content.text} tickboxes />
+          <FormattedText text={content.text} details />
         </div>
       ) : (
         <div

@@ -1056,7 +1056,7 @@ function detailsLines(note: Note): DetailsLine[] {
       continue;
     }
     // A bullet ("- ", "* ", "• ") at the start of a line isn't said.
-    const text = spokenLinks(withoutMarkers(raw)).trim().replace(/^[-*•]\s+/u, "");
+    const text = spokenLinks(withoutMarkers(raw, true)).trim().replace(/^[-*•]\s+/u, "");
     if (/[\p{L}\p{N}]/u.test(text)) {
       lines.push({ text, sectionEnd: false, ...(blank && lines.length > 0 && { gapBefore: true as const }) });
       blank = false;

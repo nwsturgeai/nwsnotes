@@ -5,7 +5,7 @@ import { formatLine, linkParts, separatorOf, tickboxOf, type FormattedRun } from
  * Text with its *bold*, _underline_, /italic/, -strikethrough- and #highlight# markers applied (see
  * formatLine). The markers are hidden, or with `showMarkers` kept (dimmed), so the text matches what was
  * typed character for character (the long text box's display layer relies on that). With
- * `tickboxes` (long details only), a "[ ]" or "[x]" starting a line is drawn as a tickbox over its
+ * `details` (long details only), @red@ and $green$ highlights count too, and a "[ ]" or "[x]" starting a line is drawn as a tickbox over its
  * characters, and the rest of a ticked line is struck through; and a line of just "---" or "===" is a
  * separator, its characters shown as typed and then one or two grey lines across the rest. With `links` (note titles), web
  * addresses are links that open in a new tab.
@@ -13,16 +13,16 @@ import { formatLine, linkParts, separatorOf, tickboxOf, type FormattedRun } from
 export function FormattedText({
   text,
   showMarkers = false,
-  tickboxes = false,
+  details = false,
   links = false,
 }: {
   text: string;
   showMarkers?: boolean;
-  tickboxes?: boolean;
+  details?: boolean;
   links?: boolean;
 }) {
   const runs = (line: string) =>
-    formatLine(line).map((run, runIndex) =>
+    formatLine(line, details).map((run, runIndex) =>
       run.marker && !showMarkers ? null : (
         <span key={runIndex} className={runClass(run)}>
           {links && !run.marker ? withLinks(run.text) : run.text}
@@ -32,7 +32,7 @@ export function FormattedText({
   return (
     <>
       {text.split("\n").map((line, index) => {
-        const separator = tickboxes ? separatorOf(line) : undefined;
+        const separator = details ? separatorOf(line) : undefined;
         if (separator) {
           // The characters as typed, unformatted, then the line(s) drawn after them (see .fmt-separator).
           return (
@@ -44,7 +44,7 @@ export function FormattedText({
             </Fragment>
           );
         }
-        const tickbox = tickboxes ? tickboxOf(line) : undefined;
+        const tickbox = details ? tickboxOf(line) : undefined;
         const rest = tickbox ? line.slice(tickbox.indent.length + tickbox.box.length) : line;
         // On a ticked line, the struck-through text starts after the space following the tickbox.
         const gap = tickbox?.ticked ? /^[ \t]*/.exec(rest)![0] : "";

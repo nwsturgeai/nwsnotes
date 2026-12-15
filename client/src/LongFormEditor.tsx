@@ -253,6 +253,8 @@ const FORMATTING_HELP = [
   "/text/ for italic",
   "-text- for strikethrough",
   "#text# for a yellow highlight",
+  "@text@ for a red highlight",
+  "$text$ for a green highlight",
   "[ ] or [] at the start of a line for a tickbox",
   "--- or === on a line by itself for a separator",
 ].join("\n");
@@ -1795,7 +1797,7 @@ function LongFormEditorBody({
           // styles.css), so the cursor lines up with what's shown.
           <div className="lf-text">
             <div className="lf-text-display" ref={displayRef} aria-hidden>
-              <FormattedText text={detailsText} showMarkers tickboxes />
+              <FormattedText text={detailsText} showMarkers details />
               {/* A last empty line still takes its height, as it does in the text box. */}
               {detailsText.endsWith("\n") && " "}
             </div>

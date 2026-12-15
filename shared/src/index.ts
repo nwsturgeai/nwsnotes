@@ -1769,10 +1769,15 @@ export function validateNoteTab(
 
 // ---- Text formatting -------------------------------------------------------
 
-/** A style the markers turn on: *bold*, _underline_, /italic/, -strikethrough- and #highlight#. */
-export type TextStyle = "bold" | "underline" | "italic" | "strikethrough" | "highlight";
+/**
+ * A style the markers turn on: *bold*, _underline_, /italic/, -strikethrough- and #highlight#, and in
+ * long details only @highlight-red@ and $highlight-green$.
+ */
+export type TextStyle = "bold" | "underline" | "italic" | "strikethrough" | "highlight" | "highlight-red" | "highlight-green";
 
 const STYLE_MARKERS: Record<string, TextStyle> = { "*": "bold", _: "underline", "/": "italic", "-": "strikethrough", "#": "highlight" };
+/** The markers long details have as well as the others: a red (pink) and a green highlight. */
+const DETAILS_STYLE_MARKERS: Record<string, TextStyle> = { ...STYLE_MARKERS, "@": "highlight-red", $: "highlight-green" };
 /** What may come just before an opening marker, besides the start of the line or a space. */
 const BEFORE_OPENING = "([{\"'";
 /** What may come just after a closing marker, besides the end of the line or a space. */
@@ -1807,8 +1812,10 @@ function canClose(line: string, at: number, insideTo: number): boolean {
  * One line's runs (formatting never carries over a line break). A marker counts where it starts or
  * ends a word, as in Org-mode, so "and/or" or "12/11/2026" stay as typed; one without a partner on
  * the line is just text. Markers can be nested, e.g. "*_both_*". The runs' text adds up to the line.
+ * With `details` (long notes' details), "@" and "$" are markers too, for a red and a green highlight.
  */
-export function formatLine(line: string): FormattedRun[] {
+export function formatLine(line: string, details = false): FormattedRun[] {
+  const markers = details ? DETAILS_STYLE_MARKERS : STYLE_MARKERS;
   const runs: FormattedRun[] = [];
   const add = (text: string, styles: TextStyle[], marker = false) => {
     if (text === "") return;
@@ -1819,7 +1826,7 @@ export function formatLine(line: string): FormattedRun[] {
   const parse = (from: number, to: number, styles: TextStyle[]) => {
     let plainFrom = from;
     for (let at = from; at < to; at++) {
-      const style = STYLE_MARKERS[line[at]!];
+      const style = markers[line[at]!];
       if (!style || styles.includes(style) || !canOpen(line, at, from)) continue;
       let close = -1;
       for (let end = at + 2; end < to; end++) {
@@ -1883,12 +1890,15 @@ export function linkParts(text: string): LinkPart[] {
   return parts;
 }
 
-/** Text with the formatting markers taken out, for places that show it plain (notifications, pills). */
-export function withoutMarkers(text: string): string {
+/**
+ * Text with the formatting markers taken out, for places that show it plain (notifications, pills).
+ * With `details`, long details' own markers ("@" and "$") are taken out too.
+ */
+export function withoutMarkers(text: string, details = false): string {
   return text
     .split("\n")
     .map((line) =>
-      formatLine(line)
+      formatLine(line, details)
         .filter((run) => !run.marker)
         .map((run) => run.text)
         .join(""),
