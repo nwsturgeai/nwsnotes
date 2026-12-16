@@ -44,7 +44,7 @@ Opening a long note is like opening a new page. The browser's **Back** button (o
 
 You can paste an image, such as a screenshot, into a long note's typed details with **Ctrl+V** (Cmd+V on a Mac). It goes on lines of its own where the cursor is, and you carry on typing on the line below it.
 
-- **Crop and size first:** after Ctrl+V a "Paste image" box opens. Drag the handles at the corners and sides to crop the image (drag inside the crop to move it; **Reset crop** puts the whole image back), and use the slider to choose how many lines high it is. Choose **Paste**, or press Enter to paste it as it is. **Cancel** or Escape pastes nothing.
+- **Crop and size first:** after Ctrl+V a "Paste image" box opens, showing the image at the size it will be in your note (or smaller, if it doesn't fit, and it says so). Drag the handles at the corners and sides to crop the image (drag inside the crop to move it; **Reset crop** puts the whole image back), and use the slider to choose how many lines high it is. Choose **Paste**, or press Enter to paste it as it is. **Cancel** or Escape pastes nothing.
 - **Change the size later:** tap or click an image in the details to choose a new size with the slider, then **Done**. Ctrl+Z undoes it. Making an image much bigger than you pasted it can make it look a little blurry.
 - **Size:** an image keeps its own size, made a whole number of lines high, but at most 20 lines high and 30 lines wide (and no wider than the details when you paste it). A bigger one is made smaller to fit. On a narrower screen it's made smaller again, and the lines it would have filled are left empty.
 - **Deleting one:** press Backspace at the start of the line after it, or Delete at the end of the line before it. Undo (Ctrl+Z) brings it back.

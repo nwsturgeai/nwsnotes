@@ -1,11 +1,17 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { imageLinesFor, imageMaxLinesFor } from "@nwsnotes/shared";
 import type { ImageCrop } from "./images";
 
 /*
  * The pop-up for an image in typed long details (Specs/long-form.md, "Pasted images"): after Ctrl+V, to crop
  * the image and choose its size before it's put in; or, tapping an image already there, to change its size.
+ *
+ * One view does both: the whole image is drawn at the scale where the kept part is the size it will be in the
+ * note (made smaller only when it doesn't fit the pop-up), with what's cut off dimmed round it.
  */
+
+/** Room round the image in the view (px), so the handles at its edges can be grabbed. */
+const VIEW_PAD = 12;
 
 /** The smallest a crop can be, on the screen (px), so it can still be grabbed. */
 const MIN_CROP_PX = 24;
@@ -33,6 +39,17 @@ interface Box {
 }
 const WHOLE: Box = { x: 0, y: 0, w: 1, h: 1 };
 
+/** Where the whole image is drawn in the view (px), and the view's height. */
+interface Layout {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  viewHeight: number;
+  /** The kept part's size here, against its size in the note (1, unless made smaller to fit). */
+  shown: number;
+}
+
 interface Props {
   /** "paste": crop and size, then Paste. "resize": just the size of an image already there. */
   mode: "paste" | "resize";
@@ -53,7 +70,10 @@ interface Props {
 
 export function ImageDialog({ mode, src, size, pixelRatio, lineHeight, roomWidth, lines: startLines, onDone, onCancel }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
-  const frameRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<HTMLDivElement>(null);
+  const [viewWidth, setViewWidth] = useState(0);
+  /** While a handle is dragged, the view keeps the layout it had when the drag began, so the image doesn't move under the pointer. */
+  const [frozen, setFrozen] = useState<Layout>();
   const [box, setBox] = useState<Box>(WHOLE);
   /** The size chosen with the slider; until it's moved (pasting), the size the kept part would have by itself. */
   const [chosenLines, setChosenLines] = useState<number | undefined>(startLines);
@@ -62,6 +82,17 @@ export function ImageDialog({ mode, src, size, pixelRatio, lineHeight, roomWidth
   useEffect(() => {
     const dialog = ref.current;
     if (dialog && !dialog.open) dialog.showModal();
+  }, []);
+
+  // The view is as wide as the pop-up lets it be.
+  useLayoutEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const measure = () => setViewWidth(view.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(view);
+    return () => observer.disconnect();
   }, []);
 
   const crop: ImageCrop = {
@@ -73,18 +104,14 @@ export function ImageDialog({ mode, src, size, pixelRatio, lineHeight, roomWidth
   const maxLines = imageMaxLinesFor(crop, lineHeight, roomWidth);
   const ownLines = imageLinesFor({ width: crop.width / pixelRatio, height: crop.height / pixelRatio }, lineHeight, roomWidth);
   const lines = Math.min(chosenLines ?? ownLines, maxLines);
-  // The preview: as it will be in the note, at that many lines high.
-  const previewHeight = lines * lineHeight;
-  const previewWidth = (previewHeight * crop.width) / crop.height;
+  const layout = frozen ?? layoutFor(box, crop, lines * lineHeight, size, viewWidth, viewMaxHeight(lineHeight));
 
   function startDrag(event: ReactPointerEvent, grip: Grip) {
-    const frame = frameRef.current;
-    if (!frame) return;
     event.preventDefault();
     event.stopPropagation();
     (event.currentTarget as Element).setPointerCapture(event.pointerId);
-    const rect = frame.getBoundingClientRect();
-    drag.current = { grip, pointerX: event.clientX, pointerY: event.clientY, start: box, width: rect.width, height: rect.height };
+    drag.current = { grip, pointerX: event.clientX, pointerY: event.clientY, start: box, width: layout.width, height: layout.height };
+    setFrozen(layout);
   }
 
   function moveDrag(event: ReactPointerEvent) {
@@ -112,6 +139,7 @@ export function ImageDialog({ mode, src, size, pixelRatio, lineHeight, roomWidth
 
   function endDrag() {
     drag.current = undefined;
+    setFrozen(undefined);
   }
 
   const percent = (fraction: number) => `${fraction * 100}%`;
@@ -129,11 +157,31 @@ export function ImageDialog({ mode, src, size, pixelRatio, lineHeight, roomWidth
     >
       <h2 className="image-dialog-title">{mode === "paste" ? "Paste image" : "Image size"}</h2>
       {mode === "paste" && (
-        <>
-          <p className="confirm-note">Drag the edges or corners to crop it, or drag inside to move what's kept.</p>
-          <div className="image-crop-stage">
-            <div className="image-crop-frame" ref={frameRef}>
-              <img src={src} alt="The pasted image" draggable={false} />
+        <p className="confirm-note">Drag the edges or corners to crop it, or drag inside to move what's kept.</p>
+      )}
+      <label className="image-size">
+        <span>
+          Size: {lines} line{lines === 1 ? "" : "s"} high
+        </span>
+        <input
+          type="range"
+          aria-label="Size in lines"
+          min={1}
+          max={maxLines}
+          step={1}
+          value={lines}
+          disabled={maxLines <= 1}
+          onChange={(event) => setChosenLines(Number(event.currentTarget.value))}
+        />
+      </label>
+      <div className="image-view" ref={viewRef} data-testid="image-view" style={{ height: `${layout.viewHeight}px` }}>
+        {viewWidth > 0 && (
+          <div
+            className="image-whole"
+            style={{ left: `${layout.left}px`, top: `${layout.top}px`, width: `${layout.width}px`, height: `${layout.height}px` }}
+          >
+            <img src={src} alt={mode === "paste" ? "The pasted image" : "The image"} draggable={false} />
+            {mode === "paste" && (
               <div
                 className="image-crop-box"
                 data-testid="crop-box"
@@ -157,39 +205,15 @@ export function ImageDialog({ mode, src, size, pixelRatio, lineHeight, roomWidth
                   />
                 ))}
               </div>
-            </div>
+            )}
           </div>
-        </>
-      )}
-      <label className="image-size">
-        <span>
-          Size: {lines} line{lines === 1 ? "" : "s"} high
-        </span>
-        <input
-          type="range"
-          aria-label="Size in lines"
-          min={1}
-          max={maxLines}
-          step={1}
-          value={lines}
-          disabled={maxLines <= 1}
-          onChange={(event) => setChosenLines(Number(event.currentTarget.value))}
-        />
-      </label>
-      <div className="image-preview-holder">
-        <div
-          className="image-preview"
-          data-testid="image-preview"
-          style={{ width: `${previewWidth}px`, aspectRatio: `${crop.width} / ${crop.height}` }}
-        >
-          <img
-            src={src}
-            alt=""
-            draggable={false}
-            style={{ width: percent(1 / box.w), height: percent(1 / box.h), left: percent(-box.x / box.w), top: percent(-box.y / box.h) }}
-          />
-        </div>
+        )}
       </div>
+      <p className="confirm-note image-shown" aria-live="polite">
+        {layout.shown < 0.995
+          ? `Shown at ${Math.round(layout.shown * 100)}% of its size, to fit here.`
+          : "Shown at the size it will be in the note."}
+      </p>
       <div className="form-buttons">
         <button type="button" className="button primary" onClick={() => onDone(crop, lines)} autoFocus>
           {mode === "paste" ? "Paste" : "Done"}
@@ -205,6 +229,46 @@ export function ImageDialog({ mode, src, size, pixelRatio, lineHeight, roomWidth
       </div>
     </dialog>
   );
+}
+
+/** The most the view can be high (px): room for 20 lines, but no more than half the window. */
+function viewMaxHeight(lineHeight: number): number {
+  return Math.min(20 * lineHeight, window.innerHeight * 0.5) + 2 * VIEW_PAD;
+}
+
+/**
+ * Where to draw the whole image so the kept part (`box`, `crop` in the image's pixels) is `keptHeight` px high,
+ * as in the note, or smaller if it doesn't fit the view. The kept part is kept in the middle, unless that would
+ * leave empty space in the view where there's more image.
+ */
+function layoutFor(
+  box: Box,
+  crop: ImageCrop,
+  keptHeight: number,
+  size: { width: number; height: number },
+  viewWidth: number,
+  maxHeight: number,
+): Layout {
+  const roomWidth = Math.max(1, viewWidth - 2 * VIEW_PAD);
+  const roomHeight = Math.max(1, maxHeight - 2 * VIEW_PAD);
+  const keptWidth = (keptHeight * crop.width) / crop.height;
+  const shown = Math.min(1, roomWidth / keptWidth, roomHeight / keptHeight);
+  const scale = (keptHeight * shown) / crop.height;
+  const width = size.width * scale;
+  const height = size.height * scale;
+  const viewHeight = Math.min(maxHeight, height + 2 * VIEW_PAD);
+  const place = (room: number, whole: number, keptFrom: number, kept: number) => {
+    if (whole <= room) return (room - whole) / 2;
+    return clamp(room / 2 - (keptFrom + kept / 2), room - whole, 0);
+  };
+  return {
+    left: VIEW_PAD + place(roomWidth, width, box.x * width, box.w * width),
+    top: VIEW_PAD + place(viewHeight - 2 * VIEW_PAD, height, box.y * height, box.h * height),
+    width,
+    height,
+    viewHeight,
+    shown,
+  };
 }
 
 function clamp(value: number, min: number, max: number): number {

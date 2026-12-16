@@ -4560,29 +4560,34 @@ body:has(.dragging) {
   font-size: 1.1rem;
 }
 
-/* The whole image, made smaller to fit, with the crop box over it. */
-.image-crop-stage {
-  display: flex;
-  justify-content: center;
-  margin: 0.6rem 0;
-  padding: 0.5rem;
-  border-radius: 6px;
-  background: #e8e8e8;
-}
-
-.image-crop-frame {
+/*
+ * The image, drawn so the kept part is the size it will be in the note, with the crop box over it. The view
+ * clips what doesn't fit.
+ */
+.image-view {
   position: relative;
   overflow: hidden;
-  line-height: 0;
+  margin: 0.6rem 0 0.3rem;
+  border-radius: 6px;
+  background: #e8e8e8;
   /* Dragging is the crop box's, not the page's scrolling or zooming. */
   touch-action: none;
   user-select: none;
 }
 
-.image-crop-frame > img {
+.image-whole {
+  position: absolute;
+  line-height: 0;
+}
+
+.image-whole > img {
   display: block;
-  max-width: 100%;
-  max-height: 40vh;
+  width: 100%;
+  height: 100%;
+}
+
+.image-shown {
+  font-size: 0.85rem;
 }
 
 /* What's kept: the rest of the image is dimmed by its shadow. */
@@ -4634,25 +4639,6 @@ body:has(.dragging) {
   flex: 1;
   min-width: 0;
   accent-color: var(--accent);
-}
-
-/* The kept part as it will be in the note: as many lines high as chosen (made narrower to fit the pop-up, if need be). */
-.image-preview-holder {
-  overflow: hidden;
-  padding: 0.25rem;
-  border: 1px dashed var(--line);
-  border-radius: 6px;
-}
-
-.image-preview {
-  position: relative;
-  max-width: 100%;
-  overflow: hidden;
-}
-
-.image-preview > img {
-  position: absolute;
-  max-width: none;
 }
 
 /* More in a confirmation, under its message (e.g. what deleting a category changes). */
