@@ -238,7 +238,7 @@ test("the paste pop-up crops the image and chooses its size, and Cancel pastes n
 
   // Dragging the left edge to the middle keeps just the red half.
   await pasteImage(page, 400, 200, "#0000ff", { accept: false, rightColour: "#ff0000" });
-  const frame = pastePopUp(page).locator(".image-crop-frame");
+  const frame = pastePopUp(page).locator(".image-whole");
   const box = (await frame.boundingBox())!;
   const grip = pastePopUp(page).locator('[data-grip="w"]');
   const at = (await grip.boundingBox())!;
@@ -250,6 +250,9 @@ test("the paste pop-up crops the image and chooses its size, and Cancel pastes n
   await expect(pastePopUp(page)).toContainText("Size: 8 lines high");
   await pastePopUp(page).getByRole("slider", { name: "Size in lines" }).fill("3");
   await expect(pastePopUp(page)).toContainText("Size: 3 lines high");
+  // The kept part is shown at the size it will be in the note: 3 lines of 24px.
+  await expect.poll(async () => (await pastePopUp(page).getByTestId("crop-box").boundingBox())?.height).toBeCloseTo(72, 0);
+  await expect(pastePopUp(page)).toContainText("Shown at the size it will be in the note.");
   await pastePopUp(page).getByRole("button", { name: "Paste", exact: true }).click();
   await expect(pastePopUp(page)).toBeHidden();
 
@@ -292,8 +295,11 @@ test("tapping an image opens its size, and Done changes how many lines it has, w
   await expect(sizePopUp).toBeVisible();
   await expect(sizePopUp).toContainText("Size: 5 lines high");
   // No cropping here: just the size.
-  await expect(sizePopUp.locator(".image-crop-frame")).toHaveCount(0);
+  await expect(sizePopUp.locator("[data-grip]")).toHaveCount(0);
+  await expect(sizePopUp.locator(".image-whole")).toHaveCSS("height", "120px");
   await sizePopUp.getByRole("slider", { name: "Size in lines" }).fill("2");
+  // Shown at its new size as the slider moves.
+  await expect(sizePopUp.locator(".image-whole")).toHaveCSS("height", "48px");
   await sizePopUp.getByRole("button", { name: "Done" }).click();
   await expect(sizePopUp).toBeHidden();
 
@@ -304,4 +310,16 @@ test("tapping an image opens its size, and Done changes how many lines it has, w
 
   await editor(page).getByRole("button", { name: "Finish" }).click();
   await expect.poll(async () => (await savedNote(page, "Resized"))?.detailsText).toBe(`Above\n[image:${id} 5]\nBelow`);
+});
+
+test("an image too big for the paste pop-up is shown smaller, and says so", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await startLongForm(page, "Tall");
+  // 17 lines high by itself; 20 lines (480px) is more than the pop-up has room for (half the window: 360px).
+  await pasteImage(page, 200, 400, "#3366cc", { accept: false });
+  await expect(pastePopUp(page)).toContainText("Size: 17 lines high");
+  await pastePopUp(page).getByRole("slider", { name: "Size in lines" }).fill("20");
+  await expect(pastePopUp(page)).toContainText("Shown at 75% of its size, to fit here.");
+  await expect.poll(async () => (await pastePopUp(page).getByTestId("crop-box").boundingBox())?.height).toBeCloseTo(360, 0);
+  await pastePopUp(page).getByRole("button", { name: "Cancel" }).click();
 });
