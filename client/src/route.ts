@@ -84,7 +84,8 @@ function pageFromAddress(pathname: string, search: string): Page {
   const note = params.get("note");
   return {
     name: "notes",
-    ...(tab !== null && /^\d+$/.test(tab) && { tab: Number(tab) }),
+    // A negative id is a temporary tab's (see temporaryTabs.ts).
+    ...(tab !== null && /^-?\d+$/.test(tab) && { tab: Number(tab) }),
     ...(note === "new" ? { note: "new" as const } : note !== null && /^-?\d+$/.test(note) && { note: Number(note) }),
   };
 }

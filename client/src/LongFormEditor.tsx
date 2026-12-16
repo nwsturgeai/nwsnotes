@@ -28,6 +28,7 @@ import {
   faPrint,
   faScissors,
   faShareFromSquare,
+  faSitemap,
   faLock,
   faLockOpen,
   faSpinner,
@@ -188,6 +189,12 @@ interface Props {
    * editor open in one tab. `hint` is why it can't be chosen just now (a new note before its title is accepted).
    */
   expand?: { hint?: string; onExpand: () => void };
+  /**
+   * The "…" menu's "View complete hierarchy": the editor is finished (as Finish does; a pinned note's is just
+   * left), then a temporary tab lists the note and everything under it, in hierarchy. `hint` is why it can't be
+   * chosen just now (a new note before its title is accepted, or a note in the Bin). See Specs/tabs.md, "Temporary tabs".
+   */
+  hierarchy?: { hint?: string; onView: () => void };
 }
 
 /** The editor proper's props: `LongFormEditor`'s, and what the wrapper gives it. */
@@ -433,6 +440,7 @@ function LongFormEditorBody({
   finishRef,
   alongside,
   expand,
+  hierarchy,
   onOfflineReadOnly,
 }: BodyProps) {
   const [noteId, setNoteId] = useState(note?.id);
@@ -2647,6 +2655,25 @@ function LongFormEditorBody({
                     <FontAwesomeIcon icon={faUpRightAndDownLeftFromCenter} />
                   </span>
                   Expand this note across all columns
+                </button>
+              )}
+              {/* A temporary tab with the note and everything under it, in hierarchy. */}
+              {hierarchy && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="tag-option"
+                  disabled={busy || hierarchy.hint !== undefined}
+                  title={hierarchy.hint}
+                  onClick={menuAction(() => {
+                    setMoreMenu(undefined);
+                    hierarchy.onView();
+                  })}
+                >
+                  <span className="lf-more-icon" aria-hidden>
+                    <FontAwesomeIcon icon={faSitemap} />
+                  </span>
+                  View complete hierarchy
                 </button>
               )}
               {/* Only its owner sets the note's due date. With one set, it's shown under the option. */}

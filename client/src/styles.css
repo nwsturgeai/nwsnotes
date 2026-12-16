@@ -396,6 +396,13 @@ body:has(.app) {
   background: var(--surface);
 }
 
+/* A temporary tab ("View complete hierarchy"): italic, with a dashed outline, so it doesn't look like one of your tabs. */
+.tab.temporary {
+  font-style: italic;
+  border-color: var(--muted);
+  border-style: dashed;
+}
+
 .header-link {
   font-weight: 600;
   color: var(--accent);

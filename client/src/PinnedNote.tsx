@@ -24,6 +24,8 @@ interface Props {
   alongside?: { choices: AlongsideChoice[]; initial: number | undefined; onOpen: (tabId: number | undefined) => void };
   /** Side by side: "Expand this note across all columns" (see LongFormEditor). */
   expand?: { hint?: string; onExpand: () => void };
+  /** "View complete hierarchy" (see LongFormEditor). */
+  hierarchy?: { hint?: string; onView: () => void };
 }
 
 /**
@@ -31,7 +33,7 @@ interface Props {
  * "Pinned notes"). It has no Finish button: it stays until another tab is chosen or Settings opened, which
  * unmounts it, and the editor saves what's unsaved as it goes.
  */
-export function PinnedNote({ noteId, notes, noteOrder, categories, stylusMode, offline, tagsPanel, onReload, onNotice, onNoteUpdated, onNoteAdded, onSessionExpired, alongside, expand }: Props) {
+export function PinnedNote({ noteId, notes, noteOrder, categories, stylusMode, offline, tagsPanel, onReload, onNotice, onNoteUpdated, onNoteAdded, onSessionExpired, alongside, expand, hierarchy }: Props) {
   const note = notes.find((other) => other.id === noteId);
   /** Bumped when the editor closes itself (the other version was kept after a conflict), to open it afresh on the saved note. */
   const [reopened, setReopened] = useState(0);
@@ -65,6 +67,7 @@ export function PinnedNote({ noteId, notes, noteOrder, categories, stylusMode, o
       onSessionExpired={onSessionExpired}
       alongside={alongside}
       expand={expand}
+      hierarchy={hierarchy}
     />
   );
 }

@@ -8,6 +8,7 @@ import { pathFor, type Page } from "./route";
 import { SharingIcons, tabSharedOut } from "./sharingIcons";
 import { useLeftTabsHidden, type ConversationPlacement } from "./stylusMode";
 import { useUndoButton } from "./UndoButton";
+import { isTemporaryTabId } from "./temporaryTabs";
 
 interface Props {
   page: Page;
@@ -269,9 +270,10 @@ const MORE_BUTTON_PX = 36;
 
 /**
  * A tab as the strips show it; `count` (its number of notes) only with the Tab counts setting on, and
- * `sharedOut` when it filters on tags you've shared (the most any of their recipients may do).
+ * `sharedOut` when it filters on tags you've shared (the most any of their recipients may do). `temporary`
+ * for a temporary tab (see temporaryTabs.ts), which looks different.
  */
-export type TabEntry = { id: number | undefined; name: string; count?: number; sharedOut?: SharePermission };
+export type TabEntry = { id: number | undefined; name: string; count?: number; sharedOut?: SharePermission; temporary?: boolean };
 
 /** A tab's name and, with tab counts on, its count: only the name is cut short, so the count always shows. */
 export function TabLabel({ tab }: { tab: TabEntry }) {
@@ -454,7 +456,13 @@ function TabStrip({
 >) {
   const all: TabEntry[] = [
     ...(allOnTop ? [{ id: undefined, name: ALL_TAB_NAME, count: tabCounts?.get("all") }] : []),
-    ...tabs.map((tab) => ({ id: tab.id, name: tab.name, count: tabCounts?.get(tab.id), sharedOut: tabSharedOut(tab, categories) })),
+    ...tabs.map((tab) => ({
+      id: tab.id,
+      name: tab.name,
+      count: tabCounts?.get(tab.id),
+      sharedOut: tabSharedOut(tab, categories),
+      temporary: isTemporaryTabId(tab.id),
+    })),
   ];
   const stripRef = useRef<HTMLDivElement>(null);
   /** The strip's width: the room the header leaves it (it doesn't depend on the tabs inside). */
@@ -510,12 +518,12 @@ function TabStrip({
           <a
             key={tabKey(tab)}
             data-tab-key={tabKey(tab)}
-            // Edit-order mode: a note can be dragged onto a tab (not "All") to move it there.
-            data-drop-tab={tab.id}
+            // Edit-order mode: a note can be dragged onto a tab (not "All", nor a temporary tab) to move it there.
+            data-drop-tab={tab.temporary ? undefined : tab.id}
             href={tabHref(tab.id)}
             draggable={false}
             role="tab"
-            className={selected ? "tab selected" : "tab"}
+            className={["tab", selected && "selected", tab.temporary && "temporary"].filter(Boolean).join(" ")}
             aria-selected={selected}
             aria-disabled={(editing && !selected) || undefined}
             title={editing && !selected ? `${tab.name}: ${BLOCKED_HINT.toLowerCase()}` : tab.name}

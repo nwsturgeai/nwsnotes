@@ -187,6 +187,22 @@ test("tapping a long note's child count shows only it with the notes inside it",
   await expect(longFormFilter(page).getByRole("checkbox", { name: /^Reading list/ })).not.toBeChecked();
 });
 
+test("tapping a child note's parent pill opens the parent in the long editor", async ({ page }) => {
+  await openNotes(page);
+  const parentPill = noteRow(page, "Book flights").locator("li.special.parent").getByRole("button", { name: "Holiday plans" });
+  await expect(parentPill).toHaveAttribute("title", 'Inside "Holiday plans": tap to open it');
+  await parentPill.click();
+  await expect(editor(page).getByRole("textbox", { name: "Long note title" })).toHaveValue("Holiday plans");
+  await editor(page).getByRole("button", { name: "Finish" }).click();
+  await expect(editor(page)).toHaveCount(0);
+
+  // In multi-select it's plain, so a tap selects the row like the rest of it.
+  await page.getByRole("button", { name: "Show all tags" }).click();
+  await addArea(page).getByRole("button", { name: "Select notes to change their tags" }).click();
+  await expect(addArea(page).getByRole("button", { name: "Stop selecting notes" })).toBeVisible();
+  await expect(noteRow(page, "Book flights").locator("li.special.parent").getByRole("button")).toHaveCount(0);
+});
+
 test("the Parent line sets, changes and clears the parent of notes being added and edited", async ({ page }) => {
   await openNotes(page);
   await page.getByRole("button", { name: "Show all tags" }).click();

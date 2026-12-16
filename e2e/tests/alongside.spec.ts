@@ -56,7 +56,7 @@ test.beforeEach(async ({ page }) => {
 test("the option is in the one-tab editor's \"…\" menu, after Print, only while side by side would fit", async ({ page }) => {
   await openHoliday(page);
   // Typed details have no Export: it's straight after Print, before the due date.
-  await expect((await editorMenu(editor(page))).getByRole("menuitem")).toHaveText(["Print", "Open a tab alongside", "Set due date"]);
+  await expect((await editorMenu(editor(page))).getByRole("menuitem")).toHaveText(["Print", "Open a tab alongside", "View complete hierarchy", "Set due date"]);
   // Too narrow for two columns: not there; wide enough again: back.
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 550, height: 800 });
