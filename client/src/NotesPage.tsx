@@ -92,6 +92,7 @@ import {
   treeNoteIds,
 } from "./parents";
 import { ParentDialog, ParentPill } from "./ParentDialog";
+import { isTemporaryTabId } from "./temporaryTabs";
 import type { ExtraPill } from "./TagPills";
 import { LongFormEditor, type TagsPanel } from "./LongFormEditor";
 import { PinnedNote } from "./PinnedNote";
@@ -232,6 +233,11 @@ interface Props {
   alongside?: { tabEntries: TabEntry[]; onOpen: (tabId: number | undefined) => void };
   /** Set here, for Back and Forward over "Open tab alongside": what the editors do as side by side goes off or comes on. */
   layoutControl?: RefObject<LayoutControl | undefined>;
+  /**
+   * A long note's "View complete hierarchy", once its editor has been finished: a temporary tab with the note and
+   * everything under it, in hierarchy (see temporaryTabs.ts). Side by side, in `column` (the editor's).
+   */
+  onViewHierarchy: (note: Note, column: number | undefined) => void;
 }
 
 /** What the long editors do when Back or Forward goes over "Open tab alongside" (see useLongFormEditors). */
@@ -337,6 +343,7 @@ export function NotesPage({
   sideBySide,
   alongside,
   layoutControl,
+  onViewHierarchy,
 }: Props) {
   const listRef = useRef<HTMLDivElement>(null);
   /**
@@ -344,6 +351,8 @@ export function NotesPage({
    * column). The board ignores Show in hierarchy and Sort by, whose values the tab keeps for if it goes back to a list.
    */
   const whiteboardTab = sideBySide === undefined && selectedTab?.noteId === undefined && selectedTab?.layout === "whiteboard" ? selectedTab : undefined;
+  /** The tab a note is moved out of when it's dragged onto another: a temporary tab is "All" (undefined), with no tags to take away. */
+  const moveFromTab = isTemporaryTabId(selectedTab?.id) ? undefined : selectedTab;
   const listingTab = useMemo(
     () => (whiteboardTab ? { ...whiteboardTab, hierarchy: undefined, sortCategoryId: undefined } : selectedTab),
     [whiteboardTab, selectedTab],
@@ -410,6 +419,7 @@ export function NotesPage({
     openLongForm,
     createLongForm,
     finishFor,
+    finishThen,
     finisherFor,
     finishAllThen,
     carryAlongside,
@@ -438,6 +448,16 @@ export function NotesPage({
   });
 
   if (layoutControl) layoutControl.current = { toOneTab: backToOneTab, toSide: carryAlongside };
+
+  /**
+   * The "…" menu's "View complete hierarchy" for long note `noteId` (undefined: a new note before its title is
+   * accepted), with `view` doing it; greyed out with a hint for a new note, or one in the Bin.
+   */
+  function hierarchyFor(noteId: number | undefined, view: (note: Note) => void) {
+    const note = noteId === undefined ? undefined : notes.find((other) => other.id === noteId);
+    const hint = !note ? "Accept the title first" : lifetimeOf(note) === LIFETIME_BIN ? "Not for a note in the Bin" : undefined;
+    return { hint, onView: () => note && hint === undefined && view(note) };
+  }
 
   /**
    * "Open tab alongside" for the one-tab editor of note `noteId` (undefined: a new note before its title is
@@ -613,7 +633,8 @@ export function NotesPage({
   }, [areaElement]);
 
   /** The add/edit area's categories shown as dropdowns rather than pills, for this tab (remembered on this device). */
-  const [collapsedCategories, setCollapsedCategories] = useCollapsedCategories(selectedTab?.id);
+  // A temporary tab shows the categories as "All" does.
+  const [collapsedCategories, setCollapsedCategories] = useCollapsedCategories(isTemporaryTabId(selectedTab?.id) ? undefined : selectedTab?.id);
 
   /**
    * The canvas is shown in stylus mode, and when editing a handwritten note whatever the mode. Neither
@@ -1100,7 +1121,7 @@ export function NotesPage({
       setNotice({ text: `You can't change the tags of ${note.shared.ownerName}'s notes.`, error: true });
       return;
     }
-    const move = tagsForTabMove(note, categories, to, selectedTab);
+    const move = tagsForTabMove(note, categories, to, moveFromTab);
     if (!move.ok) {
       setNotice({ text: move.error, error: true });
       return;
@@ -1118,7 +1139,7 @@ export function NotesPage({
   async function moveNoteToTab(note: Note, to: Tab, changes: TabMoveChange[], parentId: number | undefined, auto: boolean) {
     setBusyNoteId(note.id);
     try {
-      const moved = await api.moveNoteToTab(note.id, { toTabId: to.id, fromTabId: selectedTab?.id, baseModifiedDateTime: note.lastModifiedDateTime });
+      const moved = await api.moveNoteToTab(note.id, { toTabId: to.id, fromTabId: moveFromTab?.id, baseModifiedDateTime: note.lastModifiedDateTime });
       offerUndo(moved);
       onNoteUpdated(moved);
       // Without the dialog, a notice says what changed.
@@ -1164,6 +1185,11 @@ export function NotesPage({
   });
   /** The tab in side-by-side column `index` (undefined for "All"). */
   const columnTab = (index: number) => sideBySide?.columns[index]?.tab;
+  /** Column `index`'s tab as moving a note into or out of it sees it: a temporary tab is "All" (undefined), with no tags to give or take. */
+  const columnMoveTab = (index: number) => {
+    const tab = columnTab(index);
+    return isTemporaryTabId(tab?.id) ? undefined : tab;
+  };
   /** The dragged note's level in its column when it was picked up (in a tree column, moving it sideways changes that). */
   const columnDragDepth = useRef(0);
 
@@ -1195,9 +1221,9 @@ export function NotesPage({
    */
   function columnRefusal(noteId: number, from: number, to: number): string | undefined {
     const note = notes.find((n) => n.id === noteId);
-    const toTab = columnTab(to);
+    const toTab = columnMoveTab(to);
     if (!note || !toTab) return undefined;
-    const move = tagsForTabMove(note, categories, toTab, columnTab(from));
+    const move = tagsForTabMove(note, categories, toTab, columnMoveTab(from));
     if (!move.ok) return move.error;
     if (move.changes.length === 0 && (note.shared || tabMoveParent(note, toTab) === undefined)) return undefined;
     if (note.shared) return `You can't change the tags of ${note.shared.ownerName}'s notes.`;
@@ -1214,8 +1240,8 @@ export function NotesPage({
     const listed = columnsAtDrag.current?.[to] ?? columnNotes?.[to] ?? [];
     columnsAtDrag.current = undefined;
     const note = notes.find((n) => n.id === noteId);
-    const toTab = columnTab(to);
-    const move = note && toTab && from !== to ? tagsForTabMove(note, categories, toTab, columnTab(from)) : undefined;
+    const toTab = columnMoveTab(to);
+    const move = note && toTab && from !== to ? tagsForTabMove(note, categories, toTab, columnMoveTab(from)) : undefined;
     const tree = columnCollapse?.[to]?.on === true ? treeChoiceAt(noteId, listed, columnDepths?.[to], target, columnDragDepth.current + shift) : undefined;
     // Not a note added: the notes inside it, left out while dragging, coming back don't jump the column to its bottom.
     holdColumnScroll.current = true;
@@ -1247,7 +1273,7 @@ export function NotesPage({
     try {
       const moved = await api.moveNoteToTab(note.id, {
         toTabId: toTab.id,
-        fromTabId: columnTab(from)?.id,
+        fromTabId: columnMoveTab(from)?.id,
         baseModifiedDateTime: note.lastModifiedDateTime,
         noteOrder: newOrder,
         ...(parentChanged && { parentId: newParentId ?? null }),
@@ -1287,8 +1313,8 @@ export function NotesPage({
       const listed = columnsAtDrag.current?.[to] ?? columnNotes?.[to] ?? [];
       const category = sortCategoryOf(columnTab(to));
       const note = notes.find((n) => n.id === noteId);
-      const toTab = columnTab(to);
-      const move = note && toTab && from !== to ? tagsForTabMove(note, categories, toTab, columnTab(from)) : undefined;
+      const toTab = columnMoveTab(to);
+      const move = note && toTab && from !== to ? tagsForTabMove(note, categories, toTab, columnMoveTab(from)) : undefined;
       return withinGroup(noteId, target, listed, category, move?.ok ? move.tagIds : undefined);
     },
     (index) => columnCollapse?.[index]?.on === true,
@@ -2404,6 +2430,8 @@ export function NotesPage({
         alongside={inColumn ? undefined : alongsideFor(editor.id)}
         // Side by side: the "…" menu's "Expand this note across all columns". The other editors are finished (as
         // Expand does), then side by side goes off and this editor goes to one tab as it is.
+        // Finished first (as Finish does): if it can't be (a refused save), it stays open.
+        hierarchy={hierarchyFor(editor.id, (note) => finishThen(editor.key, () => onViewHierarchy(note, inColumn ? editor.column : undefined)))}
         expand={
           inColumn && sideBySide
             ? {
@@ -2854,6 +2882,8 @@ export function NotesPage({
             alongside={place === "one-tab" ? alongsideFor(noteId) : undefined}
             // In a column: Expand that column (its tab is this pinned note's, so the editor goes to one tab as it is).
             expand={place === "one-tab" || !sideBySide ? undefined : { onExpand: () => void finishAllThen(() => sideBySide.onExpand(place)) }}
+            // Its editor saves as it goes, and leaving its tab closes it: the temporary tab just takes its place.
+            hierarchy={hierarchyFor(noteId, (note) => onViewHierarchy(note, place === "one-tab" ? undefined : place))}
           />,
           pinnedHost(noteId),
           String(noteId),

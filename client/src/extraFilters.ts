@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { LONG_FORM_COLLAPSED_ID } from "./parents";
 import type { TagSelection } from "./TagPickers";
+import { isTemporaryTabId } from "./temporaryTabs";
 
 /** Local-storage key for a tab's additional filters ("all" for the built-in tab). */
 function storageKey(tabId: number | undefined): string {
@@ -22,7 +23,21 @@ export function saveExtraFilters(tabId: number | undefined, selection: TagSelect
   save(tabId, cleared || !collapsed ? selection : { ...selection, [LONG_FORM_COLLAPSED_ID]: collapsed });
 }
 
+/** Temporary tabs' choices: kept in memory only, never on the device (see temporaryTabs.ts). */
+const temporaryChoices = new Map<number, TagSelection>();
+
+/** A new temporary tab's filter-row choices to start with (just its note ticked in the Long filter). */
+export function startTemporaryFilters(tabId: number, selection: TagSelection) {
+  temporaryChoices.set(tabId, selection);
+}
+
+/** A temporary tab has gone: its choices go too. */
+export function forgetTemporaryFilters(tabId: number) {
+  temporaryChoices.delete(tabId);
+}
+
 function load(tabId: number | undefined): TagSelection {
+  if (isTemporaryTabId(tabId)) return temporaryChoices.get(tabId) ?? {};
   try {
     const stored = window.localStorage.getItem(storageKey(tabId));
     const parsed: unknown = stored ? JSON.parse(stored) : {};
@@ -37,10 +52,13 @@ function load(tabId: number | undefined): TagSelection {
 const listeners = new Set<(tabId: number | undefined) => void>();
 
 function save(tabId: number | undefined, selection: TagSelection) {
-  try {
-    window.localStorage.setItem(storageKey(tabId), JSON.stringify(selection));
-  } catch {
-    // See load().
+  if (isTemporaryTabId(tabId)) temporaryChoices.set(tabId, selection);
+  else {
+    try {
+      window.localStorage.setItem(storageKey(tabId), JSON.stringify(selection));
+    } catch {
+      // See load().
+    }
   }
   for (const listener of listeners) listener(tabId);
 }

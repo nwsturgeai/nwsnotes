@@ -40,6 +40,9 @@ import { chooseColumnTab, columnTabs, sideBySideColumnCount, useAppWidth, useSid
 import type { TabEntry } from "./Header";
 import { TabEditPage } from "./TabEditPage";
 import type { TagSelection } from "./TagPickers";
+import { forgetTemporaryFilters, startTemporaryFilters } from "./extraFilters";
+import { LONG_FORM_FILTER_ID } from "./parents";
+import { isTemporaryTabId, newTemporaryTabId, temporaryTabAsTab, type TemporaryTab } from "./temporaryTabs";
 
 type State =
   | { screen: "loading" }
@@ -410,6 +413,8 @@ export function App() {
   );
 
   const tabs = state.screen === "notes" ? state.data.tabs : [];
+  /** Temporary tabs (see temporaryTabs.ts): a long note's "View complete hierarchy" opens one; each goes once it isn't shown. */
+  const [temporaryTabs, setTemporaryTabs] = useState<TemporaryTab[]>([]);
   /** Whether the built-in "All" tab is in the left strip (data saved offline before this existed counts as top). */
   const allOnLeft = state.screen === "notes" && state.data.allTabPlacement === "left";
   const notes = state.screen === "notes" ? state.data.notes : undefined;
@@ -425,16 +430,17 @@ export function App() {
     const context = propertyContextOf(notes, Date.now(), recentHours);
     // A pinned note's tab lists no notes, so it has no count.
     for (const tab of tabs) if (tab.noteId === undefined) counts.set(tab.id, notes.filter((note) => noteMatchesTab(note, tab, context)).length);
+    // A temporary tab has no filters of its own, so it has "All"'s count.
+    for (const tab of temporaryTabs) counts.set(tab.id, counts.get("all")!);
     return counts;
-  }, [showTabCounts, notes, tabs, recentHours]);
-  const selectedTab = tabs.find((tab) => tab.id === selectedTabId);
+  }, [showTabCounts, notes, tabs, recentHours, temporaryTabs]);
 
   // Side-by-side tabs (see Specs/tabs.md): the Active column is the selected tab.
   const [sideSetting, setSideSetting] = useSideBySideSetting();
   const appWidth = useAppWidth();
-  const allColumnTabs: ColumnTab[] = [null, ...tabs.map((tab) => tab.id)];
-  /** How many columns fit (at least two for the mode to be available). */
-  const fitCount = sideBySideColumnCount(appWidth, allColumnTabs.length);
+  const allColumnTabs: ColumnTab[] = [null, ...tabs.map((tab) => tab.id), ...temporaryTabs.map((tab) => tab.id)];
+  /** How many columns fit (at least two for the mode to be available). Temporary tabs don't make room for more. */
+  const fitCount = sideBySideColumnCount(appWidth, 1 + tabs.length);
   /**
    * Side by side always starts with two columns; the last column's "…" menu adds a third where it fits.
    * Not remembered: turning the mode on (or reloading) starts with two again.
@@ -448,6 +454,12 @@ export function App() {
   const sideBySideHint = sideBySideAvailable ? undefined : "Needs a wider window";
   /** Side by side just now: turned on, with room for two columns, and not while multi-select is on (it waits until that ends). */
   const sideBySide = state.screen === "notes" && sideSetting.on && sideBySideAvailable && !bulkActive;
+  /**
+   * The temporary tabs as tabs: after the top tabs in the strip, and in the side-by-side columns' dropdowns. Side by
+   * side, with no filter row, each is limited to its note as a parent note instead of by its Long filter.
+   */
+  const temporaryAsTabs = useMemo(() => temporaryTabs.map((tab) => temporaryTabAsTab(tab, notes, sideBySide)), [temporaryTabs, notes, sideBySide]);
+  const selectedTab = tabs.find((tab) => tab.id === selectedTabId) ?? temporaryAsTabs.find((tab) => tab.id === selectedTabId);
   // The browser tab's title: the open long note, else side by side, else the selected tab; Settings and History have their own.
   const openNote = page.name === "notes" && typeof page.note === "number" ? notes?.find((note) => note.id === page.note) : undefined;
   const pageTitle =
@@ -569,10 +581,39 @@ export function App() {
       count: tabCounts?.get(tab.id),
       sharedOut: state.screen === "notes" ? tabSharedOut(tab, state.data.categories) : undefined,
     })),
+    ...temporaryAsTabs.map((tab) => ({ id: tab.id, name: tab.name, count: tabCounts?.get(tab.id), temporary: true })),
   ];
   /** Side by side there's no header strip: the first column's header holds the Undo button, the last one's the icons. */
   const [sideCorner, setSideCorner] = useState<HTMLElement | null>(null);
   const [sideIcons, setSideIcons] = useState<HTMLElement | null>(null);
+  // A temporary tab goes as soon as it isn't shown: another tab chosen (by its tab, Back or Forward), or its column given another tab.
+  const shownTabsKey = (sideBySide ? shownColumns : [selectedTabId ?? null]).join();
+  useEffect(() => {
+    const shown = sideBySide ? shownColumns : [selectedTabId ?? null];
+    setTemporaryTabs((was) => {
+      const kept = was.filter((tab) => shown.includes(tab.id));
+      if (kept.length === was.length) return was;
+      for (const tab of was) if (!kept.includes(tab)) forgetTemporaryFilters(tab.id);
+      return kept;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownTabsKey]);
+
+  /**
+   * A long note's "View complete hierarchy" (its editor has been finished, or it's a pinned note's): a new
+   * temporary tab, just the note ticked in its Long filter. In one tab it's a new history entry, so Back goes
+   * to the note's editor; side by side it goes in `column` (where the editor was).
+   */
+  function openHierarchy(note: Note, column: number | undefined) {
+    const id = newTemporaryTabId();
+    startTemporaryFilters(id, { [LONG_FORM_FILTER_ID]: [note.id] });
+    setTemporaryTabs((was) => [...was, { id, noteId: note.id, title: note.titleText ?? "" }]);
+    if (sideBySide && column !== undefined) {
+      rememberColumns(true, chooseColumnTab(shownColumns, column, id), column);
+      selectTab(id, true);
+    } else navigate({ name: "notes", tab: id }, { newEntry: true });
+  }
+
   // If the selected tab is deleted (here or on another page), or the address names one that isn't there, go back to "All".
   useEffect(() => {
     if (selectedTabId === undefined || state.screen !== "notes" || selectedTab) return;
@@ -619,7 +660,7 @@ export function App() {
           <Header
             page={page}
             stylusMode={stylusMode}
-            tabs={tabs.filter((tab) => tab.placement !== "left")}
+            tabs={[...tabs.filter((tab) => tab.placement !== "left"), ...temporaryAsTabs]}
             categories={state.data.categories}
             allOnTop={!allOnLeft}
             leftStrip={allOnLeft || tabs.some((tab) => tab.placement === "left") || conversationPlacement === "left"}
@@ -659,7 +700,8 @@ export function App() {
               offline={offlineState.offline}
               data={state.data}
               recentHours={recentHours}
-              tabId={selectedTab?.id}
+              // A temporary tab lists what "All" lists: the Conversation reads it as "All".
+              tabId={isTemporaryTabId(selectedTab?.id) ? undefined : selectedTab?.id}
               onTabChange={(id) => {
                 // The notes page's tab changes too: "← Notes" goes to it.
                 lastNotes.current = { name: "notes", tab: id };
@@ -825,7 +867,7 @@ export function App() {
               sideBySide={
                 sideBySide
                   ? {
-                      columns: shownColumns.map((id) => ({ tab: tabs.find((tab) => tab.id === id), entry: tabEntries.find((entry) => (entry.id ?? null) === id)! })),
+                      columns: shownColumns.map((id) => ({ tab: tabs.find((tab) => tab.id === id) ?? temporaryAsTabs.find((tab) => tab.id === id), entry: tabEntries.find((entry) => (entry.id ?? null) === id)! })),
                       active: activeColumn,
                       tabEntries,
                       onActivate: (index) => {
@@ -855,6 +897,7 @@ export function App() {
               }
               alongside={sideBySideAvailable && !sideBySide && !bulkActive ? { tabEntries, onOpen: openAlongside } : undefined}
               layoutControl={layoutControl}
+              onViewHierarchy={openHierarchy}
               openNote={page.name === "notes" ? page.note : undefined}
               onOpenNoteChange={(note, options) => navigate({ name: "notes", tab: selectedTab?.id, note }, options)}
               historySkip={historySkip}

@@ -271,6 +271,17 @@ A long note can be pinned to a tab bar (top or left) as a **pseudo-tab**. Choosi
 - **Not like other tabs:** no note count; notes can't be dragged onto it in edit-order mode (the server refuses `tab-move` too); text messages, Alexa and "email tab" never match it (it has no tags to give a note, so it isn't offered as a spoken tab either); there are no tag filters or rows to list.
 - **Tests:** `pinned-notes.spec.ts`; `validateNoteTab` in `shared/test/validation.test.ts`.
 
+## Temporary tabs
+
+A long note's **"View complete hierarchy"** (in its editor's "…" menu: see [long-form.md](long-form.md)) opens a **temporary tab**: the note and everything under it, in hierarchy, without changing the filters or search of "All" or any other tab.
+
+- **What it lists:** what "All" lists (it has no filters of its own), always with Show in hierarchy on, whatever "All"'s setting. Its filter row starts with nothing chosen except the Long filter, where just that note has a (black) tick, so the note and every note under it are listed. Its filter row and search work as on any tab, but its choices are kept in memory only (not on the device), and the add area's category dropdowns are "All"'s. With exactly one note ticked in the Long filter, new notes go inside it, as on any tab.
+- **In the tab strip:** after the top tabs, named "Hierarchy: " and the note's title (cut to 30 characters, following the title if it changes), in italics with a dashed outline. It's never in the left strip. With Tab counts on, its count is "All"'s. Notes can't be dragged onto it in edit-order mode; dragging a note into a side-by-side column showing it is like dragging it into "All" (only its place, and its parent in a tree, change).
+- **Not stored:** it isn't in Settings, and it goes as soon as it isn't shown: when another tab is chosen (by a tab, a column's dropdown, Back or Forward), and on a reload. Using "View complete hierarchy" again (e.g. from a long note opened on a temporary tab) opens another temporary tab, so the first one goes.
+- **The address and history:** a temporary tab has a negative id (`/?tab=-412`), never used again in that browser tab (counted in its session storage, from a random start). It's a new history entry after the note's editor, so Back opens the note again. An entry whose temporary tab has gone (Forward to it, after Back, or after a reload) shows "All".
+- **Side by side:** it opens in the column the note's editor was in, in place of that column's tab, and is in every column's dropdown while it exists. Columns have no filter row, so there it's limited to the note as a parent note (as a tab limited to parent notes is: see "Parent notes on tabs"), listing the same notes; new notes added in its column go inside the note. Shown on its own again (Expand), it's back to its Long filter. It goes once no column shows it. The Conversation page reads it as "All".
+- **Tests:** `temporary-tabs.spec.ts`.
+
 ## Side-by-side tabs
 
 On a wide window, several tabs can be shown at once, side by side, each in its own column.

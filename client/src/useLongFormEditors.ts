@@ -36,6 +36,11 @@ interface NextEditor {
   /** Or this note (Back or Forward, or Convert). */
   note?: Note;
   converted?: boolean;
+  /**
+   * Or nothing opens, and this is done ("View complete hierarchy"). In one tab the address is left naming
+   * the note, so `then` can go on from it as a new history entry and Back comes back to the note.
+   */
+  then?: () => void;
 }
 
 /** Why an editor's column is hidden: the tablet was turned, or the window made narrower. */
@@ -176,6 +181,14 @@ export function useLongFormEditors({
   const nextEditor = useRef(new Map<number, NextEditor>());
   /** Set while the one-tab long note is being finished because Back or Forward left it: the address has already changed. */
   const leftByHistory = useRef(false);
+  /**
+   * A long note's "View complete hierarchy": its editor `key` is finished (as Finish does), then `then` is
+   * done. If it can't be finished (a refused save), it stays open and nothing else happens.
+   */
+  function finishThen(key: number, then: () => void) {
+    void finishFor(key, { then }, false);
+  }
+
   /** Long notes deleted by Cancel: Back and Forward pass over them. */
   const cancelledNotes = useRef(new Set<number>());
   /** What the one-tab editor shows, as the address puts it. */
@@ -244,10 +257,17 @@ export function useLongFormEditors({
       // No other editor takes over as the parent: none is selected.
       setEditors((was) => was.filter((other) => other.key !== key));
       setSelectedEditor((was) => (was === key ? undefined : was));
+      if (next?.then) {
+        next.then();
+        return;
+      }
       if (next && sideBySideOn) showSideEditor(editor.column, next.note, { converted: next.converted, parentId: next.parentId });
       return;
     }
-    if (next?.note) {
+    if (next?.then) {
+      closeLongForm();
+      next.then();
+    } else if (next?.note) {
       showLongForm(next.note);
     } else if (next) {
       showLongForm(undefined, { parentId: next.parentId });
@@ -521,6 +541,7 @@ export function useLongFormEditors({
     openLongForm,
     createLongForm,
     finishFor,
+    finishThen,
     finisherFor,
     finishAllThen,
     carryAlongside,
