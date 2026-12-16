@@ -786,7 +786,7 @@ export function NotesPage({
   }
 
   /** The extra pills after a note's tags: "Long (12)", its parent's title, and a long note's child count. */
-  function specialPills(note: Note, tabFilters: Tab["categories"], tabProperties: number[], tabParents: number[]): ExtraPill[] {
+  function specialPills(note: Note, tabFilters: Tab["categories"], tabProperties: number[], tabParents: number[], column: number | undefined): ExtraPill[] {
     const pills: ExtraPill[] = [];
     const size = longNoteSize(note);
     if (size) {
@@ -814,7 +814,21 @@ export function NotesPage({
     // A child whose parent has gone (or isn't shared with you) shows no parent pill.
     const parent = note.parentId === undefined ? undefined : notes.find((n) => n.id === note.parentId);
     if (parent?.titleText !== undefined) {
-      pills.push({ kind: "parent", text: shortTitle(parent, 20), title: `Inside "${withoutMarkers(parent.titleText)}"` });
+      const inside = `Inside "${withoutMarkers(parent.titleText)}"`;
+      // Tapping it opens the parent in the long editor, as its Edit button does (in this list's column, side by side).
+      // Not in multi-select, which needs the row's taps, nor while ordering; greyed out when its Edit button would be.
+      const canOpen = isLongForm(parent) && mayChange(parent, "edit") && !bulk && !ordering;
+      const alreadyOpen = editors.some((editor) => editor.id === parent.id);
+      pills.push({
+        kind: "parent",
+        text: shortTitle(parent, 20),
+        title: inside,
+        ...(canOpen && {
+          title: blocked ? `${inside}: finish or cancel the current edit first` : alreadyOpen ? `${inside}: it's already open` : `${inside}: tap to open it`,
+          onClick: () => openLongForm(parent, { column }),
+          disabled: blocked || saving || busyNoteId !== undefined || alreadyOpen,
+        }),
+      });
     }
     if (isLongForm(note)) {
       // Direct children only (not in the Bin): how many this tab shows (ignoring the filter row), of how many.
@@ -2327,7 +2341,7 @@ export function NotesPage({
     resettingNew,
     now,
     pendingIds,
-    pillsFor: (note, list) => specialPills(note, list.tabFilters, list.tabProperties, list.tabParents),
+    pillsFor: (note, list) => specialPills(note, list.tabFilters, list.tabProperties, list.tabParents, list.column),
     atEndOfGroup,
     moveToEnd,
     openLongForm,
