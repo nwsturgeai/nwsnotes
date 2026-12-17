@@ -22,6 +22,7 @@ const TABLET_SPECS = [
   "hierarchy",
   "left-tabs",
   "long-edit-menu",
+  "long-note-colour",
   "longform",
   "multiselect",
   "notes",

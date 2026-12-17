@@ -1378,19 +1378,22 @@ body:has(.note-list li.dragging) {
 /* Waiting, Archived and Bin notes. The black text is deliberately hard to read on Archived and Bin. */
 .note-list li.waiting,
 .board-note.waiting,
-.whiteboard-bench li.waiting {
+.whiteboard-bench li.waiting,
+.lf-colour.waiting {
   background: #c0c0c0;
 }
 
 .note-list li.archived,
 .board-note.archived,
-.whiteboard-bench li.archived {
+.whiteboard-bench li.archived,
+.lf-colour.archived {
   background: #606060;
 }
 
 .note-list li.binned,
 .board-note.binned,
-.whiteboard-bench li.binned {
+.whiteboard-bench li.binned,
+.lf-colour.binned {
   background: #b00000;
 }
 
@@ -3008,6 +3011,53 @@ body:has(.note-list li.dragging) {
   .lf-finish:has(.lf-parent-button) .lf-page-menu-line {
     display: block;
   }
+}
+
+/*
+ * The long editor's colour pane: why the note isn't white in the notes list, in that colour. Its slot takes the
+ * row's free space (the "updated" line and the buttons come first), and wraps: the zero-width spacer holds the
+ * first line, so a pane that doesn't fit goes onto the second, which is cut off. It's shown whole or not at all.
+ */
+.lf-colour-slot {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  height: 32px;
+  overflow: hidden;
+}
+
+.lf-colour-spacer {
+  width: 0;
+  height: 32px;
+}
+
+.lf-colour {
+  flex: none;
+  max-width: 14rem;
+  margin-left: 12px;
+  padding: 3px 10px;
+  overflow: hidden;
+  border: 1px solid #000;
+  border-radius: 4px;
+  color: #000;
+  font-size: 14px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The pane is for reading, unlike the list's deliberately hard-to-read Archived and Bin notes. */
+.lf-colour.archived,
+.lf-colour.binned {
+  color: #fff;
+}
+
+/* The slot has taken the free space: what follows it comes straight after. */
+.lf-colour-slot ~ .lf-live,
+.lf-colour-slot ~ .lf-finish-end {
+  margin-left: 0;
 }
 
 .lf-page-menu-line {

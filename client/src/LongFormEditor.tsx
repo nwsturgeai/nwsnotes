@@ -12,6 +12,7 @@ import {
   type SyntheticEvent,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
+import { noteColour } from "./colours";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faBullseye,
@@ -1984,6 +1985,29 @@ function LongFormEditorBody({
   }
 
   /** Why nothing can be changed, in the bottom row: read only here, or another window editing the note. */
+  /**
+   * Why the note isn't white in the notes list, in that colour ("Waiting", "Archived", "Bin", or the tag that
+   * tints it): after the pages (or the scissors), in a slot taking the row's free space. Only shown whole: if it
+   * doesn't fit, it wraps onto the slot's hidden second line.
+   */
+  const colour = (() => {
+    const current = notes.find((each) => each.id === noteId) ?? note;
+    return current && noteColour(current, categories);
+  })();
+  const colourPane = colour && (
+    <div className="lf-colour-slot">
+      <span className="lf-colour-spacer" aria-hidden />
+      <span
+        className={["lf-colour", colour.lifetime].filter(Boolean).join(" ")}
+        style={colour.background ? { background: colour.background } : undefined}
+        title={`Its colour in the notes list: ${colour.reason}`}
+        data-testid="long-note-colour"
+      >
+        {colour.reason}
+      </span>
+    </div>
+  );
+
   const statusLine = readOnlyNow ? (
     <ReadOnlyLine readOnly={readOnlyNow} />
   ) : (
@@ -2438,6 +2462,7 @@ function LongFormEditorBody({
               )}
             </div>
           </div>
+          {colourPane}
           {statusLine}
           </>
         )}
@@ -2490,6 +2515,7 @@ function LongFormEditorBody({
             )}
           </div>
         )}
+        {kind === "text" && colourPane}
         {/* Typed details: the "updated" line, just before Cancel, the padlock, "…" and Finish. */}
         {kind === "text" && statusLine}
         <div className="lf-finish-end">

@@ -123,6 +123,12 @@ Images can be pasted into typed long details with Ctrl+V (Cmd+V on a Mac), e.g. 
 - **Copying:** copying or cutting text with an image in it, and pasting it into the same or another long note, brings the image with it.
 - **In the "Long (n)" pill,** an image counts as one line. Search doesn't look at images, and Conversation's "Read details" says "Image".
 
+### The colour pane
+- **What it shows:** when the note isn't white in the notes list, the bottom row shows a small rectangle in the note's list colour, with a thin black outline, saying why it has that colour: the name of the tag that tints it (its first tag with a hue, in category then tag order), followed by ", Waiting" or ", Archived" when those shade the tint (e.g. "Home, Waiting"); or, for a note no tag tints, "Waiting" or "Archived"; or "Bin". A New or Active note with no tinting tag is white, so it has none. It follows the note as it's saved (tags, Lifetime). The text is black, but white on the untinted Archived and Bin colours, so it can be read. Its tooltip is "Its colour in the notes list: …". Long tag names are cut short with "…" at 14rem.
+- **Where:** 12px right of the pages ("1/1" and the page menu) for handwritten details, or of the scissors for typed details.
+- **Only when there's room:** it's shown whole or not at all. The buttons and the "updated" line come first: as the row narrows, it goes before anything else does. Its slot takes the row's free space, and the pane wraps onto the slot's hidden second line when it doesn't fit (`.lf-colour-slot` in `styles.css`).
+- **The code:** `noteColour` in `client/src/colours.ts`, which follows the list's own rules. **Tests:** `long-note-colour.spec.ts`.
+
 ### The … menu
 - **The button:** a 40px icon button (`fa-ellipsis`, tooltip and accessible label "More options") in the bottom row, immediately left of Finish (after Cancel and the padlock, when they're shown). On a pinned note's tab, which has no Finish, it's last in the row.
 - **The menu** opens above the button, lined up with its right edge, like the page menu, and closes on choosing an option, tapping elsewhere, Escape or a resize. Each option has its icon. It's at least 14rem wide, but never wider than the editor from its left edge to the button's right: in a narrow column (side by side) it stays inside the column and the options' text wraps onto more lines. In this order, each only where it applies:
