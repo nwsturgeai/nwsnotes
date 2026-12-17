@@ -15,6 +15,8 @@ A set of dropdowns for setting tags.  These appear underneath the title textbox.
 A large textarea (multiline text accepted) or canvas for entering the details of this note (canvas if in stylus-mode, textarea otherwise).
 A "Finish" icon button at the right-hand end of the strip below the textarea/canvas.  The textarea/canvas should occupy all the vertical space between the dropdowns and that strip.
 
+**Finish shows whether anything has changed:** while nothing differs from when the editor opened, Finish is an outline button (white background, like the other buttons in the row). Once something does, it's solid green with a white icon. "Changed" compares with the note as opened: the title as typed (accepted or not), the typed details, the tags, the parent and the due date, so changing something back makes it an outline again. A new note counts as changed once it's been created (its title accepted). Handwriting isn't compared: anything drawn or rubbed out, and adding, moving or deleting a page, keeps it solid until the editor closes. Tests: `longform.spec.ts`.
+
 ### Exporting handwritten details
 When creating or editing a long note whose details are handwritten, there is an Export option in the "…" menu at the end of the bottom strip (see "The … menu" below). It exports the handwriting (not the title) as an image, using the device's share options (so it can be saved or sent to another app).
 
