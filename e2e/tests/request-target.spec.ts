@@ -16,8 +16,8 @@ function rawRequest(baseURL: string, requestLine: string): Promise<{ status: str
     socket.on("data", (chunk) => (response += chunk));
     socket.on("error", reject);
     socket.on("close", () => {
-      const [head, body = ""] = response.split("\r\n\r\n");
-      resolve({ status: head.split("\r\n")[0], body });
+      const [head = "", body = ""] = response.split("\r\n\r\n");
+      resolve({ status: head.split("\r\n")[0] ?? "", body });
     });
   });
 }

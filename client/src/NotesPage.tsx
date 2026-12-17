@@ -451,12 +451,14 @@ export function NotesPage({
 
   /**
    * The "…" menu's "View complete hierarchy" for long note `noteId` (undefined: a new note before its title is
-   * accepted), with `view` doing it; greyed out with a hint for a new note, or one in the Bin.
+   * accepted), with `view` doing it. Only for a note with child notes (not counting those in the Bin), so not
+   * for a new note; greyed out with a hint for one in the Bin.
    */
   function hierarchyFor(noteId: number | undefined, view: (note: Note) => void) {
     const note = noteId === undefined ? undefined : notes.find((other) => other.id === noteId);
-    const hint = !note ? "Accept the title first" : lifetimeOf(note) === LIFETIME_BIN ? "Not for a note in the Bin" : undefined;
-    return { hint, onView: () => note && hint === undefined && view(note) };
+    if (!note || childNotes(notes, note.id).length === 0) return undefined;
+    const hint = lifetimeOf(note) === LIFETIME_BIN ? "Not for a note in the Bin" : undefined;
+    return { hint, onView: () => hint === undefined && view(note) };
   }
 
   /**

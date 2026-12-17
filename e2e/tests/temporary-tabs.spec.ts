@@ -1,5 +1,5 @@
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
-import { addArea, editorMenuItem, expect, noteRow, noteTitles, openNotes, selectTab, setFilter, test } from "./fixtures";
+import { addArea, editorMenu, editorMenuItem, expect, noteRow, noteTitles, openNotes, selectTab, setFilter, test } from "./fixtures";
 
 /*
  * Temporary tabs (Specs/tabs.md, "Temporary tabs"): a long note's "View complete hierarchy" opens a tab
@@ -113,11 +113,41 @@ test("a temporary tab goes when another tab is chosen, and View complete hierarc
   await selectTab(page, "Home");
   await expect(temporaryTabs(page)).toHaveCount(0);
 
-  // A new long note's option waits for its title.
+  // A new long note has no child notes, so no option.
   await page.getByRole("button", { name: "Show all tags" }).click();
   await addArea(page).getByRole("button", { name: "Create long note" }).click();
-  await expect(await editorMenuItem(editor(page), "View complete hierarchy")).toBeDisabled();
-  await expect(await editorMenuItem(editor(page), "View complete hierarchy")).toHaveAttribute("title", "Accept the title first");
+  await expect((await editorMenu(editor(page))).getByRole("menuitem", { name: "View complete hierarchy" })).toHaveCount(0);
+});
+
+test("View complete hierarchy is only in the menu of a long note with child notes, not counting any in the Bin", async ({ page }) => {
+  const garden = await addNote(page.request, "Garden plans", { long: true });
+  await openNotes(page);
+  const hierarchyItem = async () => (await editorMenu(editor(page))).getByRole("menuitem", { name: "View complete hierarchy" });
+  const finish = async () => {
+    await page.keyboard.press("Escape");
+    await editor(page).getByRole("button", { name: "Finish" }).click();
+    await expect(editor(page)).toBeHidden();
+  };
+
+  // No child notes: no option.
+  await openEditor(page, /^Garden plans/);
+  await expect(await hierarchyItem()).toHaveCount(0);
+  await finish();
+
+  // A child in the Bin doesn't count.
+  const binned = await addNote(page.request, "Old seed list", { parentId: garden.id });
+  const toBin = await page.request.put(`/api/notes/${binned.id}/lifetime`, { data: { lifetime: "Bin" } });
+  expect(toBin.ok(), await toBin.text()).toBe(true);
+  await page.reload();
+  await openEditor(page, /^Garden plans/);
+  await expect(await hierarchyItem()).toHaveCount(0);
+  await finish();
+
+  // One that isn't does.
+  await addNote(page.request, "Plant tomatoes", { parentId: garden.id });
+  await page.reload();
+  await openEditor(page, /^Garden plans/);
+  await expect(await hierarchyItem()).toBeEnabled();
 });
 
 test("a pinned note's View complete hierarchy opens a temporary tab, and Back goes back to the pinned note", async ({ page }) => {
