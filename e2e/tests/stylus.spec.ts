@@ -256,7 +256,7 @@ test("the long editor has a pen-thickness menu beside the eraser, sharing the se
   const more = (await editor.getByRole("button", { name: "More options" }).boundingBox())!;
   expect(Math.round(finish.x - (more.x + more.width))).toBe(4);
   expect(cancel.x).toBeLessThan(more.x);
-  await expect((await editorMenu(editor)).getByRole("menuitem")).toHaveText(["Print", "Export as image", "Open a tab alongside", "View complete hierarchy", "Set due date"]);
+  await expect((await editorMenu(editor)).getByRole("menuitem")).toHaveText(["Print", "Export as image", "Open a tab alongside", "Set due date", "Set Waiting and Finish", "Archive and Finish"]);
   await page.keyboard.press("Escape");
 
   // Choosing a thickness closes the menu, turns the eraser off, and draws at it.

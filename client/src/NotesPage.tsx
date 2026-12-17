@@ -35,8 +35,10 @@ import {
   isLongForm,
   longNoteSize,
   lifetimeOf,
+  LIFETIME_ACTIVE,
   LIFETIME_ARCHIVED,
   LIFETIME_BIN,
+  LIFETIME_NEW,
   LIFETIME_WAITING,
   noteMatchesFilters,
   noteMatchesProperties,
@@ -420,6 +422,7 @@ export function NotesPage({
     createLongForm,
     finishFor,
     finishThen,
+    finishThenAfterwards,
     finisherFor,
     finishAllThen,
     carryAlongside,
@@ -451,12 +454,36 @@ export function NotesPage({
 
   /**
    * The "…" menu's "View complete hierarchy" for long note `noteId` (undefined: a new note before its title is
-   * accepted), with `view` doing it; greyed out with a hint for a new note, or one in the Bin.
+   * accepted), with `view` doing it. Only for a note with child notes (not counting those in the Bin), so not
+   * for a new note; greyed out with a hint for one in the Bin.
    */
   function hierarchyFor(noteId: number | undefined, view: (note: Note) => void) {
     const note = noteId === undefined ? undefined : notes.find((other) => other.id === noteId);
-    const hint = !note ? "Accept the title first" : lifetimeOf(note) === LIFETIME_BIN ? "Not for a note in the Bin" : undefined;
-    return { hint, onView: () => note && hint === undefined && view(note) };
+    if (!note || childNotes(notes, note.id).length === 0) return undefined;
+    const hint = lifetimeOf(note) === LIFETIME_BIN ? "Not for a note in the Bin" : undefined;
+    return { hint, onView: () => hint === undefined && view(note) };
+  }
+
+  /**
+   * The "…" menu's "Set Waiting and Finish" (a New or Active note) and "Archive and Finish" (New, Active or
+   * Waiting) for long note `noteId` (undefined: a new note before its title is accepted, which is New) in
+   * editor `key`: it's finished, as Finish does, then its Lifetime is changed as the list's buttons change it.
+   * Not for a note shared with me that I can't edit.
+   */
+  function lifetimeFor(noteId: number | undefined, key: number) {
+    const note = noteId === undefined ? undefined : notes.find((other) => other.id === noteId);
+    if (noteId !== undefined && !note) return undefined;
+    if (note?.shared && !allows(note.shared.permission, "edit")) return undefined;
+    const lifetime = note ? lifetimeOf(note) : LIFETIME_NEW;
+    const waiting = lifetime === LIFETIME_NEW || lifetime === LIFETIME_ACTIVE;
+    const archive = waiting || lifetime === LIFETIME_WAITING;
+    if (!archive) return undefined;
+    return {
+      waiting,
+      archive,
+      hint: note ? undefined : "Accept the title first",
+      onChoose: (change: "Waiting" | "Archived") => note && finishThenAfterwards(key, () => void changeLifetime(note, change)),
+    };
   }
 
   /**
@@ -2432,6 +2459,7 @@ export function NotesPage({
         // Expand does), then side by side goes off and this editor goes to one tab as it is.
         // Finished first (as Finish does): if it can't be (a refused save), it stays open.
         hierarchy={hierarchyFor(editor.id, (note) => finishThen(editor.key, () => onViewHierarchy(note, inColumn ? editor.column : undefined)))}
+        lifetime={lifetimeFor(editor.id, editor.key)}
         expand={
           inColumn && sideBySide
             ? {

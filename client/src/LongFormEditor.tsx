@@ -12,6 +12,7 @@ import {
   type SyntheticEvent,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
+import { noteColour } from "./colours";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faBullseye,
@@ -29,6 +30,8 @@ import {
   faScissors,
   faShareFromSquare,
   faSitemap,
+  faBoxArchive,
+  faHourglass,
   faLock,
   faLockOpen,
   faSpinner,
@@ -195,6 +198,13 @@ interface Props {
    * chosen just now (a new note before its title is accepted, or a note in the Bin). See Specs/tabs.md, "Temporary tabs".
    */
   hierarchy?: { hint?: string; onView: () => void };
+  /**
+   * The "…" menu's "Set Waiting and Finish" (`waiting`: a New or Active note) and "Archive and Finish" (`archive`:
+   * New, Active or Waiting): the editor is finished (as Finish does), then the note's Lifetime changes. `hint` is
+   * why they can't be chosen just now (a new note before its title is accepted). Not on a pinned note's tab, which
+   * has no Finish.
+   */
+  lifetime?: { waiting: boolean; archive: boolean; hint?: string; onChoose: (lifetime: "Waiting" | "Archived") => void };
 }
 
 /** The editor proper's props: `LongFormEditor`'s, and what the wrapper gives it. */
@@ -441,6 +451,7 @@ function LongFormEditorBody({
   alongside,
   expand,
   hierarchy,
+  lifetime,
   onOfflineReadOnly,
 }: BodyProps) {
   const [noteId, setNoteId] = useState(note?.id);
@@ -1974,6 +1985,29 @@ function LongFormEditorBody({
   }
 
   /** Why nothing can be changed, in the bottom row: read only here, or another window editing the note. */
+  /**
+   * Why the note isn't white in the notes list, in that colour ("Waiting", "Archived", "Bin", or the tag that
+   * tints it): after the pages (or the scissors), in a slot taking the row's free space. Only shown whole: if it
+   * doesn't fit, it wraps onto the slot's hidden second line.
+   */
+  const colour = (() => {
+    const current = notes.find((each) => each.id === noteId) ?? note;
+    return current && noteColour(current, categories);
+  })();
+  const colourPane = colour && (
+    <div className="lf-colour-slot">
+      <span className="lf-colour-spacer" aria-hidden />
+      <span
+        className={["lf-colour", colour.lifetime].filter(Boolean).join(" ")}
+        style={colour.background ? { background: colour.background } : undefined}
+        title={`Its colour in the notes list: ${colour.reason}`}
+        data-testid="long-note-colour"
+      >
+        {colour.reason}
+      </span>
+    </div>
+  );
+
   const statusLine = readOnlyNow ? (
     <ReadOnlyLine readOnly={readOnlyNow} />
   ) : (
@@ -2428,6 +2462,7 @@ function LongFormEditorBody({
               )}
             </div>
           </div>
+          {colourPane}
           {statusLine}
           </>
         )}
@@ -2480,6 +2515,7 @@ function LongFormEditorBody({
             )}
           </div>
         )}
+        {kind === "text" && colourPane}
         {/* Typed details: the "updated" line, just before Cancel, the padlock, "…" and Finish. */}
         {kind === "text" && statusLine}
         <div className="lf-finish-end">
@@ -2698,6 +2734,34 @@ function LongFormEditorBody({
                   </span>
                 </button>
               )}
+              {/* Finished (as Finish does), then the note's Lifetime changes. */}
+              {!pinned &&
+                lifetime &&
+                [
+                  lifetime.waiting && { change: "Waiting" as const, label: "Set Waiting and Finish", icon: faHourglass },
+                  lifetime.archive && { change: "Archived" as const, label: "Archive and Finish", icon: faBoxArchive },
+                ].map(
+                  (option) =>
+                    option && (
+                      <button
+                        key={option.change}
+                        type="button"
+                        role="menuitem"
+                        className="tag-option"
+                        disabled={busy || locked || lifetime.hint !== undefined}
+                        title={lifetime.hint}
+                        onClick={menuAction(() => {
+                          setMoreMenu(undefined);
+                          lifetime.onChoose(option.change);
+                        })}
+                      >
+                        <span className="lf-more-icon" aria-hidden>
+                          <FontAwesomeIcon icon={option.icon} />
+                        </span>
+                        {option.label}
+                      </button>
+                    ),
+                )}
             </div>
           )}
         </div>

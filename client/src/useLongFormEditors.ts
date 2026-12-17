@@ -41,6 +41,8 @@ interface NextEditor {
    * the note, so `then` can go on from it as a new history entry and Back comes back to the note.
    */
   then?: () => void;
+  /** Or the editor closes just as Finish closes it, and then this is done ("Set Waiting and Finish", "Archive and Finish"). */
+  afterwards?: () => void;
 }
 
 /** Why an editor's column is hidden: the tablet was turned, or the window made narrower. */
@@ -189,6 +191,14 @@ export function useLongFormEditors({
     void finishFor(key, { then }, false);
   }
 
+  /**
+   * "Set Waiting and Finish" and "Archive and Finish": long note `key` is finished just as Finish does it,
+   * then `afterwards` is done. If it can't be finished (a refused save), it stays open and nothing else happens.
+   */
+  function finishThenAfterwards(key: number, afterwards: () => void) {
+    void finishFor(key, { afterwards }, false);
+  }
+
   /** Long notes deleted by Cancel: Back and Forward pass over them. */
   const cancelledNotes = useRef(new Set<number>());
   /** What the one-tab editor shows, as the address puts it. */
@@ -261,12 +271,20 @@ export function useLongFormEditors({
         next.then();
         return;
       }
+      if (next?.afterwards) {
+        next.afterwards();
+        return;
+      }
       if (next && sideBySideOn) showSideEditor(editor.column, next.note, { converted: next.converted, parentId: next.parentId });
       return;
     }
     if (next?.then) {
       closeLongForm();
       next.then();
+    } else if (next?.afterwards) {
+      closeLongForm();
+      if (!byHistory) onOpenNoteChange(undefined);
+      next.afterwards();
     } else if (next?.note) {
       showLongForm(next.note);
     } else if (next) {
@@ -542,6 +560,7 @@ export function useLongFormEditors({
     createLongForm,
     finishFor,
     finishThen,
+    finishThenAfterwards,
     finisherFor,
     finishAllThen,
     carryAlongside,
