@@ -16,7 +16,7 @@
  * Text labels are in the same layer, before the notes, so they're always drawn under them. They count with the
  * notes for the scroll extent, the starting view and Zoom to fit all. Their text (unlike empty board round it) doesn't pan.
  */
-import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import {
   clampZoom,
   fitView,
@@ -542,7 +542,7 @@ export function Whiteboard({ tabId, notes, placed, renderNote, labels, renderLab
         onLoadCapture={remeasure}
       >
         <div className="whiteboard-content" style={{ width: extent ? (extent.right - extent.left) * zoom : 0, height: extent ? (extent.bottom - extent.top) * zoom : 0 }}>
-          <div className="whiteboard-layer" style={{ transform: `scale(${zoom}) translate(${-left}px, ${-top}px)` }}>
+          <div className="whiteboard-layer" style={{ transform: `scale(${zoom}) translate(${-left}px, ${-top}px)`, "--board-zoom": zoom } as CSSProperties}>
             {/* Labels first, so every note is drawn over them. */}
             {labelItems}
             {items}

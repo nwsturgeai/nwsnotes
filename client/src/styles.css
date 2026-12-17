@@ -1028,7 +1028,7 @@ a:focus-visible {
   cursor: grab;
 }
 
-/* No border or background, in a muted colour. Room on the right for the ellipsis button. */
+/* No border or background, in a muted colour. The ellipsis button sits just past its right edge. */
 .board-label {
   position: relative;
   color: var(--muted);
@@ -1056,22 +1056,29 @@ a:focus-visible {
   -webkit-user-select: none;
 }
 
-/* At the label's top-right, outside the text: shown while the pointer is over the label, or once it's tapped. */
+/* At the label's top-right, just outside the text: shown while the pointer is over the label, or once it's tapped.
+   It touches the label's edge, so the pointer never leaves the label on its way there, and it stays a moment after
+   the pointer leaves, so a path that strays off the label doesn't lose it. Its box (28px, the icon 16px) is kept the
+   same size on screen at every zoom (--board-zoom, set on the board's scaled layer), growing from the label's corner. */
 .board-label .board-label-menu {
   position: absolute;
-  top: -2px;
-  right: -24px;
-  width: 20px;
-  height: 20px;
+  top: -6px;
+  left: 100%;
+  width: 28px;
+  height: 28px;
   font-size: 1rem;
   font-weight: 400;
+  transform: scale(calc(1 / var(--board-zoom, 1)));
+  transform-origin: 0 6px;
   visibility: hidden;
+  transition: visibility 0s linear 0.3s;
 }
 
 .board-label:hover .board-label-menu,
 .board-label.selected .board-label-menu,
 .board-label.menu-open .board-label-menu {
   visibility: visible;
+  transition-delay: 0s;
 }
 
 /* Editing the text where it is: the same size and colour of text, growing with it where the browser can. */
