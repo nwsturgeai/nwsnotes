@@ -398,7 +398,7 @@ describe("validateWhiteboardLabel", () => {
 
   it("accepts each size, with negative and extreme coordinates", () => {
     expect(validateWhiteboardLabel({ ...label, extra: true })).toEqual({ ok: true, label });
-    for (const size of ["normal", "small"]) expect(validateWhiteboardLabel({ ...label, size })).toMatchObject({ ok: true, label: { size } });
+    for (const size of ["title", "normal", "small"]) expect(validateWhiteboardLabel({ ...label, size })).toMatchObject({ ok: true, label: { size } });
     expect(validateWhiteboardLabel({ ...label, x: -WHITEBOARD_COORDINATE_MAX, y: WHITEBOARD_COORDINATE_MAX })).toMatchObject({ ok: true });
   });
 

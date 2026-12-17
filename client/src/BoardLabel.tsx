@@ -2,14 +2,14 @@
  * A text label on a whiteboard (Specs/whiteboard.md): plain text that belongs to the board, drawn under the notes,
  * with no border or background. Pressing its text and moving picks it up (see WhiteboardDrag.tsx); empty board
  * round the text still pans. A double-click (or two taps) edits it where it is. Its ellipsis button shows while the
- * pointer is over it, or once it's been tapped, and opens its menu: Edit, the three sizes, and Delete. As with a
+ * pointer is over it, or once it's been tapped, and opens its menu: Edit, the four sizes, and Delete. As with a
  * note's, the menu is drawn in the page's body, not in the board's transformed layer.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCheck, faEllipsis, faPen, faTrashCan, type IconDefinition } from "@fortawesome/free-solid-svg-icons";
-import { WHITEBOARD_LABEL_MAX, WHITEBOARD_LABEL_MAX_WIDTH, type WhiteboardLabel, type WhiteboardLabelSize } from "@nwsnotes/shared";
+import { WHITEBOARD_LABEL_MAX, WHITEBOARD_LABEL_SIZES, WHITEBOARD_LABEL_MAX_WIDTH, type WhiteboardLabel, type WhiteboardLabelSize } from "@nwsnotes/shared";
 
 /** Two taps (or clicks) on a label this close together (ms) edit it. */
 const DOUBLE_TAP_MS = 300;
@@ -19,7 +19,7 @@ const EDITOR_MIN_WIDTH = 160;
 /** Whether the browser sizes a text box to its content (`field-sizing`), so it can grow as it's typed in. */
 const GROWS = typeof CSS !== "undefined" && CSS.supports("field-sizing", "content");
 
-const SIZE_NAMES: Record<WhiteboardLabelSize, string> = { heading: "Heading", normal: "Normal", small: "Small" };
+const SIZE_NAMES: Record<WhiteboardLabelSize, string> = { title: "Title", heading: "Heading", normal: "Normal", small: "Small" };
 
 /** What a label on the board can do there. */
 export interface BoardLabelActions {
@@ -106,7 +106,7 @@ export function BoardLabel({ label, editing, actions }: { label: WhiteboardLabel
   const groups: MenuItem[][] = actions
     ? [
         [{ label: "Edit", icon: faPen, action: () => actions.startEdit(label) }],
-        (["heading", "normal", "small"] as const).map((size) => ({
+        WHITEBOARD_LABEL_SIZES.map((size) => ({
           label: SIZE_NAMES[size],
           icon: label.size === size ? faCheck : undefined,
           checked: label.size === size,

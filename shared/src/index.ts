@@ -533,10 +533,10 @@ export function validateWhiteboardPlace(raw: unknown): { ok: true; place: Whiteb
   return { ok: true, place: { x: input.x as number, y: input.y as number, z: input.z as number } };
 }
 
-/** How big a whiteboard label's text is: a heading (larger and bold), the list's size, or smaller. */
-export type WhiteboardLabelSize = "heading" | "normal" | "small";
+/** How big a whiteboard label's text is: a title (largest and bold), a heading (larger and bold), the list's size, or smaller. */
+export type WhiteboardLabelSize = "title" | "heading" | "normal" | "small";
 
-export const WHITEBOARD_LABEL_SIZES: readonly WhiteboardLabelSize[] = ["heading", "normal", "small"];
+export const WHITEBOARD_LABEL_SIZES: readonly WhiteboardLabelSize[] = ["title", "heading", "normal", "small"];
 
 /**
  * A text label on a whiteboard tab (Specs/whiteboard.md): plain text that belongs to the board, not to any note,
@@ -591,7 +591,7 @@ export function validateWhiteboardLabel(raw: unknown): { ok: true; label: Whiteb
   const text = labelText(input.text);
   if (text.length === 0) return { ok: false, error: "A label needs some text." };
   if (text.length > WHITEBOARD_LABEL_MAX) return { ok: false, error: `A label can have at most ${WHITEBOARD_LABEL_MAX} characters.` };
-  if (!WHITEBOARD_LABEL_SIZES.includes(input.size as WhiteboardLabelSize)) return { ok: false, error: '"size" must be "heading", "normal" or "small".' };
+  if (!WHITEBOARD_LABEL_SIZES.includes(input.size as WhiteboardLabelSize)) return { ok: false, error: '"size" must be "title", "heading", "normal" or "small".' };
   return { ok: true, label: { x: input.x as number, y: input.y as number, text, size: input.size as WhiteboardLabelSize } };
 }
 

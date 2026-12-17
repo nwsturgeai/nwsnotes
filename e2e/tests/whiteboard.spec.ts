@@ -1486,6 +1486,14 @@ test("the label menu changes its size and deletes it, and Undo puts it back", as
   expect(heading.height).toBeGreaterThan(normal.height);
   expect(await boardLabel(page, "Ideas").locator(".board-label").evaluate((element) => getComputedStyle(element).fontWeight)).toBe("700");
 
+  // Title: larger than Heading, and also bold. The menu lists the sizes from largest to smallest.
+  await openLabelMenu(page, "Ideas");
+  expect(await labelMenu(page).getByRole("menuitemradio").allTextContents()).toEqual(["Title", "Heading", "Normal", "Small"]);
+  await labelMenu(page).getByRole("menuitemradio", { name: "Title" }).click();
+  await expect.poll(async () => (await labels(page))[0]?.size).toBe("title");
+  expect((await boxOf(boardLabel(page, "Ideas"))).height).toBeGreaterThan(heading.height);
+  expect(await boardLabel(page, "Ideas").locator(".board-label").evaluate((element) => getComputedStyle(element).fontWeight)).toBe("700");
+
   await openLabelMenu(page, "Ideas");
   await labelMenu(page).getByRole("menuitemradio", { name: "Small" }).click();
   await expect.poll(async () => (await labels(page))[0]?.size).toBe("small");
@@ -1500,6 +1508,55 @@ test("the label menu changes its size and deletes it, and Undo puts it back", as
   await expect(boardLabel(page, "Ideas")).toBeVisible();
   await expect(notice).toHaveCount(0);
   await expect.poll(() => labels(page)).toEqual([{ tabId: HOME, id: LABEL_A, x: 0, y: 0, text: "Ideas", size: "small" }]);
+});
+
+test("a label's button is easy to reach: no gap to cross, a moment's grace, and the same size at every zoom", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Mouse hover");
+  await makeWhiteboard(page, HOME);
+  expect((await putLabel(page.request, HOME, LABEL_A, { x: 0, y: 0, text: "Reach me", size: "normal" })).ok()).toBe(true);
+  await page.goto(`/?tab=${HOME}`);
+  const label = boardLabel(page, "Reach me");
+  const text = label.locator(".board-label-text");
+  const button = label.getByRole("button", { name: "Label actions" });
+  await expect(button).toBeHidden();
+
+  // The button touches the label's right edge, and is 28px across on screen at every zoom.
+  for (const zoom of ["100%", "50%", "150%"]) {
+    if (zoom !== "100%") await zoomTo(page, zoom);
+    await text.hover();
+    const edge = await boxOf(label.locator(".board-label"));
+    const box = await boxOf(button);
+    expect(Math.abs(box.x - (edge.x + edge.width))).toBeLessThan(1);
+    expect(Math.round(box.width)).toBe(28);
+    expect(Math.round(box.height)).toBe(28);
+  }
+  await zoomTo(page, "100%");
+
+  // Moving straight from the text to the button, it never hides.
+  const start = centre(await boxOf(text));
+  await page.mouse.move(start.x, start.y);
+  const target = centre(await boxOf(button));
+  for (let step = 1; step <= 10; step++) {
+    await page.mouse.move(start.x + ((target.x - start.x) * step) / 10, start.y + ((target.y - start.y) * step) / 10);
+    expect(await button.evaluate((element) => getComputedStyle(element).visibility)).toBe("visible");
+  }
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(labelMenu(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(labelMenu(page)).toBeHidden();
+
+  // A path that strays off the label for a moment still reaches it; once the pointer has gone, it hides.
+  await page.mouse.move(start.x, start.y);
+  const edge = await boxOf(label.locator(".board-label"));
+  await page.mouse.move(target.x - 10, edge.y - 30);
+  await page.mouse.move(target.x, target.y);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(labelMenu(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.mouse.move(edge.x + edge.width + 200, edge.y + 200);
+  await expect(button).toBeHidden();
 });
 
 test("a label is dragged by its text at any zoom, is always under the notes, and empty board beside it pans", async ({ page, isMobile }) => {
