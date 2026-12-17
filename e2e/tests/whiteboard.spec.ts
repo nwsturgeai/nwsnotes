@@ -1486,6 +1486,14 @@ test("the label menu changes its size and deletes it, and Undo puts it back", as
   expect(heading.height).toBeGreaterThan(normal.height);
   expect(await boardLabel(page, "Ideas").locator(".board-label").evaluate((element) => getComputedStyle(element).fontWeight)).toBe("700");
 
+  // Title: larger than Heading, and also bold. The menu lists the sizes from largest to smallest.
+  await openLabelMenu(page, "Ideas");
+  expect(await labelMenu(page).getByRole("menuitemradio").allTextContents()).toEqual(["Title", "Heading", "Normal", "Small"]);
+  await labelMenu(page).getByRole("menuitemradio", { name: "Title" }).click();
+  await expect.poll(async () => (await labels(page))[0]?.size).toBe("title");
+  expect((await boxOf(boardLabel(page, "Ideas"))).height).toBeGreaterThan(heading.height);
+  expect(await boardLabel(page, "Ideas").locator(".board-label").evaluate((element) => getComputedStyle(element).fontWeight)).toBe("700");
+
   await openLabelMenu(page, "Ideas");
   await labelMenu(page).getByRole("menuitemradio", { name: "Small" }).click();
   await expect.poll(async () => (await labels(page))[0]?.size).toBe("small");
