@@ -1,7 +1,10 @@
 import type { Page } from "@playwright/test";
-import { addArea, addAreaPills, addRegularNote, chooseTag, editorMenuItem, expect, longNoteTags, noteRow, openNotes, pills, selectTab, test } from "./fixtures";
+import { addArea, addAreaPills, addRegularNote, chooseTag, editorMenu, editorMenuItem, expect, longNoteTags, noteRow, openNotes, pills, selectTab, test } from "./fixtures";
 
 const editor = (page: Page) => page.getByRole("dialog", { name: "Long note" });
+/** Lifetime tag ids. */
+const LIFETIME_WAITING = -5;
+const LIFETIME_ARCHIVED = -3;
 
 /** The note with this title, as the server has it. */
 async function savedNote(page: Page, title: string) {
@@ -30,6 +33,64 @@ async function startLongForm(page: Page, title: string) {
 test.describe("with the page loaded", () => {
   test.beforeEach(async ({ page }) => {
     await openNotes(page);
+  });
+
+  test("Set Waiting and Finish saves and closes a New long note, then makes it Waiting", async ({ page }) => {
+    await startLongForm(page, "Trip to Rome");
+    await editor(page).getByRole("textbox", { name: "Details" }).fill("Colosseum");
+    await expect((await editorMenu(editor(page))).getByRole("menuitem")).toHaveText([
+      "Print",
+      "Open a tab alongside",
+      "Set due date",
+      "Set Waiting and Finish",
+      "Archive and Finish",
+    ]);
+    await (await editorMenuItem(editor(page), "Set Waiting and Finish")).click();
+    await expect(editor(page)).toBeHidden();
+    await expect(page).not.toHaveURL(/note=/);
+    await expect(noteRow(page, "Trip to Rome").getByRole("button", { name: "Reinstate" })).toBeVisible();
+    const saved = await savedNote(page, "Trip to Rome");
+    expect(saved?.detailsText).toBe("Colosseum");
+    expect(saved?.tagIds).toContain(LIFETIME_WAITING);
+
+    // Undo puts it back as it was.
+    await expect(page.locator(".header-corner button")).toHaveAccessibleName(/^Undo: .*Trip to Rome.*Waiting/);
+    await page.locator(".header-corner button").click();
+    await expect(noteRow(page, "Trip to Rome").getByRole("button", { name: "Waiting" })).toBeVisible();
+  });
+
+  test("Archive and Finish saves and closes an Active long note, then archives it", async ({ page }) => {
+    await noteRow(page, /^Holiday plans/).getByRole("button", { name: "Edit note" }).click();
+    await editor(page).getByRole("textbox", { name: "Details" }).fill("Flights\nHotel\nCar");
+    await (await editorMenuItem(editor(page), "Archive and Finish")).click();
+    await expect(editor(page)).toBeHidden();
+    await expect.poll(async () => (await savedNote(page, "Holiday plans"))?.tagIds).toContain(LIFETIME_ARCHIVED);
+    expect((await savedNote(page, "Holiday plans"))?.detailsText).toBe("Flights\nHotel\nCar");
+  });
+
+  test("a Waiting long note's menu has Archive and Finish but not Set Waiting and Finish; an Archived one's has neither", async ({ page }) => {
+    const options = async () => (await editorMenu(editor(page))).getByRole("menuitem", { name: /and Finish$/ });
+    expect((await page.request.put("/api/notes/7/lifetime", { data: { lifetime: "Waiting" } })).ok()).toBe(true);
+    await page.reload();
+    await noteRow(page, /^Holiday plans/).getByRole("button", { name: "Edit note" }).click();
+    await expect(await options()).toHaveText(["Archive and Finish"]);
+    await page.keyboard.press("Escape");
+    await editor(page).getByRole("button", { name: "Finish" }).click();
+    await expect(editor(page)).toBeHidden();
+
+    expect((await page.request.put("/api/notes/7/lifetime", { data: { lifetime: "Archived" } })).ok()).toBe(true);
+    await page.reload();
+    await noteRow(page, /^Holiday plans/).getByRole("button", { name: "Edit note" }).click();
+    await expect(await options()).toHaveCount(0);
+  });
+
+  test("before its title is accepted, a new long note's Set Waiting and Finish and Archive and Finish are greyed out", async ({ page }) => {
+    await page.getByRole("button", { name: "Show all tags" }).click();
+    await addArea(page).getByRole("button", { name: "Create long note" }).click();
+    for (const name of ["Set Waiting and Finish", "Archive and Finish"]) {
+      await expect(await editorMenuItem(editor(page), name)).toBeDisabled();
+      await expect(await editorMenuItem(editor(page), name)).toHaveAttribute("title", "Accept the title first");
+    }
   });
 
   test("the browser tab is titled with the open long note, and goes back to the tab's name when it closes", async ({ page }) => {

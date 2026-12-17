@@ -1379,3 +1379,14 @@ test("in a narrow column the long editor's \"…\" menu stays inside the column,
   expect((await expand.boundingBox())!.height).toBeGreaterThan((await menu.getByRole("menuitem", { name: "Print" }).boundingBox())!.height * 1.4);
   expect(await expand.evaluate((item) => item.scrollWidth <= item.clientWidth)).toBe(true);
 });
+
+test("side by side, Set Waiting and Finish closes the column's editor, then makes the note Waiting", async ({ page }) => {
+  await turnOn(page, true);
+  await openEditor(page, 2, "Holiday plans");
+  await (await editorMenuItem(columnEditor(page, 2), "Set Waiting and Finish")).click();
+  await expect(columnEditor(page, 2)).toHaveCount(0);
+  await expect(page.locator(".side-column")).toHaveCount(3);
+  await expect
+    .poll(async () => ((await (await page.request.get("/api/notes/7")).json()) as { tagIds: number[] }).tagIds)
+    .toContain(-5);
+});

@@ -29,6 +29,8 @@ import {
   faScissors,
   faShareFromSquare,
   faSitemap,
+  faBoxArchive,
+  faHourglass,
   faLock,
   faLockOpen,
   faSpinner,
@@ -195,6 +197,13 @@ interface Props {
    * chosen just now (a new note before its title is accepted, or a note in the Bin). See Specs/tabs.md, "Temporary tabs".
    */
   hierarchy?: { hint?: string; onView: () => void };
+  /**
+   * The "…" menu's "Set Waiting and Finish" (`waiting`: a New or Active note) and "Archive and Finish" (`archive`:
+   * New, Active or Waiting): the editor is finished (as Finish does), then the note's Lifetime changes. `hint` is
+   * why they can't be chosen just now (a new note before its title is accepted). Not on a pinned note's tab, which
+   * has no Finish.
+   */
+  lifetime?: { waiting: boolean; archive: boolean; hint?: string; onChoose: (lifetime: "Waiting" | "Archived") => void };
 }
 
 /** The editor proper's props: `LongFormEditor`'s, and what the wrapper gives it. */
@@ -441,6 +450,7 @@ function LongFormEditorBody({
   alongside,
   expand,
   hierarchy,
+  lifetime,
   onOfflineReadOnly,
 }: BodyProps) {
   const [noteId, setNoteId] = useState(note?.id);
@@ -2698,6 +2708,34 @@ function LongFormEditorBody({
                   </span>
                 </button>
               )}
+              {/* Finished (as Finish does), then the note's Lifetime changes. */}
+              {!pinned &&
+                lifetime &&
+                [
+                  lifetime.waiting && { change: "Waiting" as const, label: "Set Waiting and Finish", icon: faHourglass },
+                  lifetime.archive && { change: "Archived" as const, label: "Archive and Finish", icon: faBoxArchive },
+                ].map(
+                  (option) =>
+                    option && (
+                      <button
+                        key={option.change}
+                        type="button"
+                        role="menuitem"
+                        className="tag-option"
+                        disabled={busy || locked || lifetime.hint !== undefined}
+                        title={lifetime.hint}
+                        onClick={menuAction(() => {
+                          setMoreMenu(undefined);
+                          lifetime.onChoose(option.change);
+                        })}
+                      >
+                        <span className="lf-more-icon" aria-hidden>
+                          <FontAwesomeIcon icon={option.icon} />
+                        </span>
+                        {option.label}
+                      </button>
+                    ),
+                )}
             </div>
           )}
         </div>
