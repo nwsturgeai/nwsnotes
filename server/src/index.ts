@@ -18,6 +18,7 @@ import { GoogleCalendar } from "./google.js";
 import { FakeGoogle } from "./fakeGoogle.js";
 import { Users } from "./users.js";
 import { serverLog } from "./serverLog.js";
+import { withOriginForm } from "./requestTarget.js";
 
 /** The value after a command-line option, e.g. `--user admin`. */
 function option(name: string): string | undefined {
@@ -91,7 +92,7 @@ async function main() {
   const app = createApp(config, notebooks, live, push, db, sharing, sms, mailer, google, fakeGoogle, alexa, commands);
 
   if (!config.production) {
-    http.createServer(app).on("upgrade", live.handleUpgrade).listen(config.httpPort, () => {
+    http.createServer(withOriginForm(app)).on("upgrade", live.handleUpgrade).listen(config.httpPort, () => {
       console.log(`Development API on http://localhost:${config.httpPort} (log in as "admin", password "dev")`);
     });
     return;
@@ -101,13 +102,13 @@ async function main() {
   const keyFile = path.join(config.certDir, "privkey.pem");
   const hasCertificate = existsSync(certFile) && existsSync(keyFile);
 
-  http.createServer(createHttpApp(config, hasCertificate)).listen(config.httpPort, () => {
+  http.createServer(withOriginForm(createHttpApp(config, hasCertificate))).listen(config.httpPort, () => {
     console.log(`HTTP on port ${config.httpPort} (${hasCertificate ? "redirects to HTTPS" : "certificate checks only"})`);
   });
 
   if (hasCertificate) {
     const tls = { cert: readFileSync(certFile), key: readFileSync(keyFile) };
-    https.createServer(tls, app).on("upgrade", live.handleUpgrade).listen(config.httpsPort, () => {
+    https.createServer(tls, withOriginForm(app)).on("upgrade", live.handleUpgrade).listen(config.httpsPort, () => {
       console.log(`HTTPS on port ${config.httpsPort}`);
     });
   } else {
