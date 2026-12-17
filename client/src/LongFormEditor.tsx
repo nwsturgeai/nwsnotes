@@ -487,6 +487,19 @@ function LongFormEditorBody({
    * Saved with "[x]". Every position is the same in both.
    */
   const [detailsText, setDetailsText] = useState(() => detailsForTextBox(note?.detailsText ?? ""));
+  /**
+   * The note as it was when the editor opened, so Finish can show whether anything has changed since: it's
+   * an outline button until something has, then solid (see `changed`).
+   */
+  const [opened] = useState(() => ({
+    title,
+    tagIds: selectedTagIds(categories, selection).sort().join(),
+    parentId,
+    dueDate,
+    detailsText,
+  }));
+  /** Handwriting written or rubbed out, or a page added, moved or deleted: images aren't compared, so it stays changed. */
+  const [inkChanged, setInkChanged] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
   const detailsRef = useRef<HTMLTextAreaElement>(null);
   /** The formatted copy of the typed details, under the text box; it scrolls with it. */
@@ -1479,6 +1492,7 @@ function LongFormEditorBody({
     pagesRef.current = next;
     setPages(next);
     setPageIndex(pageIndex + 1);
+    setInkChanged(true);
     schedule();
   }
 
@@ -1492,6 +1506,7 @@ function LongFormEditorBody({
     setPages(next);
     // The new page is at this position now.
     setPageIndex(pageIndex);
+    setInkChanged(true);
     schedule();
   }
 
@@ -1505,6 +1520,7 @@ function LongFormEditorBody({
     pagesRef.current = next;
     setPages(next);
     setPageIndex(other);
+    setInkChanged(true);
     schedule();
   }
 
@@ -1733,6 +1749,7 @@ function LongFormEditorBody({
     pagesRef.current = next;
     setPages(next);
     setPageIndex(Math.max(0, pageIndex - 1));
+    setInkChanged(true);
     schedule();
   }
 
@@ -2008,6 +2025,19 @@ function LongFormEditorBody({
     </div>
   );
 
+  /**
+   * Whether anything differs from when the editor opened: the title as typed (accepted or not), the details,
+   * tags, parent and due date; and a new note once it's been created.
+   */
+  const changed =
+    (isNew && noteId !== undefined) ||
+    inkChanged ||
+    title !== opened.title ||
+    detailsText !== opened.detailsText ||
+    selectedTagIds(categories, selection).sort().join() !== opened.tagIds ||
+    parentId !== opened.parentId ||
+    !sameDue(dueDate, opened.dueDate);
+
   const statusLine = readOnlyNow ? (
     <ReadOnlyLine readOnly={readOnlyNow} />
   ) : (
@@ -2202,7 +2232,10 @@ function LongFormEditorBody({
                   setLoadFailed(true);
                   setError(`Page ${index + 1}'s handwriting couldn't be loaded, so this note can't be changed here. Close it and open it again.`);
                 }}
-                onInk={schedule}
+                onInk={() => {
+                  setInkChanged(true);
+                  schedule();
+                }}
                 onInkChange={(inked) =>
                   setInkedPages((was) => {
                     if (was.has(page.key) === inked) return was;
@@ -2768,7 +2801,8 @@ function LongFormEditorBody({
         {!pinned && (
           <button
             type="button"
-            className="icon-button primary"
+            // An outline button until something has changed since the editor opened, then solid green.
+            className={changed ? "icon-button primary" : "icon-button"}
             aria-label="Finish"
             disabled={busy}
             title={stylusMode ? "Finish" : "Finish (Ctrl+Enter)"}

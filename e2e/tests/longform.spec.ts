@@ -35,6 +35,84 @@ test.describe("with the page loaded", () => {
     await openNotes(page);
   });
 
+  test("Finish is an outline button until something changes, then solid green, and an outline again once it's changed back", async ({ page }) => {
+    const finish = editor(page).getByRole("button", { name: "Finish" });
+    const looksUnchanged = async () => {
+      await expect(finish).not.toHaveClass(/\bprimary\b/);
+      await expect(finish).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    };
+    const looksChanged = async () => {
+      await expect(finish).toHaveClass(/\bprimary\b/);
+      await expect(finish).toHaveCSS("background-color", "rgb(47, 93, 80)");
+    };
+    await noteRow(page, /^Holiday plans/).getByRole("button", { name: "Edit note" }).click();
+    await looksUnchanged();
+
+    // The details.
+    const details = editor(page).getByRole("textbox", { name: "Details" });
+    await details.fill("Flights\nHotel\nCar");
+    await looksChanged();
+    await details.fill("Flights\nHotel");
+    await looksUnchanged();
+
+    // A tag.
+    const ideas = longNoteTags(page).getByRole("button", { name: "Ideas", exact: true });
+    await ideas.click();
+    await looksChanged();
+    await ideas.click();
+    await looksUnchanged();
+
+    // The title, accepted or not.
+    const title = editor(page).getByRole("textbox", { name: "Long note title" });
+    await editor(page).getByRole("button", { name: "Edit title" }).click();
+    await title.fill("Holiday plans 2027");
+    await looksChanged();
+    await title.fill("Holiday plans");
+    await looksUnchanged();
+
+    // The due date.
+    await (await editorMenuItem(editor(page), "Set due date")).click();
+    const dueDialog = page.getByRole("dialog", { name: "Due date" });
+    await dueDialog.getByRole("tab", { name: "Picker" }).click();
+    await dueDialog.getByLabel("Due date").fill("2027-01-15");
+    await dueDialog.getByLabel("Due time").fill("09:00");
+    await dueDialog.getByRole("button", { name: "Set Date" }).click();
+    await expect(dueDialog).toHaveCount(0);
+    await looksChanged();
+  });
+
+  test("a new long note's Finish is an outline button until a title is typed", async ({ page }) => {
+    const finish = editor(page).getByRole("button", { name: "Finish" });
+    await page.getByRole("button", { name: "Show all tags" }).click();
+    await addArea(page).getByRole("button", { name: "Create long note" }).click();
+    await expect(finish).not.toHaveClass(/\bprimary\b/);
+    await editor(page).getByRole("textbox", { name: "Long note title" }).fill("Trip to Rome");
+    await expect(finish).toHaveClass(/\bprimary\b/);
+    await editor(page).getByRole("textbox", { name: "Long note title" }).press("Enter");
+    await expect(finish).toHaveClass(/\bprimary\b/);
+  });
+
+  test("a handwritten long note's Finish turns solid green once something is drawn", async ({ page }) => {
+    const image = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 100;
+      canvas.getContext("2d")!.fillRect(10, 10, 20, 20);
+      return canvas.toDataURL("image/png");
+    });
+    expect((await page.request.post("/api/notes", { data: { titleText: "Sketches", tagIds: [2], detailsImage: image } })).ok()).toBe(true);
+    await page.reload();
+    await noteRow(page, /^Sketches/).getByRole("button", { name: "Edit note" }).click();
+    const finish = editor(page).getByRole("button", { name: "Finish" });
+    await expect(finish).not.toHaveClass(/\bprimary\b/);
+    const canvas = editor(page).getByRole("img", { name: "Details of the long note" });
+    const box = (await canvas.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2, { steps: 12 });
+    await page.mouse.up();
+    await expect(finish).toHaveClass(/\bprimary\b/);
+  });
+
   test("Set Waiting and Finish saves and closes a New long note, then makes it Waiting", async ({ page }) => {
     await startLongForm(page, "Trip to Rome");
     await editor(page).getByRole("textbox", { name: "Details" }).fill("Colosseum");
