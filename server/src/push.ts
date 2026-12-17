@@ -219,9 +219,26 @@ async function readJson<T>(file: string): Promise<T | undefined> {
   }
 }
 
-/** Written to a temporary name and renamed, so a crash can't leave a half-written file. */
-async function writeJson(file: string, value: unknown): Promise<void> {
-  const temp = `${file}.tmp`;
-  await writeFile(temp, JSON.stringify(value, null, 2), "utf8");
-  await rename(temp, file);
+/** Each file's latest save, which the next save of that file waits for. */
+const saving = new Map<string, Promise<void>>();
+
+/**
+ * Written to a temporary name and renamed, so a crash can't leave a half-written file. Saves of one file go one
+ * at a time, in the order asked for, so the last one (the newest data) is what's left: two at once would share
+ * the temporary file, and the second's rename would find it gone (ENOENT).
+ */
+function writeJson(file: string, value: unknown): Promise<void> {
+  const json = JSON.stringify(value, null, 2);
+  const write = async () => {
+    const temp = `${file}.tmp`;
+    await writeFile(temp, json, "utf8");
+    await rename(temp, file);
+  };
+  // After the save before, whether or not it worked: its failure is reported to its own caller.
+  const save = (saving.get(file) ?? Promise.resolve()).then(write, write);
+  saving.set(file, save);
+  void save.finally(() => {
+    if (saving.get(file) === save) saving.delete(file);
+  }).catch(() => {});
+  return save;
 }
