@@ -1461,9 +1461,9 @@ export function NotesPage({
    * or from tapping the date of the note being edited in the list (which has no "Set & Save").
    */
   const [choosingDueDate, setChoosingDueDate] = useState<false | "button" | "list">(false);
-  /** The add area's form, which "Set & Save" in the due-date pop-up submits (as Add or Update). */
+  /** The add area's form, which "Set & Save" in the due-date and parent pop-ups submits (as Add or Update). */
   const noteFormRef = useRef<HTMLFormElement>(null);
-  /** Set by "Set & Save": once the new due date is in place, the note is saved. */
+  /** Set by "Set & Save": once the new due date (or parent) is in place, the note is saved. */
   const [saveAfterDue, setSaveAfterDue] = useState(false);
   useEffect(() => {
     if (!saveAfterDue) return;
@@ -2855,6 +2855,18 @@ export function NotesPage({
             else setNewParentChoice(parentId ?? null);
             setChoosingParent(false);
           }}
+          // Set & Save (adding or editing a regular note, not in list-check): sets it, then saves the note as Add or Update would (once it has a title).
+          onSetAndSave={
+            bulk
+              ? undefined
+              : (parentId) => {
+                  if (editingNote) setEditParent(parentId);
+                  else setNewParentChoice(parentId ?? null);
+                  setChoosingParent(false);
+                  setSaveAfterDue(true);
+                }
+          }
+          canSave={!titleEmpty}
           onCancel={() => setChoosingParent(false)}
         />
       )}

@@ -250,6 +250,39 @@ test("the Parent line is in the collapsed add area too", async ({ page }) => {
   await expect(pills(noteRow(page, "Pack bags"))).toHaveText(["New", "Holiday plans"]);
 });
 
+test("\"Set & Save\" in the Parent pop-up sets the parent and saves the note straight away, once it has a title", async ({ page }) => {
+  await openNotes(page);
+  await page.getByRole("button", { name: "Show all tags" }).click();
+  const parentPill = addArea(page).getByRole("button", { name: /^Parent: / });
+  const dialog = parentDialog(page);
+  const setAndSave = dialog.getByRole("button", { name: "Set & Save" });
+
+  // With no title yet, it can't be used.
+  await parentPill.click();
+  await expect(setAndSave).toBeDisabled();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+
+  // A new note: added inside the chosen parent.
+  const box = page.getByRole("textbox", { name: "New note" });
+  await box.fill("Pack bags");
+  await parentPill.click();
+  await dialog.getByRole("checkbox", { name: "Holiday plans", exact: true }).check();
+  await setAndSave.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(pills(noteRow(page, "Pack bags"))).toHaveText(["New", "Holiday plans"]);
+  await expect(box).toHaveValue("");
+  expect((await savedNote(page.request, "Pack bags"))?.parentId).toBe(HOLIDAY_PLANS);
+
+  // A note being edited: updated with the new parent (here none), and the edit finished.
+  await noteRow(page, "Pack bags").getByRole("button", { name: "Edit note" }).click();
+  await parentPill.click();
+  await dialog.getByRole("checkbox", { name: "Holiday plans", exact: true }).uncheck();
+  await setAndSave.click();
+  await expect(addArea(page).getByRole("button", { name: "Update" })).toHaveCount(0);
+  await expect(pills(noteRow(page, "Pack bags"))).toHaveText(["New"]);
+  expect((await savedNote(page.request, "Pack bags"))?.parentId).toBeUndefined();
+});
+
 test("with one long note ticked in the filter, new notes start inside it", async ({ page }) => {
   await openNotes(page);
   await page.getByRole("button", { name: /^Long: / }).click();
