@@ -839,10 +839,14 @@ export function NotesPage({
     const size = longNoteSize(note);
     if (size) {
       // Red while it's the parent new notes go inside; tapping it makes it that parent (again to make it none).
-      // Not in multi-select, which needs the row's taps, nor side by side, which adds no notes.
-      // Side by side it's the selected editor's note, red in every column showing it (set with its parent button).
-      const selected = sideBySide ? parentEditor?.id === note.id : newParent === note.id;
-      const canChoose = !sideBySide && !bulk && lifetimeOf(note) !== LIFETIME_BIN;
+      // Not in multi-select, which needs the row's taps.
+      // Side by side the selected editor's note is red in every column showing it, or with none selected the
+      // add area's Parent pill choice. Tapping the pill of a note open in an editor works its parent button;
+      // tapping another's unselects any selected editor and makes it the Parent pill choice.
+      const openEditor = sideBySide ? editors.find((editor) => editor.side && editor.id === note.id) : undefined;
+      const selected = sideBySide && parentEditor ? parentEditor.id === note.id : newParent === note.id;
+      const canChoose = !bulk && lifetimeOf(note) !== LIFETIME_BIN;
+      const heldOpen = openEditor !== undefined && isHeld(openEditor);
       pills.push({
         kind: "long-form",
         // How long it is: typed lines, or handwritten pages with a page icon.
@@ -851,12 +855,27 @@ export function NotesPage({
           : { text: `Long (${size.count})` }),
         label: `Long (${size.count} ${size.count === 1 ? size.unit.slice(0, -1) : size.unit})`,
         selected,
-        ...(canChoose && {
-          title: selected ? "New notes go inside this note: tap to stop" : "Tap to put new notes inside this note",
-          // On a tab with parent notes, a new note needs one, so tapping again goes back to the tab's.
-          onClick: () => setNewParentChoice(selected ? (tabParentTree ? undefined : null) : note.id),
-          disabled: rowBlocked,
-        }),
+        ...(canChoose &&
+          (openEditor
+            ? {
+                title: heldOpen
+                  ? "Its editor's column is hidden"
+                  : selected
+                    ? "New notes go inside this note (its editor's parent button is on): tap to stop"
+                    : "Tap to put new notes inside this note (as its editor's parent button does)",
+                onClick: () => toggleParent(openEditor.key),
+                disabled: rowBlocked || heldOpen,
+              }
+            : {
+                title: selected ? "New notes go inside this note: tap to stop" : "Tap to put new notes inside this note",
+                onClick: () => {
+                  // Side by side, a selected editor would win over the Parent pill choice: unselect it.
+                  if (parentEditor && sideBySide) toggleParent(parentEditor.key);
+                  // On a tab with parent notes, a new note needs one, so tapping again goes back to the tab's.
+                  setNewParentChoice(selected ? (tabParentTree ? undefined : null) : note.id);
+                },
+                disabled: rowBlocked,
+              })),
       });
     }
     // A child whose parent has gone (or isn't shared with you) shows no parent pill.
@@ -2572,7 +2591,18 @@ export function NotesPage({
                 dropHint={dropHere ? columnDrag.refused : undefined}
                 cornerRef={index === 0 ? sideBySide.cornerRef : undefined}
                 covered={editors.some((open) => open.side && open.column === index)}
-                onPressList={editingNote === undefined ? () => pressColumn(index) : undefined}
+                onPressList={
+                  editingNote === undefined
+                    ? (event) => {
+                        // The Long pill of a note open in an editor works that editor's parent button, which
+                        // makes the editor's column Active itself (unselecting it leaves the Active column as it is).
+                        const target = event.target as Element;
+                        const row = target.closest?.("li.special.long-form") ? target.closest("[data-note-id]") : null;
+                        if (row && editors.some((editor) => editor.side && editor.id === Number(row.getAttribute("data-note-id")))) return;
+                        pressColumn(index);
+                      }
+                    : undefined
+                }
                 menu={
                   index === sideBySide.columns.length - 1
                     ? {

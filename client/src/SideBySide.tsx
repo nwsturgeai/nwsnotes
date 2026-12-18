@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCheck, faChevronDown, faEllipsis, faUpRightAndDownLeftFromCenter } from "@fortawesome/free-solid-svg-icons";
 import { BLOCKED_HINT, TabLabel, tabText, type TabEntry } from "./Header";
@@ -69,7 +69,7 @@ interface ColumnProps {
   /** The column has a long editor open over it (covering the header and the notes): they can't be used meanwhile. */
   covered?: boolean;
   /** A press on the column's notes makes it Active (not while a note is being edited). */
-  onPressList?: () => void;
+  onPressList?: (event: ReactPointerEvent<HTMLDivElement>) => void;
 }
 
 /** One side-by-side column: its header, then its notes, which scroll on their own. */
