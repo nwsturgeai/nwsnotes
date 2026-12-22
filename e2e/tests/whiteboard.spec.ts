@@ -47,6 +47,7 @@ interface Rect {
   y: number;
   width: number;
   height: number;
+  fill?: string;
 }
 interface ApiData {
   notes: { id: number }[];
@@ -240,10 +241,10 @@ test("the layout, labels and rectangles are in the backup (version 6), and resto
   const api = page.request;
   expect((await place(api, HOME, GARDEN_IDEAS, { x: 7, y: 8, z: 9 })).ok()).toBe(true);
   expect((await putLabel(api, HOME, LABEL_A, { x: 1, y: 2, text: "Ideas", size: "heading" })).ok()).toBe(true);
-  expect((await putRect(api, HOME, RECT_A, { x: -5, y: 6, width: 300, height: 200 })).ok()).toBe(true);
+  expect((await putRect(api, HOME, RECT_A, { x: -5, y: 6, width: 300, height: 200, fill: "yellow" })).ok()).toBe(true);
   const file = (await (await api.get("/api/notes/download")).json()) as Record<string, unknown>;
   expect(file.version).toBe(6);
-  expect(file.whiteboardRects).toEqual([{ tabId: HOME, id: RECT_A, x: -5, y: 6, width: 300, height: 200 }]);
+  expect(file.whiteboardRects).toEqual([{ tabId: HOME, id: RECT_A, x: -5, y: 6, width: 300, height: 200, fill: "yellow" }]);
   expect(file.whiteboards).toEqual([{ tabId: HOME, noteId: GARDEN_IDEAS, x: 7, y: 8, z: 9 }]);
   expect(file.whiteboardLabels).toEqual([{ tabId: HOME, id: LABEL_A, x: 1, y: 2, text: "Ideas", size: "heading" }]);
 
@@ -274,9 +275,9 @@ test("the layout, labels and rectangles are in the backup (version 6), and resto
   };
   expect((await api.post("/api/test/reset", { data: labelled })).ok()).toBe(true);
   expect((await data(api)).whiteboardLabels).toEqual([{ tabId: WORK, id: LABEL_B, x: 0, y: 0, text: "Kept", size: "small" }]);
-  expect((await data(api)).whiteboardRects).toEqual([{ tabId: HOME, id: RECT_A, x: -5, y: 6, width: 300, height: 200 }]);
+  expect((await data(api)).whiteboardRects).toEqual([{ tabId: HOME, id: RECT_A, x: -5, y: 6, width: 300, height: 200, fill: "yellow" }]);
 
-  // Likewise rectangles; ids are kept in lower case.
+  // Likewise rectangles; ids are kept in lower case. A fill this version doesn't know makes the rectangle badly formed.
   const boxed = {
     ...file,
     whiteboardRects: [
@@ -285,6 +286,7 @@ test("the layout, labels and rectangles are in the backup (version 6), and resto
       { tabId: WORK, id: RECT_B, x: 5, y: 5, width: 100, height: 100 },
       { tabId: WORK, id: "not-a-uuid", x: 0, y: 0, width: 100, height: 100 },
       { tabId: WORK, id: RECT_C, x: 0, y: 0, width: 59, height: 100 },
+      { tabId: WORK, id: RECT_A, x: 0, y: 0, width: 100, height: 100, fill: "red" },
     ],
   };
   expect((await api.post("/api/test/reset", { data: boxed })).ok()).toBe(true);
@@ -1757,9 +1759,26 @@ test("rectangles are added, changed and deleted, not in the History, and kept af
   expect((await data(api)).whiteboardRects[2]).toEqual({ tabId: HOME, id: RECT_B, x: 5, y: 6, width: 400, height: 50 });
   expect(await historyCount(api)).toBe(before);
 
+  // A fill, by name; kept after a restart, and gone again when it's missing (or null).
+  expect(await (await putRect(api, HOME, RECT_A, { x: 0, y: 0, width: 60, height: 40, fill: "teal" })).json()).toEqual({
+    tabId: HOME,
+    id: RECT_A,
+    x: 0,
+    y: 0,
+    width: 60,
+    height: 40,
+    fill: "teal",
+  });
+  const badFill = await putRect(api, HOME, RECT_A, { x: 0, y: 0, width: 60, height: 40, fill: "red" });
+  expect(badFill.status()).toBe(400);
+  expect((await badFill.json()).error).toContain('"fill"');
   expect((await api.post("/api/test/reload")).ok()).toBe(true);
   expect((await data(api)).whiteboardRects).toHaveLength(3);
+  expect((await data(api)).whiteboardRects[1]).toEqual({ tabId: HOME, id: RECT_A, x: 0, y: 0, width: 60, height: 40, fill: "teal" });
   expect((await data(api)).whiteboardRects[2]).toEqual({ tabId: HOME, id: RECT_B, x: 5, y: 6, width: 400, height: 50 });
+  expect((await putRect(api, HOME, RECT_A, { x: 0, y: 0, width: 60, height: 40, fill: null })).ok()).toBe(true);
+  expect((await api.post("/api/test/reload")).ok()).toBe(true);
+  expect((await data(api)).whiteboardRects[1]).toEqual({ tabId: HOME, id: RECT_A, x: 0, y: 0, width: 60, height: 40 });
 
   expect((await deleteRect(api, HOME, RECT_B)).ok()).toBe(true);
   // Deleting one that isn't there (or is on another tab) is fine, and leaves it alone.
@@ -1988,6 +2007,68 @@ test("a rectangle's button shows in the corner the pointer is near, the same siz
     { x: newer.x + 1, y: newer.y + 15 },
   );
   expect(hit).toEqual({ rect: RECT_B, edge: true });
+});
+
+test("a rectangle's menu fills it with a colour, ticks the current one, and No fill takes it away", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Mouse hover");
+  await makeWhiteboard(page, HOME);
+  expect((await putRect(page.request, HOME, RECT_A, { x: 0, y: 0, width: 300, height: 200 })).ok()).toBe(true);
+  await page.goto(`/?tab=${HOME}`);
+  const rect = boardRect(page, RECT_A);
+  await expect(rect).toBeAttached();
+  const background = () => rect.locator(".board-rect").evaluate((element) => getComputedStyle(element).backgroundColor);
+  expect(await background()).toBe("rgba(0, 0, 0, 0)");
+
+  const openMenu = async () => {
+    const box = await boxOf(rect);
+    await page.mouse.move(box.x + box.width - 15, box.y + 15);
+    await rectButton(page, RECT_A, "top right").click();
+    await expect(rectMenu(page)).toBeVisible();
+  };
+  await openMenu();
+  const fills = rectMenu(page).getByRole("group", { name: "Fill" }).getByRole("menuitemradio");
+  expect(await fills.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")))).toEqual([
+    "No fill",
+    "Yellow",
+    "Green",
+    "Blue",
+    "Pink",
+    "Orange",
+    "Purple",
+    "Grey",
+    "Teal",
+  ]);
+  await expect(rectMenu(page).getByRole("menuitemradio", { name: "No fill" })).toHaveAttribute("aria-checked", "true");
+  await rectMenu(page).getByRole("menuitemradio", { name: "Blue" }).click();
+  await expect(rectMenu(page)).toHaveCount(0);
+  await expect.poll(async () => (await rects(page))[0]).toEqual({ tabId: HOME, id: RECT_A, x: 0, y: 0, width: 300, height: 200, fill: "blue" });
+  // The highlighter's blue (#b3e5fc), slightly see-through.
+  expect(await background()).toBe("rgba(179, 229, 252, 0.7)");
+
+  // Kept when it's moved, and after a reload.
+  const box = await boxOf(rect);
+  await mouseDrag(page, { x: box.x + box.width / 2, y: box.y + 1 }, { x: box.x + box.width / 2 + 30, y: box.y + 1 });
+  await expect.poll(async () => (await rects(page))[0]).toMatchObject({ x: 30, fill: "blue" });
+  await page.reload();
+  await expect(rect).toBeAttached();
+  expect(await background()).toBe("rgba(179, 229, 252, 0.7)");
+
+  await openMenu();
+  await expect(rectMenu(page).getByRole("menuitemradio", { name: "Blue" })).toHaveAttribute("aria-checked", "true");
+  await expect(rectMenu(page).getByRole("menuitemradio", { name: "No fill" })).toHaveAttribute("aria-checked", "false");
+  await rectMenu(page).getByRole("menuitemradio", { name: "No fill" }).click();
+  await expect.poll(async () => (await rects(page))[0]).toEqual({ tabId: HOME, id: RECT_A, x: 30, y: 0, width: 300, height: 200 });
+  expect(await background()).toBe("rgba(0, 0, 0, 0)");
+
+  // Undo after Delete puts the fill back too.
+  await openMenu();
+  await rectMenu(page).getByRole("menuitemradio", { name: "Pink" }).click();
+  await expect.poll(async () => (await rects(page))[0]?.fill).toBe("pink");
+  await openMenu();
+  await rectMenu(page).getByRole("menuitem", { name: "Delete" }).click();
+  await expect.poll(() => rects(page)).toEqual([]);
+  await page.getByRole("status").filter({ hasText: "Rectangle deleted" }).getByRole("button", { name: "Undo" }).click();
+  await expect.poll(async () => (await rects(page))[0]?.fill).toBe("pink");
 });
 
 test("rectangles show on another open page, count for Zoom to fit all, and one drawn offline is saved once back online", async ({ page, context, isMobile }) => {

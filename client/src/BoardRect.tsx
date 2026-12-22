@@ -8,15 +8,18 @@
  *  - a square area inside each corner, which takes no presses of its own (a press there still pans) but counts as
  *    the pointer being over the rectangle;
  *  - an ellipsis button just inside each corner, which opens the rectangle's menu. Only the button of the corner the
- *    pointer is near shows (or, on a touch screen, of the corner nearest where its outline was tapped).
+ *    pointer is near shows (or, on a touch screen, of the corner nearest where its outline was tapped). Its menu
+ *    has the fill colours, then Delete.
+ * A filled rectangle is drawn in its colour, slightly see-through, so a rectangle under it still shows.
  * Every part is the same size on screen at every zoom (`--board-zoom`, set on the board's scaled layer). As with a
  * label's, the menu is drawn in the page's body, not in the board's transformed layer.
  */
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faEllipsis, faTrashCan } from "@fortawesome/free-solid-svg-icons";
-import { WHITEBOARD_RECT_MIN_HEIGHT, WHITEBOARD_RECT_MIN_WIDTH, type WhiteboardRect } from "@nwsnotes/shared";
+import { faCheck, faEllipsis, faTrashCan } from "@fortawesome/free-solid-svg-icons";
+import { WHITEBOARD_RECT_FILLS, WHITEBOARD_RECT_MIN_HEIGHT, WHITEBOARD_RECT_MIN_WIDTH, type WhiteboardRect, type WhiteboardRectFill } from "@nwsnotes/shared";
+import { HIGHLIGHTER_COLOURS } from "./stylusMode";
 
 /** How near a corner (screen pixels, across or down) the pointer must be for that corner's button to show. */
 const CORNER_REACH = 40;
@@ -31,6 +34,24 @@ export interface RectBox {
   height: number;
 }
 
+/** How see-through a fill is drawn: a little, so a rectangle under a filled one still shows. */
+const FILL_OPACITY = 0.7;
+
+/** A fill's name as shown ("yellow" is "Yellow"), and its colour: the highlighter colour of that name. */
+const FILLS: Record<WhiteboardRectFill, { name: string; colour: string }> = Object.fromEntries(
+  WHITEBOARD_RECT_FILLS.map((fill) => {
+    const name = fill.charAt(0).toUpperCase() + fill.slice(1);
+    return [fill, { name, colour: HIGHLIGHTER_COLOURS.find((option) => option.name === name)!.value }];
+  }),
+) as Record<WhiteboardRectFill, { name: string; colour: string }>;
+
+/** A fill as drawn on the board: its colour, slightly see-through. */
+export function fillColour(fill: WhiteboardRectFill): string {
+  const hex = FILLS[fill].colour;
+  const [r, g, b] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+  return `rgb(${r} ${g} ${b} / ${FILL_OPACITY})`;
+}
+
 type Corner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 const CORNERS: readonly Corner[] = ["top-left", "top-right", "bottom-left", "bottom-right"];
 const CORNER_NAMES: Record<Corner, string> = { "top-left": "top left", "top-right": "top right", "bottom-left": "bottom left", "bottom-right": "bottom right" };
@@ -42,6 +63,8 @@ export interface BoardRectActions {
   press: (rect: WhiteboardRect, event: ReactPointerEvent<HTMLElement>) => void;
   /** A corner was dragged and let go: the rectangle's new place and size. */
   resize: (rect: WhiteboardRect, box: RectBox) => void;
+  /** A fill colour was chosen (undefined for No fill). */
+  setFill: (rect: WhiteboardRect, fill: WhiteboardRectFill | undefined) => void;
   remove: (rect: WhiteboardRect) => void;
   /** The board's zoom (1 is 100%), for turning the pointer's movement into board pixels. */
   zoom: () => number;
@@ -134,7 +157,8 @@ export function BoardRect({ rect, actions }: { rect: WhiteboardRect; actions?: B
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [live !== undefined]);
 
-  if (!actions) return <div className="board-rect" />;
+  const fillStyle = rect.fill && { background: fillColour(rect.fill) };
+  if (!actions) return <div className="board-rect" style={fillStyle || undefined} />;
 
   /**
    * A mouse or pen moving over any of its parts: the button of the corner it's near shows (none away from the corners,
@@ -210,7 +234,7 @@ export function BoardRect({ rect, actions }: { rect: WhiteboardRect; actions?: B
       ref={rootRef}
       className={classes.join(" ")}
       // While being resized it's drawn at its new place and size, from where the board has it.
-      style={live && { left: shown.x - rect.x, top: shown.y - rect.y, width: shown.width, height: shown.height }}
+      style={{ ...fillStyle, ...(live && { left: shown.x - rect.x, top: shown.y - rect.y, width: shown.width, height: shown.height }) }}
       onPointerMove={onPointerMove}
       onPointerLeave={() => {
         if (!selected) setNear(undefined);
@@ -267,6 +291,36 @@ export function BoardRect({ rect, actions }: { rect: WhiteboardRect; actions?: B
             style={{ top: menu.top, left: menu.left, right: menu.right }}
             ref={menuRef}
           >
+            <div className="board-note-menu-group board-rect-fills" role="group" aria-label="Fill">
+              <span className="board-rect-fills-label" aria-hidden>
+                Fill
+              </span>
+              <div className="board-rect-swatches">
+                {[undefined, ...WHITEBOARD_RECT_FILLS].map((fill) => {
+                  const current = rect.fill === fill;
+                  return (
+                    <button
+                      key={fill ?? "none"}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={current}
+                      aria-label={fill ? FILLS[fill].name : "No fill"}
+                      title={fill ? FILLS[fill].name : "No fill"}
+                      className={fill ? "board-rect-swatch" : "board-rect-swatch none"}
+                      style={fill && { background: FILLS[fill].colour }}
+                      onClick={() => {
+                        setMenu(undefined);
+                        setSelected(false);
+                        setNear(undefined);
+                        if (!current) actions.setFill(rect, fill);
+                      }}
+                    >
+                      {current && <FontAwesomeIcon icon={faCheck} />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             <div className="board-note-menu-group" role="group">
               <button
                 type="button"
