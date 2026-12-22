@@ -1,4 +1,4 @@
-import { mergeNoteOrders, type Category, type HistoryChange, type Note, type Tab, type TabPlacement, type WhiteboardLabel, type WhiteboardNote } from "@nwsnotes/shared";
+import { mergeNoteOrders, type Category, type HistoryChange, type Note, type Tab, type TabPlacement, type WhiteboardLabel, type WhiteboardNote, type WhiteboardRect } from "@nwsnotes/shared";
 import type { Db, Query } from "./db.js";
 
 /*
@@ -26,6 +26,8 @@ export interface Snapshot {
   whiteboards: WhiteboardNote[];
   /** The text labels on whiteboard tabs. Saved with the rest, but not in the History. */
   whiteboardLabels: WhiteboardLabel[];
+  /** The rectangles on whiteboard tabs. Saved with the rest, but not in the History. */
+  whiteboardRects: WhiteboardRect[];
 }
 
 /** "setting": a small setting such as the All tab's placement (item id 1) or the note order (2), kept in `meta`. */
@@ -138,6 +140,13 @@ const TABLES = [
      user_id integer NOT NULL, label_id text NOT NULL, tab_id integer NOT NULL,
      x integer NOT NULL, y integer NOT NULL, text text NOT NULL, size text NOT NULL,
      PRIMARY KEY (user_id, label_id)
+   )`,
+  // Rectangles on whiteboard tabs (Specs/whiteboard.md): plain outlines that belong to a tab's board. Their ids are
+  // UUIDs the app makes (version 7, so newer ones sort last). Not in the History.
+  `CREATE TABLE IF NOT EXISTS nwsnotes.whiteboard_rects (
+     user_id integer NOT NULL, rect_id text NOT NULL, tab_id integer NOT NULL,
+     x integer NOT NULL, y integer NOT NULL, width integer NOT NULL, height integer NOT NULL,
+     PRIMARY KEY (user_id, rect_id)
    )`,
   // Images pasted into typed long details (images.ts, Specs/long-form.md "Pasted images"): JPEGs, by an id made
   // from their bytes, in the notebook whose notes name them. Kept apart from the notes, so the History's copies
@@ -343,6 +352,10 @@ export async function loadSnapshot(db: Db, userId: number): Promise<{ snapshot: 
     "SELECT tab_id, label_id, x, y, text, size FROM nwsnotes.whiteboard_labels WHERE user_id = $1 ORDER BY tab_id, label_id",
     [userId],
   );
+  const rects = await db.query<{ tab_id: number; rect_id: string; x: number; y: number; width: number; height: number }>(
+    "SELECT tab_id, rect_id, x, y, width, height FROM nwsnotes.whiteboard_rects WHERE user_id = $1 ORDER BY tab_id, rect_id",
+    [userId],
+  );
   const snapshot: Snapshot = {
     notes: notes.map((row) => row.data),
     categories: categories.map((row) => row.data),
@@ -365,6 +378,14 @@ export async function loadSnapshot(db: Db, userId: number): Promise<{ snapshot: 
       text: row.text,
       size: row.size,
     })),
+    whiteboardRects: rects.map((row) => ({
+      tabId: Number(row.tab_id),
+      id: row.rect_id,
+      x: Number(row.x),
+      y: Number(row.y),
+      width: Number(row.width),
+      height: Number(row.height),
+    })),
   };
   if (order) return { snapshot };
   // From before the order was shared: make it from the tabs' own orders (the higher tab wins).
@@ -378,7 +399,7 @@ export async function loadSnapshot(db: Db, userId: number): Promise<{ snapshot: 
 
 /** Deletes one user's whole notebook, history included (their change items go with their changes). */
 export async function emptyNotebook(query: Query, userId: number): Promise<void> {
-  for (const table of ["changes", "notes", "categories", "tabs", "meta", "whiteboard_notes", "whiteboard_labels", "images"]) {
+  for (const table of ["changes", "notes", "categories", "tabs", "meta", "whiteboard_notes", "whiteboard_labels", "whiteboard_rects", "images"]) {
     await query(`DELETE FROM nwsnotes.${table} WHERE user_id = $1`, [userId]);
   }
 }
@@ -441,9 +462,27 @@ function labelDiff(before: WhiteboardLabel[], after: WhiteboardLabel[]): { upser
   return { upserts, deletes: [...old.keys()] };
 }
 
+/** The whiteboard rectangles to write (new or changed) and to delete (their ids). Not in the History. */
+function rectDiff(before: WhiteboardRect[], after: WhiteboardRect[]): { upserts: WhiteboardRect[]; deletes: string[] } {
+  const old = new Map(before.map((rect) => [rect.id, rect]));
+  const upserts = after.filter((rect) => {
+    const previous = old.get(rect.id);
+    old.delete(rect.id);
+    return (
+      !previous ||
+      previous.tabId !== rect.tabId ||
+      previous.x !== rect.x ||
+      previous.y !== rect.y ||
+      previous.width !== rect.width ||
+      previous.height !== rect.height
+    );
+  });
+  return { upserts, deletes: [...old.keys()] };
+}
+
 /**
  * Writes the change from `before` to `after` in one transaction: only the rows that differ, and (with a
- * `record`) a history entry holding each changed item's "before" copy. Whiteboard rows and labels are written too,
+ * `record`) a history entry holding each changed item's "before" copy. Whiteboard rows, labels and rectangles are written too,
  * but never kept in the history. With `joinChangeId`, it joins that
  * earlier change instead (a long note's autosave): the change's time is updated, and nothing more is
  * kept, since that change already has the note's earlier copy. Returns the change's id, if there is one.
@@ -472,7 +511,14 @@ export async function writeChange(
   if (orderChanged) befores.push({ kind: "setting", id: NOTE_ORDER_ID, before: { value: before.noteOrder } });
   const whiteboards = whiteboardDiff(before.whiteboards, after.whiteboards);
   const labels = labelDiff(before.whiteboardLabels, after.whiteboardLabels);
-  const whiteboardsChanged = whiteboards.upserts.length > 0 || whiteboards.deletes.length > 0 || labels.upserts.length > 0 || labels.deletes.length > 0;
+  const rects = rectDiff(before.whiteboardRects, after.whiteboardRects);
+  const whiteboardsChanged =
+    whiteboards.upserts.length > 0 ||
+    whiteboards.deletes.length > 0 ||
+    labels.upserts.length > 0 ||
+    labels.deletes.length > 0 ||
+    rects.upserts.length > 0 ||
+    rects.deletes.length > 0;
   if (befores.length === 0 && !whiteboardsChanged) return joinChangeId;
 
   return db.transaction(async (query) => {
@@ -504,6 +550,20 @@ export async function writeChange(
          SELECT $2, e->>'id', (e->>'tabId')::int, (e->>'x')::int, (e->>'y')::int, e->>'text', e->>'size' FROM jsonb_array_elements($1::jsonb) e
          ON CONFLICT (user_id, label_id) DO UPDATE SET tab_id = excluded.tab_id, x = excluded.x, y = excluded.y, text = excluded.text, size = excluded.size`,
         [JSON.stringify(labels.upserts), userId],
+      );
+    }
+    if (rects.deletes.length > 0) {
+      await query(
+        "DELETE FROM nwsnotes.whiteboard_rects WHERE user_id = $2 AND rect_id IN (SELECT jsonb_array_elements_text($1::jsonb))",
+        [JSON.stringify(rects.deletes), userId],
+      );
+    }
+    if (rects.upserts.length > 0) {
+      await query(
+        `INSERT INTO nwsnotes.whiteboard_rects (user_id, rect_id, tab_id, x, y, width, height)
+         SELECT $2, e->>'id', (e->>'tabId')::int, (e->>'x')::int, (e->>'y')::int, (e->>'width')::int, (e->>'height')::int FROM jsonb_array_elements($1::jsonb) e
+         ON CONFLICT (user_id, rect_id) DO UPDATE SET tab_id = excluded.tab_id, x = excluded.x, y = excluded.y, width = excluded.width, height = excluded.height`,
+        [JSON.stringify(rects.upserts), userId],
       );
     }
     for (const [table, changes] of Object.entries(tables)) {
@@ -664,6 +724,7 @@ export async function revertedSnapshot(db: Db, userId: number, toId: number, cur
       // Not in the History: kept as they are (the store drops those of tabs and notes that have gone).
       whiteboards: current.whiteboards,
       whiteboardLabels: current.whiteboardLabels,
+      whiteboardRects: current.whiteboardRects,
     },
   };
 }

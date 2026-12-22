@@ -6,7 +6,7 @@ import { expect, filterRow, openFilter, openNotes, seed, shareTag, test } from "
  * Whiteboard tabs (Specs/whiteboard.md). Stage 1: the data, through the API. Stage 2: the board's display, panning and
  * remembered position. Stage 3: the bench and new notes. Stage 4: dragging, the note menu, offline, and the Layout
  * switch in Settings (most tests still set the layout and places through the API). Stage 5: zoom. Stages 6 and 7: text
- * labels, their data and on the board. The seed's tabs are Work (1),
+ * labels, their data and on the board. Stages 8 and 9: rectangles, likewise. The seed's tabs are Work (1),
  * Home (2) and On hold (3); "Buy milk" (note 2) has Home and Shopping (tag 4); "Broken lamp" (5) is in the
  * Bin; "Holiday plans" (7) is a long note; "Garden ideas" (9) has Home.
  */
@@ -40,11 +40,20 @@ interface Label {
   text: string;
   size: string;
 }
+interface Rect {
+  tabId: number;
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 interface ApiData {
   notes: { id: number }[];
   tabs: ApiTab[];
   whiteboards: Placed[];
   whiteboardLabels: Label[];
+  whiteboardRects: Rect[];
 }
 
 const data = async (session: APIRequestContext) => (await (await session.get("/api/notes")).json()) as ApiData;
@@ -58,6 +67,13 @@ const deleteLabel = (session: APIRequestContext, tabId: number, id: string) => s
 const LABEL_A = "0a6f1f42-6c4e-4b1e-9d38-0d8a0b1c2d3e";
 const LABEL_B = "1b7e2e53-7d5f-4c2f-8e49-1e9b1c2d3e4f";
 const LABEL_C = "2c8d3d64-8e6a-4d3a-9f5a-2fac2d3e4f5a";
+const putRect = (session: APIRequestContext, tabId: number, id: string, rect: Record<string, unknown>) =>
+  session.put(`/api/tabs/${tabId}/whiteboard-rects/${id}`, { data: rect });
+const deleteRect = (session: APIRequestContext, tabId: number, id: string) => session.delete(`/api/tabs/${tabId}/whiteboard-rects/${id}`);
+/** Rectangle ids (version 7 UUIDs, as the app makes), in the order they sort in: older first, so drawn underneath. */
+const RECT_A = "0190a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b";
+const RECT_B = "0190a1b2-c3d5-7f60-9b7c-8d9e0f1a2b3c";
+const RECT_C = "0190a1b2-c3d6-7071-ac8d-9e0f1a2b3c4d";
 const historyCount = async (session: APIRequestContext) =>
   ((await (await session.get("/api/history?limit=200")).json()) as { changes: unknown[] }).changes.length;
 
@@ -220,12 +236,14 @@ test("a note shared read-only can be placed on the recipient's own board, and go
   await sam.dispose();
 });
 
-test("the layout and labels are in the backup (version 5), and restored from one", async ({ page }) => {
+test("the layout, labels and rectangles are in the backup (version 6), and restored from one", async ({ page }) => {
   const api = page.request;
   expect((await place(api, HOME, GARDEN_IDEAS, { x: 7, y: 8, z: 9 })).ok()).toBe(true);
   expect((await putLabel(api, HOME, LABEL_A, { x: 1, y: 2, text: "Ideas", size: "heading" })).ok()).toBe(true);
+  expect((await putRect(api, HOME, RECT_A, { x: -5, y: 6, width: 300, height: 200 })).ok()).toBe(true);
   const file = (await (await api.get("/api/notes/download")).json()) as Record<string, unknown>;
-  expect(file.version).toBe(5);
+  expect(file.version).toBe(6);
+  expect(file.whiteboardRects).toEqual([{ tabId: HOME, id: RECT_A, x: -5, y: 6, width: 300, height: 200 }]);
   expect(file.whiteboards).toEqual([{ tabId: HOME, noteId: GARDEN_IDEAS, x: 7, y: 8, z: 9 }]);
   expect(file.whiteboardLabels).toEqual([{ tabId: HOME, id: LABEL_A, x: 1, y: 2, text: "Ideas", size: "heading" }]);
 
@@ -256,6 +274,26 @@ test("the layout and labels are in the backup (version 5), and restored from one
   };
   expect((await api.post("/api/test/reset", { data: labelled })).ok()).toBe(true);
   expect((await data(api)).whiteboardLabels).toEqual([{ tabId: WORK, id: LABEL_B, x: 0, y: 0, text: "Kept", size: "small" }]);
+  expect((await data(api)).whiteboardRects).toEqual([{ tabId: HOME, id: RECT_A, x: -5, y: 6, width: 300, height: 200 }]);
+
+  // Likewise rectangles; ids are kept in lower case.
+  const boxed = {
+    ...file,
+    whiteboardRects: [
+      { tabId: WORK, id: RECT_B.toUpperCase(), x: 0, y: 0, width: 60, height: 40 },
+      { tabId: 42, id: RECT_A, x: 0, y: 0, width: 100, height: 100 },
+      { tabId: WORK, id: RECT_B, x: 5, y: 5, width: 100, height: 100 },
+      { tabId: WORK, id: "not-a-uuid", x: 0, y: 0, width: 100, height: 100 },
+      { tabId: WORK, id: RECT_C, x: 0, y: 0, width: 59, height: 100 },
+    ],
+  };
+  expect((await api.post("/api/test/reset", { data: boxed })).ok()).toBe(true);
+  expect((await data(api)).whiteboardRects).toEqual([{ tabId: WORK, id: RECT_B, x: 0, y: 0, width: 60, height: 40 }]);
+
+  // Version 5 files have no rectangles.
+  expect((await api.post("/api/test/reset", { data: { ...file, version: 5, whiteboardRects: undefined } })).ok()).toBe(true);
+  expect((await data(api)).whiteboardRects).toEqual([]);
+  expect((await data(api)).whiteboardLabels).toHaveLength(1);
 
   // Version 3 files have no labels, and a version 2 file (the seed) has neither.
   expect((await api.post("/api/test/reset", { data: { ...file, version: 3, whiteboardLabels: undefined } })).ok()).toBe(true);
@@ -264,6 +302,7 @@ test("the layout and labels are in the backup (version 5), and restored from one
   expect((await api.post("/api/test/reset", { data: seed })).ok()).toBe(true);
   expect((await data(api)).whiteboards).toEqual([]);
   expect((await data(api)).whiteboardLabels).toEqual([]);
+  expect((await data(api)).whiteboardRects).toEqual([]);
 });
 
 test("other open pages are told when a note is placed or benched", async ({ page }) => {
@@ -1694,4 +1733,343 @@ test("on a touchscreen, two taps edit a label, a tap shows its button, and a fin
   }
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await expect.poll(async () => (await labels(page))[0]).toMatchObject({ x: 60, y: 40 });
+});
+
+// ---- Stages 8 and 9: rectangles ----
+
+test("rectangles are added, changed and deleted, not in the History, and kept after a restart", async ({ page }) => {
+  const api = page.request;
+  const before = await historyCount(api);
+  const added = await putRect(api, HOME, RECT_B, { x: -30, y: 40, width: 300, height: 200 });
+  expect(added.ok(), await added.text()).toBe(true);
+  expect(await added.json()).toEqual({ tabId: HOME, id: RECT_B, x: -30, y: 40, width: 300, height: 200 });
+  expect((await putRect(api, HOME, RECT_A, { x: 0, y: 0, width: 60, height: 40 })).ok()).toBe(true);
+  expect((await putRect(api, WORK, RECT_C, { x: 1, y: 2, width: 100, height: 100 })).ok()).toBe(true);
+  // Sorted by tab, then id (so older first, within a tab).
+  expect((await data(api)).whiteboardRects).toEqual([
+    { tabId: WORK, id: RECT_C, x: 1, y: 2, width: 100, height: 100 },
+    { tabId: HOME, id: RECT_A, x: 0, y: 0, width: 60, height: 40 },
+    { tabId: HOME, id: RECT_B, x: -30, y: 40, width: 300, height: 200 },
+  ]);
+
+  // The whole rectangle each time; an id in capitals is the same rectangle.
+  expect((await putRect(api, HOME, RECT_B.toUpperCase(), { x: 5, y: 6, width: 400, height: 50 })).ok()).toBe(true);
+  expect((await data(api)).whiteboardRects[2]).toEqual({ tabId: HOME, id: RECT_B, x: 5, y: 6, width: 400, height: 50 });
+  expect(await historyCount(api)).toBe(before);
+
+  expect((await api.post("/api/test/reload")).ok()).toBe(true);
+  expect((await data(api)).whiteboardRects).toHaveLength(3);
+  expect((await data(api)).whiteboardRects[2]).toEqual({ tabId: HOME, id: RECT_B, x: 5, y: 6, width: 400, height: 50 });
+
+  expect((await deleteRect(api, HOME, RECT_B)).ok()).toBe(true);
+  // Deleting one that isn't there (or is on another tab) is fine, and leaves it alone.
+  expect((await deleteRect(api, HOME, RECT_B)).ok()).toBe(true);
+  expect((await deleteRect(api, HOME, RECT_C)).ok()).toBe(true);
+  expect((await data(api)).whiteboardRects.map((rect) => rect.id)).toEqual([RECT_C, RECT_A]);
+  expect((await api.post("/api/test/reload")).ok()).toBe(true);
+  expect((await data(api)).whiteboardRects.map((rect) => rect.id)).toEqual([RECT_C, RECT_A]);
+  expect(await historyCount(api)).toBe(before);
+});
+
+test("rectangles are refused for an unknown tab, a pinned note's tab, a bad id or a bad size, and go with their tab", async ({ page }) => {
+  const api = page.request;
+  const rect = { x: 0, y: 0, width: 100, height: 80 };
+  expect((await putRect(api, 999, RECT_A, rect)).status()).toBe(404);
+  expect((await putRect(api, Number.NaN, RECT_A, rect)).status()).toBe(404);
+  const pinned = (await (await api.post("/api/tabs", { data: { name: "Trip", categories: [], noteId: HOLIDAY_PLANS } })).json()) as ApiTab;
+  expect((await putRect(api, pinned.id, RECT_A, rect)).status()).toBe(400);
+  expect((await putRect(api, HOME, "rect-1", rect)).status()).toBe(400);
+  const small = await putRect(api, HOME, RECT_A, { ...rect, width: 59 });
+  expect(small.status()).toBe(400);
+  expect(await small.json()).toEqual({ error: '"width" must be a whole number from 60 to 1000000.' });
+  expect((await putRect(api, HOME, RECT_A, { ...rect, height: 39 })).status()).toBe(400);
+  expect((await putRect(api, HOME, RECT_A, { ...rect, x: 0.5 })).status()).toBe(400);
+  expect((await putRect(api, HOME, RECT_A, { x: 0, y: 0, width: 100 })).status()).toBe(400);
+  expect((await data(api)).whiteboardRects).toEqual([]);
+
+  // A deleted tab takes its rectangles with it, so a new tab given its id starts without them.
+  const tab = (await (await api.post("/api/tabs", { data: { name: "Board", categories: [{ categoryId: 1, tagIds: [2] }], layout: "whiteboard" } })).json()) as ApiTab;
+  expect((await putRect(api, tab.id, RECT_A, rect)).ok()).toBe(true);
+  expect((await putRect(api, HOME, RECT_B, rect)).ok()).toBe(true);
+  expect((await api.delete(`/api/tabs/${tab.id}`)).ok()).toBe(true);
+  expect((await data(api)).whiteboardRects.map((other) => other.id)).toEqual([RECT_B]);
+  expect((await api.post("/api/test/reload")).ok()).toBe(true);
+  expect((await data(api)).whiteboardRects.map((other) => other.id)).toEqual([RECT_B]);
+});
+
+/** The rectangle on the board with this id. */
+const boardRect = (page: Page, id: string): Locator => board(page).locator(`[data-rect-id="${id}"]`);
+const rects = async (page: Page) => (await data(page.request)).whiteboardRects.filter((rect) => rect.tabId === HOME);
+const addRect = (page: Page) => page.getByRole("button", { name: "Add rectangle" });
+const rectButton = (page: Page, id: string, corner: string) => boardRect(page, id).getByRole("button", { name: `Rectangle actions (${corner})` });
+const rectMenu = (page: Page) => page.getByRole("menu", { name: "Rectangle actions" });
+const CORNER_NAMES = ["top left", "top right", "bottom left", "bottom right"];
+/** Which of a rectangle's corner buttons are showing. */
+const shownButtons = async (page: Page, id: string) => {
+  const shown: string[] = [];
+  for (const corner of CORNER_NAMES) if (await rectButton(page, id, corner).isVisible()) shown.push(corner);
+  return shown;
+};
+
+test("Add rectangle draws one where the pointer is dragged, at any zoom; too small, Escape or the button again adds none", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Mouse drags");
+  await makeWhiteboard(page, HOME);
+  // The note's top-left is the board's 0, 0.
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await page.goto(`/?tab=${HOME}`);
+  const note = await boxOf(boardNote(page, "Buy milk"));
+
+  await expect(addRect(page)).toHaveAttribute("aria-pressed", "false");
+  await addRect(page).click();
+  await expect(addRect(page)).toHaveAttribute("aria-pressed", "true");
+  expect(await board(page).evaluate((element) => getComputedStyle(element).cursor)).toBe("crosshair");
+  // From the bottom-right corner up to the top-left: either way round.
+  await mouseDrag(page, { x: note.x, y: note.y - 50 }, { x: note.x - 300, y: note.y - 200 });
+  await expect.poll(() => rects(page)).toEqual([{ tabId: HOME, id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/), x: -300, y: -200, width: 300, height: 150 }]);
+  // Drawing turns off after each rectangle.
+  await expect(addRect(page)).toHaveAttribute("aria-pressed", "false");
+  const [drawn] = await rects(page);
+  const box = await boxOf(boardRect(page, drawn!.id));
+  expect(Math.round(box.x - note.x)).toBe(-300);
+  expect(Math.round(box.y - note.y)).toBe(-200);
+  expect(Math.round(box.width)).toBe(300);
+  expect(Math.round(box.height)).toBe(150);
+  expect(await boardRect(page, drawn!.id).locator(".board-rect").evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe("2px");
+
+  // Smaller than 60 × 40, or a click without dragging: nothing is added, and drawing is off again.
+  await addRect(page).click();
+  await mouseDrag(page, { x: note.x + 300, y: note.y - 200 }, { x: note.x + 359, y: note.y - 50 });
+  await expect(addRect(page)).toHaveAttribute("aria-pressed", "false");
+  await addRect(page).click();
+  await page.mouse.click(note.x + 300, note.y - 100);
+  await expect(addRect(page)).toHaveAttribute("aria-pressed", "false");
+  expect(await rects(page)).toHaveLength(1);
+
+  // Escape, or the button again, turns drawing off; the board then pans as usual.
+  await addRect(page).click();
+  await page.keyboard.press("Escape");
+  await expect(addRect(page)).toHaveAttribute("aria-pressed", "false");
+  await addRect(page).click();
+  await addRect(page).click();
+  await expect(addRect(page)).toHaveAttribute("aria-pressed", "false");
+  await mouseDrag(page, { x: note.x + 300, y: note.y + 50 }, { x: note.x + 340, y: note.y + 80 });
+  expect(await rects(page)).toHaveLength(1);
+  const panned = await boxOf(boardNote(page, "Buy milk"));
+  expect(Math.round(panned.x - note.x)).toBe(40);
+
+  // At 50%, from on top of the note: drawn twice as big on the board, and the note isn't moved.
+  await zoomTo(page, "50%");
+  const half = await boxOf(boardNote(page, "Buy milk"));
+  await addRect(page).click();
+  await mouseDrag(page, { x: half.x + 10, y: half.y + 10 }, { x: half.x + 110, y: half.y + 70 });
+  await expect.poll(async () => (await rects(page)).length).toBe(2);
+  expect((await rects(page))[1]).toMatchObject({ x: 20, y: 20, width: 200, height: 120 });
+  expect(await row(page, BUY_MILK)).toMatchObject({ x: 0, y: 0 });
+});
+
+test("a rectangle is moved by its outline, a press inside pans, and a corner resizes it, held at the smallest size", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Mouse drags");
+  await makeWhiteboard(page, HOME);
+  expect((await putRect(page.request, HOME, RECT_A, { x: 0, y: 0, width: 300, height: 200 })).ok()).toBe(true);
+  await page.goto(`/?tab=${HOME}`);
+  const rect = boardRect(page, RECT_A);
+  await expect(rect).toBeAttached();
+
+  // A press inside (in the middle, or in a corner's area beside its button) pans the board, and the rectangle stays put.
+  for (const at of [{ dx: 150, dy: 100 }, { dx: 8, dy: 30 }]) {
+    const before = await boxOf(rect);
+    await mouseDrag(page, { x: before.x + at.dx, y: before.y + at.dy }, { x: before.x + at.dx + 40, y: before.y + at.dy + 30 });
+    const after = await boxOf(rect);
+    expect(Math.round(after.x - before.x)).toBe(40);
+    expect(Math.round(after.y - before.y)).toBe(30);
+  }
+  expect(await rects(page)).toEqual([{ tabId: HOME, id: RECT_A, x: 0, y: 0, width: 300, height: 200 }]);
+
+  // Dragged by its outline (anywhere within 5px of the line), it moves.
+  let box = await boxOf(rect);
+  await mouseDrag(page, { x: box.x + box.width / 2, y: box.y + 4 }, { x: box.x + box.width / 2 + 50, y: box.y + 4 + 30 });
+  await expect.poll(async () => (await rects(page))[0]).toMatchObject({ x: 50, y: 30, width: 300, height: 200 });
+  box = await boxOf(rect);
+  await mouseDrag(page, { x: box.x - 3, y: box.y + box.height / 2 }, { x: box.x - 3 - 20, y: box.y + box.height / 2 });
+  await expect.poll(async () => (await rects(page))[0]).toMatchObject({ x: 30, y: 30 });
+
+  // The bottom-right corner resizes it; the top-left stays where it is.
+  box = await boxOf(rect);
+  await mouseDrag(page, { x: box.x + box.width - 1, y: box.y + box.height - 1 }, { x: box.x + box.width - 1 + 100, y: box.y + box.height - 1 + 50 });
+  await expect.poll(async () => (await rects(page))[0]).toEqual({ tabId: HOME, id: RECT_A, x: 30, y: 30, width: 400, height: 250 });
+
+  // The top-left corner dragged past the opposite one: held at the smallest size, the bottom-right staying put.
+  box = await boxOf(rect);
+  await mouseDrag(page, { x: box.x + 1, y: box.y + 1 }, { x: box.x + 1000, y: box.y + 1000 });
+  await expect.poll(async () => (await rects(page))[0]).toEqual({ tabId: HOME, id: RECT_A, x: 370, y: 240, width: 60, height: 40 });
+
+  // Escape while resizing puts it back.
+  box = await boxOf(rect);
+  await page.mouse.move(box.x + box.width - 1, box.y + box.height - 1);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width + 80, box.y + box.height + 80, { steps: 5 });
+  expect(Math.round((await boxOf(rect.locator(".board-rect"))).width)).toBe(141);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  expect(Math.round((await boxOf(rect.locator(".board-rect"))).width)).toBe(60);
+  expect((await rects(page))[0]).toMatchObject({ width: 60, height: 40 });
+
+  // At 50%: moved and resized twice as far on the board.
+  await zoomTo(page, "50%");
+  box = await boxOf(rect);
+  await mouseDrag(page, { x: box.x + box.width / 2, y: box.y + 1 }, { x: box.x + box.width / 2 - 25, y: box.y + 1 + 10 });
+  await expect.poll(async () => (await rects(page))[0]).toMatchObject({ x: 320, y: 260, width: 60, height: 40 });
+  box = await boxOf(rect);
+  await mouseDrag(page, { x: box.x + box.width, y: box.y + box.height }, { x: box.x + box.width + 50, y: box.y + box.height + 30 });
+  await expect.poll(async () => (await rects(page))[0]).toMatchObject({ x: 320, y: 260, width: 160, height: 100 });
+});
+
+test("a rectangle's button shows in the corner the pointer is near, the same size at every zoom; Delete and Undo; newer is on top", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Mouse hover");
+  await makeWhiteboard(page, HOME);
+  expect((await putRect(page.request, HOME, RECT_A, { x: 0, y: 0, width: 300, height: 200 })).ok()).toBe(true);
+  await page.goto(`/?tab=${HOME}`);
+  const rect = boardRect(page, RECT_A);
+  await expect(rect).toBeAttached();
+  expect(await shownButtons(page, RECT_A)).toEqual([]);
+
+  // Near a corner, inside: that corner's button only, clear of its handle and 28px across.
+  let box = await boxOf(rect);
+  await page.mouse.move(box.x + box.width - 15, box.y + box.height - 15);
+  await expect.poll(() => shownButtons(page, RECT_A)).toEqual(["bottom right"]);
+  const button = await boxOf(rectButton(page, RECT_A, "bottom right"));
+  expect(Math.round(button.width)).toBe(28);
+  // 10px inside the 2px outline.
+  expect(Math.round(box.x + box.width - (button.x + button.width))).toBe(12);
+  // Over the outline, near another corner.
+  await page.mouse.move(box.x + 20, box.y + 1, { steps: 4 });
+  await expect.poll(() => shownButtons(page, RECT_A)).toEqual(["top left"]);
+  // Away from the corners (in the middle, or along the outline), none, once the moment's grace is over.
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 });
+  await expect.poll(() => shownButtons(page, RECT_A)).toEqual([]);
+  await page.mouse.move(box.x + box.width / 2, box.y + 1);
+  await page.waitForTimeout(400);
+  expect(await shownButtons(page, RECT_A)).toEqual([]);
+
+  // At 50% and 150%, still 28px on screen.
+  for (const zoom of ["50%", "150%"]) {
+    await zoomTo(page, zoom);
+    box = await boxOf(rect);
+    await page.mouse.move(box.x + 12, box.y + 12);
+    await expect.poll(() => shownButtons(page, RECT_A)).toEqual(["top left"]);
+    expect(Math.round((await boxOf(rectButton(page, RECT_A, "top left"))).width)).toBe(28);
+  }
+  await zoomTo(page, "100%");
+
+  // The menu deletes it; Undo puts it back as it was.
+  box = await boxOf(rect);
+  await page.mouse.move(box.x + 15, box.y + box.height - 15);
+  await rectButton(page, RECT_A, "bottom left").click();
+  await expect(rectMenu(page)).toBeVisible();
+  await rectMenu(page).getByRole("menuitem", { name: "Delete" }).click();
+  await expect(rect).toHaveCount(0);
+  await expect.poll(() => rects(page)).toEqual([]);
+  const notice = page.getByRole("status").filter({ hasText: "Rectangle deleted" });
+  await notice.getByRole("button", { name: "Undo" }).click();
+  await expect(rect).toBeAttached();
+  await expect.poll(() => rects(page)).toEqual([{ tabId: HOME, id: RECT_A, x: 0, y: 0, width: 300, height: 200 }]);
+
+  // A newer rectangle overlapping it is drawn on top: its outline can be grabbed even inside the older one's corner.
+  expect((await putRect(page.request, HOME, RECT_B, { x: 20, y: 20, width: 200, height: 100 })).ok()).toBe(true);
+  await page.reload();
+  await expect(boardRect(page, RECT_B)).toBeAttached();
+  expect(await board(page).locator("[data-rect-id]").evaluateAll((items) => items.map((item) => item.getAttribute("data-rect-id")))).toEqual([RECT_A, RECT_B]);
+  const newer = await boxOf(boardRect(page, RECT_B));
+  const hit = await page.evaluate(
+    ({ x, y }) => {
+      const element = document.elementFromPoint(x, y);
+      return { rect: element?.closest("[data-rect-id]")?.getAttribute("data-rect-id"), edge: element?.classList.contains("board-rect-edge") };
+    },
+    { x: newer.x + 1, y: newer.y + 15 },
+  );
+  expect(hit).toEqual({ rect: RECT_B, edge: true });
+});
+
+test("rectangles show on another open page, count for Zoom to fit all, and one drawn offline is saved once back online", async ({ page, context, isMobile }) => {
+  test.skip(isMobile, "Mouse drags");
+  await makeWhiteboard(page, HOME);
+  await page.goto(`/?tab=${HOME}`);
+  await expect(board(page)).toBeVisible();
+  await expect(zoomFit(page)).toBeDisabled();
+
+  const other = await newRequest.newContext({ baseURL: page.url().split("/?")[0], storageState: await page.context().storageState() });
+  expect((await putRect(other, HOME, RECT_A, { x: 1500, y: 1200, width: 300, height: 200 })).ok()).toBe(true);
+  await expect(boardRect(page, RECT_A)).toBeAttached();
+  // With no notes or labels, a rectangle is something to fit.
+  await expect(zoomFit(page)).toBeEnabled();
+  await place(other, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await expect(boardNote(page, "Buy milk")).toBeVisible();
+  await zoomFit(page).click();
+  await expect(zoomLevel(page)).not.toHaveText("100%");
+  const area = await board(page).evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    return { left: bounds.left, top: bounds.top, right: bounds.left + element.clientWidth, bottom: bounds.top + element.clientHeight };
+  });
+  for (const item of [boardNote(page, "Buy milk"), boardRect(page, RECT_A)]) {
+    const box = await boxOf(item);
+    expect(box.x).toBeGreaterThanOrEqual(area.left);
+    expect(box.y).toBeGreaterThanOrEqual(area.top);
+    expect(box.x + box.width).toBeLessThanOrEqual(area.right);
+    expect(box.y + box.height).toBeLessThanOrEqual(area.bottom);
+  }
+  expect((await deleteRect(other, HOME, RECT_A)).ok()).toBe(true);
+  await expect(boardRect(page, RECT_A)).toHaveCount(0);
+  await other.dispose();
+
+  await zoomTo(page, "100%");
+  await context.setOffline(true);
+  const middle = await viewMiddle(page);
+  await addRect(page).click();
+  await mouseDrag(page, { x: middle.x - 100, y: middle.y - 50 }, { x: middle.x + 100, y: middle.y + 50 });
+  await expect(board(page).locator("[data-rect-id]")).toHaveCount(1);
+  expect(await rects(page)).toEqual([]);
+
+  await context.setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(async () => (await rects(page)).map(({ width, height }) => ({ width, height })), { timeout: 15_000 }).toEqual([{ width: 200, height: 100 }]);
+  await page.reload();
+  await expect(board(page).locator("[data-rect-id]")).toHaveCount(1);
+});
+
+test("on a touchscreen, a finger draws a rectangle, a tap on its outline shows its handles and nearest button, and a finger moves it", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "Finger drags need the touchscreen");
+  await makeWhiteboard(page, HOME);
+  await place(page.request, HOME, BUY_MILK, { x: 0, y: 0, z: 1 });
+  await page.goto(`/?tab=${HOME}`);
+  const note = await boxOf(boardNote(page, "Buy milk"));
+  const cdp = await page.context().newCDPSession(page);
+  const fingerDrag = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+    for (let step = 1; step <= 10; step++) {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from.x + ((to.x - from.x) * step) / 10, y: from.y + ((to.y - from.y) * step) / 10 }] });
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+
+  await addRect(page).tap();
+  await fingerDrag({ x: note.x + 20, y: note.y + 120 }, { x: note.x + 220, y: note.y + 270 });
+  await expect.poll(async () => (await rects(page)).map(({ x, y, width, height }) => ({ x, y, width, height }))).toEqual([{ x: 20, y: 120, width: 200, height: 150 }]);
+  await expect(addRect(page)).toHaveAttribute("aria-pressed", "false");
+  const [drawn] = await rects(page);
+  const rect = boardRect(page, drawn!.id);
+
+  // A tap on the outline, nearer the top-right: the handles, and that corner's button.
+  let box = await boxOf(rect);
+  await page.touchscreen.tap(box.x + box.width - 40, box.y + 1);
+  await expect.poll(() => shownButtons(page, drawn!.id)).toEqual(["top right"]);
+  expect(await rect.locator(".board-rect-handle.bottom-left").evaluate((element) => getComputedStyle(element, "::after").opacity)).toBe("1");
+  await page.waitForTimeout(400);
+  await rectButton(page, drawn!.id, "top right").tap();
+  await expect(rectMenu(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // A finger on the outline moves it.
+  box = await boxOf(rect);
+  await fingerDrag({ x: box.x + 1, y: box.y + box.height / 2 }, { x: box.x + 61, y: box.y + box.height / 2 + 40 });
+  await expect.poll(async () => (await rects(page))[0]).toMatchObject({ x: 80, y: 160, width: 200, height: 150 });
 });

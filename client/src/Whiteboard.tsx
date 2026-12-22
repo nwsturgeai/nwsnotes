@@ -15,6 +15,11 @@
  *
  * Text labels are in the same layer, before the notes, so they're always drawn under them. They count with the
  * notes for the scroll extent, the starting view and Zoom to fit all. Their text (unlike empty board round it) doesn't pan.
+ *
+ * Rectangles are in a layer of their own before the labels. Their boxes come from their data, and count likewise.
+ * Only their outlines, corner handles and buttons take presses: inside one, the board pans as usual. While the page
+ * has drawing turned on (Add rectangle), the board takes every press itself, before anything on it sees it, and a
+ * drag draws a rectangle.
  */
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import {
@@ -34,6 +39,7 @@ import {
   type Note,
   type WhiteboardLabel,
   type WhiteboardNote,
+  type WhiteboardRect,
 } from "@nwsnotes/shared";
 import { WhiteboardBar, ZoomControls } from "./WhiteboardBench";
 
@@ -122,6 +128,17 @@ export interface BoardProps {
   labels: readonly WhiteboardLabel[];
   /** Draws one label's contents; the board gives it its place. */
   renderLabel: (label: WhiteboardLabel) => ReactNode;
+  /** The tab's rectangles. */
+  rects: readonly WhiteboardRect[];
+  /** Draws one rectangle's contents; the board gives it its place and size. */
+  renderRect: (rect: WhiteboardRect) => ReactNode;
+  /** Drawing is on (Add rectangle): a drag on the board draws a rectangle. */
+  drawingRect?: boolean;
+  /**
+   * Drawing ended: the rectangle drawn (board coordinates, any size: the page decides whether it's big enough), or
+   * undefined when Escape, or a cancelled pointer, ended it.
+   */
+  onDrawEnd?: (box: { x: number; y: number; width: number; height: number } | undefined) => void;
   /** Set to what the page can ask the board. */
   handle?: RefObject<WhiteboardHandle | null>;
   /** The page's buttons for the button bar, before the zoom buttons. */
@@ -141,14 +158,18 @@ function shownNotes(notes: readonly Note[], placed: readonly WhiteboardNote[]) {
     .sort((a, b) => a.z - b.z || a.note.id - b.note.id);
 }
 
-/** Where a press doesn't pan the board: on a note, or on a label's text, button or text box. */
-const NOT_PANNING = "[data-note-id], .board-label-text, .board-label-menu, .board-label-editor";
+/** Where a press doesn't pan the board: on a note, on a label's text, button or text box, or on a rectangle's outline, handles or buttons. */
+const NOT_PANNING = "[data-note-id], .board-label-text, .board-label-menu, .board-label-editor, .board-rect-edge, .board-rect-handle, .board-rect-menu";
 
-export function Whiteboard({ tabId, notes, placed, renderNote, labels, renderLabel, handle, barStart, pinchAllowed }: BoardProps) {
+/** Sorts by id: labels so ones that overlap stay the same way round, and rectangles so newer ones (later ids) are on top. */
+const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+export function Whiteboard({ tabId, notes, placed, renderNote, labels, renderLabel, rects, renderRect, drawingRect, onDrawEnd, handle, barStart, pinchAllowed }: BoardProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const shown = useMemo(() => shownNotes(notes, placed), [notes, placed]);
   /** Labels are drawn in id order, so ones that overlap stay the same way round. */
-  const shownLabels = useMemo(() => [...labels].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), [labels]);
+  const shownLabels = useMemo(() => [...labels].sort(byId), [labels]);
+  const shownRects = useMemo(() => [...rects].sort(byId), [rects]);
   /** The zoom the board is drawn at, and the same kept where event handlers see it straight away. */
   const [zoom, setZoom] = useState(1);
   const drawnZoom = useRef(1);
@@ -173,6 +194,8 @@ export function Whiteboard({ tabId, notes, placed, renderNote, labels, renderLab
   shownRef.current = shown;
   const labelsRef = useRef(shownLabels);
   labelsRef.current = shownLabels;
+  const rectsRef = useRef(shownRects);
+  rectsRef.current = shownRects;
 
   useImperativeHandle(handle, () => ({
     view: () => {
@@ -180,12 +203,7 @@ export function Whiteboard({ tabId, notes, placed, renderNote, labels, renderLab
       if (!at || !scrollRef.current) return undefined;
       return viewBox(at);
     },
-    boardPoint: (clientX, clientY) => {
-      const at = view.current;
-      const area = screenArea();
-      if (!at || !area) return undefined;
-      return { x: Math.round(at.x + (clientX - area.left) / at.zoom), y: Math.round(at.y + (clientY - area.top) / at.zoom) };
-    },
+    boardPoint: boardPointAt,
     screenArea,
     scrollBy: (dx, dy) => {
       const at = view.current;
@@ -209,7 +227,7 @@ export function Whiteboard({ tabId, notes, placed, renderNote, labels, renderLab
     return { left, top, right: left + element.clientWidth, bottom: top + element.clientHeight };
   }
 
-  /** The shown notes' and the labels' boxes, from their measured sizes. */
+  /** The shown notes' and the labels' boxes, from their measured sizes, and the rectangles' from their data. */
   function noteBoxes(): Box[] {
     const notes = shownRef.current.map(({ note, x, y }) => {
       const size = sizes.current.get(note.id) ?? { width: WHITEBOARD_NOTE_MAX_WIDTH, height: 0 };
@@ -219,7 +237,8 @@ export function Whiteboard({ tabId, notes, placed, renderNote, labels, renderLab
       const size = labelSizes.current.get(id) ?? { width: 0, height: 0 };
       return { left: x, top: y, right: x + size.width, bottom: y + size.height };
     });
-    return [...notes, ...labelBoxes];
+    const rectBoxes = rectsRef.current.map(({ x, y, width, height }) => ({ left: x, top: y, right: x + width, bottom: y + height }));
+    return [...notes, ...labelBoxes, ...rectBoxes];
   }
 
   /** The view's size in screen pixels. */
@@ -293,7 +312,7 @@ export function Whiteboard({ tabId, notes, placed, renderNote, labels, renderLab
     moveView(zoomAround(at, { x: size.width / 2, y: size.height / 2 }, level), true);
   }
 
-  /** "Zoom to fit all": every note the board shows, and every label, in view, centred, at no more than 100%. */
+  /** "Zoom to fit all": every note the board shows, every label and every rectangle, in view, centred, at no more than 100%. */
   function zoomToFit() {
     if (!scrollRef.current) return;
     const fit = fitView(noteBoxes(), viewport());
@@ -502,6 +521,82 @@ export function Whiteboard({ tabId, notes, placed, renderNote, labels, renderLab
     scrollRef.current?.releasePointerCapture(event.pointerId);
   }
 
+  /**
+   * Drawing a rectangle (while the page has drawing on): a press anywhere on the board, notes included, starts it,
+   * and the pointer is captured. Taken in the capture phase, so nothing on the board sees the press.
+   */
+  const draw = useRef<{ pointerId: number; from: { x: number; y: number } } | undefined>(undefined);
+  /** The rectangle being drawn, in board coordinates. */
+  const [draft, setDraft] = useState<{ x: number; y: number; width: number; height: number }>();
+  const onDrawEndRef = useRef(onDrawEnd);
+  onDrawEndRef.current = onDrawEnd;
+  /** The rectangle from where the press started to a point on the screen, in board coordinates. */
+  function drawnTo(clientX: number, clientY: number) {
+    const start = draw.current;
+    const at = boardPointAt(clientX, clientY);
+    if (!start || !at) return undefined;
+    return { x: Math.min(start.from.x, at.x), y: Math.min(start.from.y, at.y), width: Math.abs(at.x - start.from.x), height: Math.abs(at.y - start.from.y) };
+  }
+  /** The board coordinate at a point on the screen (as the handle's `boardPoint`). */
+  function boardPointAt(clientX: number, clientY: number) {
+    const at = view.current;
+    const area = screenArea();
+    if (!at || !area) return undefined;
+    return { x: Math.round(at.x + (clientX - area.left) / at.zoom), y: Math.round(at.y + (clientY - area.top) / at.zoom) };
+  }
+  function onDrawDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!drawingRect) return;
+    // Nothing on the board sees the press, whatever it is.
+    event.stopPropagation();
+    if (draw.current || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
+    const element = scrollRef.current!;
+    const bounds = element.getBoundingClientRect();
+    if (event.clientX >= bounds.left + element.clientLeft + element.clientWidth || event.clientY >= bounds.top + element.clientTop + element.clientHeight) return;
+    const from = boardPointAt(event.clientX, event.clientY);
+    if (!from) return;
+    event.preventDefault();
+    element.setPointerCapture(event.pointerId);
+    draw.current = { pointerId: event.pointerId, from };
+    setDraft({ ...from, width: 0, height: 0 });
+  }
+  function onDrawMove(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!draw.current || event.pointerId !== draw.current.pointerId) return;
+    event.stopPropagation();
+    event.preventDefault();
+    setDraft(drawnTo(event.clientX, event.clientY));
+  }
+  function endDraw(event: ReactPointerEvent<HTMLDivElement>, keep: boolean) {
+    if (!draw.current || event.pointerId !== draw.current.pointerId) return;
+    event.stopPropagation();
+    const box = keep ? drawnTo(event.clientX, event.clientY) : undefined;
+    draw.current = undefined;
+    if (scrollRef.current?.hasPointerCapture(event.pointerId)) scrollRef.current.releasePointerCapture(event.pointerId);
+    setDraft(undefined);
+    onDrawEndRef.current?.(box);
+  }
+  // Escape turns drawing off (ending a rectangle being drawn without adding it), and does nothing else meanwhile.
+  useEffect(() => {
+    if (!drawingRect) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      const pointerId = draw.current?.pointerId;
+      draw.current = undefined;
+      if (pointerId !== undefined && scrollRef.current?.hasPointerCapture(pointerId)) scrollRef.current.releasePointerCapture(pointerId);
+      setDraft(undefined);
+      onDrawEndRef.current?.(undefined);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [drawingRect]);
+  // Drawing turned off by the page (its button pressed again) ends a rectangle being drawn.
+  useEffect(() => {
+    if (drawingRect || !draw.current) return;
+    draw.current = undefined;
+    setDraft(undefined);
+  }, [drawingRect]);
+
   // The notes are only drawn again when they change, not as the board zooms or scrolls.
   const items = useMemo(
     () =>
@@ -523,12 +618,22 @@ export function Whiteboard({ tabId, notes, placed, renderNote, labels, renderLab
     [shownLabels, renderLabel],
   );
 
+  const rectItems = useMemo(
+    () =>
+      shownRects.map((rect) => (
+        <div key={rect.id} className="whiteboard-item whiteboard-rect-item" data-rect-id={rect.id} style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}>
+          {renderRect(rect)}
+        </div>
+      )),
+    [shownRects, renderRect],
+  );
+
   const left = extent?.left ?? 0;
   const top = extent?.top ?? 0;
   return (
     <>
       <div
-        className="whiteboard"
+        className={drawingRect ? "whiteboard drawing" : "whiteboard"}
         ref={scrollRef}
         data-testid="whiteboard"
         // The notes page's own pinch (the Zoom setting) leaves the board alone: two fingers zoom the board instead.
@@ -538,12 +643,20 @@ export function Whiteboard({ tabId, notes, placed, renderNote, labels, renderLab
         onPointerMove={onPointerMove}
         onPointerUp={onPointerEnd}
         onPointerCancel={onPointerEnd}
+        onPointerDownCapture={onDrawDown}
+        onPointerMoveCapture={onDrawMove}
+        onPointerUpCapture={(event) => endDraw(event, true)}
+        onPointerCancelCapture={(event) => endDraw(event, false)}
         // A handwritten title's picture loading changes its note's size, and so the extent.
         onLoadCapture={remeasure}
       >
         <div className="whiteboard-content" style={{ width: extent ? (extent.right - extent.left) * zoom : 0, height: extent ? (extent.bottom - extent.top) * zoom : 0 }}>
           <div className="whiteboard-layer" style={{ transform: `scale(${zoom}) translate(${-left}px, ${-top}px)`, "--board-zoom": zoom } as CSSProperties}>
-            {/* Labels first, so every note is drawn over them. */}
+            {/* Rectangles first, then labels, so every note is drawn over them (and every label over the rectangles). */}
+            <div className="whiteboard-rects">
+              {rectItems}
+              {draft && <div className="board-rect-draft" style={{ left: draft.x, top: draft.y, width: draft.width, height: draft.height }} />}
+            </div>
             {labelItems}
             {items}
           </div>
@@ -557,7 +670,7 @@ export function Whiteboard({ tabId, notes, placed, renderNote, labels, renderLab
           onZoomIn={() => zoomTo(zoomStep(view.current?.zoom ?? zoom, 1))}
           onReset={() => zoomTo(1)}
           onFit={zoomToFit}
-          canFit={shown.length > 0 || shownLabels.length > 0}
+          canFit={shown.length > 0 || shownLabels.length > 0 || shownRects.length > 0}
         />
       </WhiteboardBar>
     </>

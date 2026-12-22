@@ -48,6 +48,8 @@ import {
   type TabRequest,
   type WhiteboardLabel,
   type WhiteboardLabelRequest,
+  type WhiteboardRect,
+  type WhiteboardRectRequest,
   type WhiteboardNote,
   type WhiteboardPlaceRequest,
   type SharedTagsRequest,
@@ -275,6 +277,12 @@ export const api = {
   /** Deletes a text label from a whiteboard tab. */
   deleteWhiteboardLabel: (tabId: number, labelId: string) =>
     request<{ ok: true }>("DELETE", `/api/tabs/${tabId}/whiteboard-labels/${labelId}`, undefined, changeHeaders()),
+  /** Adds a rectangle to a whiteboard tab, or changes one (the whole rectangle). */
+  saveWhiteboardRect: (tabId: number, rectId: string, body: WhiteboardRectRequest) =>
+    request<WhiteboardRect>("PUT", `/api/tabs/${tabId}/whiteboard-rects/${rectId}`, body, changeHeaders()),
+  /** Deletes a rectangle from a whiteboard tab. */
+  deleteWhiteboardRect: (tabId: number, rectId: string) =>
+    request<{ ok: true }>("DELETE", `/api/tabs/${tabId}/whiteboard-rects/${rectId}`, undefined, changeHeaders()),
   deleteTab: (id: number) => request<{ ok: true }>("DELETE", `/api/tabs/${id}`, undefined, changeHeaders()),
   /** Reminders: the server's public push key, and registering or forgetting this device. */
   history: (before?: number) => request<HistoryPage>("GET", `/api/history${before === undefined ? "" : `?before=${before}`}`),

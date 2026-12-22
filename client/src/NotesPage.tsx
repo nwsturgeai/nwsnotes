@@ -62,7 +62,11 @@ import {
   type WhiteboardLabel,
   type WhiteboardLabelSize,
   type WhiteboardNote,
+  type WhiteboardRect,
   labelText,
+  newWhiteboardItemId,
+  WHITEBOARD_RECT_MIN_HEIGHT,
+  WHITEBOARD_RECT_MIN_WIDTH,
   newNotePlace,
   topZ,
   frontZ,
@@ -73,8 +77,9 @@ import {
 import { ApiError, api } from "./api";
 import { BoardNote, type BoardNoteActions } from "./BoardNote";
 import { estimateNoteSize, Whiteboard, type WhiteboardHandle } from "./Whiteboard";
-import { AddTextButton, Bench, BenchToggle } from "./WhiteboardBench";
+import { AddRectButton, AddTextButton, Bench, BenchToggle } from "./WhiteboardBench";
 import { BoardLabel, type BoardLabelActions } from "./BoardLabel";
+import { BoardRect, type BoardRectActions, type RectBox } from "./BoardRect";
 import { WhiteboardDrag, type DragSource, type WhiteboardDragHandle } from "./WhiteboardDrag";
 import { isWaiting, offlineApi } from "./offline";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -188,6 +193,10 @@ interface Props {
   onWhiteboardLabelSaved: (label: WhiteboardLabel) => void;
   /** A text label was deleted from a whiteboard tab. */
   onWhiteboardLabelDeleted: (labelId: string) => void;
+  /** A rectangle was added to a whiteboard tab, or changed: the rectangle. */
+  onWhiteboardRectSaved: (rect: WhiteboardRect) => void;
+  /** A rectangle was deleted from a whiteboard tab. */
+  onWhiteboardRectDeleted: (rectId: string) => void;
   /** How many hours back the "Created recently" and "Modified recently" filters look (the user's setting). */
   recentHours: number | undefined;
   /** Several notes changed at once (resetting the New tags); reload them. */
@@ -200,6 +209,8 @@ interface Props {
   whiteboards: WhiteboardNote[];
   /** The text labels on whiteboard tabs. */
   whiteboardLabels: WhiteboardLabel[];
+  /** The rectangles on whiteboard tabs. */
+  whiteboardRects: WhiteboardRect[];
   /** The note order changed (shown straight away, before it's saved). */
   onNoteOrderChanged: (noteOrder: number[]) => void;
   /** Multi-select mode started or ended; the app blocks the tabs and Settings while it's on, as during an edit. */
@@ -324,12 +335,15 @@ export function NotesPage({
   onWhiteboardBenched,
   onWhiteboardLabelSaved,
   onWhiteboardLabelDeleted,
+  onWhiteboardRectSaved,
+  onWhiteboardRectDeleted,
   recentHours,
   onNotesChanged,
   reloadNotes,
   noteOrder,
   whiteboards,
   whiteboardLabels,
+  whiteboardRects,
   onNoteOrderChanged,
   onBulkChange,
   onUnsavedChange,
@@ -939,16 +953,21 @@ export function NotesPage({
   /** A new text label that hasn't been saved yet (it is once its text has been typed), and the label being edited. */
   const [draftLabel, setDraftLabel] = useState<WhiteboardLabel>();
   const [editingLabelId, setEditingLabelId] = useState<string>();
-  // Another tab's board starts with neither.
+  /** Drawing a rectangle is on (Add rectangle was pressed). */
+  const [drawingRect, setDrawingRect] = useState(false);
+  // Another tab's board starts with neither, and without drawing.
   useEffect(() => {
     setDraftLabel(undefined);
     setEditingLabelId(undefined);
+    setDrawingRect(false);
   }, [whiteboardTab?.id]);
   /** A whiteboard's labels, the one being added included; not filtered (they describe the board, not the notes). */
   const tabLabels = useMemo(() => {
     const saved = whiteboardTab ? whiteboardLabels.filter((label) => label.tabId === whiteboardTab.id) : [];
     return draftLabel && draftLabel.tabId === whiteboardTab?.id ? [...saved, draftLabel] : saved;
   }, [whiteboardLabels, whiteboardTab, draftLabel]);
+  /** A whiteboard's rectangles; likewise not filtered. */
+  const tabRects = useMemo(() => (whiteboardTab ? whiteboardRects.filter((rect) => rect.tabId === whiteboardTab.id) : []), [whiteboardRects, whiteboardTab]);
   const listedAtDrag = drag && dragList.current ? dragList.current : visibleNotes;
   const listedNotes = drag && oneTabMoving ? listedAtDrag.filter((note) => note.id === drag.noteId || !oneTabMoving.has(note.id)) : listedAtDrag;
   /** Drawn as a tree: where the dragged note would land (shown in the gap). */
@@ -1977,6 +1996,63 @@ export function NotesPage({
     if (label.x !== at.x || label.y !== at.y) void saveLabel({ ...label, ...at }, "The label wasn't moved");
   }
 
+  /**
+   * Saves a rectangle (new, moved or resized), shown straight away; if saving fails it goes back to how it was (or
+   * away, if new) with a notice. Offline, the change waits in the outbox.
+   */
+  async function saveRect(rect: WhiteboardRect, failed = "The rectangle wasn't saved") {
+    const before = whiteboardRects.find((other) => other.id === rect.id);
+    onWhiteboardRectSaved(rect);
+    try {
+      onWhiteboardRectSaved(await offlineApi.saveWhiteboardRect(rect.tabId, rect.id, { x: rect.x, y: rect.y, width: rect.width, height: rect.height }));
+    } catch (error) {
+      if (before) onWhiteboardRectSaved(before);
+      else onWhiteboardRectDeleted(rect.id);
+      if (error instanceof ApiError && error.isUnauthorized) {
+        onSessionExpired();
+        return;
+      }
+      setNotice({ text: `${failed}: ${error instanceof Error ? error.message : String(error)}`, error: true });
+    }
+  }
+
+  /** Deletes a rectangle, straight away, with a notice whose Undo puts it back as it was (with its id, so in its place among the others). */
+  async function deleteRect(rect: WhiteboardRect) {
+    onWhiteboardRectDeleted(rect.id);
+    try {
+      await offlineApi.deleteWhiteboardRect(rect.tabId, rect.id);
+    } catch (error) {
+      onWhiteboardRectSaved(rect);
+      if (error instanceof ApiError && error.isUnauthorized) {
+        onSessionExpired();
+        return;
+      }
+      setNotice({ text: `The rectangle wasn't deleted: ${error instanceof Error ? error.message : String(error)}`, error: true });
+      return;
+    }
+    setNotice({ text: "Rectangle deleted", action: { label: "Undo", run: () => void saveRect(rect, "The rectangle wasn't put back") } });
+  }
+
+  /** A rectangle drawn on the board (drawing then turns off): added, if it's at least the smallest size. */
+  function rectDrawn(box: RectBox | undefined) {
+    setDrawingRect(false);
+    if (!whiteboardTab || !box || box.width < WHITEBOARD_RECT_MIN_WIDTH || box.height < WHITEBOARD_RECT_MIN_HEIGHT) return;
+    void saveRect({ tabId: whiteboardTab.id, id: newWhiteboardItemId((bytes) => crypto.getRandomValues(bytes)), ...box });
+  }
+
+  /** What a rectangle on the board can do: be picked up by its outline, resized by a corner, and deleted. */
+  const rectActions: BoardRectActions | undefined = whiteboardTab && {
+    press: (rect, event) => boardDrag.current?.pressRect(rect, event),
+    resize: (rect, box) => void saveRect({ ...rect, ...box }, "The rectangle wasn't resized"),
+    remove: (rect) => void deleteRect(rect),
+    zoom: () => boardHandle.current?.zoom() ?? 1,
+  };
+
+  /** A rectangle let go over the board: moved to where it was let go. */
+  function dropRect(rect: WhiteboardRect, at: { x: number; y: number }) {
+    if (rect.x !== at.x || rect.y !== at.y) void saveRect({ ...rect, ...at }, "The rectangle wasn't moved");
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     // On a whiteboard there's no top: a note added at the top is added as usual, in the middle of the view.
@@ -2689,12 +2765,17 @@ export function NotesPage({
                 renderNote={(note) => <BoardNote note={note} list={oneTabList} ctx={noteItemContext} board={boardActions} />}
                 labels={tabLabels}
                 renderLabel={(label) => <BoardLabel label={label} editing={label.id === editingLabelId} actions={labelActions} />}
+                rects={tabRects}
+                renderRect={(rect) => <BoardRect rect={rect} actions={rectActions} />}
+                drawingRect={drawingRect}
+                onDrawEnd={rectDrawn}
                 handle={boardHandle}
                 // The board draws the button bar over its bottom-left corner, with its zoom buttons after these.
                 barStart={
                   <>
                     <BenchToggle shown={benchShown} onToggle={() => setBenchShown(!benchShown)} count={benched.length} />
                     <AddTextButton onAdd={addLabel} disabled={draftLabel !== undefined} />
+                    <AddRectButton drawing={drawingRect} onToggle={() => setDrawingRect(!drawingRect)} />
                   </>
                 }
                 pinchAllowed={() => boardDrag.current?.pinchAllowed() ?? true}
@@ -2707,8 +2788,10 @@ export function NotesPage({
                 board={boardHandle}
                 renderNote={(note) => <BoardNote note={note} list={oneTabList} ctx={noteItemContext} />}
                 renderLabel={(label) => <BoardLabel label={label} />}
+                renderRect={(rect) => <BoardRect rect={rect} />}
                 onDrop={dropOnBoard}
                 onDropLabel={dropLabel}
+                onDropRect={dropRect}
               />
             </div>
           ) : (

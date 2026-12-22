@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   CATEGORIES_MAX,
+  isWhiteboardRectId,
+  newWhiteboardItemId,
+  validateWhiteboardRect,
+  WHITEBOARD_RECT_MIN_HEIGHT,
+  WHITEBOARD_RECT_MIN_WIDTH,
   DETAILS_TEXT_MAX_LENGTH,
   isValidLoginName,
   LIFETIME_ACTIVE,
@@ -419,6 +424,47 @@ describe("validateWhiteboardLabel", () => {
     expect(validateWhiteboardLabel({ ...label, size: undefined })).toMatchObject({ ok: false });
     expect(validateWhiteboardLabel({ ...label, x: 1.5 })).toMatchObject({ ok: false, error: expect.stringContaining('"x"') });
     expect(validateWhiteboardLabel({ ...label, y: WHITEBOARD_COORDINATE_MAX + 1 })).toMatchObject({ ok: false, error: expect.stringContaining('"y"') });
+  });
+});
+
+describe("validateWhiteboardRect", () => {
+  const rect = { x: -10, y: 20, width: 300, height: 200 };
+
+  it("accepts a rectangle at its smallest and at the limits", () => {
+    expect(validateWhiteboardRect({ ...rect, extra: true, tabId: 4 })).toEqual({ ok: true, rect });
+    expect(validateWhiteboardRect({ ...rect, width: WHITEBOARD_RECT_MIN_WIDTH, height: WHITEBOARD_RECT_MIN_HEIGHT })).toMatchObject({ ok: true });
+    expect(validateWhiteboardRect({ x: -WHITEBOARD_COORDINATE_MAX, y: WHITEBOARD_COORDINATE_MAX, width: WHITEBOARD_COORDINATE_MAX, height: WHITEBOARD_COORDINATE_MAX })).toMatchObject({
+      ok: true,
+    });
+  });
+
+  it("refuses one smaller than the minimum, too big, or with bad numbers", () => {
+    expect(validateWhiteboardRect(null)).toMatchObject({ ok: false, error: "The rectangle is missing." });
+    expect(validateWhiteboardRect({ ...rect, width: WHITEBOARD_RECT_MIN_WIDTH - 1 })).toMatchObject({ ok: false, error: expect.stringContaining('"width"') });
+    expect(validateWhiteboardRect({ ...rect, height: WHITEBOARD_RECT_MIN_HEIGHT - 1 })).toMatchObject({ ok: false, error: expect.stringContaining('"height"') });
+    expect(validateWhiteboardRect({ ...rect, width: WHITEBOARD_COORDINATE_MAX + 1 })).toMatchObject({ ok: false });
+    expect(validateWhiteboardRect({ ...rect, x: 1.5 })).toMatchObject({ ok: false, error: expect.stringContaining('"x"') });
+    expect(validateWhiteboardRect({ ...rect, y: -WHITEBOARD_COORDINATE_MAX - 1 })).toMatchObject({ ok: false, error: expect.stringContaining('"y"') });
+    expect(validateWhiteboardRect({ ...rect, height: "200" })).toMatchObject({ ok: false });
+    expect(validateWhiteboardRect({ x: 0, y: 0, width: 100 })).toMatchObject({ ok: false, error: expect.stringContaining('"height"') });
+  });
+});
+
+describe("newWhiteboardItemId", () => {
+  const fill = (value: number) => (bytes: Uint8Array) => bytes.fill(value);
+
+  it("makes a version 7 UUID starting with the time", () => {
+    const id = newWhiteboardItemId(fill(0xff), 0x0123456789ab);
+    expect(id).toBe("01234567-89ab-7fff-bfff-ffffffffffff");
+    expect(isWhiteboardRectId(id)).toBe(true);
+    expect(newWhiteboardItemId(fill(0), 0)).toBe("00000000-0000-7000-8000-000000000000");
+  });
+
+  it("sorts in the order the ids were made", () => {
+    const random = (bytes: Uint8Array) => crypto.getRandomValues(bytes);
+    const ids = [1_700_000_000_000, 1_700_000_000_001, 1_800_000_000_000, 4_000_000_000_000].map((time) => newWhiteboardItemId(random, time));
+    expect([...ids].sort()).toEqual(ids);
+    expect(new Set(ids.map((id) => id[14]))).toEqual(new Set(["7"]));
   });
 });
 

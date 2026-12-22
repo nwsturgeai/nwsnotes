@@ -776,7 +776,8 @@ export function createApp(
   });
 
   // Text labels on a whiteboard tab's board: added or changed (the whole label), and deleted. Not in the History.
-  const labelTabId = (req: Request<{ id: string; labelId: string }>, res: Response): number | undefined => {
+  // (The tab's id is read the same way for its rectangles, below.)
+  const labelTabId = (req: Request<{ id: string }>, res: Response): number | undefined => {
     if (/^\d+$/.test(req.params.id)) return Number(req.params.id);
     res.status(404).json({ error: `There is no tab with id ${req.params.id}.` });
     return undefined;
@@ -794,6 +795,23 @@ export function createApp(
     const tabId = labelTabId(req, res);
     if (tabId === undefined) return;
     await notebookOf(res).deleteWhiteboardLabel(tabId, req.params.labelId);
+    notifyChanged(req, res);
+    res.json({ ok: true });
+  });
+
+  // Rectangles on a whiteboard tab's board: added or changed (the whole rectangle), and deleted. Not in the History.
+  tabsRouter.put("/:id/whiteboard-rects/:rectId", async (req: Request<{ id: string; rectId: string }>, res) => {
+    const tabId = labelTabId(req, res);
+    if (tabId === undefined) return;
+    const rect = await notebookOf(res).saveWhiteboardRect(tabId, req.params.rectId, req.body);
+    notifyChanged(req, res);
+    res.json(rect);
+  });
+
+  tabsRouter.delete("/:id/whiteboard-rects/:rectId", async (req: Request<{ id: string; rectId: string }>, res) => {
+    const tabId = labelTabId(req, res);
+    if (tabId === undefined) return;
+    await notebookOf(res).deleteWhiteboardRect(tabId, req.params.rectId);
     notifyChanged(req, res);
     res.json({ ok: true });
   });
