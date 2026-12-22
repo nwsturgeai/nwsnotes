@@ -214,7 +214,7 @@ test("Download backup includes the images, and they come back with it", async ({
   const id = IMAGE_LINE_START.exec((await savedNote(page, "Backed up"))!.detailsText!)![1]!;
 
   const file = (await (await page.request.get("/api/notes/download")).json()) as { version: number; images: Record<string, string> };
-  expect(file.version).toBe(5);
+  expect(file.version).toBe(6);
   expect(Object.keys(file.images)).toEqual([id]);
   expect([...Buffer.from(file.images[id]!, "base64").subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
 

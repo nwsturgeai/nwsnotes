@@ -6,7 +6,7 @@ import { expect, filterRow, openFilter, openNotes, seed, shareTag, test } from "
  * Whiteboard tabs (Specs/whiteboard.md). Stage 1: the data, through the API. Stage 2: the board's display, panning and
  * remembered position. Stage 3: the bench and new notes. Stage 4: dragging, the note menu, offline, and the Layout
  * switch in Settings (most tests still set the layout and places through the API). Stage 5: zoom. Stages 6 and 7: text
- * labels, their data and on the board. The seed's tabs are Work (1),
+ * labels, their data and on the board. Stages 8 and 9: rectangles, likewise. The seed's tabs are Work (1),
  * Home (2) and On hold (3); "Buy milk" (note 2) has Home and Shopping (tag 4); "Broken lamp" (5) is in the
  * Bin; "Holiday plans" (7) is a long note; "Garden ideas" (9) has Home.
  */
@@ -40,11 +40,20 @@ interface Label {
   text: string;
   size: string;
 }
+interface Rect {
+  tabId: number;
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 interface ApiData {
   notes: { id: number }[];
   tabs: ApiTab[];
   whiteboards: Placed[];
   whiteboardLabels: Label[];
+  whiteboardRects: Rect[];
 }
 
 const data = async (session: APIRequestContext) => (await (await session.get("/api/notes")).json()) as ApiData;
@@ -58,6 +67,13 @@ const deleteLabel = (session: APIRequestContext, tabId: number, id: string) => s
 const LABEL_A = "0a6f1f42-6c4e-4b1e-9d38-0d8a0b1c2d3e";
 const LABEL_B = "1b7e2e53-7d5f-4c2f-8e49-1e9b1c2d3e4f";
 const LABEL_C = "2c8d3d64-8e6a-4d3a-9f5a-2fac2d3e4f5a";
+const putRect = (session: APIRequestContext, tabId: number, id: string, rect: Record<string, unknown>) =>
+  session.put(`/api/tabs/${tabId}/whiteboard-rects/${id}`, { data: rect });
+const deleteRect = (session: APIRequestContext, tabId: number, id: string) => session.delete(`/api/tabs/${tabId}/whiteboard-rects/${id}`);
+/** Rectangle ids (version 7 UUIDs, as the app makes), in the order they sort in: older first, so drawn underneath. */
+const RECT_A = "0190a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b";
+const RECT_B = "0190a1b2-c3d5-7f60-9b7c-8d9e0f1a2b3c";
+const RECT_C = "0190a1b2-c3d6-7071-ac8d-9e0f1a2b3c4d";
 const historyCount = async (session: APIRequestContext) =>
   ((await (await session.get("/api/history?limit=200")).json()) as { changes: unknown[] }).changes.length;
 
@@ -220,12 +236,14 @@ test("a note shared read-only can be placed on the recipient's own board, and go
   await sam.dispose();
 });
 
-test("the layout and labels are in the backup (version 5), and restored from one", async ({ page }) => {
+test("the layout, labels and rectangles are in the backup (version 6), and restored from one", async ({ page }) => {
   const api = page.request;
   expect((await place(api, HOME, GARDEN_IDEAS, { x: 7, y: 8, z: 9 })).ok()).toBe(true);
   expect((await putLabel(api, HOME, LABEL_A, { x: 1, y: 2, text: "Ideas", size: "heading" })).ok()).toBe(true);
+  expect((await putRect(api, HOME, RECT_A, { x: -5, y: 6, width: 300, height: 200 })).ok()).toBe(true);
   const file = (await (await api.get("/api/notes/download")).json()) as Record<string, unknown>;
-  expect(file.version).toBe(5);
+  expect(file.version).toBe(6);
+  expect(file.whiteboardRects).toEqual([{ tabId: HOME, id: RECT_A, x: -5, y: 6, width: 300, height: 200 }]);
   expect(file.whiteboards).toEqual([{ tabId: HOME, noteId: GARDEN_IDEAS, x: 7, y: 8, z: 9 }]);
   expect(file.whiteboardLabels).toEqual([{ tabId: HOME, id: LABEL_A, x: 1, y: 2, text: "Ideas", size: "heading" }]);
 
@@ -256,6 +274,26 @@ test("the layout and labels are in the backup (version 5), and restored from one
   };
   expect((await api.post("/api/test/reset", { data: labelled })).ok()).toBe(true);
   expect((await data(api)).whiteboardLabels).toEqual([{ tabId: WORK, id: LABEL_B, x: 0, y: 0, text: "Kept", size: "small" }]);
+  expect((await data(api)).whiteboardRects).toEqual([{ tabId: HOME, id: RECT_A, x: -5, y: 6, width: 300, height: 200 }]);
+
+  // Likewise rectangles; ids are kept in lower case.
+  const boxed = {
+    ...file,
+    whiteboardRects: [
+      { tabId: WORK, id: RECT_B.toUpperCase(), x: 0, y: 0, width: 60, height: 40 },
+      { tabId: 42, id: RECT_A, x: 0, y: 0, width: 100, height: 100 },
+      { tabId: WORK, id: RECT_B, x: 5, y: 5, width: 100, height: 100 },
+      { tabId: WORK, id: "not-a-uuid", x: 0, y: 0, width: 100, height: 100 },
+      { tabId: WORK, id: RECT_C, x: 0, y: 0, width: 59, height: 100 },
+    ],
+  };
+  expect((await api.post("/api/test/reset", { data: boxed })).ok()).toBe(true);
+  expect((await data(api)).whiteboardRects).toEqual([{ tabId: WORK, id: RECT_B, x: 0, y: 0, width: 60, height: 40 }]);
+
+  // Version 5 files have no rectangles.
+  expect((await api.post("/api/test/reset", { data: { ...file, version: 5, whiteboardRects: undefined } })).ok()).toBe(true);
+  expect((await data(api)).whiteboardRects).toEqual([]);
+  expect((await data(api)).whiteboardLabels).toHaveLength(1);
 
   // Version 3 files have no labels, and a version 2 file (the seed) has neither.
   expect((await api.post("/api/test/reset", { data: { ...file, version: 3, whiteboardLabels: undefined } })).ok()).toBe(true);
@@ -264,6 +302,7 @@ test("the layout and labels are in the backup (version 5), and restored from one
   expect((await api.post("/api/test/reset", { data: seed })).ok()).toBe(true);
   expect((await data(api)).whiteboards).toEqual([]);
   expect((await data(api)).whiteboardLabels).toEqual([]);
+  expect((await data(api)).whiteboardRects).toEqual([]);
 });
 
 test("other open pages are told when a note is placed or benched", async ({ page }) => {
@@ -1694,4 +1733,66 @@ test("on a touchscreen, two taps edit a label, a tap shows its button, and a fin
   }
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await expect.poll(async () => (await labels(page))[0]).toMatchObject({ x: 60, y: 40 });
+});
+
+// ---- Stages 8 and 9: rectangles ----
+
+test("rectangles are added, changed and deleted, not in the History, and kept after a restart", async ({ page }) => {
+  const api = page.request;
+  const before = await historyCount(api);
+  const added = await putRect(api, HOME, RECT_B, { x: -30, y: 40, width: 300, height: 200 });
+  expect(added.ok(), await added.text()).toBe(true);
+  expect(await added.json()).toEqual({ tabId: HOME, id: RECT_B, x: -30, y: 40, width: 300, height: 200 });
+  expect((await putRect(api, HOME, RECT_A, { x: 0, y: 0, width: 60, height: 40 })).ok()).toBe(true);
+  expect((await putRect(api, WORK, RECT_C, { x: 1, y: 2, width: 100, height: 100 })).ok()).toBe(true);
+  // Sorted by tab, then id (so older first, within a tab).
+  expect((await data(api)).whiteboardRects).toEqual([
+    { tabId: WORK, id: RECT_C, x: 1, y: 2, width: 100, height: 100 },
+    { tabId: HOME, id: RECT_A, x: 0, y: 0, width: 60, height: 40 },
+    { tabId: HOME, id: RECT_B, x: -30, y: 40, width: 300, height: 200 },
+  ]);
+
+  // The whole rectangle each time; an id in capitals is the same rectangle.
+  expect((await putRect(api, HOME, RECT_B.toUpperCase(), { x: 5, y: 6, width: 400, height: 50 })).ok()).toBe(true);
+  expect((await data(api)).whiteboardRects[2]).toEqual({ tabId: HOME, id: RECT_B, x: 5, y: 6, width: 400, height: 50 });
+  expect(await historyCount(api)).toBe(before);
+
+  expect((await api.post("/api/test/reload")).ok()).toBe(true);
+  expect((await data(api)).whiteboardRects).toHaveLength(3);
+  expect((await data(api)).whiteboardRects[2]).toEqual({ tabId: HOME, id: RECT_B, x: 5, y: 6, width: 400, height: 50 });
+
+  expect((await deleteRect(api, HOME, RECT_B)).ok()).toBe(true);
+  // Deleting one that isn't there (or is on another tab) is fine, and leaves it alone.
+  expect((await deleteRect(api, HOME, RECT_B)).ok()).toBe(true);
+  expect((await deleteRect(api, HOME, RECT_C)).ok()).toBe(true);
+  expect((await data(api)).whiteboardRects.map((rect) => rect.id)).toEqual([RECT_C, RECT_A]);
+  expect((await api.post("/api/test/reload")).ok()).toBe(true);
+  expect((await data(api)).whiteboardRects.map((rect) => rect.id)).toEqual([RECT_C, RECT_A]);
+  expect(await historyCount(api)).toBe(before);
+});
+
+test("rectangles are refused for an unknown tab, a pinned note's tab, a bad id or a bad size, and go with their tab", async ({ page }) => {
+  const api = page.request;
+  const rect = { x: 0, y: 0, width: 100, height: 80 };
+  expect((await putRect(api, 999, RECT_A, rect)).status()).toBe(404);
+  expect((await putRect(api, Number.NaN, RECT_A, rect)).status()).toBe(404);
+  const pinned = (await (await api.post("/api/tabs", { data: { name: "Trip", categories: [], noteId: HOLIDAY_PLANS } })).json()) as ApiTab;
+  expect((await putRect(api, pinned.id, RECT_A, rect)).status()).toBe(400);
+  expect((await putRect(api, HOME, "rect-1", rect)).status()).toBe(400);
+  const small = await putRect(api, HOME, RECT_A, { ...rect, width: 59 });
+  expect(small.status()).toBe(400);
+  expect(await small.json()).toEqual({ error: '"width" must be a whole number from 60 to 1000000.' });
+  expect((await putRect(api, HOME, RECT_A, { ...rect, height: 39 })).status()).toBe(400);
+  expect((await putRect(api, HOME, RECT_A, { ...rect, x: 0.5 })).status()).toBe(400);
+  expect((await putRect(api, HOME, RECT_A, { x: 0, y: 0, width: 100 })).status()).toBe(400);
+  expect((await data(api)).whiteboardRects).toEqual([]);
+
+  // A deleted tab takes its rectangles with it, so a new tab given its id starts without them.
+  const tab = (await (await api.post("/api/tabs", { data: { name: "Board", categories: [{ categoryId: 1, tagIds: [2] }], layout: "whiteboard" } })).json()) as ApiTab;
+  expect((await putRect(api, tab.id, RECT_A, rect)).ok()).toBe(true);
+  expect((await putRect(api, HOME, RECT_B, rect)).ok()).toBe(true);
+  expect((await api.delete(`/api/tabs/${tab.id}`)).ok()).toBe(true);
+  expect((await data(api)).whiteboardRects.map((other) => other.id)).toEqual([RECT_B]);
+  expect((await api.post("/api/test/reload")).ok()).toBe(true);
+  expect((await data(api)).whiteboardRects.map((other) => other.id)).toEqual([RECT_B]);
 });

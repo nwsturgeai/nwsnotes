@@ -30,7 +30,9 @@ import {
   validateTab,
   validateTagIds,
   isWhiteboardLabelId,
+  isWhiteboardRectId,
   validateWhiteboardLabel,
+  validateWhiteboardRect,
   validateWhiteboardPlace,
   type BulkTagsRequest,
   type Category,
@@ -44,6 +46,7 @@ import {
   type Tab,
   type TabPlacement,
   type WhiteboardLabel,
+  type WhiteboardRect,
   type WhiteboardNote,
   withoutMarkers,
   NOTE_CHANGED_ELSEWHERE,
@@ -85,11 +88,11 @@ export { RequestError };
 export const DAILY_BACKUP_PATTERN = /^notes-\d{4}-\d{2}-\d{2}\.json$/;
 
 /**
- * Contents of each save-file. Version 3 added `whiteboards`, version 4 `whiteboardLabels`, and version 5 `images`;
- * older files are read the same way, without them.
+ * Contents of each save-file. Version 3 added `whiteboards`, version 4 `whiteboardLabels`, version 5 `images`, and
+ * version 6 `whiteboardRects`; older files are read the same way, without them.
  */
 interface SaveFile {
-  version: 2 | 3 | 4 | 5;
+  version: 2 | 3 | 4 | 5 | 6;
   savedDateTime: string;
   notes: Note[];
   /** User categories only; the built-in Lifetime category isn't stored. */
@@ -111,6 +114,8 @@ interface SaveFile {
   whiteboards?: WhiteboardNote[];
   /** The text labels on whiteboard tabs. Missing before version 4 (then none). */
   whiteboardLabels?: WhiteboardLabel[];
+  /** The rectangles on whiteboard tabs. Missing before version 6 (then none). */
+  whiteboardRects?: WhiteboardRect[];
   /** The images pasted into the notes' typed details, as base64 JPEGs by id. Missing before version 5 (then none). */
   images?: Record<string, string>;
 }
@@ -279,6 +284,22 @@ function readWhiteboardLabels(raw: unknown): WhiteboardLabel[] {
   return labels;
 }
 
+/** A save-file's whiteboard rectangles, keeping only well-formed ones (once each). */
+function readWhiteboardRects(raw: unknown): WhiteboardRect[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const rects: WhiteboardRect[] = [];
+  for (const entry of raw as unknown[]) {
+    const row = (typeof entry === "object" && entry !== null ? entry : {}) as Partial<Record<keyof WhiteboardRect, unknown>>;
+    const { tabId, id } = row;
+    const check = validateWhiteboardRect(row);
+    if (!Number.isInteger(tabId) || !isWhiteboardRectId(id) || !check.ok || seen.has(id.toLowerCase())) continue;
+    seen.add(id.toLowerCase());
+    rects.push({ tabId: tabId as number, id: id.toLowerCase(), ...check.rect });
+  }
+  return rects;
+}
+
 /** Reads a save-file of any version as the current version. */
 function parseSaveFile(name: string, text: string): ParsedSaveFile {
   const content = JSON.parse(text) as SaveFile | SaveFileV1;
@@ -287,7 +308,7 @@ function parseSaveFile(name: string, text: string): ParsedSaveFile {
   }
   if (content.version === 1) {
     return {
-      version: 5,
+      version: 6,
       savedDateTime: content.savedDateTime,
       notes: content.notes.map((note) => ({ ...note, tagIds: [] })),
       categories: [],
@@ -297,10 +318,11 @@ function parseSaveFile(name: string, text: string): ParsedSaveFile {
       noteOrder: [],
       whiteboards: [],
       whiteboardLabels: [],
+      whiteboardRects: [],
       images: {},
     };
   }
-  if ((content.version !== 2 && content.version !== 3 && content.version !== 4 && content.version !== 5) || !Array.isArray(content.categories)) {
+  if ((content.version !== 2 && content.version !== 3 && content.version !== 4 && content.version !== 5 && content.version !== 6) || !Array.isArray(content.categories)) {
     throw new Error(`Save-file ${name} has an unknown format (version ${String((content as { version?: unknown }).version)}).`);
   }
   // Files saved before tabs existed have no "tabs" list.
@@ -319,6 +341,7 @@ function parseSaveFile(name: string, text: string): ParsedSaveFile {
     allTabHierarchy: content.allTabHierarchy === true,
     whiteboards: readWhiteboards(content.whiteboards),
     whiteboardLabels: readWhiteboardLabels(content.whiteboardLabels),
+    whiteboardRects: readWhiteboardRects(content.whiteboardRects),
     // Checked as they're restored (see restoreImages).
     images: typeof content.images === "object" && content.images !== null ? content.images : {},
   };
@@ -341,12 +364,13 @@ function snapshotOf(content: ParsedSaveFile): Snapshot {
     noteOrder: content.noteOrder,
     whiteboards: content.whiteboards,
     whiteboardLabels: content.whiteboardLabels,
+    whiteboardRects: content.whiteboardRects,
   };
 }
 
 
 /** An empty notebook. */
-const EMPTY: Snapshot = { notes: [], categories: [], tabs: [], allTabPlacement: "top", allTabHierarchy: false, noteOrder: [], whiteboards: [], whiteboardLabels: [] };
+const EMPTY: Snapshot = { notes: [], categories: [], tabs: [], allTabPlacement: "top", allTabHierarchy: false, noteOrder: [], whiteboards: [], whiteboardLabels: [], whiteboardRects: [] };
 
 /** Every tag id in the categories. */
 function tagIdsOf(categories: Category[]): number[] {
@@ -380,6 +404,8 @@ export class NoteStore {
   private whiteboards: WhiteboardNote[] = [];
   /** The text labels on whiteboard tabs (not in the History). */
   private whiteboardLabels: WhiteboardLabel[] = [];
+  /** The rectangles on whiteboard tabs (not in the History). */
+  private whiteboardRects: WhiteboardRect[] = [];
   private lastSaveMs = 0;
   /** False until the data has been loaded from the database; until then the API answers 503. */
   private ready = false;
@@ -430,6 +456,7 @@ export class NoteStore {
       noteOrder: this.noteOrder,
       whiteboards: this.whiteboards,
       whiteboardLabels: this.whiteboardLabels,
+      whiteboardRects: this.whiteboardRects,
     };
   }
 
@@ -442,6 +469,7 @@ export class NoteStore {
     this.noteOrder = snapshot.noteOrder;
     this.whiteboards = snapshot.whiteboards;
     this.whiteboardLabels = snapshot.whiteboardLabels;
+    this.whiteboardRects = snapshot.whiteboardRects;
   }
 
   getAll(): NotesData {
@@ -455,6 +483,7 @@ export class NoteStore {
       noteOrder: this.noteOrder,
       whiteboards: this.whiteboards,
       whiteboardLabels: this.whiteboardLabels,
+      whiteboardRects: this.whiteboardRects,
     };
   }
 
@@ -463,13 +492,13 @@ export class NoteStore {
     return [...this.categories, LIFETIME_CATEGORY];
   }
 
-  /** Everything, in the save-file format (version 5), images included: for "Download backup" and the daily backup files. */
+  /** Everything, in the save-file format (version 6), images included: for "Download backup" and the daily backup files. */
   async backup(now = new Date()): Promise<{ name: string; content: string }> {
     if (!this.ready) throw databaseUnreachable();
     const notes = this.notes;
     const images = await imagesForBackup(this.db, this.userId, [...new Set(notes.flatMap((note) => imageIdsOf(note.detailsText)))]);
     const content: SaveFile = {
-      version: 5,
+      version: 6,
       savedDateTime: now.toISOString(),
       notes: this.notes,
       categories: this.categories,
@@ -479,6 +508,7 @@ export class NoteStore {
       noteOrder: this.noteOrder,
       whiteboards: this.whiteboards,
       whiteboardLabels: this.whiteboardLabels,
+      whiteboardRects: this.whiteboardRects,
       images,
     };
     return { name: fileNameFor(now), content: JSON.stringify(content, null, 2) };
@@ -1679,6 +1709,37 @@ export class NoteStore {
     });
   }
 
+  /**
+   * Adds a rectangle to a whiteboard tab, or changes one (PUT /api/tabs/:id/whiteboard-rects/:rectId: the whole
+   * rectangle), then saves, without a History entry. As with labels, the tab needn't be a whiteboard at the moment.
+   */
+  saveWhiteboardRect(tabId: number, rectId: string, raw: unknown): Promise<WhiteboardRect> {
+    return this.enqueue(async () => {
+      this.whiteboardTab(tabId);
+      if (!isWhiteboardRectId(rectId)) throw new RequestError(400, "A rectangle's id must be a UUID.");
+      const check = validateWhiteboardRect(raw);
+      if (!check.ok) throw new RequestError(400, check.error);
+      // Ids are compared as the app makes them, in lower case.
+      const rect: WhiteboardRect = { tabId, id: rectId.toLowerCase(), ...check.rect };
+      const others = this.whiteboardRects.filter((r) => r.id !== rect.id);
+      await this.save(this.nextSaveTime(), { whiteboardRects: [...others, rect] });
+      return rect;
+    });
+  }
+
+  /**
+   * Deletes a rectangle from a whiteboard tab (DELETE /api/tabs/:id/whiteboard-rects/:rectId), then saves, without a
+   * History entry. A rectangle that isn't there (already deleted, or never saved) is fine.
+   */
+  deleteWhiteboardRect(tabId: number, rectId: string): Promise<void> {
+    return this.enqueue(async () => {
+      this.whiteboardTab(tabId);
+      const id = rectId.toLowerCase();
+      const whiteboardRects = this.whiteboardRects.filter((r) => r.id !== id || r.tabId !== tabId);
+      if (whiteboardRects.length !== this.whiteboardRects.length) await this.save(this.nextSaveTime(), { whiteboardRects });
+    });
+  }
+
   /** A tab notes can be placed on: any tab but a pinned note's. */
   private whiteboardTab(tabId: number): Tab {
     const tab = this.tabs.find((t) => t.id === tabId);
@@ -1791,9 +1852,14 @@ export class NoteStore {
     // Every Bin note has the time it went in (see withBinnedTime), whichever change put it there.
     if (change.notes) change = { ...change, notes: withBinnedTimes(change.notes, before.notes, now) };
     const merged: Snapshot = { ...before, ...change };
-    const after: Snapshot = { ...merged, whiteboards: keptWhiteboards(before, merged), whiteboardLabels: keptLabels(before, merged) };
-    // Moving notes on a whiteboard, and its labels, aren't in the History, and aren't seen by anyone the notebook is shared with.
-    const onlyWhiteboards = Object.keys(change).every((key) => key === "whiteboards" || key === "whiteboardLabels");
+    const after: Snapshot = {
+      ...merged,
+      whiteboards: keptWhiteboards(before, merged),
+      whiteboardLabels: keptLabels(before, merged),
+      whiteboardRects: keptRects(before, merged),
+    };
+    // Moving notes on a whiteboard, and its labels and rectangles, aren't in the History, and aren't seen by anyone the notebook is shared with.
+    const onlyWhiteboards = Object.keys(change).every((key) => key === "whiteboards" || key === "whiteboardLabels" || key === "whiteboardRects");
     // Only the same person's autosaves join: someone else's start a change of their own.
     const actingId = acting?.userId ?? this.userId;
     if (options.record) options = { ...options, record: { ...options.record, madeBy: actingId } };
@@ -1845,6 +1911,18 @@ function keptLabels(before: Snapshot, after: Snapshot): WhiteboardLabel[] {
   const tabIds = new Set(after.tabs.filter((tab) => tab.noteId === undefined).map((tab) => tab.id));
   return after.whiteboardLabels
     .filter((label) => tabIds.has(label.tabId))
+    .sort((a, b) => a.tabId - b.tabId || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/**
+ * `after`'s whiteboard rectangles (sorted by tab, then id, as the database loads them), without those of tabs that
+ * have gone (or are pinned notes), as for labels.
+ */
+function keptRects(before: Snapshot, after: Snapshot): WhiteboardRect[] {
+  if (after.whiteboardRects === before.whiteboardRects && after.tabs === before.tabs) return after.whiteboardRects;
+  const tabIds = new Set(after.tabs.filter((tab) => tab.noteId === undefined).map((tab) => tab.id));
+  return after.whiteboardRects
+    .filter((rect) => tabIds.has(rect.tabId))
     .sort((a, b) => a.tabId - b.tabId || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
