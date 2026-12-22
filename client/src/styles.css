@@ -1104,6 +1104,160 @@ a:focus-visible {
   field-sizing: content;
 }
 
+/* ---- Rectangles on a whiteboard: plain outlines under the labels and notes ---- */
+
+/* Their own layer, so the parts of one rectangle can be raised over another's without rising over labels or notes. */
+.whiteboard-rects {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+}
+
+/* The rectangle's box takes no presses: inside it the board pans as usual. Only its parts below take them. */
+.whiteboard-rect-item {
+  pointer-events: none;
+}
+
+.board-rect {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border: 2px solid var(--muted);
+}
+
+/* Inside each corner, 40px on screen but at most half the rectangle: the pointer here counts as over the rectangle
+   (for its handles and button), but a press still pans the board. */
+.board-rect-corner {
+  position: absolute;
+  width: min(calc(40px / var(--board-zoom, 1)), 50%);
+  height: min(calc(40px / var(--board-zoom, 1)), 50%);
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.board-rect-corner.top-left { top: 0; left: 0; }
+.board-rect-corner.top-right { top: 0; right: 0; }
+.board-rect-corner.bottom-left { bottom: 0; left: 0; }
+.board-rect-corner.bottom-right { bottom: 0; right: 0; }
+
+/* Along each side, 10px wide on screen at every zoom and centred on the outline (placed from inside the 2px border, so
+   -1px is its middle): dragging it moves the rectangle. */
+.board-rect-edge {
+  position: absolute;
+  z-index: 2;
+  pointer-events: auto;
+  cursor: move;
+  touch-action: none;
+  --edge: calc(10px / var(--board-zoom, 1));
+}
+
+.board-rect-edge.top,
+.board-rect-edge.bottom {
+  left: calc(-1px - var(--edge) / 2);
+  right: calc(-1px - var(--edge) / 2);
+  height: var(--edge);
+}
+
+.board-rect-edge.left,
+.board-rect-edge.right {
+  top: calc(-1px - var(--edge) / 2);
+  bottom: calc(-1px - var(--edge) / 2);
+  width: var(--edge);
+}
+
+.board-rect-edge.top { top: calc(-1px - var(--edge) / 2); }
+.board-rect-edge.bottom { bottom: calc(-1px - var(--edge) / 2); }
+.board-rect-edge.left { left: calc(-1px - var(--edge) / 2); }
+.board-rect-edge.right { right: calc(-1px - var(--edge) / 2); }
+
+/* On each corner (centred on the outline's outside corner): a 16px area on screen that takes the press, with a 10px
+   square drawn in it while the rectangle is hovered, selected or has its menu open. The area is always there, so a
+   corner is easy to catch. */
+.board-rect-handle {
+  position: absolute;
+  z-index: 3;
+  width: 16px;
+  height: 16px;
+  margin: -8px;
+  pointer-events: auto;
+  touch-action: none;
+  transform: scale(calc(1 / var(--board-zoom, 1)));
+}
+
+/* Placed from inside the 2px border, so -1px is the middle of the outline. */
+.board-rect-handle.top-left { top: -1px; left: -1px; cursor: nwse-resize; }
+.board-rect-handle.top-right { top: -1px; right: -1px; cursor: nesw-resize; }
+.board-rect-handle.bottom-left { bottom: -1px; left: -1px; cursor: nesw-resize; }
+.board-rect-handle.bottom-right { bottom: -1px; right: -1px; cursor: nwse-resize; }
+
+.board-rect-handle::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--muted);
+  background: var(--surface);
+  opacity: 0;
+  transition: opacity 0s linear 0.3s;
+}
+
+.board-rect:hover .board-rect-handle::after,
+.board-rect.selected .board-rect-handle::after,
+.board-rect.menu-open .board-rect-handle::after {
+  opacity: 1;
+  transition-delay: 0s;
+}
+
+/* Just inside each corner, clear of its handle: only the corner the pointer is near shows its button. 28px on screen
+   at every zoom, scaled from its corner, 10px in from each side. It stays a moment after the pointer leaves. Drawn
+   under the edges and handles, so on a rectangle that's small on screen it never covers the outline. */
+.board-rect .board-rect-menu {
+  position: absolute;
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  font-size: 1rem;
+  font-weight: 400;
+  pointer-events: auto;
+  visibility: hidden;
+  transition: visibility 0s linear 0.3s;
+}
+
+.board-rect-menu.top-left { top: 0; left: 0; transform-origin: 0 0; transform: scale(calc(1 / var(--board-zoom, 1))) translate(10px, 10px); }
+.board-rect-menu.top-right { top: 0; right: 0; transform-origin: 100% 0; transform: scale(calc(1 / var(--board-zoom, 1))) translate(-10px, 10px); }
+.board-rect-menu.bottom-left { bottom: 0; left: 0; transform-origin: 0 100%; transform: scale(calc(1 / var(--board-zoom, 1))) translate(10px, -10px); }
+.board-rect-menu.bottom-right { bottom: 0; right: 0; transform-origin: 100% 100%; transform: scale(calc(1 / var(--board-zoom, 1))) translate(-10px, -10px); }
+
+.board-rect .board-rect-menu.shown {
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+/* Hidden with the rectangle while its copy is being dragged (a shown button would otherwise stay). */
+.whiteboard-rect-item.drag-source .board-rect-menu,
+.whiteboard-rect-item.drag-source .board-rect-handle::after {
+  visibility: hidden;
+}
+
+/* The rectangle being drawn. */
+.board-rect-draft {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px dashed var(--accent);
+  pointer-events: none;
+}
+
+/* While drawing is on, the board takes every press (a finger draws rather than scrolling) and shows a crosshair. */
+.whiteboard.drawing,
+.whiteboard.drawing * {
+  cursor: crosshair !important;
+  touch-action: none !important;
+}
+
 /* The note's menu: Hide, its list actions, then the z-order options, with a line between each group. */
 .board-note-menu-list {
   min-width: 11rem;

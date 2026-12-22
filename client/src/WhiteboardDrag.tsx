@@ -8,13 +8,14 @@
  *
  * Pointer events go to the window while a note is held, so the pointer can leave the note (and the board).
  *
- * A text label on the board is dragged by its text the same way (it can only be moved, never benched).
+ * A text label on the board is dragged by its text the same way (it can only be moved, never benched), and a
+ * rectangle by its outline.
  *
  * At a zoom, the copy is drawn at the board's zoom (scaled from its top-left, where it's held from), so it's the
  * size it has, or will have, on the board.
  */
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
-import { WHITEBOARD_LABEL_MAX_WIDTH, WHITEBOARD_NOTE_MAX_WIDTH, WHITEBOARD_NOTE_MIN_WIDTH, type Note, type WhiteboardLabel } from "@nwsnotes/shared";
+import { WHITEBOARD_LABEL_MAX_WIDTH, WHITEBOARD_NOTE_MAX_WIDTH, WHITEBOARD_NOTE_MIN_WIDTH, type Note, type WhiteboardLabel, type WhiteboardRect } from "@nwsnotes/shared";
 import type { WhiteboardHandle } from "./Whiteboard";
 
 /** How far (px) the pointer must move before the note is picked up, so a click or tap (on a link, say) still works. */
@@ -28,14 +29,22 @@ const BENCH_GRAB = { x: 16, y: 12 };
 /** Where a note came from. */
 export type DragSource = "board" | "bench";
 
-/** What's being dragged: a note, or a text label. */
-type DragItem = { kind: "note"; note: Note } | { kind: "label"; label: WhiteboardLabel };
+/** What's being dragged: a note, a text label or a rectangle. */
+type DragItem = { kind: "note"; note: Note } | { kind: "label"; label: WhiteboardLabel } | { kind: "rect"; rect: WhiteboardRect };
+
+/** The selector for the element on the board that draws an item. */
+function itemSelector(item: DragItem): string {
+  if (item.kind === "note") return `[data-note-id="${item.note.id}"]`;
+  return item.kind === "label" ? `[data-label-id="${item.label.id}"]` : `[data-rect-id="${item.rect.id}"]`;
+}
 
 export interface WhiteboardDragHandle {
   /** A press on a placed note's title, or on a bench row: the note may be picked up (if the pointer moves). */
   press: (note: Note, source: DragSource, event: ReactPointerEvent<HTMLElement>) => void;
   /** A press on a label's text: the label may be picked up (if the pointer moves). */
   pressLabel: (label: WhiteboardLabel, event: ReactPointerEvent<HTMLElement>) => void;
+  /** A press on a rectangle's outline: the rectangle may be picked up (if the pointer moves). */
+  pressRect: (rect: WhiteboardRect, event: ReactPointerEvent<HTMLElement>) => void;
   /**
    * Two fingers are down on the board: they may zoom it unless a note has been picked up. A press that hasn't
    * picked its note up yet is let go, so the pinch doesn't move the note.
@@ -67,10 +76,14 @@ export interface WhiteboardDragProps {
   renderNote: (note: Note) => ReactNode;
   /** Draws a label as it is on the board. */
   renderLabel: (label: WhiteboardLabel) => ReactNode;
+  /** Draws a rectangle as it is on the board. */
+  renderRect: (rect: WhiteboardRect) => ReactNode;
   /** A note was let go over the board, with its top-left here (board coordinates). */
   onDrop: (note: Note, source: DragSource, at: { x: number; y: number }) => void;
   /** A label was let go over the board, with its top-left here (board coordinates). */
   onDropLabel: (label: WhiteboardLabel, at: { x: number; y: number }) => void;
+  /** A rectangle was let go over the board, with its top-left here (board coordinates). */
+  onDropRect: (rect: WhiteboardRect, at: { x: number; y: number }) => void;
 }
 
 /** True if the point is over the board's visible area, and not over the bench or the button bar floating on it. */
@@ -81,7 +94,7 @@ function overBoard(board: WhiteboardHandle, clientX: number, clientY: number): b
   return !under?.closest(".whiteboard-bench, .whiteboard-bar");
 }
 
-export const WhiteboardDrag = forwardRef<WhiteboardDragHandle, WhiteboardDragProps>(function WhiteboardDrag({ board, renderNote, renderLabel, onDrop, onDropLabel }, ref) {
+export const WhiteboardDrag = forwardRef<WhiteboardDragHandle, WhiteboardDragProps>(function WhiteboardDrag({ board, renderNote, renderLabel, renderRect, onDrop, onDropLabel, onDropRect }, ref) {
   const held = useRef<Held | undefined>(undefined);
   /** The copy following the pointer: which note or label, and where its top-left is on the screen. */
   const [copy, setCopy] = useState<{ item: DragItem; left: number; top: number; zoom: number }>();
@@ -89,6 +102,8 @@ export const WhiteboardDrag = forwardRef<WhiteboardDragHandle, WhiteboardDragPro
   onDropRef.current = onDrop;
   const onDropLabelRef = useRef(onDropLabel);
   onDropLabelRef.current = onDropLabel;
+  const onDropRectRef = useRef(onDropRect);
+  onDropRectRef.current = onDropRect;
   /** The listeners on the window while a note is pressed, to take away when it's let go. */
   const detach = useRef<(() => void) | undefined>(undefined);
 
@@ -96,8 +111,7 @@ export const WhiteboardDrag = forwardRef<WhiteboardDragHandle, WhiteboardDragPro
 
   /** The note or label itself (on the board) is hidden while its copy is held. */
   function hideSource(item: DragItem, hidden: boolean) {
-    const selector = item.kind === "note" ? `[data-note-id="${item.note.id}"]` : `[data-label-id="${item.label.id}"]`;
-    for (const element of document.querySelectorAll<HTMLElement>(`.whiteboard ${selector}`)) {
+    for (const element of document.querySelectorAll<HTMLElement>(`.whiteboard ${itemSelector(item)}`)) {
       element.classList.toggle("drag-source", hidden);
     }
   }
@@ -124,7 +138,8 @@ export const WhiteboardDrag = forwardRef<WhiteboardDragHandle, WhiteboardDragPro
     const at = handle.boardPoint(current.clientX - current.grabX, current.clientY - current.grabY);
     if (!at) return;
     if (current.item.kind === "note") onDropRef.current(current.item.note, current.source, at);
-    else onDropLabelRef.current(current.item.label, at);
+    else if (current.item.kind === "label") onDropLabelRef.current(current.item.label, at);
+    else onDropRectRef.current(current.item.rect, at);
   }
 
   /** Each frame while a note is held: near an edge of the board, it scrolls that way. */
@@ -172,6 +187,9 @@ export const WhiteboardDrag = forwardRef<WhiteboardDragHandle, WhiteboardDragPro
     pressLabel(label, event) {
       pick({ kind: "label", label }, "board", event);
     },
+    pressRect(rect, event) {
+      pick({ kind: "rect", rect }, "board", event);
+    },
   }));
 
   /** A press on something that can be picked up: it is once the pointer moves far enough. */
@@ -179,7 +197,7 @@ export const WhiteboardDrag = forwardRef<WhiteboardDragHandle, WhiteboardDragPro
     if (held.current || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
     // A mouse press doesn't start selecting text (or dragging a handwritten title's picture).
     if (event.pointerType === "mouse") event.preventDefault();
-    const element = event.currentTarget.closest<HTMLElement>(item.kind === "note" ? "[data-note-id]" : "[data-label-id]");
+    const element = event.currentTarget.closest<HTMLElement>(item.kind === "note" ? "[data-note-id]" : item.kind === "label" ? "[data-label-id]" : "[data-rect-id]");
     const bounds = source === "board" && element ? element.getBoundingClientRect() : undefined;
     held.current = {
       item,
@@ -219,18 +237,25 @@ export const WhiteboardDrag = forwardRef<WhiteboardDragHandle, WhiteboardDragPro
 
   if (!copy) return null;
   const { item } = copy;
+  const kindClass = item.kind === "note" ? "" : item.kind === "label" ? " whiteboard-label-item" : " whiteboard-rect-item";
+  const size =
+    item.kind === "note"
+      ? { maxWidth: WHITEBOARD_NOTE_MAX_WIDTH, minWidth: WHITEBOARD_NOTE_MIN_WIDTH }
+      : item.kind === "label"
+        ? { maxWidth: WHITEBOARD_LABEL_MAX_WIDTH }
+        : { width: item.rect.width, height: item.rect.height };
   return (
     <div
-      className={item.kind === "note" ? "whiteboard-item whiteboard-drag-copy" : "whiteboard-item whiteboard-label-item whiteboard-drag-copy"}
+      className={`whiteboard-item${kindClass} whiteboard-drag-copy`}
       aria-hidden
       style={{
         left: copy.left,
         top: copy.top,
-        ...(item.kind === "note" ? { maxWidth: WHITEBOARD_NOTE_MAX_WIDTH, minWidth: WHITEBOARD_NOTE_MIN_WIDTH } : { maxWidth: WHITEBOARD_LABEL_MAX_WIDTH }),
+        ...size,
         ...(copy.zoom !== 1 && { transform: `scale(${copy.zoom})`, transformOrigin: "0 0" }),
       }}
     >
-      {item.kind === "note" ? renderNote(item.note) : renderLabel(item.label)}
+      {item.kind === "note" ? renderNote(item.note) : item.kind === "label" ? renderLabel(item.label) : renderRect(item.rect)}
     </div>
   );
 });
