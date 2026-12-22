@@ -2004,7 +2004,7 @@ export function NotesPage({
     const before = whiteboardRects.find((other) => other.id === rect.id);
     onWhiteboardRectSaved(rect);
     try {
-      onWhiteboardRectSaved(await offlineApi.saveWhiteboardRect(rect.tabId, rect.id, { x: rect.x, y: rect.y, width: rect.width, height: rect.height }));
+      onWhiteboardRectSaved(await offlineApi.saveWhiteboardRect(rect.tabId, rect.id, { x: rect.x, y: rect.y, width: rect.width, height: rect.height, ...(rect.fill && { fill: rect.fill }) }));
     } catch (error) {
       if (before) onWhiteboardRectSaved(before);
       else onWhiteboardRectDeleted(rect.id);
@@ -2040,10 +2040,14 @@ export function NotesPage({
     void saveRect({ tabId: whiteboardTab.id, id: newWhiteboardItemId((bytes) => crypto.getRandomValues(bytes)), ...box });
   }
 
-  /** What a rectangle on the board can do: be picked up by its outline, resized by a corner, and deleted. */
+  /** What a rectangle on the board can do: be picked up by its outline, resized by a corner, filled, and deleted. */
   const rectActions: BoardRectActions | undefined = whiteboardTab && {
     press: (rect, event) => boardDrag.current?.pressRect(rect, event),
     resize: (rect, box) => void saveRect({ ...rect, ...box }, "The rectangle wasn't resized"),
+    setFill: (rect, fill) => {
+      const { fill: _old, ...rest } = rect;
+      void saveRect(fill ? { ...rest, fill } : rest, "The rectangle's fill wasn't changed");
+    },
     remove: (rect) => void deleteRect(rect),
     zoom: () => boardHandle.current?.zoom() ?? 1,
   };

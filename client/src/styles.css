@@ -1243,6 +1243,49 @@ a:focus-visible {
   visibility: hidden;
 }
 
+/* The fill colours in a rectangle's menu: "Fill", then a row of round swatches (No fill first), the current one ticked. */
+.board-rect-fills {
+  padding: 0.35rem 0.6rem 0.5rem;
+}
+
+.board-rect-fills-label {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.board-rect-swatches {
+  display: grid;
+  grid-template-columns: repeat(5, 26px);
+  gap: 6px;
+  margin-top: 0.3rem;
+}
+
+.board-rect-swatch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid rgb(0 0 0 / 0.15);
+  border-radius: 50%;
+  background: var(--surface);
+  color: #333;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+/* No fill: white with a diagonal line through it. */
+.board-rect-swatch.none {
+  background: linear-gradient(to top right, transparent calc(50% - 1px), var(--error) calc(50% - 1px), var(--error) calc(50% + 1px), transparent calc(50% + 1px)),
+    var(--surface);
+}
+
+.board-rect-swatch[aria-checked="true"] {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
 /* The rectangle being drawn. */
 .board-rect-draft {
   position: absolute;

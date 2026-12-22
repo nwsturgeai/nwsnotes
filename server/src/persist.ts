@@ -1,4 +1,4 @@
-import { mergeNoteOrders, type Category, type HistoryChange, type Note, type Tab, type TabPlacement, type WhiteboardLabel, type WhiteboardNote, type WhiteboardRect } from "@nwsnotes/shared";
+import { mergeNoteOrders, WHITEBOARD_RECT_FILLS, type WhiteboardRectFill, type Category, type HistoryChange, type Note, type Tab, type TabPlacement, type WhiteboardLabel, type WhiteboardNote, type WhiteboardRect } from "@nwsnotes/shared";
 import type { Db, Query } from "./db.js";
 
 /*
@@ -148,6 +148,8 @@ const TABLES = [
      x integer NOT NULL, y integer NOT NULL, width integer NOT NULL, height integer NOT NULL,
      PRIMARY KEY (user_id, rect_id)
    )`,
+  // A rectangle's fill colour, by name (null for none). Added after the table.
+  "ALTER TABLE nwsnotes.whiteboard_rects ADD COLUMN IF NOT EXISTS fill text",
   // Images pasted into typed long details (images.ts, Specs/long-form.md "Pasted images"): JPEGs, by an id made
   // from their bytes, in the notebook whose notes name them. Kept apart from the notes, so the History's copies
   // of a note only name them. Not in the History themselves: one is deleted only once nothing there names it.
@@ -352,8 +354,8 @@ export async function loadSnapshot(db: Db, userId: number): Promise<{ snapshot: 
     "SELECT tab_id, label_id, x, y, text, size FROM nwsnotes.whiteboard_labels WHERE user_id = $1 ORDER BY tab_id, label_id",
     [userId],
   );
-  const rects = await db.query<{ tab_id: number; rect_id: string; x: number; y: number; width: number; height: number }>(
-    "SELECT tab_id, rect_id, x, y, width, height FROM nwsnotes.whiteboard_rects WHERE user_id = $1 ORDER BY tab_id, rect_id",
+  const rects = await db.query<{ tab_id: number; rect_id: string; x: number; y: number; width: number; height: number; fill: string | null }>(
+    "SELECT tab_id, rect_id, x, y, width, height, fill FROM nwsnotes.whiteboard_rects WHERE user_id = $1 ORDER BY tab_id, rect_id",
     [userId],
   );
   const snapshot: Snapshot = {
@@ -385,6 +387,8 @@ export async function loadSnapshot(db: Db, userId: number): Promise<{ snapshot: 
       y: Number(row.y),
       width: Number(row.width),
       height: Number(row.height),
+      // A name this version doesn't know (written by a newer one) reads as no fill.
+      ...(WHITEBOARD_RECT_FILLS.includes(row.fill as WhiteboardRectFill) && { fill: row.fill as WhiteboardRectFill }),
     })),
   };
   if (order) return { snapshot };
@@ -474,7 +478,8 @@ function rectDiff(before: WhiteboardRect[], after: WhiteboardRect[]): { upserts:
       previous.x !== rect.x ||
       previous.y !== rect.y ||
       previous.width !== rect.width ||
-      previous.height !== rect.height
+      previous.height !== rect.height ||
+      previous.fill !== rect.fill
     );
   });
   return { upserts, deletes: [...old.keys()] };
@@ -560,9 +565,9 @@ export async function writeChange(
     }
     if (rects.upserts.length > 0) {
       await query(
-        `INSERT INTO nwsnotes.whiteboard_rects (user_id, rect_id, tab_id, x, y, width, height)
-         SELECT $2, e->>'id', (e->>'tabId')::int, (e->>'x')::int, (e->>'y')::int, (e->>'width')::int, (e->>'height')::int FROM jsonb_array_elements($1::jsonb) e
-         ON CONFLICT (user_id, rect_id) DO UPDATE SET tab_id = excluded.tab_id, x = excluded.x, y = excluded.y, width = excluded.width, height = excluded.height`,
+        `INSERT INTO nwsnotes.whiteboard_rects (user_id, rect_id, tab_id, x, y, width, height, fill)
+         SELECT $2, e->>'id', (e->>'tabId')::int, (e->>'x')::int, (e->>'y')::int, (e->>'width')::int, (e->>'height')::int, e->>'fill' FROM jsonb_array_elements($1::jsonb) e
+         ON CONFLICT (user_id, rect_id) DO UPDATE SET tab_id = excluded.tab_id, x = excluded.x, y = excluded.y, width = excluded.width, height = excluded.height, fill = excluded.fill`,
         [JSON.stringify(rects.upserts), userId],
       );
     }

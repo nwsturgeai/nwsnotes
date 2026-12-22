@@ -438,6 +438,16 @@ describe("validateWhiteboardRect", () => {
     });
   });
 
+  it("takes a fill colour by name, and none when it's missing or null", () => {
+    for (const fill of ["yellow", "green", "blue", "pink", "orange", "purple", "grey", "teal"]) {
+      expect(validateWhiteboardRect({ ...rect, fill })).toEqual({ ok: true, rect: { ...rect, fill } });
+    }
+    expect(validateWhiteboardRect({ ...rect, fill: null })).toEqual({ ok: true, rect });
+    expect(validateWhiteboardRect({ ...rect, fill: "red" })).toMatchObject({ ok: false, error: expect.stringContaining('"fill"') });
+    expect(validateWhiteboardRect({ ...rect, fill: "" })).toMatchObject({ ok: false });
+    expect(validateWhiteboardRect({ ...rect, fill: 3 })).toMatchObject({ ok: false });
+  });
+
   it("refuses one smaller than the minimum, too big, or with bad numbers", () => {
     expect(validateWhiteboardRect(null)).toMatchObject({ ok: false, error: "The rectangle is missing." });
     expect(validateWhiteboardRect({ ...rect, width: WHITEBOARD_RECT_MIN_WIDTH - 1 })).toMatchObject({ ok: false, error: expect.stringContaining('"width"') });

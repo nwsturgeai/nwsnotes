@@ -609,7 +609,13 @@ export interface WhiteboardRect {
   /** Its size, in whole board pixels: at least `WHITEBOARD_RECT_MIN_WIDTH` by `WHITEBOARD_RECT_MIN_HEIGHT`. */
   width: number;
   height: number;
+  /** Its fill colour, by name; missing for no fill. */
+  fill?: WhiteboardRectFill;
 }
+
+/** The fill colours a whiteboard rectangle can have, by name (the app decides how each is drawn). */
+export const WHITEBOARD_RECT_FILLS = ["yellow", "green", "blue", "pink", "orange", "purple", "grey", "teal"] as const;
+export type WhiteboardRectFill = (typeof WHITEBOARD_RECT_FILLS)[number];
 
 /** Body of PUT /api/tabs/:id/whiteboard-rects/:rectId: the whole rectangle. */
 export interface WhiteboardRectRequest {
@@ -617,6 +623,8 @@ export interface WhiteboardRectRequest {
   y: number;
   width: number;
   height: number;
+  /** Missing (or null) for no fill. */
+  fill?: WhiteboardRectFill;
 }
 
 /** The smallest a whiteboard rectangle can be (board pixels), so there's room for its handles and ellipsis button. */
@@ -638,7 +646,20 @@ export function validateWhiteboardRect(raw: unknown): { ok: true; rect: Whiteboa
       return { ok: false, error: `"${key}" must be a whole number from ${min} to ${WHITEBOARD_COORDINATE_MAX}.` };
     }
   }
-  return { ok: true, rect: { x: input.x as number, y: input.y as number, width: input.width as number, height: input.height as number } };
+  const fill = input.fill;
+  if (fill !== undefined && fill !== null && !WHITEBOARD_RECT_FILLS.includes(fill as WhiteboardRectFill)) {
+    return { ok: false, error: `"fill" must be one of ${WHITEBOARD_RECT_FILLS.map((name) => `"${name}"`).join(", ")}, or missing for no fill.` };
+  }
+  return {
+    ok: true,
+    rect: {
+      x: input.x as number,
+      y: input.y as number,
+      width: input.width as number,
+      height: input.height as number,
+      ...(typeof fill === "string" && { fill: fill as WhiteboardRectFill }),
+    },
+  };
 }
 
 /**
