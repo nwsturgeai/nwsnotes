@@ -1050,6 +1050,58 @@ test("the selected parent's Long pill is red in every column showing it", async 
   await expect(pill(0)).not.toHaveClass(/selected/);
 });
 
+test("tapping the Long pill of a note open in an editor works that editor's parent button", async ({ page }) => {
+  await turnOn(page, true);
+  const pill = column(page, 0).locator("li[data-note-id]").filter({ hasText: /^Holiday plans/ }).getByRole("button", { name: /^Long/ });
+  await openEditor(page, 2, "Holiday plans");
+  await expect(parentButton(page, 2)).toHaveAttribute("aria-pressed", "true");
+
+  // Tapping it in another column unselects the editor, leaving its column Active.
+  await pill.click();
+  await expect(parentButton(page, 2)).toHaveAttribute("aria-pressed", "false");
+  await expect(pill).toHaveAttribute("aria-pressed", "false");
+  await isActive(page, 2);
+
+  // Again: selected once more.
+  await pill.click();
+  await expect(parentButton(page, 2)).toHaveAttribute("aria-pressed", "true");
+  await expect(pill).toHaveAttribute("aria-pressed", "true");
+  await isActive(page, 2);
+
+  // From a column that isn't Active, with the editor unselected: its column becomes Active, with it selected.
+  await parentButton(page, 2).click();
+  await column(page, 0).locator(".side-column-header").click();
+  await isActive(page, 0);
+  await pill.click();
+  await expect(parentButton(page, 2)).toHaveAttribute("aria-pressed", "true");
+  await isActive(page, 2);
+});
+
+test("tapping the Long pill of a note that isn't open unselects any editor and makes it the Parent pill choice", async ({ page }) => {
+  const response = await page.request.post("/api/notes", { data: { titleText: "Garden plans", tagIds: [2], detailsText: "" } });
+  expect(response.ok()).toBe(true);
+  await openNotes(page);
+  await turnOn(page, true);
+  const pill = (title: RegExp) => column(page, 0).locator("li[data-note-id]").filter({ hasText: title }).getByRole("button", { name: /^Long/ });
+  await openEditor(page, 2, "Holiday plans");
+  await expect(parentButton(page, 2)).toHaveAttribute("aria-pressed", "true");
+
+  // Its column becomes Active, the editor is unselected, and new notes go inside it.
+  await pill(/^Garden plans/).click();
+  await isActive(page, 0);
+  await expect(parentButton(page, 2)).toHaveAttribute("aria-pressed", "false");
+  await expect(pill(/^Garden plans/)).toHaveAttribute("aria-pressed", "true");
+  await expect(pill(/^Holiday plans/)).toHaveAttribute("aria-pressed", "false");
+  await expect(addArea(page).getByRole("button", { name: /^Parent: / })).toHaveText("Garden plans");
+  await addRegularNote(page, "Plant tulips");
+  await expect.poll(async () => (await serverNote(page, "Plant tulips"))?.parentId).toBe((await serverNote(page, "Garden plans"))?.id);
+
+  // Tapping it again: no parent.
+  await pill(/^Garden plans/).click();
+  await expect(pill(/^Garden plans/)).toHaveAttribute("aria-pressed", "false");
+  await expect(addArea(page).getByRole("button", { name: /^Parent: / })).toHaveText("(none)");
+});
+
 test("Convert to long note opens the note in the Active column, as the selected parent", async ({ page }) => {
   await turnOn(page);
   await chooseColumnTab(page, 0, "Home");
