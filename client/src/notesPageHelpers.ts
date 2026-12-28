@@ -2,7 +2,7 @@
  * Helpers for the notes page (NotesPage.tsx) that need no React: what a tab's notes show, search,
  * due-date styling, and the rules for notes added with tags shared with you.
  */
-import { allows, isLifetimeTag, tagLabel, type Category, type Note, type Tab } from "@nwsnotes/shared";
+import { allows, tagLabel, type Category, type Note, type Tab } from "@nwsnotes/shared";
 import type { Due } from "./DueDateDialog";
 import type { TreeEntry } from "./parents";
 import type { TagSelection } from "./TagPickers";
@@ -54,15 +54,13 @@ export function tagsOwner(tagIds: number[], categories: Category[]): { id: numbe
 
 /**
  * Why a new note with these tags can't be added, if it has tags shared with you: it goes in their
- * owner's notebook, so it can only have tags shared by that one person, all ones you may edit, and no
- * due date (only the owner sets those). The server checks the same.
+ * owner's notebook, so its shared tags must all be that one person's, all ones you may edit, and it can't
+ * have a due date (only the owner sets those). Your own tags can go on it too (they stay yours). The server
+ * checks the same.
  */
 export function sharedNoteProblem(tagIds: number[], categories: Category[], dueDate: Due | undefined): string | undefined {
   const shared = categories.find((category) => category.shared)?.tags.filter((tag) => tagIds.includes(tag.id)) ?? [];
   if (shared.length === 0) return undefined;
-  if (shared.length !== tagIds.filter((id) => !isLifetimeTag(id)).length) {
-    return "A note with a tag shared with you can't also have your own tags.";
-  }
   if (new Set(shared.map((tag) => tag.ownerId)).size > 1) return "A note can only have tags shared with you by one person.";
   const readOnly = shared.find((tag) => tag.permission === undefined || !allows(tag.permission, "edit"));
   if (readOnly) return `"${tagLabel(readOnly)}" is shared with you to read only, so you can't add notes to it.`;

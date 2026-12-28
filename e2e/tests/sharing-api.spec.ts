@@ -78,7 +78,7 @@ test("a shared tag's notes, as each permission level allows", async ({ page, bas
   expect((await sam.put(`/api/notes/${BUY_MILK}/lifetime`, { data: { lifetime: "Waiting" } })).ok()).toBe(true);
   expect((await sam.put(`/api/notes/${BUY_MILK}/lifetime`, { data: { lifetime: "Archived" } })).ok()).toBe(true);
   expect((await sam.put(`/api/notes/${BUY_MILK}/lifetime`, { data: { lifetime: "Bin" } })).status()).toBe(403);
-  // Multi-select can't change a shared note's tags.
+  // Multi-select can't change a shared note's shared tags.
   expect((await sam.put("/api/notes/bulk-tags", { data: { noteIds: [BUY_MILK], addTagIds: [], removeTagIds: [SHOPPING] } })).status()).toBe(400);
 
   // The admin's note keeps its Home tag, which Sam never saw; the History says Sam made the changes.
@@ -123,12 +123,19 @@ test("adding notes with a shared tag puts them in the owner's notebook, under th
   const history = (await (await admin.get("/api/history")).json()) as { changes: { summary: string }[] };
   expect(history.changes[0]!.summary).toBe('Added "Eggs" (by Sam)');
 
-  // Refused: with one of Sam's own tags too, with a read-only shared tag, with a due date.
+  // With one of Sam's own tags too: Sam sees it, the admin doesn't (it's kept in Sam's notebook).
+  const withOwn = await sam.post("/api/notes", { data: { titleText: "Bread", tagIds: [SHOPPING, errands] } });
+  expect(withOwn.status()).toBe(201);
+  const bread = (await withOwn.json()) as ApiNote;
+  expect(bread.tagIds).toEqual([SHOPPING, errands, -1]);
+  expect((await data(sam)).notes.find((n) => n.id === bread.id)?.tagIds).toEqual([SHOPPING, errands, -1]);
+  expect((await data(admin)).notes.find((n) => n.id === bread.id)?.tagIds).toEqual([SHOPPING, -1]);
+
+  // Refused: with a read-only shared tag, with a due date, with Sam's own tags that don't go together.
   const refused = async (body: object) => {
     const response = await sam.post("/api/notes", { data: { titleText: "No", ...body } });
     return [response.status(), ((await response.json()) as { error: string }).error];
   };
-  expect(await refused({ tagIds: [SHOPPING, errands] })).toEqual([400, "A note with a tag shared with you can't also have your own tags."]);
   expect(await refused({ tagIds: [SHOPPING, HOME] })).toEqual([403, '"Home (Admin)" is shared with you to read only, so you can\'t add notes to it.']);
   expect(await refused({ tagIds: [SHOPPING], dueDateTime: "2030-01-01T09:00:00.000Z" })).toEqual([400, "Only Admin can set due dates on their notes."]);
   // Sam's own notes can't have the admin's tags added later either.
@@ -304,4 +311,74 @@ test("editing a shared long note keeps the owner's due date, which only the owne
     expect(((await refused.json()) as { error: string }).error).toBe("Only Admin can change the due dates of their notes.");
   }
   expect((await data(admin)).notes.find((n) => n.titleText === "Party plans")?.dueDateTime).toBe(due);
+});
+
+test("a recipient's own tags on a shared note: theirs alone, at any permission", async ({ page, baseURL }) => {
+  const admin = page.request;
+  const sam = await userSession(admin, baseURL!, "Sam", "sam@example.com");
+  const robin = await userSession(admin, baseURL!, "Robin", "robin@example.com");
+  await share(admin, SHOPPING, [
+    { loginName: "sam@example.com", permission: "read" },
+    { loginName: "robin@example.com", permission: "read" },
+  ]);
+  const mine = await sam.post("/api/categories", { data: { name: "Mine", multiSelect: false, tags: [{ name: "Errands" }, { name: "Urgent" }] } });
+  const [errands, urgent] = ((await mine.json()) as { id: number; tags: { id: number }[] }).tags.map((t) => t.id) as [number, number];
+  const mineId = ((await (await sam.get("/api/notes")).json()) as ApiData).categories.find((c) => c.name === "Mine")!.id;
+  const milkOf = async (session: APIRequestContext) => (await data(session)).notes.find((n) => n.id === BUY_MILK)!;
+  const adminChanges = async () => ((await (await admin.get("/api/history")).json()) as { changes: unknown[] }).changes.length;
+  const before = await adminChanges();
+
+  // Read-only, Sam tags Buy milk with Errands. Only Sam sees it: not the admin, not Robin, and not in the admin's History.
+  const tagged = await edit(sam, await milkOf(sam), { tagIds: [SHOPPING, errands, -1] });
+  expect(tagged.ok(), await tagged.text()).toBe(true);
+  expect(((await tagged.json()) as ApiNote).tagIds).toEqual([SHOPPING, errands, -1]);
+  expect((await milkOf(sam)).tagIds).toEqual([SHOPPING, errands, -1]);
+  expect((await milkOf(admin)).tagIds).toEqual([HOME, SHOPPING, -1]);
+  expect((await milkOf(robin)).tagIds).toEqual([SHOPPING, -1]);
+  expect(await adminChanges()).toBe(before);
+  const samHistory = (await (await sam.get("/api/history")).json()) as { changes: { summary: string }[] };
+  expect(samHistory.changes[0]!.summary).toBe(`Changed your tags on Admin's note "Buy milk"`);
+  // Still read-only for the title, and the admin's tags can't be taken off.
+  expect((await edit(sam, await milkOf(sam), { titleText: "Buy oat milk" })).status()).toBe(403);
+  expect((await edit(sam, await milkOf(sam), { tagIds: [errands, -1] })).status()).toBe(400);
+  // Sam's own categories' rules apply.
+  const twoMine = await edit(sam, await milkOf(sam), { tagIds: [SHOPPING, errands, urgent, -1] });
+  expect([twoMine.status(), ((await twoMine.json()) as { error: string }).error]).toEqual([400, 'Only one tag can be chosen from "Mine".']);
+
+  // Undo puts it back, in Sam's notebook.
+  const changeIds = (JSON.parse(decodeURIComponent(tagged.headers()["x-changes"]!)) as { id: number }[]).map((change) => change.id);
+  const undone = await sam.post("/api/history/undo", { data: { changeIds } });
+  expect(undone.ok(), await undone.text()).toBe(true);
+  expect((await milkOf(sam)).tagIds).toEqual([SHOPPING, -1]);
+
+  // Multi-select: Sam's own note and the shared one both get Urgent.
+  const own = (await (await sam.post("/api/notes", { data: { titleText: "Sam's", tagIds: [] } })).json()) as ApiNote;
+  const bulk = await sam.put("/api/notes/bulk-tags", { data: { noteIds: [own.id, BUY_MILK], addTagIds: [urgent], removeTagIds: [] } });
+  expect(bulk.ok(), await bulk.text()).toBe(true);
+  expect((await milkOf(sam)).tagIds).toEqual([SHOPPING, urgent, -1]);
+  expect((await data(sam)).notes.find((n) => n.id === own.id)?.tagIds).toEqual([urgent, -1]);
+  // It can't be given a parent that way.
+  expect((await sam.put("/api/notes/bulk-tags", { data: { noteIds: [BUY_MILK], addTagIds: [], removeTagIds: [], parentId: null } })).status()).toBe(400);
+
+  // Dragged onto a tab of Sam's: Errands replaces Urgent (single-select). A tab that would change its Lifetime is refused.
+  const tabId = async (name: string, categories: object[]) => ((await (await sam.post("/api/tabs", { data: { name, categories } })).json()) as { id: number }).id;
+  const errandsTab = await tabId("Errands", [{ categoryId: mineId, tagIds: [errands] }]);
+  const moved = await sam.put(`/api/notes/${BUY_MILK}/tab-move`, { data: { toTabId: errandsTab } });
+  expect(moved.ok(), await moved.text()).toBe(true);
+  expect((await milkOf(sam)).tagIds).toEqual([SHOPPING, errands, -1]);
+  const waitingTab = await tabId("Waiting", [{ categoryId: -1, tagIds: [-5] }]);
+  const refused = await sam.put(`/api/notes/${BUY_MILK}/tab-move`, { data: { toTabId: waitingTab } });
+  expect([refused.status(), ((await refused.json()) as { error: string }).error]).toEqual([400, "You can't change the tags of Admin's notes."]);
+
+  // No longer shared, Sam doesn't see it; shared again, Sam's tag is back.
+  await share(admin, SHOPPING, []);
+  expect((await data(sam)).notes.some((n) => n.id === BUY_MILK)).toBe(false);
+  await share(admin, SHOPPING, [{ loginName: "sam@example.com", permission: "read" }]);
+  expect((await milkOf(sam)).tagIds).toEqual([SHOPPING, errands, -1]);
+
+  // Deleting Sam's category takes its tags off the shared note too.
+  expect((await sam.delete(`/api/categories/${mineId}`)).ok()).toBe(true);
+  expect((await milkOf(sam)).tagIds).toEqual([SHOPPING, -1]);
+  await sam.dispose();
+  await robin.dispose();
 });

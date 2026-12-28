@@ -91,7 +91,7 @@ import { PenColourDialog } from "./PenColourDialog";
 import { usePrintView } from "./PrintView";
 import { makeImage, readPastedImage, type ImageCrop } from "./images";
 import { ImageDialog } from "./ImageDialog";
-import { MixedTagPicker, selectedTagIds, type TagSelection } from "./TagPickers";
+import { MixedTagPicker, SHARED_CATEGORY_LOCK, selectedTagIds, type TagSelection } from "./TagPickers";
 import { useWarnBeforeLeaving } from "./unsavedWork";
 
 /** Details and tag changes are sent at most this often (and once this long after the first change). */
@@ -2135,8 +2135,9 @@ function LongFormEditorBody({
             categories={categories}
             selection={selection}
             onChange={changeTags}
-            // A note shared with you keeps its tags: only its owner changes them.
-            disabled={busy || locked || note?.shared !== undefined}
+            // A note shared with you keeps its owner's tags ("Shared with me"): only your own can change.
+            disabled={busy || locked}
+            lockedCategoryIds={note?.shared ? SHARED_CATEGORY_LOCK : undefined}
             showSharing
             lastRow={
               <div className="tag-pill-row" role="group" aria-label="Parent">

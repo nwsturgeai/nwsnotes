@@ -162,7 +162,8 @@ export class DictatedCommands {
       const { title, cut } = cutToLimit(fullTitle);
       // The first tag of each category the tab filters on (they're in the category's tag order). Lifetime
       // isn't set: new notes are always New. A tab of tags shared with the user adds to their owner's
-      // notebook, which needs one shared tag chosen: a dictated note can't choose between several.
+      // notebook, which needs one shared tag chosen: a dictated note can't choose between several. The
+      // tab's own tags go on it too (the user's own, in their notebook).
       // Crossed tags are left out: a new note never has them anyway.
       const shared = tab?.categories.find((filter) => filter.categoryId === SHARED_CATEGORY_ID && filter.tagIds.length > 0);
       if (shared && shared.tagIds.length > 1) {
@@ -172,9 +173,10 @@ export class DictatedCommands {
           reason: `the tab "${tab!.name}" has several tags shared with you, so ${source === "sms" ? "a text" : "Alexa"} can't choose one. Add it in the app.`,
         };
       }
-      const tagIds = shared
-        ? shared.tagIds
-        : (tab?.categories ?? []).filter((filter) => filter.categoryId !== LIFETIME_CATEGORY_ID).flatMap((filter) => filter.tagIds.slice(0, 1));
+      const ownTagIds = (tab?.categories ?? [])
+        .filter((filter) => filter.categoryId !== LIFETIME_CATEGORY_ID && filter.categoryId !== SHARED_CATEGORY_ID)
+        .flatMap((filter) => filter.tagIds.slice(0, 1));
+      const tagIds = shared ? [...shared.tagIds, ...ownTagIds] : ownTagIds;
       const parentId = tab ? await this.parentFor(user, tab, shared?.tagIds[0]) : undefined;
       let added;
       try {

@@ -36,7 +36,7 @@ The same icon shows after the Tag's name in most other places it's listed: the C
 
 - They see the whole of each note with that Tag, so only share a Tag whose notes you're happy for them to read.
 - They don't see your other Tags on those notes.
-- Nobody you share with can change a note's Tags or its due date, or empty your Bin. Only you can.
+- Nobody you share with can change your Tags on a note, or its due date, or empty your Bin. Only you can. They can put their own Tags on your notes, to sort them for themselves: you never see those.
 - Notes they add with the Tag are yours: they're in your notebook, and count towards your note limit.
 - Their changes show in your [History](history.md), marked with their name, so you can go back past them.
 - If you delete the Tag, or take it off a note, those notes are no longer shared.
@@ -48,7 +48,8 @@ The first time someone shares a Tag with you (unless you've already shared with 
 When someone shares a Tag with you, a Category called **Shared with me** appears, holding every Tag shared with you. Beside each Tag is the name of the person who shared it, for example "Shopping (Pat)".
 
 - You can filter on these Tags, and use them in your own [Tabs](tabs.md).
-- To add a note to someone else's Tag (if they allow it), choose that Tag for the new note, or add it on a Tab that shows that Tag. Such a note can't also have your own Tags.
+- To add a note to someone else's Tag (if they allow it), choose that Tag for the new note, or add it on a Tab that shows that Tag. You can give it your own Tags too.
+- You can put your own Tags on notes shared with you, even ones you can only read: edit the note (if you may), select it with your other notes and choose Tags, or drag it onto one of your Tabs. Only you see them, and the note's own Tags stay as they are. If the note stops being shared with you, your Tags on it come back if it's shared again.
 - Notes you can only read have an eye where their buttons would be.
 - Tap **Shared with me** in Settings to choose the order and colours of its Tags. These only change how the notes look to you.
 - You can put shared notes in your own order, without changing the owner's order.

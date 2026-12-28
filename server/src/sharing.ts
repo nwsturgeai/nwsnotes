@@ -1,5 +1,6 @@
 import {
   allows,
+  bulkTagsProblem,
   filtersWithoutTags,
   higherPermission,
   isLifetimeTag,
@@ -15,7 +16,9 @@ import {
   SHARE_PERMISSIONS,
   SHARED_CATEGORY_ID,
   SHARED_CATEGORY_NAME,
+  splitSharedNoteTags,
   stylusNoteLimitOf,
+  withBulkTags,
   tagLabel,
   type Category,
   type Note,
@@ -24,6 +27,7 @@ import {
   type NoteTitle,
   type SharePermission,
   type SharePerson,
+  type SharedNoteTags,
   type Tab,
   type Tag,
   type TagShare,
@@ -33,7 +37,7 @@ import { changeOwners } from "./persist.js";
 import { requireImages } from "./images.js";
 import { RequestError } from "./errors.js";
 import type { Notebooks } from "./notebooks.js";
-import type { NoteStore } from "./store.js";
+import { label, type NoteStore } from "./store.js";
 import { noteLimitOf, type User } from "./users.js";
 
 /*
@@ -70,6 +74,8 @@ interface SharedNotebook {
   store: NoteStore;
   /** The owner's tags shared with this recipient, with the recipient's permission for each. */
   permissions: Map<number, SharePermission>;
+  /** The recipient's own tags on the notes shared with them (any owner's), by note id. */
+  ownTags: ReadonlyMap<number, SharedNoteTags>;
 }
 
 /** The tags shared with someone, as one category: their "Shared with me". */
@@ -175,6 +181,7 @@ export class Sharing {
     const rows = this.rows.filter((row) => row.recipientId === userId && !row.pending).sort((a, b) => a.position - b.position || a.tagId - b.tagId);
     const notebooks = new Map<number, SharedNotebook>();
     const tags: Tag[] = [];
+    const ownTags = rows.length > 0 ? (await this.notebooks.for(userId)).sharedNoteTagsByNote() : new Map<number, SharedNoteTags>();
     for (const row of rows) {
       const owner = this.users.byId(row.ownerId);
       if (!owner) continue;
@@ -193,24 +200,41 @@ export class Sharing {
         ownerId: owner.id,
         permission: row.permission,
       });
-      const shared = notebooks.get(owner.id) ?? { owner, store, permissions: new Map() };
+      const shared = notebooks.get(owner.id) ?? { owner, store, permissions: new Map(), ownTags };
       shared.permissions.set(tag.id, row.permission);
       notebooks.set(owner.id, shared);
     }
     return { notebooks: [...notebooks.values()], category: tags.length > 0 ? sharedCategoryOf(tags) : undefined };
   }
 
-  /** An owner's note as a recipient sees it, or undefined if none of its tags are shared with them. */
+  /**
+   * An owner's note as a recipient sees it, or undefined if none of its tags are shared with them: its tags
+   * shared with them, then the recipient's own tags on it, then its Lifetime. Its tags-changed time is the later
+   * of the owner's and the recipient's.
+   */
   private present(note: Note, shared: SharedNotebook): Note | undefined {
     const visible = note.tagIds.filter((id) => shared.permissions.has(id));
     if (visible.length === 0) return undefined;
     const permission = visible.map((id) => shared.permissions.get(id)!).reduce(higherPermission);
     const { reminderSentFor: _sent, returnedFor: _returned, ...rest } = note;
+    const own = shared.ownTags.get(note.id);
     return {
       ...rest,
-      tagIds: [...visible, lifetimeOf(note)],
+      tagIds: [...visible, ...(own?.tagIds ?? []), lifetimeOf(note)],
+      ...(own && own.tagsChangedDateTime > note.tagsChangedDateTime && { tagsChangedDateTime: own.tagsChangedDateTime }),
       shared: { ownerId: shared.owner.id, ownerName: shared.owner.displayName, permission },
     };
+  }
+
+  /** The ids of every tag shared with the user. */
+  private async sharedTagIds(userId: number): Promise<Set<number>> {
+    const { category } = await this.sharedWith(userId);
+    return new Set(category?.tags.map((tag) => tag.id) ?? []);
+  }
+
+  /** How the recipient's History names a change to their own tags on one owner's note. */
+  private static ownTagsSummary(owner: User, note: Note): string {
+    return `Changed your tags on ${owner.displayName}'s note ${label(note)}`;
   }
 
   // --- What an owner sees ---------------------------------------------------------------
@@ -330,8 +354,9 @@ export class Sharing {
 
   /**
    * Adds a note. If its tags include tags shared with the user, it's made in their owner's notebook
-   * (subject to the owner's limits): it may then have only tags shared by that owner, all of them ones
-   * the user may edit, and no due date. Otherwise it's an ordinary add to the user's own notebook.
+   * (subject to the owner's limits): its shared tags must all be that owner's, all ones the user may edit, and
+   * it can't have a due date. Any of the user's own tags go on it in their own notebook, checked first.
+   * Otherwise it's an ordinary add to the user's own notebook.
    */
   async addNote(
     user: User,
@@ -372,9 +397,10 @@ export class Sharing {
       });
     }
 
-    if (tagIds.length !== chosen.length) {
-      throw new RequestError(400, "A note with a tag shared with you can't also have your own tags.");
-    }
+    const ownTagIds = tagIds.filter((id) => !chosen.some((tag) => tag.id === id));
+    const ownStore = await this.notebooks.for(user.id);
+    // Checked before the owner's note is made, so a note isn't added with the user's tags refused.
+    if (ownTagIds.length > 0) await ownStore.checkSharedNoteTags(ownTagIds);
     const ownerIds = new Set(chosen.map((tag) => tag.ownerId));
     if (ownerIds.size > 1) throw new RequestError(400, "A note can only have tags shared with you by one person.");
     const shared = notebooks.find((s) => s.owner.id === chosen[0]!.ownerId)!;
@@ -404,12 +430,17 @@ export class Sharing {
       ownerName: owner.displayName,
       createdByUserId: user.id,
     });
-    return { note: this.present(note, shared) ?? note, created, ownerId: owner.id };
+    // Also when an add is sent again (its reply was lost): the user's tags are put on if they weren't.
+    if (ownTagIds.length > 0) {
+      await ownStore.changeSharedNoteTags([note.id], () => ownTagIds, Sharing.ownTagsSummary(owner, note), options.tagsChangedDateTime);
+    }
+    return { note: await this.viewAfter(user.id, note), created, ownerId: owner.id };
   }
 
   /**
-   * Edits a note's title and details. A shared note needs edit permission, and keeps its tags (all of
-   * them, including the owner's that the user can't see) and its due date: only the owner changes those.
+   * Edits a note's title and details. A shared note keeps its owner's tags (all of them, including those the
+   * user can't see) and its due date: only the owner changes those. Its title and details need edit permission;
+   * the user's own tags on it (saved in their own notebook) can be changed at any level.
    */
   async updateNote(
     user: User,
@@ -439,8 +470,37 @@ export class Sharing {
       await requireImages(this.db, user.id, user.id, details?.detailsText, resolved.note.detailsText);
       return resolved.store.updateNote(id, title, rawTagIds, details, { ...options, stylusNoteLimit: stylusNoteLimitOf(noteLimitOf(user)) });
     }
-    this.require(resolved, "edit");
     const owner = resolved.owner;
+    const sent = Array.isArray(rawTagIds) ? rawTagIds.filter((tagId): tagId is number => typeof tagId === "number") : undefined;
+    const sharedTagIds = await this.sharedTagIds(user.id);
+    const split = sent && splitSharedNoteTags(sent, sharedTagIds);
+    const seen = splitSharedNoteTags(resolved.view.tagIds, sharedTagIds);
+    if (split && !sameSet(split.shared, seen.shared)) {
+      throw new RequestError(400, `You can't change the tags of ${owner.displayName}'s notes.`);
+    }
+    const ownTagIds = split?.own ?? seen.own;
+    const ownTagsChange = !sameSet(ownTagIds, seen.own);
+    const ownStore = await this.notebooks.for(user.id);
+    const note = resolved.note;
+    const contentSame =
+      title.titleText === note.titleText &&
+      title.titleImage === note.titleImage &&
+      details?.detailsText === note.detailsText &&
+      details?.detailsImage === note.detailsImage &&
+      detailsPagesOf(details ?? {}).join() === detailsPagesOf(note).join() &&
+      (newParent === undefined || newParent === note.parentId) &&
+      options.waitNow !== true &&
+      options.dueDateTime === note.dueDateTime &&
+      (options.noReminder === true) === (note.noReminder === true) &&
+      (options.returnWhenDue === true) === (note.returnWhenDue === true);
+    // Only the user's own tags (or nothing) changed: saved in their notebook, whatever their permission.
+    if (contentSame) {
+      if (ownTagsChange) {
+        await ownStore.changeSharedNoteTags([id], () => ownTagIds, Sharing.ownTagsSummary(owner, resolved.view), options.tagsChangedDateTime);
+      }
+      return this.viewAfter(user.id, note);
+    }
+    this.require(resolved, "edit");
     if (newParent !== undefined && newParent !== resolved.note.parentId) {
       if (!parent || parent.kind !== "shared" || parent.owner.id !== owner.id) {
         throw new RequestError(400, `${owner.displayName}'s note can only go inside one of their own long notes shared with you.`);
@@ -448,10 +508,6 @@ export class Sharing {
       this.require(parent, "edit");
     }
     const withoutLifetime = (ids: number[]) => ids.filter((tagId) => !isLifetimeTag(tagId));
-    const sent = Array.isArray(rawTagIds) ? withoutLifetime(rawTagIds.filter((tagId): tagId is number => typeof tagId === "number")) : undefined;
-    if (sent && !sameSet(sent, withoutLifetime(resolved.view.tagIds))) {
-      throw new RequestError(400, `You can't change the tags of ${owner.displayName}'s notes.`);
-    }
     if (
       options.dueDateTime !== resolved.note.dueDateTime ||
       (options.noReminder === true) !== (resolved.note.noReminder === true) ||
@@ -460,8 +516,10 @@ export class Sharing {
     ) {
       throw new RequestError(400, `Only ${owner.displayName} can change the due dates of their notes.`);
     }
+    // Checked before the owner's note is saved, so the edit isn't saved with the user's tags refused.
+    if (ownTagsChange) await ownStore.checkSharedNoteTags(ownTagIds);
     await requireImages(this.db, owner.id, user.id, details?.detailsText, resolved.note.detailsText);
-    const note = await resolved.store.updateNote(id, title, withoutLifetime(resolved.note.tagIds), details, {
+    const saved = await resolved.store.updateNote(id, title, withoutLifetime(resolved.note.tagIds), details, {
       // It keeps the owner's due date and its options, long notes included.
       dueDateTime: resolved.note.dueDateTime,
       noReminder: resolved.note.noReminder === true,
@@ -472,7 +530,10 @@ export class Sharing {
       ownerName: owner.displayName,
       parentId: options.parentId,
     });
-    return this.viewAfter(user.id, note);
+    if (ownTagsChange) {
+      await ownStore.changeSharedNoteTags([id], () => ownTagIds, Sharing.ownTagsSummary(owner, saved), options.tagsChangedDateTime);
+    }
+    return this.viewAfter(user.id, saved);
   }
 
   /**
@@ -537,10 +598,25 @@ export class Sharing {
     return summaries;
   }
 
-  /** Dragging a note onto another tab: only the user's own notes' tags can be changed. */
+  /**
+   * Dragging a note onto another tab. A note shared with the user gets their own tags for the tab (saved in their
+   * notebook, at any permission): its owner's tags and its Lifetime can't change, so a tab needing that is refused.
+   */
   async moveToTab(user: User, id: number, raw: unknown): Promise<Note> {
     const resolved = await this.resolve(user.id, id);
-    if (resolved.kind === "shared") throw new RequestError(400, `You can't change the tags of ${resolved.owner.displayName}'s notes.`);
+    if (resolved.kind === "shared") {
+      const owner = resolved.owner;
+      const { category } = await this.sharedWith(user.id);
+      await (await this.notebooks.for(user.id)).moveSharedNoteToTab(
+        resolved.view,
+        raw,
+        category,
+        await this.sharedNoteIds(user.id),
+        `You can't change the tags of ${owner.displayName}'s notes.`,
+        (tabName) => `Moved ${owner.displayName}'s note ${label(resolved.view)} to tab "${tabName}"`,
+      );
+      return this.viewAfter(user.id, resolved.note);
+    }
     await this.checkOwnParent(user, (raw as { parentId?: unknown } | undefined)?.parentId);
     return resolved.store.moveToTab(id, raw, await this.sharedNoteIds(user.id));
   }
@@ -554,16 +630,40 @@ export class Sharing {
     }
   }
 
-  /** Multi-select: only the user's own notes' tags (and parents) can be changed, and only inside their own long notes. */
+  /**
+   * Multi-select: tags (and parents) of the user's own notes, only inside their own long notes. Notes shared with
+   * them get the user's own tags, saved in the user's notebook (at any permission), and can't be given a parent.
+   */
   async bulkTags(user: User, raw: unknown): Promise<Note[]> {
-    const body = raw as { noteIds?: unknown; parentId?: unknown } | undefined;
+    const body = raw as { noteIds?: unknown; parentId?: unknown; addTagIds?: unknown; removeTagIds?: unknown } | undefined;
     const noteIds = body?.noteIds;
-    if (Array.isArray(noteIds)) {
-      const shared = await this.sharedNoteIds(user.id);
-      if (noteIds.some((id) => shared.has(id as number))) throw new RequestError(400, "The tags of notes shared with you can't be changed.");
+    const sharedIds = Array.isArray(noteIds) ? await this.sharedNoteIds(user.id) : new Set<number>();
+    const shared = Array.isArray(noteIds) ? [...new Set((noteIds as unknown[]).filter((id): id is number => sharedIds.has(id as number)))] : [];
+    const store = await this.notebooks.for(user.id);
+    if (shared.length === 0) {
+      await this.checkOwnParent(user, body?.parentId);
+      return store.bulkTags(raw);
     }
-    await this.checkOwnParent(user, body?.parentId);
-    return (await this.notebooks.for(user.id)).bulkTags(raw);
+    const first = await this.resolve(user.id, shared[0]!);
+    if (body?.parentId !== undefined) {
+      throw new RequestError(400, `Only ${first.kind === "shared" ? first.owner.displayName : "their owner"} can move their notes into or out of long notes.`);
+    }
+    const list = (value: unknown, name: string): number[] => {
+      if (!Array.isArray(value) || !value.every((tagId) => Number.isInteger(tagId))) throw new RequestError(400, `"${name}" must be a list of ids.`);
+      return [...new Set(value as number[])];
+    };
+    const add = list(body?.addTagIds ?? [], "addTagIds");
+    const remove = list(body?.removeTagIds ?? [], "removeTagIds");
+    const problem = bulkTagsProblem(add, remove, store.getAll().categories);
+    if (problem) throw new RequestError(400, problem);
+    const own = (noteIds as unknown[]).filter((id) => !sharedIds.has(id as number));
+    const updated = own.length > 0 ? await store.bulkTags({ ...body, noteIds: own }) : [];
+    const summary =
+      shared.length === 1 && first.kind === "shared"
+        ? Sharing.ownTagsSummary(first.owner, first.view)
+        : `Changed your tags on ${shared.length} notes shared with you`;
+    await store.changeSharedNoteTags(shared, (current, categories) => withBulkTags(current, add, remove, categories), summary);
+    return [...updated, ...(await Promise.all(shared.map((id) => this.noteFor(user.id, id))))];
   }
 
   /** The user's note order: their own notes and the shared ones they can see. */

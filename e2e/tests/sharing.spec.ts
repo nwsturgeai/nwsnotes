@@ -205,6 +205,38 @@ test("a recipient's buttons follow their permission, and they can't change tags 
   await sam.context().close();
 });
 
+test("a recipient puts their own tags on shared notes, which only they see", async ({ page, browser }) => {
+  const sam = await newUserPage(page.request, browser, "Sam", "sam@example.com");
+  await shareThroughApi(page.request, SHOPPING, "sam@example.com", "read");
+  const made = await sam.request.post("/api/categories", { data: { name: "Mine", multiSelect: true, tags: [{ name: "Errands" }, { name: "Urgent" }] } });
+  expect(made.ok()).toBe(true);
+  await openNotes(sam);
+  const milk = noteRow(sam, "Buy milk");
+
+  // Read-only: multi-select can select it, and gives it Errands.
+  await sam.getByRole("button", { name: "Show all tags" }).click();
+  await addArea(sam).getByRole("button", { name: "Select notes to change their tags" }).click();
+  await milk.locator(".note-body").click();
+  await addArea(sam).getByRole("group", { name: "Mine" }).getByRole("button", { name: "Errands", exact: true }).click();
+  await addArea(sam).getByRole("button", { name: "Accept bulk tag updates" }).click();
+  await expect(sam.getByRole("status")).toHaveText("1 note updated.");
+  // Pills go in category order: Sam's own categories first, then "Shared with me", then Lifetime.
+  await expect(pills(milk)).toHaveText(["Errands", "Shopping (Admin)", "New"]);
+
+  // With edit permission, editing it: Sam's own categories can change, "Shared with me" can't.
+  await shareThroughApi(page.request, SHOPPING, "sam@example.com", "edit");
+  await milk.getByRole("button", { name: "Edit note" }).click();
+  await expect(addArea(sam).getByRole("group", { name: "Shared with me" }).getByRole("button", { name: "Shopping (Admin)" })).toBeDisabled();
+  await addArea(sam).getByRole("group", { name: "Mine" }).getByRole("button", { name: "Urgent", exact: true }).click();
+  await sam.getByRole("textbox", { name: "Note title" }).press("Enter");
+  await expect(pills(milk)).toHaveText(["Errands", "Urgent", "Shopping (Admin)", "New"]);
+
+  // The admin sees none of Sam's tags.
+  await openNotes(page);
+  await expect(pills(noteRow(page, "Buy milk"))).toHaveText(["Home", "Shopping", "New"]);
+  await sam.context().close();
+});
+
 test("in edit-order mode, Archived → Bin counts only the shared notes the recipient may bin", async ({ page, browser }) => {
   const sam = await newUserPage(page.request, browser, "Sam", "sam@example.com");
   await shareThroughApi(page.request, SHOPPING, "sam@example.com", "edit");

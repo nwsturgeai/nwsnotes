@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   allows,
+  bulkTagsProblem,
   descendantIds,
   detailsPagesOf,
   higherPermission,
@@ -20,11 +21,14 @@ import {
   orderNotes,
   parentForTabMove,
   sameTags,
+  sharedTagIdsOf,
   shortOwnerName,
   sortByCategory,
+  splitSharedNoteTags,
   stylusNoteLimitOf,
   tagLabel,
   tagsForTabMove,
+  withBulkTags,
   type Category,
   type Tab,
 } from "../src/index";
@@ -179,6 +183,15 @@ describe("tagsForTabMove", () => {
     expect(tagsForTabMove(note({ id: 1 }), [LIFETIME_CATEGORY, shared], sharedTab, undefined)).toMatchObject({ ok: false });
   });
 
+  it("lets a shared note that already has the tab's shared tag take the tab's other tags", () => {
+    const shared: Category = { id: -2, name: "Shared with me", multiSelect: true, shared: true, tags: [{ id: 30, name: "Shopping" }] };
+    const sharedWork = tab(8, "Shopping work", [{ categoryId: -2, tagIds: [30] }, { categoryId: 2, tagIds: [21] }]);
+    expect(tagsForTabMove(note({ id: 1, tagIds: [30, LIFETIME_ACTIVE] }), [LIFETIME_CATEGORY, colour, place, shared], sharedWork, undefined)).toMatchObject({
+      ok: true,
+      tagIds: [30, 21, LIFETIME_ACTIVE],
+    });
+  });
+
   it("takes off the tags the tab crosses", () => {
     const notWork = tab(5, "Not work", [{ categoryId: 2, tagIds: [], notTagIds: [21] }]);
     expect(tagsForTabMove(note({ id: 1, tagIds: [20, 21, LIFETIME_ACTIVE] }), categories, notWork, undefined)).toEqual({
@@ -227,5 +240,33 @@ describe("parentForTabMove", () => {
   it("never puts a note inside one of its own child notes", () => {
     expect(parentForTabMove(one, { parents: [2] }, notebook)).toBeUndefined();
     expect(parentForTabMove(one, { parents: [2, 3] }, notebook)).toBe(3);
+  });
+});
+
+describe("the user's own tags on notes shared with them", () => {
+  const colour: Category = { id: 1, name: "Colour", multiSelect: false, tags: [{ id: 10, name: "Red" }, { id: 11, name: "Blue" }] };
+  const place: Category = { id: 2, name: "Place", multiSelect: true, tags: [{ id: 20, name: "Home" }, { id: 21, name: "Work" }] };
+  const shared: Category = { id: -2, name: "Shared with me", multiSelect: true, shared: true, tags: [{ id: 30, name: "Shopping", ownerId: 7, ownerName: "Pat" }] };
+  const categories = [colour, place, shared, LIFETIME_CATEGORY];
+
+  it("splits a shared note's tags into the shared ones, the user's own and its Lifetime", () => {
+    const sharedIds = sharedTagIdsOf(categories);
+    expect([...sharedIds]).toEqual([30]);
+    expect(splitSharedNoteTags([30, 21, 10, LIFETIME_WAITING], sharedIds)).toEqual({ shared: [30], own: [21, 10], lifetime: LIFETIME_WAITING });
+    expect(splitSharedNoteTags([21], sharedIds)).toEqual({ shared: [], own: [21] });
+  });
+
+  it("checks a multi-select change: only the user's own tags, never both added and removed, one per single-select category", () => {
+    expect(bulkTagsProblem([10], [21], categories)).toBeUndefined();
+    expect(bulkTagsProblem([30], [], categories)).toBe("Tag 30 doesn't exist or can't be changed this way.");
+    expect(bulkTagsProblem([LIFETIME_ACTIVE], [], categories)).toBe(`Tag ${LIFETIME_ACTIVE} doesn't exist or can't be changed this way.`);
+    expect(bulkTagsProblem([20], [20], categories)).toBe("A tag can't be both added and removed.");
+    expect(bulkTagsProblem([10, 11], [], categories)).toBe('Only one tag can be chosen from "Colour".');
+  });
+
+  it("applies a multi-select change, an added single-select tag replacing its category's other one, Lifetime last", () => {
+    expect(withBulkTags([10, 20], [11, 21], [20], categories)).toEqual([11, 21]);
+    expect(withBulkTags([10, LIFETIME_ACTIVE], [21], [], categories)).toEqual([10, 21, LIFETIME_ACTIVE]);
+    expect(withBulkTags([], [], [], categories)).toEqual([]);
   });
 });

@@ -707,14 +707,19 @@ describe("notes shared with me", () => {
   const withShared = (permission: "read" | "edit"): ConversationData => ({ ...data, notes: [sharedNote(permission)] });
 
   it("can't be changed without permission to edit", () => {
-    for (const heard of ["set waiting", "set tag high", "set due date tomorrow", "clear due date", "change title to Hello"]) {
+    for (const heard of ["set waiting", "set due date tomorrow", "clear due date", "change title to Hello"]) {
       expect(reply(heard, at(undefined, 50), withShared("read")).reply).toBe("You can't change this note: it's in Pat's notebook.");
     }
   });
 
-  it("can have its Lifetime changed with permission to edit, but not its tags or due date", () => {
+  it("can be given my own tags at any level", () => {
+    for (const permission of ["read", "edit"] as const) {
+      expect(reply("set tag high", at(undefined, 50), withShared(permission)).change).toEqual({ kind: "tags", noteId: 50, tagIds: [HIGH] });
+    }
+  });
+
+  it("can have its Lifetime changed with permission to edit, but not its due date", () => {
     expect(reply("set waiting", at(undefined, 50), withShared("edit")).change).toEqual({ kind: "lifetime", noteId: 50, to: "Waiting" });
-    expect(reply("set tag high", at(undefined, 50), withShared("edit")).reply).toBe("Only Pat can change the tags of their notes.");
     expect(reply("clear due date", at(undefined, 50), withShared("edit")).reply).toBe("Only Pat can change the due dates of their notes.");
     expect(reply("change title to Hello", at(undefined, 50), withShared("edit")).change).toEqual({ kind: "title", noteId: 50, titleText: "Hello" });
   });
