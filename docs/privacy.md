@@ -12,7 +12,7 @@ nwsnotes is a small, private notes app run by Nick Sturge for himself, family an
 
 **Speaking a note's title:** the microphone button uses your browser's own speech recognition. In Chrome and Edge, the browser sends what you say to Google (or Microsoft, in Edge) to turn it into text. nwsnotes only receives the text, as part of the note when you save it, and never gets or keeps a recording.
 
-nwsnotes uses one cookie, to keep you logged in. There are no adverts, trackers or analytics.
+nwsnotes uses one cookie, to keep you logged in (until you haven't used the app for 15 days, or for at most 180 days after you logged in). There are no adverts, trackers or analytics.
 
 ## Google Calendar
 

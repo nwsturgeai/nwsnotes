@@ -2,7 +2,7 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
 import { EDITOR_MESSAGE_MAX_BYTES, LIVE_LOGGED_OUT_CLOSE_CODE, LIVE_UPDATES_PATH, parseEditorMessage, type LiveMessage } from "@nwsnotes/shared";
-import { readCookie, SESSION_COOKIE, sessionUser } from "./auth.js";
+import { readCookie, SESSION_COOKIE, sessionKey, sessionUser } from "./auth.js";
 import type { Users } from "./users.js";
 
 const PING_INTERVAL_MS = 30_000;
@@ -20,8 +20,9 @@ const PING_INTERVAL_MS = 30_000;
 export class LiveUpdates {
   private readonly wss = new WebSocketServer({ noServer: true, maxPayload: EDITOR_MESSAGE_MAX_BYTES });
   /**
-   * Open connections, with the connection id each page sent, the session cookie that opened it (shared by
-   * a browser's tabs) and whether it answered the last ping.
+   * Open connections, with the connection id each page sent, the session that opened it (shared by a
+   * browser's tabs, and the same as its cookie is refreshed: see sessionKey) and whether it answered the
+   * last ping.
    */
   private readonly clients = new Map<WebSocket, { id: string | undefined; userId: number; session: string | undefined; alive: boolean }>();
 
@@ -51,7 +52,7 @@ export class LiveUpdates {
       return;
     }
     const id = url.searchParams.get("id") || undefined;
-    const session = readCookie(req, SESSION_COOKIE);
+    const session = sessionKey(readCookie(req, SESSION_COOKIE), this.sessionSecret);
     this.wss.handleUpgrade(req, socket, head, (ws) => this.add(ws, id, user.id, session));
   };
 
@@ -111,12 +112,13 @@ export class LiveUpdates {
   }
 
   /**
-   * A browser's session cookie stopped being used there (it logged out, or logged in again, maybe as
+   * A browser's session cookie (`cookie`) stopped being used there (it logged out, or logged in again, maybe as
    * someone else): closes the connections it opened, i.e. that browser's other tabs, apart from
    * `exceptId`'s. Those pages then check their session, and show the login page if it's not theirs.
    * Other devices, with their own cookies, aren't affected.
    */
-  sessionEnded(session: string | undefined, exceptId?: string): void {
+  sessionEnded(cookie: string | undefined, exceptId?: string): void {
+    const session = sessionKey(cookie, this.sessionSecret);
     if (!session) return;
     for (const [ws, client] of this.clients) {
       if (client.session !== session || (exceptId && client.id === exceptId)) continue;

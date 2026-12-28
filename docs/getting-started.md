@@ -6,6 +6,8 @@ Go to the [sign-up page](/signup) (or, on the login page, choose **No account ye
 
 Forgotten your password? On the login page, choose **Forgot your password?** and enter your email. You'll be emailed a link to choose a new one; it works once, for an hour. Any devices logged in to your account are logged out, and you log in again with the new password.
 
+You stay logged in on each device while you keep using the app there. A device you haven't used for 15 days logs itself out, and every device asks for your password again 180 days after you logged in on it.
+
 Once you've logged in, you're straight into the main app screen.  At the bottom is an area to type a new note.  Clicking ENTER saves the note, or you can click the "+" button.
 
 In the top-right, there is a cog icon.  Clicking this takes you to the Settings page.

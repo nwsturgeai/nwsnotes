@@ -18,7 +18,17 @@ import {
 import { RequestError } from "./errors.js";
 import { MissingImagesError, readImage, saveImage } from "./images.js";
 import { DEV_ADMIN_LOGIN_NAME, DEV_PASSWORD } from "./config.js";
-import { SESSION_COOKIE, SESSION_LENGTH_MS, createSessionToken, hashPassword, readCookie, requireSession, userOf } from "./auth.js";
+import {
+  SESSION_COOKIE,
+  createSessionToken,
+  hashPassword,
+  readCookie,
+  readSessionToken,
+  refreshedSessionToken,
+  requireSession,
+  userOf,
+  validSession,
+} from "./auth.js";
 import type { Config } from "./config.js";
 import type { Db } from "./db.js";
 import type { LiveUpdates } from "./live.js";
@@ -142,12 +152,44 @@ export function createApp(
     message: { error: "Too many login attempts. Please wait 15 minutes and try again." },
   });
 
-  /** Gives this browser a session for the user (a fresh cookie, after logging in or changing the password). */
+  /** Takes back a session cookie this response was already going to set (a refresh, before it's replaced or cleared). */
+  const withoutSessionCookie = (res: Response) => {
+    const set = res.getHeader("Set-Cookie");
+    if (!Array.isArray(set)) return;
+    const others = set.filter((cookie) => !cookie.startsWith(`${SESSION_COOKIE}=`));
+    if (others.length) res.setHeader("Set-Cookie", others);
+    else res.removeHeader("Set-Cookie");
+  };
+
+  /** Sets this browser's session cookie, kept by the browser until the session runs out. */
+  const setSessionCookie = (res: Response, token: string) => {
+    withoutSessionCookie(res);
+    const expires = readSessionToken(token, config.sessionSecret)?.expires ?? Date.now();
+    res.cookie(SESSION_COOKIE, token, { ...cookieOptions, maxAge: Math.max(0, expires - Date.now()) });
+  };
+
+  const clearSessionCookie = (res: Response) => {
+    withoutSessionCookie(res);
+    res.clearCookie(SESSION_COOKIE, cookieOptions);
+  };
+
+  /**
+   * Gives this browser a new session for the user, after logging in or changing the password: either way the
+   * password was just typed, so the absolute limit starts again.
+   */
   const startSession = (res: Response, user: User) =>
-    res.cookie(SESSION_COOKIE, createSessionToken(config.sessionSecret, user.id, user.sessionVersion), {
-      ...cookieOptions,
-      maxAge: SESSION_LENGTH_MS,
-    });
+    setSessionCookie(res, createSessionToken(config.sessionSecret, user.id, user.sessionVersion));
+
+  // Using the app extends the session (up to the absolute limit): once its cookie is a day old, any request
+  // with it gets a fresh one. See "Sessions" in auth.ts.
+  app.use("/api", (req, res, next) => {
+    if (users.isReady()) {
+      const valid = validSession(req, users, config.sessionSecret);
+      const fresh = valid && refreshedSessionToken(valid.session, config.sessionSecret);
+      if (fresh) setSessionCookie(res, fresh);
+    }
+    next();
+  });
 
   app.post("/api/login", loginLimiter, async (req: Request<object, object, Partial<LoginRequest>>, res) => {
     const result = users.checkLogin(req.body?.loginName, req.body?.password);
@@ -204,7 +246,7 @@ export function createApp(
   app.post("/api/logout", (req, res) => {
     // This browser's other tabs are logged out too, so they show the login page straight away.
     live.sessionEnded(readCookie(req, SESSION_COOKIE), req.get(CONNECTION_ID_HEADER));
-    res.clearCookie(SESSION_COOKIE, cookieOptions);
+    clearSessionCookie(res);
     res.json({ ok: true });
   });
 
@@ -931,6 +973,29 @@ export function createApp(
     app.post("/api/test/password-reset-token", (req: Request<object, object, { loginName?: unknown; expires?: unknown } | undefined>, res) => {
       res.json({ token: passwordResets.tokenForTests(req.body?.loginName, req.body?.expires) });
     });
+    // Replaces the logged-in browser's session cookie with one made at `issuedAt` (ms since 1970), for a login
+    // at `loginAt` (default: the current cookie's), to test sessions that have gone unused or are near the
+    // absolute limit. The browser is told to keep it for long enough that the server is what refuses it.
+    app.post(
+      "/api/test/session-cookie",
+      requireSession(users, config.sessionSecret),
+      (req: Request<object, object, { issuedAt?: unknown; loginAt?: unknown } | undefined>, res) => {
+        const current = readSessionToken(readCookie(req, SESSION_COOKIE), config.sessionSecret)!;
+        const issuedAt = Number(req.body?.issuedAt);
+        const loginAt = req.body?.loginAt === undefined ? current.loginAt : Number(req.body.loginAt);
+        if (!Number.isSafeInteger(issuedAt) || !Number.isSafeInteger(loginAt)) {
+          res.status(400).json({ error: "issuedAt and loginAt must be times in ms." });
+          return;
+        }
+        const user = userOf(res);
+        withoutSessionCookie(res);
+        res.cookie(SESSION_COOKIE, createSessionToken(config.sessionSecret, user.id, user.sessionVersion, issuedAt, loginAt), {
+          ...cookieOptions,
+          maxAge: 365 * 24 * 60 * 60 * 1000,
+        });
+        res.json({ loginAt });
+      },
+    );
     // The notifications that would have been sent to the logged-in user (push services can't be reached from the tests).
     app.get("/api/test/notifications", requireSession(users, config.sessionSecret), (_req, res) => {
       res.set("Cache-Control", "no-store");
