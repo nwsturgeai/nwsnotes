@@ -136,3 +136,40 @@ Before sharing is built, note ids and tag ids become unique across all users. It
 - With global ids, a request can name another user's note. Every route that takes a note id checks that the note is the logged-in user's own, or is shared with them at a level that allows the action. Anything else is answered as if the note didn't exist (404), so nobody can find out which ids exist.
 - Tests cover every note route at each level (none, read-only, edit, edit-and-delete), including trying other users' ids directly.
 
+
+## Recipients' own tags on shared notes (planned)
+
+A recipient can put their **own** tags on the owner's notes shared with them, to file them in their own tabs. These tags are the recipient's alone: the owner and other recipients never see them, and the owner's note doesn't change. This replaces "No level lets a recipient change the tags of the owner's notes" above for the recipient's own tags only. The owner's shared tags, the owner's other tags and the due date stay the owner's to change, as now.
+
+### Requirements
+- **Any level, read-only included:** adding or removing their own tags changes nothing of the owner's, so read-only is enough, as for placing a shared note on a whiteboard.
+- **Only the recipient's own categories:** a shared note's "Shared with me" tags still can't be added or removed by the recipient, and Lifetime stays shared (its changes still follow the permission levels above). The recipient's single-select categories allow one tag on a shared note, as on their own notes.
+- **Showing them:** the pills under a shared note show its shared tags, then the recipient's own tags in the usual category order, then its Lifetime. A note takes its colour from its first tag with a hue in the recipient's order, own tags included. Tabs, the filter row, search by tag, tab counts, sort by category and the tab email all use them, as for the recipient's own notes.
+- **Where they can be changed:**
+  - **Editing** a shared note (edit level and above): the recipient's own categories' dropdowns (or pills) work; "Shared with me" stays greyed out. The same in the long editor; its "Match the tab" button sets only the recipient's own categories.
+  - **Read-only notes** keep no Edit button. Their own tags change by multi-select and by dragging onto a tab.
+  - **Multi-select:** shared notes can be selected, at any level. Bulk tag changes apply the recipient's own tags to them; "Shared with me" pills still aren't offered.
+  - **Dragging onto a tab** (edit-order mode): a shared note takes the tab's tags from the recipient's own categories. A tab that also filters on a shared tag the note doesn't have is refused, as the note couldn't show there: "You can't change the tags of Pat's notes."
+  - **Adding a note** with a shared tag may now also give it the recipient's own tags (on a tab that filters on both, or chosen in the add area). The note goes to the owner's notebook with the shared tags; the recipient's own tags go on it in their own notebook.
+  - **Text messages, Alexa and voice "Add note"** on a tab with one shared tag give the new note the tab's own tags too, as above. Voice "Set tag" works for the recipient's own tags on a shared note, at any level; "Tags shared with you can't be set by voice" stays for "Shared with me" tags.
+- **History and Undo:** a change to the recipient's own tags on a shared note is in the **recipient's** History (e.g. 'Tagged Pat\'s note "Buy milk" with Urgent'), not the owner's, and Undo on the notes page offers it. Adding a note with shared and own tags makes one change in each notebook, as Reset New already can.
+- **When a note stops being shared** (the tag is unshared, taken off the note, or the recipient stops viewing it), the recipient's own tags on it are kept, out of sight, and come back if it's shared with them again. When the owner empties it from their Bin, they're removed.
+- **Deleting one of the recipient's tags** (or its category) takes it off shared notes too, as off their own.
+- **Not for:** Google Calendar (shared notes are synced only with their owner's calendar, as now), the owner's backups, and other recipients' views.
+
+### Agreed technical decisions
+- **Stored in the recipient's notebook,** never on the owner's note: a new part of the snapshot, `sharedNoteTags: { noteId, tagIds, tagsChangedDateTime }[]`, saved in a new table `nwsnotes.shared_note_tags (user_id, note_id, data jsonb, PRIMARY KEY (user_id, note_id))`, like notes. `tagIds` holds only the recipient's own tag ids: no shared tags, no Lifetime. A row with no tags is deleted.
+  - Why not on the owner's note: its tag ids would point into another user's categories (breaking category and single-select checks), show in the owner's History and save-files, need hiding from the owner and every other recipient, and make every tag change an edit of the owner's note, with its "changed elsewhere" checks.
+- **Checked** by a shared function (`validateSharedNoteTags` in `shared/src/index.ts`, unit tested) against the recipient's categories, used by the server and the app.
+- **History:** a new change-item kind, `'sharedNoteTags'`, keyed by note id, in the recipient's notebook's History diff (`server/src/persist.ts`), so going back in the History and the save-files' History cover it. `POST /api/history/undo` accepts changes of this kind, alongside notes and their order.
+- **A recipient's view:** `Sharing.present()` adds the recipient's own tags: `tagIds` is the shared tags, then their own, then the Lifetime. `tagsChangedDateTime` on a shared note is the later of the owner's and the recipient's.
+- **Changes:** the server splits the tags sent for a shared note into "Shared with me" tags and the recipient's own:
+  - `PUT /api/notes/:id`: the shared tags must still be the ones the recipient sees (otherwise 400, as now); the recipient's own are saved in their notebook. A save changing only their own tags needs read; one changing the title or details still needs edit. Both parts are saved in one database transaction.
+  - `PUT /api/notes/:id/tab-move` and `PUT /api/notes/bulk-tags` accept shared notes, changing only the recipient's own tags.
+  - `POST /api/notes`: no longer refused for having the user's own tags as well as shared ones. The owner's note is created first, then the recipient's tags in the same transaction.
+  - Offline: changes from the outbox are split the same way when they reach the server. A change to the recipient's own tags made offline keeps its own time, as in [tags.md](tags.md).
+- **Live updates:** a change to only the recipient's own tags tells only the recipient's other pages, like whiteboard changes.
+- **Pruning:** rows whose note no longer exists in its owner's notebook (Empty Bin, or the owner going back to before it was added) are removed with the recipient's next save. A row for a note that's no longer shared with them is kept.
+- **Save-files:** the recipient's save-file gets `sharedNoteTags` (version 7). Older files are read without it. The owner's save-files and backups are unchanged.
+- **Tests:** unit tests for `validateSharedNoteTags` and for splitting and joining a shared note's tags; `sharing.spec.ts` for tagging a shared note at each level (editing, multi-select, dragging onto a tab, adding with both kinds of tags), filtering and colours with them, the owner and another recipient not seeing them, Undo and the History, unsharing and sharing again, and deleting the recipient's tag; `text-messages.spec.ts` and the Conversation tests for adding on a tab with a shared tag and own tags.
+- **Docs to change when built:** `docs/sharing.md` ("Nobody you share with can change a note's Tags…" and "Such a note can't also have your own Tags."), and the replies in [conversation.md](conversation.md) for tags on shared notes.
