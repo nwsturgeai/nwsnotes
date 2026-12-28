@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
-import { ALL_TAB_NAME, noteMatchesFilters, noteMatchesTab, propertyContextOf, type Category, type Me, type Note, type NotesData, type Tab, type WhiteboardLabel, type WhiteboardNote, type WhiteboardRect } from "@nwsnotes/shared";
+import { ALL_TAB_NAME, isMenuTab, tabBarEntries, noteMatchesFilters, noteMatchesTab, propertyContextOf, type Category, type Me, type Note, type NotesData, type Tab, type WhiteboardLabel, type WhiteboardNote, type WhiteboardRect } from "@nwsnotes/shared";
 import { ApiError, api } from "./api";
 import { useUpdateReady } from "./appUpdate";
 import { CategoryEditPage } from "./CategoryEditPage";
 import { ConversationPage, type ConversationLine, type ConversationNote } from "./ConversationPage";
 import { ErrorPage } from "./ErrorPage";
-import { BLOCKED_HINT, Header, OFFLINE_HINT } from "./Header";
+import { BLOCKED_HINT, barEntry, Header, OFFLINE_HINT } from "./Header";
 import { useLiveUpdates } from "./live";
 import { LoginPage } from "./LoginPage";
 import { NotesPage, type LayoutControl, type NotesSearch } from "./NotesPage";
@@ -348,7 +348,18 @@ export function App() {
   );
 
   const deleteTab = useCallback(
-    (id: number) => applySaved((data) => ({ ...data, tabs: data.tabs.filter((t) => t.id !== id) })),
+    // Deleting a menu puts its tabs back in the tab bars, as the server does.
+    (id: number) =>
+      applySaved((data) => ({
+        ...data,
+        tabs: data.tabs
+          .filter((t) => t.id !== id)
+          .map((t) => {
+            if (t.menuId !== id) return t;
+            const { menuId: _menuId, ...rest } = t;
+            return rest;
+          }),
+      })),
     [applySaved],
   );
 
@@ -425,7 +436,12 @@ export function App() {
     [selectedTabId, navigate],
   );
 
-  const tabs = state.screen === "notes" ? state.data.tabs : [];
+  /** Every tab, menu tabs included (for Settings and the tab bars). */
+  const allTabs = state.screen === "notes" ? state.data.tabs : [];
+  /** The tabs that can be selected: every tab but the menu tabs, which only hold other tabs. */
+  const tabs = useMemo(() => allTabs.filter((tab) => !isMenuTab(tab)), [allTabs]);
+  /** What the tab bars show: tabs not in a menu, and each menu that holds some (see `tabBarEntries`). */
+  const barTabs = useMemo(() => tabBarEntries(allTabs), [allTabs]);
   /** Temporary tabs (see temporaryTabs.ts): a long note's "View complete hierarchy" opens one; each goes once it isn't shown. */
   const [temporaryTabs, setTemporaryTabs] = useState<TemporaryTab[]>([]);
   /** Whether the built-in "All" tab is in the left strip (data saved offline before this existed counts as top). */
@@ -673,10 +689,11 @@ export function App() {
           <Header
             page={page}
             stylusMode={stylusMode}
-            tabs={[...tabs.filter((tab) => tab.placement !== "left"), ...temporaryAsTabs]}
+            tabs={[...barTabs.filter((tab) => tab.placement !== "left"), ...temporaryAsTabs]}
+            allTabs={allTabs}
             categories={state.data.categories}
             allOnTop={!allOnLeft}
-            leftStrip={allOnLeft || tabs.some((tab) => tab.placement === "left") || conversationPlacement === "left"}
+            leftStrip={allOnLeft || barTabs.some((tab) => tab.placement === "left") || conversationPlacement === "left"}
             tabCounts={tabCounts}
             selectedTabId={selectedTab?.id}
             onSelectTab={selectTab}
@@ -750,7 +767,7 @@ export function App() {
             <SettingsPage
               notes={state.data.notes}
               categories={state.data.categories}
-              tabs={tabs}
+              tabs={allTabs}
               allTabPlacement={state.data.allTabPlacement ?? "top"}
               stylusMode={stylusMode}
               onStylusModeChange={setStylusMode}
@@ -819,7 +836,7 @@ export function App() {
               id={page.id}
               categories={state.data.categories}
               notes={state.data.notes}
-              tabs={tabs}
+              tabs={allTabs}
               onTabSaved={saveTab}
               onSaved={(category) => {
                 saveCategory(category);
@@ -839,7 +856,7 @@ export function App() {
           ) : page.name === "tab" ? (
             <TabEditPage
               id={page.id}
-              tabs={tabs}
+              tabs={allTabs}
               notes={state.data.notes}
               noteOrder={state.data.noteOrder}
               allTabPlacement={state.data.allTabPlacement ?? "top"}
@@ -867,12 +884,7 @@ export function App() {
               allTabHierarchy={state.data.allTabHierarchy ?? false}
               leftTabs={[
                 ...(allOnLeft ? [{ id: undefined, name: ALL_TAB_NAME, count: tabCounts?.get("all") }] : []),
-                ...tabs.filter((tab) => tab.placement === "left").map((tab) => ({
-                  id: tab.id,
-                  name: tab.name,
-                  count: tabCounts?.get(tab.id),
-                  sharedOut: tabSharedOut(tab, state.data.categories),
-                })),
+                ...barTabs.filter((tab) => tab.placement === "left").map((tab) => barEntry(tab, allTabs, state.data.categories, tabCounts)),
               ]}
               onConversation={conversationPlacement === "left" ? () => navigate({ name: "conversation" }) : undefined}
               onSelectTab={selectTab}

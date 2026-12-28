@@ -27,6 +27,9 @@ import {
   tagsForTabMove,
   validateCategory,
   validateNoteTab,
+  validateMenuTab,
+  isFilterTab,
+  isMenuTab,
   validateTab,
   validateTagIds,
   isWhiteboardLabelId,
@@ -1103,6 +1106,7 @@ export class NoteStore {
       };
       const to = tabOf(body.toTabId, "toTabId");
       const from = body.fromTabId === undefined || body.fromTabId === null ? undefined : tabOf(body.fromTabId, "fromTabId");
+      if (isMenuTab(to)) throw new RequestError(400, `"${to.name}" is a menu, so notes can't be moved into it.`);
       if (to.noteId !== undefined || from?.noteId !== undefined) {
         throw new RequestError(400, `"${(to.noteId !== undefined ? to : from)!.name}" pins a note and has no tags, so notes can't be moved into or out of it.`);
       }
@@ -1559,21 +1563,34 @@ export class NoteStore {
     return noteId !== undefined && noteId !== null;
   }
 
+  /** True if the request is for a menu tab, which holds other tabs. */
+  private static makesMenu(raw: unknown): boolean {
+    const menu = (raw as { menu?: unknown } | null | undefined)?.menu;
+    return menu !== undefined && menu !== null && menu !== false;
+  }
+
+  /** The kind of tab a request or a tab is: a menu, a pinned note or a tab of filters. */
+  private static kindOf(raw: unknown): "menu" | "note" | "filters" {
+    return NoteStore.makesMenu(raw) ? "menu" : NoteStore.pinsNote(raw) ? "note" : "filters";
+  }
+
   /**
    * Checks and adds a new tab, then saves. `shared`: the user's "Shared with me" category, if they have one.
    * `sharedLongForm`: the ids of the long notes shared with them, which a pseudo-tab can pin.
    */
   addTab(raw: unknown, shared: Category[] = [], sharedLongForm: ReadonlySet<number> = new Set()): Promise<Tab> {
     return this.enqueue(async () => {
-      const check = NoteStore.pinsNote(raw)
-        ? validateNoteTab(raw, this.tabs, this.pinnableNoteIds(sharedLongForm))
-        : validateTab(raw, this.tabs, [...this.categories, ...shared, LIFETIME_CATEGORY], undefined, this.longNoteIds(sharedLongForm));
+      const kind = NoteStore.kindOf(raw);
+      const check = kind === "menu"
+        ? validateMenuTab(raw, this.tabs)
+        : kind === "note"
+          ? validateNoteTab(raw, this.tabs, this.pinnableNoteIds(sharedLongForm))
+          : validateTab(raw, this.tabs, [...this.categories, ...shared, LIFETIME_CATEGORY], undefined, this.longNoteIds(sharedLongForm));
       if (!check.ok) throw new RequestError(400, check.error);
 
       const tab: Tab = { id: this.tabs.reduce((max, t) => Math.max(max, t.id), 0) + 1, ...check.tab };
-      await this.save(this.nextSaveTime(), { tabs: [...this.tabs, tab] }, {
-        record: { summary: tab.noteId === undefined ? `Added tab "${tab.name}"` : `Pinned a note as tab "${tab.name}"` },
-      });
+      const summary = kind === "menu" ? `Added menu "${tab.name}"` : kind === "note" ? `Pinned a note as tab "${tab.name}"` : `Added tab "${tab.name}"`;
+      await this.save(this.nextSaveTime(), { tabs: [...this.tabs, tab] }, { record: { summary } });
       return tab;
     });
   }
@@ -1583,14 +1600,19 @@ export class NoteStore {
     return this.enqueue(async () => {
       const existing = this.tabs.find((t) => t.id === id);
       if (!existing) throw new RequestError(404, `There is no tab with id ${id}.`);
-      if (NoteStore.pinsNote(raw) !== (existing.noteId !== undefined)) {
-        throw new RequestError(400, existing.noteId !== undefined
-          ? "That tab pins a note, so it can't be given tag filters. Remove it and add a new tab."
-          : "That tab filters by tags, so it can't pin a note. Add a new tab for the note.");
+      const kind = NoteStore.kindOf(existing);
+      if (NoteStore.kindOf(raw) !== kind) {
+        throw new RequestError(400, kind === "menu"
+          ? "That tab is a menu, so it can't be changed into another kind of tab. Delete it and add a new tab."
+          : kind === "note"
+            ? "That tab pins a note, so it can't be given tag filters or made a menu. Remove it and add a new tab."
+            : "That tab filters by tags, so it can't pin a note or be made a menu. Add a new tab instead.");
       }
-      const check = existing.noteId !== undefined
-        ? validateNoteTab(raw, this.tabs, this.pinnableNoteIds(sharedLongForm), existing)
-        : validateTab(raw, this.tabs, [...this.categories, ...shared, LIFETIME_CATEGORY], existing, this.longNoteIds(sharedLongForm));
+      const check = kind === "menu"
+        ? validateMenuTab(raw, this.tabs, existing)
+        : kind === "note"
+          ? validateNoteTab(raw, this.tabs, this.pinnableNoteIds(sharedLongForm), existing)
+          : validateTab(raw, this.tabs, [...this.categories, ...shared, LIFETIME_CATEGORY], existing, this.longNoteIds(sharedLongForm));
       if (!check.ok) throw new RequestError(400, check.error);
 
       const tab: Tab = { id, ...check.tab };
@@ -1745,16 +1767,24 @@ export class NoteStore {
     const tab = this.tabs.find((t) => t.id === tabId);
     if (!tab) throw new RequestError(404, `There is no tab with id ${tabId}.`);
     if (tab.noteId !== undefined) throw new RequestError(400, `"${tab.name}" is a pinned note, so it has no whiteboard.`);
+    if (isMenuTab(tab)) throw new RequestError(400, `"${tab.name}" is a menu, so it has no whiteboard.`);
     return tab;
   }
 
-  /** Deletes a tab, then saves. Notes aren't changed. */
+  /** Deletes a tab, then saves. Notes aren't changed. Deleting a menu puts its tabs back in the tab bars. */
   deleteTab(id: number): Promise<void> {
     return this.enqueue(async () => {
       const existing = this.tabs.find((t) => t.id === id);
       if (!existing) throw new RequestError(404, `There is no tab with id ${id}.`);
-      await this.save(this.nextSaveTime(), { tabs: this.tabs.filter((t) => t.id !== id) }, {
-        record: { summary: `Deleted tab "${existing.name}"` },
+      const tabs = this.tabs
+        .filter((t) => t.id !== id)
+        .map((t) => {
+          if (t.menuId !== id) return t;
+          const { menuId: _menuId, ...rest } = t;
+          return rest;
+        });
+      await this.save(this.nextSaveTime(), { tabs }, {
+        record: { summary: isMenuTab(existing) ? `Deleted menu "${existing.name}"` : `Deleted tab "${existing.name}"` },
       });
     });
   }
@@ -1893,7 +1923,7 @@ export class NoteStore {
  */
 function keptWhiteboards(before: Snapshot, after: Snapshot): WhiteboardNote[] {
   if (after.whiteboards === before.whiteboards && after.tabs === before.tabs && after.notes === before.notes) return after.whiteboards;
-  const tabIds = new Set(after.tabs.filter((tab) => tab.noteId === undefined).map((tab) => tab.id));
+  const tabIds = new Set(after.tabs.filter(isFilterTab).map((tab) => tab.id));
   const noteIds = new Set(after.notes.map((note) => note.id));
   const gone = new Set(before.notes.filter((note) => !noteIds.has(note.id)).map((note) => note.id));
   // In the order the database loads them (see loadSnapshot), so the API's order doesn't change after a restart.
@@ -1908,7 +1938,7 @@ function keptWhiteboards(before: Snapshot, after: Snapshot): WhiteboardNote[] {
  */
 function keptLabels(before: Snapshot, after: Snapshot): WhiteboardLabel[] {
   if (after.whiteboardLabels === before.whiteboardLabels && after.tabs === before.tabs) return after.whiteboardLabels;
-  const tabIds = new Set(after.tabs.filter((tab) => tab.noteId === undefined).map((tab) => tab.id));
+  const tabIds = new Set(after.tabs.filter(isFilterTab).map((tab) => tab.id));
   return after.whiteboardLabels
     .filter((label) => tabIds.has(label.tabId))
     .sort((a, b) => a.tabId - b.tabId || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -1920,7 +1950,7 @@ function keptLabels(before: Snapshot, after: Snapshot): WhiteboardLabel[] {
  */
 function keptRects(before: Snapshot, after: Snapshot): WhiteboardRect[] {
   if (after.whiteboardRects === before.whiteboardRects && after.tabs === before.tabs) return after.whiteboardRects;
-  const tabIds = new Set(after.tabs.filter((tab) => tab.noteId === undefined).map((tab) => tab.id));
+  const tabIds = new Set(after.tabs.filter(isFilterTab).map((tab) => tab.id));
   return after.whiteboardRects
     .filter((rect) => tabIds.has(rect.tabId))
     .sort((a, b) => a.tabId - b.tabId || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));

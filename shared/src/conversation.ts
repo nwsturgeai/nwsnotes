@@ -27,6 +27,7 @@ import {
   type Note,
   type Tab,
   type Tag,
+  isMenuTab,
 } from "./index";
 import { propertyContextOf } from "./properties";
 import { hierarchyTree } from "./hierarchy";
@@ -693,11 +694,11 @@ export function conversationReply(heard: string, data: ConversationData, given: 
     case "help":
       return { ...aside(help(command.topic)), ...(command.onScreen && { onScreen: true as const }) };
     case "list-tabs": {
-      const names = [ALL_TAB_NAME, ...data.tabs.map((t) => t.name)];
+      const names = [ALL_TAB_NAME, ...data.tabs.filter((t) => !isMenuTab(t)).map((t) => t.name)];
       return same(`${count(names.length, "tab")}: ${names.join(", ")}.`);
     }
     case "tab": {
-      const target = emailTabTarget(command.named, data.tabs);
+      const target = emailTabTarget(command.named, data.tabs.filter((t) => !isMenuTab(t)));
       if (target === undefined) return same(`No tab ${command.named} found.`);
       const chosen = target === "all" ? undefined : target;
       const why = notAList(chosen);

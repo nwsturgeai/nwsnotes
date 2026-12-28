@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "r
 import { createPortal } from "react-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faChevronLeft, faChevronRight, faCloud, faEllipsis, faGear, faMicrophone, faSignature, faSlash, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
-import { ALL_TAB_NAME, type Category, type SharePermission, type Tab } from "@nwsnotes/shared";
+import { ALL_TAB_NAME, isMenuTab, menuMembers, menuTabLabel, type Category, type SharePermission, type Tab } from "@nwsnotes/shared";
 import { reloadToUpdate } from "./appUpdate";
 import { pathFor, type Page } from "./route";
 import { SharingIcons, tabSharedOut } from "./sharingIcons";
@@ -13,8 +13,13 @@ import { isTemporaryTabId } from "./temporaryTabs";
 interface Props {
   page: Page;
   stylusMode: boolean;
-  /** The tabs along the top (Left tabs are in the notes page's left strip). */
+  /**
+   * The entries along the top (Left ones are in the notes page's left strip): tabs not in a menu, and the menu
+   * tabs that hold some (see `tabBarEntries`).
+   */
   tabs: Tab[];
+  /** Every tab, menu tabs and the tabs in them included: a menu's tabs are found here. */
+  allTabs: Tab[];
   /** For the sharing icons on tabs that filter on tags you've shared. */
   categories: Category[];
   /** Whether the built-in "All" tab is along the top (rather than in the left strip). */
@@ -107,6 +112,7 @@ export function Header({
   page,
   stylusMode,
   tabs,
+  allTabs,
   categories,
   allOnTop,
   leftStrip,
@@ -207,6 +213,7 @@ export function Header({
         {page.name === "notes" && (
           <TabStrip
             tabs={tabs}
+            allTabs={allTabs}
             categories={categories}
             allOnTop={allOnTop}
             tabCounts={tabCounts}
@@ -273,7 +280,32 @@ const MORE_BUTTON_PX = 36;
  * `sharedOut` when it filters on tags you've shared (the most any of their recipients may do). `temporary`
  * for a temporary tab (see temporaryTabs.ts), which looks different.
  */
-export type TabEntry = { id: number | undefined; name: string; count?: number; sharedOut?: SharePermission; temporary?: boolean };
+export type TabEntry = {
+  id: number | undefined;
+  name: string;
+  count?: number;
+  sharedOut?: SharePermission;
+  temporary?: boolean;
+  /**
+   * A menu tab's tabs, in the tabs' order (see `Tab.menu`): the menu tab is never selected itself, and opens a
+   * dropdown of these. Missing for any other tab.
+   */
+  members?: TabEntry[];
+};
+
+/** Whether the entry is the tab `id`, or a menu tab holding it. */
+function entryHolds(entry: TabEntry, id: number | undefined): boolean {
+  return entry.id === id || (entry.members?.some((member) => member.id === id) ?? false);
+}
+
+/**
+ * A tab as a tab bar shows it, with its count and sharing icons. A menu tab has neither (only its selected tab's
+ * icons, see `MenuTab`), and lists its tabs (found in `allTabs`) as `members`.
+ */
+export function barEntry(tab: Tab, allTabs: readonly Tab[], categories: Category[], tabCounts: Map<number | "all", number> | undefined): TabEntry {
+  if (isMenuTab(tab)) return { id: tab.id, name: tab.name, members: menuMembers(allTabs, tab.id).map((member) => barEntry(member, allTabs, categories, tabCounts)) };
+  return { id: tab.id, name: tab.name, count: tabCounts?.get(tab.id), sharedOut: tabSharedOut(tab, categories), temporary: isTemporaryTabId(tab.id) };
+}
 
 /** A tab's name and, with tab counts on, its count: only the name is cut short, so the count always shows. */
 export function TabLabel({ tab }: { tab: TabEntry }) {
@@ -329,6 +361,7 @@ export function LeftTabStrip({
     <div className="left-tabs-column">
     <div className="left-tabs" role="tablist" aria-label="Left tabs" aria-orientation="vertical" data-saves-edit>
       {tabs.map((tab) => {
+        if (tab.members) return <MenuTab key={tab.id} left menu={tab} selectedTabId={selectedTabId} onSelectTab={onSelectTab} editing={editing} />;
         const selected = tab.id === selectedTabId;
         return (
           <a
@@ -397,16 +430,18 @@ function splitTabs(
   widths: Map<string, number>,
   moreShown: boolean,
 ): { shown: TabEntry[]; hidden: TabEntry[] } {
+  // A menu tab that doesn't fit has its tabs listed in the "…" menu in its place, and no item of its own.
+  const unfold = (tabs: TabEntry[]) => tabs.flatMap((tab) => tab.members ?? [tab]);
   const widthOf = (tab: TabEntry) => widths.get(tabKey(tab)) ?? 0;
   const span = (tabs: TabEntry[]) => tabs.reduce((sum, tab) => sum + widthOf(tab), 0) + Math.max(0, tabs.length - 1) * TAB_GAP_PX;
   if (span(all) <= width) return { shown: all, hidden: [] };
+  const selected = all.find((tab) => entryHolds(tab, selectedId));
   const room = moreShown ? width : width - MORE_BUTTON_PX - TAB_GAP_PX;
   const shown: TabEntry[] = [];
   for (const tab of all) {
     if (span([...shown, tab]) > room) break;
     shown.push(tab);
   }
-  const selected = all.find((tab) => tab.id === selectedId);
   if (selected && !shown.includes(selected)) {
     while (shown.length > 0 && span([...shown, selected]) > room) shown.pop();
     shown.push(selected);
@@ -414,7 +449,7 @@ function splitTabs(
   // At least one tab, even if it has to be cut short.
   const first = all[0];
   if (shown.length === 0 && first) shown.push(first);
-  return { shown, hidden: all.filter((tab) => !shown.includes(tab)) };
+  return { shown, hidden: unfold(all.filter((tab) => !shown.includes(tab))) };
 }
 
 /**
@@ -428,6 +463,7 @@ function splitTabs(
  */
 function TabStrip({
   tabs,
+  allTabs,
   categories,
   allOnTop,
   tabCounts,
@@ -442,6 +478,7 @@ function TabStrip({
 }: Pick<
   Props,
   | "tabs"
+  | "allTabs"
   | "categories"
   | "allOnTop"
   | "tabCounts"
@@ -456,13 +493,7 @@ function TabStrip({
 >) {
   const all: TabEntry[] = [
     ...(allOnTop ? [{ id: undefined, name: ALL_TAB_NAME, count: tabCounts?.get("all") }] : []),
-    ...tabs.map((tab) => ({
-      id: tab.id,
-      name: tab.name,
-      count: tabCounts?.get(tab.id),
-      sharedOut: tabSharedOut(tab, categories),
-      temporary: isTemporaryTabId(tab.id),
-    })),
+    ...tabs.map((tab) => barEntry(tab, allTabs, categories, tabCounts)),
   ];
   const stripRef = useRef<HTMLDivElement>(null);
   /** The strip's width: the room the header leaves it (it doesn't depend on the tabs inside). */
@@ -478,7 +509,7 @@ function TabStrip({
   }, []);
 
   /** What the tabs' widths depend on: when it changes, they're measured again. */
-  const measureKey = JSON.stringify([conversationPlacement, selectedTabId ?? null, all.map((tab) => [tab.id ?? null, tab.name, tab.count ?? null, tab.sharedOut ?? null])]);
+  const measureKey = JSON.stringify([conversationPlacement, selectedTabId ?? null, all.map((tab) => [tab.id ?? null, tab.name, tab.count ?? null, tab.sharedOut ?? null, tab.members?.map((member) => [member.id, member.name, member.sharedOut ?? null]) ?? null])]);
   const [measured, setMeasured] = useState<{ key: string; widths: Map<string, number> }>();
   const measuring = measured?.key !== measureKey;
   useLayoutEffect(() => {
@@ -513,6 +544,7 @@ function TabStrip({
   return (
     <div className={stripClass} role="tablist" aria-label="Tabs" ref={stripRef} data-saves-edit>
       {shown.map((tab) => {
+        if (tab.members) return <MenuTab key={tabKey(tab)} left={false} menu={tab} selectedTabId={selectedTabId} onSelectTab={onSelectTab} editing={editing} />;
         const selected = tab.id === selectedTabId;
         return (
           <a
@@ -551,6 +583,131 @@ function TabStrip({
         />
       )}
     </div>
+  );
+}
+
+/**
+ * A menu tab (see `Tab.menu`), in the top strip or the left one: clicking it opens a dropdown of its tabs, each
+ * with its count (with Tab counts on), and choosing one selects it. The menu tab itself is never selected; while
+ * one of its tabs is, it looks selected and shows "P → Garden" (the menu's first letter, an arrow, the tab's
+ * name, with that tab's sharing icons), and only the tab's name is cut short. The dropdown looks the same from
+ * either strip, and is drawn over everything, so the left strip's scrolling doesn't cut it off.
+ */
+function MenuTab({
+  left,
+  menu,
+  selectedTabId,
+  onSelectTab,
+  editing,
+}: {
+  left: boolean;
+  menu: TabEntry;
+  selectedTabId: number | undefined;
+  onSelectTab: (id: number | undefined) => void;
+  editing: boolean;
+}) {
+  const members = menu.members ?? [];
+  const chosen = members.find((member) => member.id === selectedTabId);
+  /** Where the open dropdown sits, on the window: below the tab, or to the right of a left tab. */
+  const [position, setPosition] = useState<{ top: number; left: number }>();
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const fullName = chosen ? `${menu.name} → ${chosen.name}` : menu.name;
+
+  function toggle() {
+    const rect = buttonRef.current?.getBoundingClientRect();
+    if (position || !rect || editing) {
+      setPosition(undefined);
+      return;
+    }
+    setPosition(left ? { top: rect.top, left: rect.right + 4 } : { top: rect.bottom + 4, left: rect.left });
+  }
+
+  // Close when clicking elsewhere, pressing Escape or resizing.
+  useEffect(() => {
+    if (!position) return;
+    const close = () => setPosition(undefined);
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (!buttonRef.current?.contains(target) && !listRef.current?.contains(target)) close();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", close);
+    };
+  }, [position]);
+  // Blocked while a note is being edited: an open dropdown closes.
+  useEffect(() => {
+    if (editing) setPosition(undefined);
+  }, [editing]);
+
+  const selected = chosen !== undefined;
+  return (
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        data-tab-key={left ? undefined : tabKey(menu)}
+        data-menu-tab={menu.id}
+        role="tab"
+        className={[left ? "left-tab" : "tab", "menu-tab", selected && "selected"].filter(Boolean).join(" ")}
+        aria-selected={selected}
+        aria-haspopup="true"
+        aria-expanded={position !== undefined}
+        aria-disabled={(editing && !selected) || undefined}
+        title={editing && !selected ? `${menu.name}: ${BLOCKED_HINT.toLowerCase()}` : fullName}
+        onClick={toggle}
+      >
+        <span className={left ? "left-tab-name" : "tab-name"}>
+          {chosen ? (
+            <>
+              <span className="menu-tab-prefix">{menuTabLabel(menu.name, "")}</span>
+              <span className="tab-name-text">{chosen.name}</span>
+              {chosen.sharedOut && <SharingIcons permission={chosen.sharedOut} />}
+            </>
+          ) : (
+            <span className="tab-name-text">{menu.name}</span>
+          )}
+        </span>
+      </button>
+      {position &&
+        createPortal(
+          <div
+            ref={listRef}
+            className="tag-dropdown-list tab-more-list menu-tab-list"
+            role="menu"
+            aria-label={menu.name}
+            style={{ top: position.top, left: position.left }}
+          >
+            {members.map((member) => (
+              <a
+                key={member.id}
+                href={tabHref(member.id)}
+                draggable={false}
+                role="menuitem"
+                className={member.id === selectedTabId ? "tag-option chosen" : "tag-option"}
+                aria-current={member.id === selectedTabId || undefined}
+                onClick={(event) => {
+                  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  setPosition(undefined);
+                  if (!editing) onSelectTab(member.id);
+                }}
+              >
+                {tabText(member)}
+              </a>
+            ))}
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }
 
