@@ -592,7 +592,8 @@ test('"Due" sets the due date of the note just texted in, or just added in the a
   await text(page.request, "Due Friday");
   expect((await noteById(page.request, added.id)).dueDateTime).toBe(expectedDue("Friday").dueDateTime);
   await text(page.request, "Due date: the 25th of December at nine");
-  expect((await noteById(page.request, added.id)).dueDateTime).toBe(expectedDue("25 December 9am").dueDateTime);
+  const christmas = expectedDue("25 December 9am");
+  expect((await noteById(page.request, added.id)).dueDateTime).toBe(christmas.dueDateTime);
   // The earlier note keeps its own.
   expect((await noteById(page.request, withDue.id)).dueDateTime).toBe(tomorrow.dueDateTime);
 
@@ -600,7 +601,9 @@ test('"Due" sets the due date of the note just texted in, or just added in the a
   const history = (await (await page.request.get("/api/history")).json()) as { changes: { summary: string }[] };
   expect(history.changes[0]!.summary).toBe('Set the due date of "Book the car in" by text message');
   await openNotes(page);
-  await expect(noteRow(page, "Book the car in")).toContainText("Due 25/12 09:00");
+  // The row shows it as replies do, without the weekday: "25/12 09:00", or with the year ("25/12/27 09:00")
+  // once this year's 25 December has passed.
+  await expect(noteRow(page, "Book the car in")).toContainText(`Due ${christmas.shown.replace(/^\w+ /, "")}`);
 
   // With confirmations on, it's confirmed by text.
   await page.request.put(`/api/users/${me.id}`, { data: { smsConfirmations: true } });
