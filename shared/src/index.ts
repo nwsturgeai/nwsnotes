@@ -397,11 +397,49 @@ export interface Tab {
    * and it has no spoken name, sort, properties or hierarchy.
    */
   noteId?: number;
+  /**
+   * A menu tab: it holds the tabs whose `menuId` is its id, and clicking it opens a dropdown of them. It's
+   * never selected itself. Its `categories` are empty, and it has only a name and a placement.
+   */
+  menu?: true;
+  /**
+   * The menu tab this tab is in (see `menu`): it shows only in that menu's dropdown, not in the tab bars.
+   * Its own `placement` is kept but not used meanwhile. Missing: directly in a tab bar.
+   */
+  menuId?: number;
 }
 
 /** True if the tab is a pseudo-tab: a long note pinned to the tab bar (see `Tab.noteId`). */
 export function isNoteTab(tab: Pick<Tab, "noteId">): boolean {
   return tab.noteId !== undefined;
+}
+
+/** True if the tab is a menu tab, which holds other tabs (see `Tab.menu`). */
+export function isMenuTab(tab: Pick<Tab, "menu">): boolean {
+  return tab.menu === true;
+}
+
+/** True if the tab lists notes by its filters: neither a pinned note (`noteId`) nor a menu tab. */
+export function isFilterTab(tab: Pick<Tab, "noteId" | "menu">): boolean {
+  return !isNoteTab(tab) && !isMenuTab(tab);
+}
+
+/** The menu's first character, an arrow and the tab's name: what a menu tab shows while `tab`, in it, is selected. */
+export function menuTabLabel(menuName: string, tabName: string): string {
+  return `${Array.from(menuName)[0] ?? ""} → ${tabName}`;
+}
+
+/** The tabs in the menu `menuId`, in the tabs' order. */
+export function menuMembers<T extends Pick<Tab, "menuId">>(tabs: readonly T[], menuId: number): T[] {
+  return tabs.filter((tab) => tab.menuId === menuId);
+}
+
+/**
+ * The entries of a tab bar: each tab directly in it, and each menu tab that holds at least one tab (an
+ * empty menu isn't shown), in the tabs' order. A tab in a menu isn't an entry of its own.
+ */
+export function tabBarEntries<T extends Pick<Tab, "id" | "menu" | "menuId">>(tabs: readonly T[]): T[] {
+  return tabs.filter((tab) => tab.menuId === undefined && (!isMenuTab(tab) || tabs.some((other) => other.menuId === tab.id)));
 }
 
 /** Body of PUT /api/notes/order: the shared order of the notes, for every tab. */
@@ -487,6 +525,10 @@ export interface TabRequest {
    * `placement` are used besides this: send `categories: []`.
    */
   noteId?: number;
+  /** Makes a menu tab (see `Tab.menu`). Then only `name` and `placement` are used besides this: send `categories: []`. */
+  menu?: true;
+  /** The menu tab to put this tab in (null is also accepted); missing means none. Not for a menu tab. */
+  menuId?: number;
 }
 
 /** Where a tab shows on the notes page: along the top, or down the left-hand side. */
@@ -1647,6 +1689,14 @@ export function parentForTabMove(note: Note, to: Pick<Tab, "parents">, notebook:
   return inNotebook.find((id) => !isAncestor(notebook, note.id, id));
 }
 
+/** Checks a request's `menuId`: missing or null for none, else an existing menu tab's id. */
+function validateMenuId(raw: unknown, tabs: readonly Tab[]): { ok: true; menuId: number | undefined } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) return { ok: true, menuId: undefined };
+  const menu = tabs.find((tab) => tab.id === raw);
+  if (!menu || !isMenuTab(menu)) return { ok: false, error: `Tab ${String(raw)} isn't a menu, so a tab can't be put in it.` };
+  return { ok: true, menuId: menu.id };
+}
+
 /**
  * Checks a tab being added (`existing` undefined) or edited, against all current tabs and categories.
  * Returns the cleaned request: name trimmed, filters in category order with their tags in tag order.
@@ -1784,6 +1834,8 @@ export function validateTab(
   if (input.layout !== undefined && input.layout !== null && input.layout !== "list" && input.layout !== "whiteboard") {
     return { ok: false, error: '"layout" must be "list" or "whiteboard".' };
   }
+  const menuId = validateMenuId(input.menuId, tabs);
+  if (!menuId.ok) return menuId;
   // Top is the usual place, so only "left" is stored; likewise a list, so only "whiteboard".
   return {
     ok: true,
@@ -1797,6 +1849,7 @@ export function validateTab(
       ...(parents.length > 0 && { parents: parents as number[] }),
       ...(input.hierarchy === true && { hierarchy: true }),
       ...(input.layout === "whiteboard" && { layout: "whiteboard" }),
+      ...(menuId.menuId !== undefined && { menuId: menuId.menuId }),
     },
   };
 }
@@ -1855,9 +1908,57 @@ export function validateNoteTab(
   if (input.layout === "whiteboard") {
     return { ok: false, error: "A pinned note's tab can't be a whiteboard." };
   }
+  const menuId = validateMenuId(input.menuId, tabs);
+  if (!menuId.ok) return menuId;
   return {
     ok: true,
-    tab: { name: name.value, categories: [], noteId, ...(input.placement === "left" && { placement: "left" }) },
+    tab: {
+      name: name.value,
+      categories: [],
+      noteId,
+      ...(input.placement === "left" && { placement: "left" }),
+      ...(menuId.menuId !== undefined && { menuId: menuId.menuId }),
+    },
+  };
+}
+
+/**
+ * Checks a menu tab being added (`existing` undefined) or edited: only a name and a placement. A menu tab
+ * counts towards the limit on tabs, and can't itself be in a menu. Returns the cleaned request.
+ */
+export function validateMenuTab(raw: unknown, tabs: Tab[], existing?: Tab): { ok: true; tab: TabRequest } | { ok: false; error: string } {
+  if (typeof raw !== "object" || raw === null) {
+    return { ok: false, error: "The menu is missing." };
+  }
+  if (!existing && tabs.length >= TABS_MAX) {
+    return { ok: false, error: `You can have at most ${TABS_MAX} tabs, as well as "${ALL_TAB_NAME}".` };
+  }
+  const input = raw as Partial<Record<keyof TabRequest, unknown>>;
+  if (input.menu !== true) return { ok: false, error: '"menu" must be true for a menu tab.' };
+
+  const name = validateName(input.name, "The menu name", TAB_NAME_MAX_LENGTH);
+  if (!name.ok) return name;
+  if (sameName(name.value, ALL_TAB_NAME)) {
+    return { ok: false, error: `The name "${ALL_TAB_NAME}" is used by the built-in tab that shows every note.` };
+  }
+  const others = tabs.filter((other) => other.id !== existing?.id);
+  const clash = others.find((other) => sameName(other.name, name.value));
+  if (clash) {
+    return { ok: false, error: `There is already a tab called "${clash.name}".` };
+  }
+  const spokenClash = nameClashesWithSpokenName(name.value, others);
+  if (spokenClash) {
+    return { ok: false, error: `The tab "${spokenClash.name}" already uses that as its spoken name.` };
+  }
+  if (input.menuId !== undefined && input.menuId !== null) {
+    return { ok: false, error: "A menu can't be put in another menu." };
+  }
+  if (input.placement !== undefined && input.placement !== "top" && input.placement !== "left") {
+    return { ok: false, error: '"placement" must be "top" or "left".' };
+  }
+  return {
+    ok: true,
+    tab: { name: name.value, categories: [], menu: true, ...(input.placement === "left" && { placement: "left" }) },
   };
 }
 

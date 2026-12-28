@@ -5,6 +5,9 @@ import { formatBytes } from "./sizes";
 import {
   ALEXA_NAME,
   ALL_TAB_NAME,
+  isFilterTab,
+  isMenuTab,
+  menuMembers,
   BIN_DAYS_DEFAULT,
   BIN_DAYS_MAX,
   BIN_DAYS_MIN,
@@ -902,10 +905,20 @@ export function SettingsPage({
                 <a href={pathFor(page)} onClick={(event) => go(event, page)}>
                   <span className="category-name">{tab.name}</span>
                   {tab.spokenName && <span className="spoken-name">({tab.spokenName})</span>}
-                  {tab.placement === "left" && <span className="category-kind">left</span>}
+                  {tab.placement === "left" && tab.menuId === undefined && <span className="category-kind">left</span>}
                   {tab.noteId !== undefined && <span className="category-kind">note</span>}
+                  {isMenuTab(tab) && <span className="category-kind">menu</span>}
+                  {tab.menuId !== undefined && (
+                    <span className="category-kind">in {tabs.find((menu) => menu.id === tab.menuId)?.name ?? "a menu"}</span>
+                  )}
                   <div className="category-tags">
-                    {tab.noteId !== undefined ? (
+                    {isMenuTab(tab) ? (
+                      <span className="menu-tab-members">
+                        {menuMembers(tabs, tab.id)
+                          .map((member) => member.name)
+                          .join(", ") || "No tabs yet"}
+                      </span>
+                    ) : tab.noteId !== undefined ? (
                       <span className="pinned-note-title">{pinnedNoteText(notes, tab.noteId)}</span>
                     ) : (
                     <TagPills
@@ -966,6 +979,13 @@ export function SettingsPage({
             >
               Pin a long note
             </a>
+            <a
+              className="button"
+              href={pathFor({ name: "tab", id: "new-menu" })}
+              onClick={(event) => go(event, { name: "tab", id: "new-menu" })}
+            >
+              Add menu
+            </a>
           </div>
         )}
       </section>
@@ -974,9 +994,9 @@ export function SettingsPage({
 
       <Reminders />
 
-      <TextMessages notes={notes} tabs={tabs.filter((tab) => tab.noteId === undefined)} onSessionExpired={onSessionExpired} />
+      <TextMessages notes={notes} tabs={tabs.filter(isFilterTab)} onSessionExpired={onSessionExpired} />
 
-      <Alexa notes={notes} tabs={tabs.filter((tab) => tab.noteId === undefined)} onSessionExpired={onSessionExpired} />
+      <Alexa notes={notes} tabs={tabs.filter(isFilterTab)} onSessionExpired={onSessionExpired} />
 
       <GoogleCalendarSection notes={notes} onSessionExpired={onSessionExpired} />
 

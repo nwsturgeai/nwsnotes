@@ -9,6 +9,9 @@ import {
   SPOKEN_NAME_MAX_LENGTH,
   TAB_NAME_MAX_LENGTH,
   validProperties,
+  isMenuTab,
+  menuMembers,
+  validateMenuTab,
   validateNoteTab,
   validateTab,
   withoutMarkers,
@@ -28,10 +31,10 @@ import { TagPickers, type TagSelection } from "./TagPickers";
 
 interface Props {
   /**
-   * "new" to add a tab; "new-note" to pin a long note as a tab; "all" for the built-in tab, whose
-   * only setting is where it shows.
+   * "new" to add a tab; "new-note" to pin a long note as a tab; "new-menu" to add a menu tab; "all" for
+   * the built-in tab, whose only setting is where it shows.
    */
-  id: number | "new" | "new-note" | "all";
+  id: number | "new" | "new-note" | "new-menu" | "all";
   tabs: Tab[];
   /** Every note the user can see, for choosing the long note to pin, or a tab's parent notes. */
   notes: Note[];
@@ -53,8 +56,8 @@ interface Props {
 /** Adding and editing a tab share this page. */
 export function TabEditPage(props: Props) {
   if (props.id === "all") return <AllTabForm {...props} />;
-  const existing = props.id === "new" || props.id === "new-note" ? undefined : props.tabs.find((t) => t.id === props.id);
-  if (props.id !== "new" && props.id !== "new-note" && !existing) {
+  const existing = typeof props.id === "number" ? props.tabs.find((t) => t.id === props.id) : undefined;
+  if (typeof props.id === "number" && !existing) {
     return (
       <main className="settings-page">
         <h1>Tab not found</h1>
@@ -66,6 +69,7 @@ export function TabEditPage(props: Props) {
     );
   }
   // Keyed so that switching between tabs starts a fresh form.
+  if (props.id === "new-menu" || (existing && isMenuTab(existing))) return <MenuTabForm key={String(props.id)} {...props} existing={existing} />;
   if (props.id === "new-note" || existing?.noteId !== undefined) return <NoteTabForm key={String(props.id)} {...props} existing={existing} />;
   return <TabForm key={String(props.id)} {...props} existing={existing} />;
 }
@@ -102,6 +106,7 @@ function TabForm({
   /** The Parent pop-up is open, to add a parent note. */
   const [choosingParent, setChoosingParent] = useState(false);
   const [placement, setPlacement] = useState<TabPlacement>(existing?.placement ?? "top");
+  const [menuId, setMenuId] = useState<number | undefined>(() => startingMenuId(existing, tabs));
   const [hierarchy, setHierarchy] = useState(existing?.hierarchy === true);
   const [layout, setLayout] = useState<TabLayout>(existing?.layout ?? "list");
   // A sort by a category that's gone (e.g. "Shared with me", once nothing is shared) starts cleared.
@@ -140,6 +145,7 @@ function TabForm({
         return tagIds.length > 0 || notTagIds.length > 0 ? [{ categoryId: category.id, tagIds, ...(notTagIds.length > 0 && { notTagIds }) }] : [];
       }),
       ...(placement === "left" && { placement }),
+      ...(menuId !== undefined && { menuId }),
       ...(spokenName.trim() !== "" && { spokenName }),
       ...(sortCategoryId !== undefined && { sortCategoryId }),
       ...(properties.length > 0 && { properties }),
@@ -199,7 +205,8 @@ function TabForm({
           An easier name to say when adding notes by text message or Alexa, e.g. "do it yourself" for "DIY".
         </p>
 
-        <PlacementSwitch placement={placement} onChange={setPlacement} disabled={busy} />
+        {menuId === undefined && <PlacementSwitch placement={placement} onChange={setPlacement} disabled={busy} />}
+        <InMenuSelect tabs={tabs} menuId={menuId} onChange={setMenuId} disabled={busy} />
         <LayoutSwitch layout={layout} onChange={setLayout} disabled={busy} />
         {/* A board has no hierarchy or sorting: these keep their values, and come back with List. */}
         {layout === "list" && <HierarchySwitch on={hierarchy} onChange={setHierarchy} disabled={busy} />}
@@ -347,6 +354,7 @@ function NoteTabForm({
   /** Whether the name has been typed in: until then it follows the chosen note's title. */
   const [nameEdited, setNameEdited] = useState(existing !== undefined);
   const [placement, setPlacement] = useState<TabPlacement>(existing?.placement ?? "top");
+  const [menuId, setMenuId] = useState<number | undefined>(() => startingMenuId(existing, tabs));
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -384,7 +392,7 @@ function NoteTabForm({
       setError("Choose the long note to pin.");
       return;
     }
-    const request: TabRequest = { name, categories: [], noteId, ...(placement === "left" && { placement }) };
+    const request: TabRequest = { name, categories: [], noteId, ...(placement === "left" && { placement }), ...(menuId !== undefined && { menuId }) };
     const check = validateNoteTab(request, tabs, new Set(pinnable.map((note) => note.id)), existing);
     if (!check.ok) {
       setError(check.error);
@@ -470,7 +478,8 @@ function NoteTabForm({
           }}
         />
 
-        <PlacementSwitch placement={placement} onChange={setPlacement} disabled={busy} />
+        {menuId === undefined && <PlacementSwitch placement={placement} onChange={setPlacement} disabled={busy} />}
+        <InMenuSelect tabs={tabs} menuId={menuId} onChange={setMenuId} disabled={busy} />
 
         {error && (
           <p className="save-error" role="alert">
@@ -488,6 +497,150 @@ function NoteTabForm({
           {existing && (
             <button type="button" className="button danger" disabled={busy} onClick={remove}>
               Remove
+            </button>
+          )}
+        </div>
+      </form>
+    </main>
+  );
+}
+
+/** The menu a tab starts in on its page: its own, if that menu is still there. */
+function startingMenuId(existing: Tab | undefined, tabs: Tab[]): number | undefined {
+  const menuId = existing?.menuId;
+  return tabs.some((tab) => tab.id === menuId && isMenuTab(tab)) ? menuId : undefined;
+}
+
+/**
+ * "In menu:": which menu tab the tab is in, if any (see Specs/tabs.md, "Menu tabs"). Only shown once there's a
+ * menu tab. While a menu is chosen, the tab shows only in that menu, so the Top / Left switch is hidden.
+ */
+function InMenuSelect({
+  tabs,
+  menuId,
+  onChange,
+  disabled,
+}: {
+  tabs: Tab[];
+  menuId: number | undefined;
+  onChange: (menuId: number | undefined) => void;
+  disabled: boolean;
+}) {
+  const menus = tabs.filter(isMenuTab);
+  if (menus.length === 0) return null;
+  return (
+    <div className="placement-setting">
+      <label className="placement-heading" htmlFor="tab-menu">
+        In menu:
+      </label>
+      <select
+        id="tab-menu"
+        value={menuId === undefined ? "" : String(menuId)}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value === "" ? undefined : Number(event.target.value))}
+      >
+        <option value="">None</option>
+        {menus.map((menu) => (
+          <option key={menu.id} value={String(menu.id)}>
+            {menu.name}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+/**
+ * Adding a menu tab, or editing or deleting one: only a name and where it shows. Its tabs are put in it on their
+ * own pages ("In menu:"). Deleting it puts them back in the tab bars.
+ */
+function MenuTabForm({ tabs, existing, onSaved, onDeleted, onClose, onSessionExpired }: Props & { existing: Tab | undefined }) {
+  const [name, setName] = useState(existing?.name ?? "");
+  const [placement, setPlacement] = useState<TabPlacement>(existing?.placement ?? "top");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const members = existing ? menuMembers(tabs, existing.id) : [];
+
+  async function run(action: () => Promise<void>, failure: string) {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await action();
+      onClose();
+    } catch (err) {
+      if (err instanceof ApiError && err.isUnauthorized) {
+        onSessionExpired();
+        return;
+      }
+      setError(`${failure}: ${err instanceof Error ? err.message : String(err)}`);
+      setBusy(false);
+    }
+  }
+
+  function save(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    const request: TabRequest = { name, categories: [], menu: true, ...(placement === "left" && { placement }) };
+    const check = validateMenuTab(request, tabs, existing);
+    if (!check.ok) {
+      setError(check.error);
+      return;
+    }
+    void run(async () => {
+      onSaved(existing ? await api.updateTab(existing.id, check.tab) : await api.addTab(check.tab));
+    }, "The menu wasn't saved");
+  }
+
+  function remove() {
+    if (!existing || busy) return;
+    if (!window.confirm(`Delete the menu "${existing.name}"? Its tabs go back to the tab bars.`)) return;
+    void run(async () => {
+      await api.deleteTab(existing.id);
+      onDeleted(existing.id);
+    }, "The menu wasn't deleted");
+  }
+
+  return (
+    <main className="settings-page">
+      <h1>{existing ? "Edit menu" : "New menu"}</h1>
+      <form className="category-form" onSubmit={save}>
+        <p className="hint">
+          A menu holds other tabs: clicking it lists them. To put a tab in this menu, open the tab and choose the menu under "In menu".
+        </p>
+        <label htmlFor="tab-name">Name</label>
+        <input
+          id="tab-name"
+          type="text"
+          value={name}
+          maxLength={TAB_NAME_MAX_LENGTH}
+          autoComplete="off"
+          autoFocus={!existing}
+          disabled={busy}
+          onChange={(event) => setName(event.target.value)}
+        />
+
+        <PlacementSwitch placement={placement} onChange={setPlacement} disabled={busy} />
+
+        {existing && (
+          <p className="hint">{members.length === 0 ? "No tabs yet: it isn't shown until a tab is put in it." : `Tabs: ${members.map((tab) => tab.name).join(", ")}`}</p>
+        )}
+
+        {error && (
+          <p className="save-error" role="alert">
+            {error}
+          </p>
+        )}
+
+        <div className="form-buttons">
+          <button type="submit" disabled={busy}>
+            {busy ? "Saving…" : "Save"}
+          </button>
+          <button type="button" className="button" disabled={busy} onClick={onClose}>
+            Cancel
+          </button>
+          {existing && (
+            <button type="button" className="button danger" disabled={busy} onClick={remove}>
+              Delete
             </button>
           )}
         </div>

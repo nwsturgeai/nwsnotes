@@ -29,7 +29,7 @@ export type Page =
    * Adding (id "new"), pinning a long note as a new tab (id "new-note") or editing a tab; "all" is the
    * built-in tab, whose only setting is where it shows.
    */
-  | { name: "tab"; id: number | "new" | "new-note" | "all" };
+  | { name: "tab"; id: number | "new" | "new-note" | "new-menu" | "all" };
 
 export function pathFor(page: Page): string {
   switch (page.name) {
@@ -72,11 +72,11 @@ function pageFromAddress(pathname: string, search: string): Page {
   if (pathname === "/settings/server-errors") return { name: "serverLog" };
   if (pathname === "/settings/tabs/all") return { name: "tab", id: "all" };
   // Category -2 is "Shared with me" (its tags' order and colours).
-  const match = /^\/settings\/(categories|tabs)\/(new-note|new|-?\d+)$/.exec(pathname);
+  const match = /^\/settings\/(categories|tabs)\/(new-note|new-menu|new|-?\d+)$/.exec(pathname);
   if (match) {
-    const id = match[2] === "new-note" ? "new-note" : match[2] === "new" ? "new" : Number(match[2]);
+    const id = match[2] === "new-note" ? "new-note" : match[2] === "new-menu" ? "new-menu" : match[2] === "new" ? "new" : Number(match[2]);
     // Only tabs can pin a note.
-    if (match[1] === "categories") return id === "new-note" ? { name: "settings" } : { name: "category", id };
+    if (match[1] === "categories") return id === "new-note" || id === "new-menu" ? { name: "settings" } : { name: "category", id };
     return { name: "tab", id };
   }
   const params = new URLSearchParams(search);

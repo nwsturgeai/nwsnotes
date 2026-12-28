@@ -40,9 +40,22 @@ If you have lots of tabs, some can go in a narrow strip down the left of the scr
 
 To make more room for your notes, tap the **‹** button at the bottom of the strip to hide it. The button stays in the bottom-left corner of the list as **›**: tap it to bring the strip back. Each device remembers whether the strip is hidden.
 
+## Menus of tabs
+
+To save room, you can group tabs into a menu: a tab that opens a list of other tabs. For example, a menu called "Projects" could hold "Garden", "Holiday" and "Kitchen".
+
+1. In **Settings**, under **Tabs**, tap **Add menu**, give it a name, choose **Top** or **Left**, and **Save**.
+2. Open each tab you want in it and choose the menu under **In menu**. Pinned long notes can go in a menu too.
+
+A tab in a menu no longer appears in the tab bars. Tap the menu to see its tabs and choose one. While one of them is open, the menu shows the first letter of its name, an arrow and the open tab's name, such as **P → Garden**. A menu with no tabs in it isn't shown.
+
+The tabs in a menu follow your usual order of tabs. Moving the menu itself in Settings doesn't move the tabs inside it. To take a tab out of a menu, set its **In menu** back to **None**. Deleting a menu doesn't delete its tabs: they go back to the tab bars.
+
+Menus can't hold other menus, and "All" can't go in one. When showing tabs side by side, each column's list includes the tabs inside menus, but not the menus themselves.
+
 ## Too many tabs to fit
 
-When the tabs don't all fit across the top, the last few go into a **…** menu at the end.
+When the tabs don't all fit across the top, the last few go into a **…** menu at the end. If a menu of tabs doesn't fit, its tabs are listed in the **…** menu instead.
 
 ## Note counts
 

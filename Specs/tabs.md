@@ -129,6 +129,7 @@ If any text is typed into the search box, the list of notes shown in the main ar
   - How many fit is worked out from the tab strip's actual width (measured whenever it changes), with no breakpoints.
   - The menu opens from a narrow "…" button (`fa-ellipsis`) in the last place on the right. It's a list like the tag dropdowns, with each hidden tab's full name, in the tabs' usual order.
   - Choosing a tab there selects it and closes the menu.
+  - A menu tab that doesn't fit has its tabs listed here in its place, and no item of its own (see "Menu tabs").
   - **The selected tab is always shown:** if it's one that wouldn't fit, it takes the last shown place, and the tab normally there moves into the menu. After a resize the tabs are worked out again from their usual order, with this same rule.
   - "All" comes first, so it stays visible, unless only one tab fits at all.
   - While a note is being edited (or in multi-select), the "…" button is greyed out like the tabs.
@@ -270,6 +271,40 @@ A long note can be pinned to a tab bar (top or left) as a **pseudo-tab**. Choosi
 - **A note that's gone** (deleted, in the Bin, or no longer shared) leaves its tab in place, showing "This note is no longer available. Remove its tab in Settings."; the Settings row says "Note no longer available (remove this tab)".
 - **Not like other tabs:** no note count; notes can't be dragged onto it in edit-order mode (the server refuses `tab-move` too); text messages, Alexa and "email tab" never match it (it has no tags to give a note, so it isn't offered as a spoken tab either); there are no tag filters or rows to list.
 - **Tests:** `pinned-notes.spec.ts`; `validateNoteTab` in `shared/test/validation.test.ts`.
+
+## Menu tabs
+
+A **menu tab** holds other tabs. A tab put in a menu shows only there, not in the tab bars: clicking the menu tab opens a dropdown of its tabs, and choosing one selects that tab. A menu tab can be in the top bar or the left strip.
+
+- **What it is:** a menu tab is never selected itself; it only leads to its tabs. It has a name and a Top / Left placement, and nothing else: no filters, properties, parent notes, sort, layout, hierarchy, spoken name or count. It looks like any other tab: nothing marks it as a menu.
+- **What can go in one:** ordinary tabs (list or whiteboard) and pinned notes. Not "All", another menu tab (menus are one level only) or a temporary tab.
+- **One home each:** a tab is either directly in a tab bar or in exactly one menu, never in two menus.
+- **An empty menu** (no tabs in it) isn't shown in either tab bar. It's still in Settings, so tabs can be put in it.
+- **The menu's dropdown:** it lists the menu's tabs in the main tab order, like the tag dropdowns, with each tab's count when Tab counts is on, but no sharing icons (as in the tabs' "…" menu). Choosing a tab selects it and closes the dropdown, which also closes on a click elsewhere, Escape or a resize. It looks the same whether it opens from the top bar or the left strip: horizontal text, one item above another. From the left strip it opens to the right of the menu tab. While a note is being edited (or in multi-select), the menu tab is greyed out like the other tabs and doesn't open.
+- **While one of its tabs is selected:** the menu tab looks selected and its name is the first letter of the menu's name, an arrow, then the selected tab's name: **"P → Garden"** for the tab Garden in the menu Projects. If that's too long, the tab's name is cut short with "…". Hovering shows the full "Projects → Garden". If the selected tab filters on a tag the user has shared, the sharing icon follows the name, as it would on that tab by itself. Clicking the menu tab again opens its dropdown. When the selection moves to a tab outside the menu, it goes back to showing just its name.
+- **Sharing icons:** a menu tab shows none of its own, whatever its tabs filter on. The only icon it shows is the selected tab's, as described above.
+- **Too many tabs to fit (top bar):** a menu tab takes one place in the bar, with the same minimum width as any tab. When it doesn't fit, the "…" menu lists its tabs where it would have been in the tab order, one after another, with no heading or divider, and has no item for the menu tab itself. It's all or nothing: either the menu tab shows, or all its tabs are in "…". Choosing one of them there selects it, and the menu tab then takes the last shown place (as any selected tab does), showing "P → Garden". The left strip is unchanged: it scrolls, with no "…" menu.
+- **Order:** a menu tab has a place in the one tab order, like any tab, and that's where it shows. Its tabs show in the dropdown in their own places in the same order. There's no separate order within a menu. Moving a menu tab in Settings doesn't move its tabs, and moving a tab in a menu changes only its place in the dropdown.
+- **Side by side:** each column's tab dropdown lists every tab flat, including the tabs in menus, and doesn't list menu tabs. A menu tab can't be a column. Menu tabs don't count towards the two tabs besides "All" needed to offer "Side by side".
+- **Edit-order mode:** notes can't be dropped onto a menu tab, and its dropdown doesn't open during a drag. The server refuses `tab-move` to a menu tab.
+- **The address:** a tab in a menu has its own address (`/?tab=7`) as usual, and Back and Forward work as for any tab. A menu tab's id in the address means nothing: the page shows "All".
+- **Text messages, Alexa, the Conversation and "email tab":** tabs in a menu are found and used exactly as before. A menu tab never matches, and it isn't offered as a spoken tab.
+- **Sharing:** tabs belong to one user, and sharing works on tags. So which tabs are in which menu is the user's own choice, and is never seen by the people they share with. A tab in a menu that loses a shared tag's filter (the share ended) stays in its menu. A pinned note in a menu that's no longer available stays there too, with its usual message.
+
+### Agreed technical decisions
+- **Stored as a tab:** a menu tab has `Tab.menu: true`, `categories: []`, a name (the usual rules: at most 20 characters, unique among all tabs) and a `placement`. It has no other fields. A tab in a menu has `Tab.menuId`, the menu tab's id. It's missing for a tab directly in a tab bar. Menu tabs sit in the same ordered list as other tabs and count towards the limit of 40 tabs.
+- **Checks** (a shared function used by the website and the server, like `validateNoteTab`): `menuId` must name an existing menu tab, and a menu tab can't have a `menuId`. A tab can't become a menu tab or the other way round. A tab in a menu keeps its own `placement`, which isn't used while it's in the menu. It applies again if the tab leaves the menu.
+- **API:** `POST /api/tabs` with `{ "name": "Projects", "categories": [], "menu": true, "placement": "top" }` makes a menu tab. `PUT /api/tabs/:id` renames or moves it (and must still send `menu: true`). The other tabs' `POST` and `PUT` take `menuId` (or leave it out for none).
+- **Deleting a menu tab** puts its tabs back in the tab bars: the server clears their `menuId` in the same transaction, so they go back to their own placement and their own places in the order. It's one change in the History, and going back restores the menu with the same tabs in it. The confirmation reads 'Delete the menu "<name>"? Its tabs go back to the tab bars.'
+- **Settings:**
+  - **Adding a menu:** the Tabs list has a third button, **"Add menu"** (`/settings/tabs/new-menu`), beside "Add tab" and "Pin a long note". Its page has only the name box and the Top / Left switch.
+  - **In the Tabs list,** a menu tab's row has a "menu" label and, in place of tag pills, its tabs' names ("Garden, Holiday, Work"), or "No tabs yet". Clicking the row opens the same page to rename it, move it or **Delete** it. A tab in a menu has an "in <menu name>" label on its row.
+  - **"In menu":** the page for a tab and the page for a pinned note both have an **"In menu:"** dropdown, below the Top / Left switch, offering "None" and each menu tab by name. It's only shown when at least one menu tab exists. While a menu is chosen, the Top / Left switch is hidden, as it doesn't apply. "All"'s page and a menu tab's page don't have the dropdown.
+- **History and live updates:** making, changing and deleting a menu, and putting a tab in a menu or taking it out, are tab changes like any other: in the History, undone by going back, and sent to the user's other pages.
+- **Backups:** `menu` and `menuId` are optional fields on the tabs in the save-file, so older backups load unchanged.
+- **The selected menu tab's name** is built as the menu name's first character, " → ", then the tab's name. Only the tab's name is cut short with "…". The first letter and arrow always show. The `title` (hover text) is "<menu name> → <tab name>". In the left strip it's vertical text, like any left tab's name.
+- **Fitting the top bar:** while working out what fits, a shown (non-empty) menu tab counts as one tab. When it doesn't fit, its tabs go into "…" in its place. The selected tab's "always shown" rule applies to the menu tab when the selected tab is in it. "All" is never in a menu, so it stays first.
+- **Tests:** a new `menu-tabs.spec.ts`: making a menu and putting tabs in it takes them out of the bar; opening the menu and choosing a tab shows "P → Garden"; an empty menu isn't shown; a menu in the left strip opens with horizontal text; the menu's tabs (and not the menu) are listed in "…" when it doesn't fit; choosing one from "…" brings the menu tab back into the bar; deleting the menu returns its tabs; going back in the History undoes it. The checks go in `shared/test/validation.test.ts`.
 
 ## Temporary tabs
 

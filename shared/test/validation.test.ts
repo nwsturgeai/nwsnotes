@@ -23,6 +23,12 @@ import {
   validateNoteDetails,
   validateNoteTitle,
   validateTab,
+  validateMenuTab,
+  isMenuTab,
+  isFilterTab,
+  menuTabLabel,
+  menuMembers,
+  tabBarEntries,
   validateTagIds,
   validateTitle,
   validateTitleImage,
@@ -272,6 +278,60 @@ describe("validateNoteTab", () => {
   it("counts towards the limit on tabs", () => {
     const full: Tab[] = Array.from({ length: 40 }, (_, index) => ({ id: index + 1, name: `T${index}`, categories: [], noteId: 100 + index }));
     expect(check({ name: "One more", noteId: 8 }, undefined, full)).toMatchObject({ ok: false, error: expect.stringContaining("at most 40") });
+  });
+});
+
+describe("menu tabs", () => {
+  const tabs: Tab[] = [
+    { id: 1, name: "Reds", categories: [{ categoryId: 1, tagIds: [10] }], menuId: 3 },
+    { id: 2, name: "Plans", categories: [], noteId: 7, menuId: 3 },
+    { id: 3, name: "Projects", categories: [], menu: true },
+    { id: 4, name: "Empty", categories: [], menu: true, placement: "left" },
+    { id: 5, name: "Blues", categories: [{ categoryId: 1, tagIds: [11] }] },
+  ];
+
+  it("validateMenuTab keeps only the name, menu and the Left placement", () => {
+    expect(validateMenuTab({ name: " Work ", categories: [], menu: true, placement: "left", spokenName: "x" }, tabs)).toEqual({
+      ok: true,
+      tab: { name: "Work", categories: [], menu: true, placement: "left" },
+    });
+    expect(validateMenuTab({ name: "Work", menu: true, placement: "top" }, tabs)).toEqual({ ok: true, tab: { name: "Work", categories: [], menu: true } });
+  });
+
+  it("validateMenuTab checks the name, refuses a menu in a menu, and counts towards the limit", () => {
+    expect(validateMenuTab({ name: "", menu: true }, tabs)).toMatchObject({ ok: false });
+    expect(validateMenuTab({ name: "All", menu: true }, tabs)).toMatchObject({ ok: false });
+    expect(validateMenuTab({ name: "reds", menu: true }, tabs)).toMatchObject({ ok: false, error: expect.stringContaining('"Reds"') });
+    expect(validateMenuTab({ name: "Projects", menu: true }, tabs, tabs[2])).toMatchObject({ ok: true });
+    expect(validateMenuTab({ name: "Work", menu: true, menuId: 3 }, tabs)).toEqual({ ok: false, error: "A menu can't be put in another menu." });
+    expect(validateMenuTab({ name: "Work" }, tabs)).toMatchObject({ ok: false });
+    const full: Tab[] = Array.from({ length: 40 }, (_, index) => ({ id: index + 1, name: `T${index}`, categories: [], menu: true }));
+    expect(validateMenuTab({ name: "One more", menu: true }, full)).toMatchObject({ ok: false, error: expect.stringContaining("at most 40") });
+  });
+
+  it("validateTab and validateNoteTab take a menuId that names a menu tab", () => {
+    const filter = [{ categoryId: 1, tagIds: [10] }];
+    expect(validateTab({ name: "Greens", categories: filter, menuId: 4 }, tabs, categories)).toEqual({
+      ok: true,
+      tab: { name: "Greens", categories: filter, menuId: 4 },
+    });
+    expect(validateTab({ name: "Greens", categories: filter, menuId: null }, tabs, categories)).toEqual({ ok: true, tab: { name: "Greens", categories: filter } });
+    expect(validateTab({ name: "Greens", categories: filter, menuId: 5 }, tabs, categories)).toMatchObject({ ok: false, error: expect.stringContaining("isn't a menu") });
+    expect(validateTab({ name: "Greens", categories: filter, menuId: 99 }, tabs, categories)).toMatchObject({ ok: false });
+    expect(validateNoteTab({ name: "Trip", noteId: 8, menuId: 3 }, tabs, new Set([8]))).toEqual({
+      ok: true,
+      tab: { name: "Trip", categories: [], noteId: 8, menuId: 3 },
+    });
+    expect(validateNoteTab({ name: "Trip", noteId: 8, menuId: 1 }, tabs, new Set([8]))).toMatchObject({ ok: false });
+  });
+
+  it("helpers: kinds, members, bar entries and the selected label", () => {
+    expect(tabs.map(isMenuTab)).toEqual([false, false, true, true, false]);
+    expect(tabs.map(isFilterTab)).toEqual([true, false, false, false, true]);
+    expect(menuMembers(tabs, 3).map((tab) => tab.id)).toEqual([1, 2]);
+    // The tabs in a menu and the empty menu aren't entries of their own.
+    expect(tabBarEntries(tabs).map((tab) => tab.id)).toEqual([3, 5]);
+    expect(menuTabLabel("Projects", "Garden")).toBe("P → Garden");
   });
 });
 

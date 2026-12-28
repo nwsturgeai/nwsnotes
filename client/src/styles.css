@@ -6044,3 +6044,17 @@ button.note-caret:disabled {
 .conversation-mic.speaking:hover {
   background: #2c5d8f;
 }
+
+/*
+ * A menu tab (see Specs/tabs.md, "Menu tabs"): a button that opens a dropdown of its tabs. While one of them is
+ * selected it shows "P → Garden": the first letter and arrow always show; only the tab's name is cut short.
+ */
+.menu-tab-prefix {
+  flex: none;
+  white-space: pre;
+}
+
+/* The selected tab in a menu tab's dropdown. */
+.menu-tab-list .tag-option.chosen {
+  font-weight: 600;
+}
