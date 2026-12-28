@@ -43,44 +43,97 @@ export function generatePassword(): string {
 }
 
 /*
- * Sessions: the cookie holds "<user id>.<session version>.<expiry ms>.<signature>", signed with the
- * session secret. A session only counts while its version is the user's current one, so raising a
+ * Sessions: the cookie holds "<user id>.<session version>.<login ms>.<expiry ms>.<signature>", signed with
+ * the session secret. A session only counts while its version is the user's current one, so raising a
  * user's version logs them out everywhere.
+ *
+ * A session runs out after 15 days without being used (the idle limit), and in any case 180 days after
+ * logging in (the absolute limit), when the password must be typed again. Using the app extends it: once a
+ * cookie is a day old, the next request gets a fresh one (see `refreshedSessionToken`), with the same login
+ * time and a new expiry, 15 days on but never past the absolute limit.
  */
 export const SESSION_COOKIE = "nwsnotes_session";
-export const SESSION_LENGTH_MS = 30 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const SESSION_IDLE_MS = 15 * DAY_MS;
+export const SESSION_MAX_MS = 180 * DAY_MS;
+export const SESSION_REFRESH_MS = DAY_MS;
+/** How long cookies lasted before the idle and absolute limits: their login time is worked out from it. */
+const OLD_SESSION_LENGTH_MS = 30 * DAY_MS;
 
 function sign(value: string, secret: string): string {
   return createHmac("sha256", secret).update(value).digest("base64url");
 }
 
-export function createSessionToken(secret: string, userId: number, sessionVersion: number, now = Date.now()): string {
-  const value = `${userId}.${sessionVersion}.${now + SESSION_LENGTH_MS}`;
+/** What a valid session cookie says. */
+export interface Session {
+  userId: number;
+  sessionVersion: number;
+  /** When the password was typed (ms since 1970): the absolute limit counts from it. */
+  loginAt: number;
+  /** When the cookie runs out (ms since 1970). */
+  expires: number;
+}
+
+/** When a session made at `now` runs out: after the idle limit, but never past the absolute limit. */
+function expiryOf(loginAt: number, now: number): number {
+  return Math.min(now + SESSION_IDLE_MS, loginAt + SESSION_MAX_MS);
+}
+
+/** A session cookie's value, made at `now`, for a login at `loginAt` (by default, a new login now). */
+export function createSessionToken(
+  secret: string,
+  userId: number,
+  sessionVersion: number,
+  now = Date.now(),
+  loginAt = now,
+): string {
+  const value = `${userId}.${sessionVersion}.${loginAt}.${expiryOf(loginAt, now)}`;
   return `${value}.${sign(value, secret)}`;
 }
 
 /**
  * Who a session cookie says is logged in, if its signature is right and it hasn't expired. (Whether that
- * user can still use it, by their session version, is checked by the caller.) Cookies from before there
- * were users have no user id, so they're refused.
+ * user can still use it, by their session version, is checked by the caller.) Cookies from before the idle
+ * and absolute limits have no login time: they're taken as logged in 30 days before they run out, as they
+ * were made then, and their next refresh moves them to the new form. Cookies from before there were users
+ * have no user id, so they're refused.
  */
-export function readSessionToken(
-  token: string | undefined,
-  secret: string,
-  now = Date.now(),
-): { userId: number; sessionVersion: number } | undefined {
+export function readSessionToken(token: string | undefined, secret: string, now = Date.now()): Session | undefined {
   if (!token) return undefined;
   const parts = token.split(".");
-  if (parts.length !== 4) return undefined;
-  const [userId, version, expires, signature] = parts as [string, string, string, string];
-  const expected = Buffer.from(sign(`${userId}.${version}.${expires}`, secret));
+  if (parts.length !== 4 && parts.length !== 5) return undefined;
+  const signature = parts.pop()!;
+  const expected = Buffer.from(sign(parts.join("."), secret));
   const actual = Buffer.from(signature);
   if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return undefined;
-  if (!(Number(expires) > now)) return undefined;
-  const id = Number(userId);
-  const sessionVersion = Number(version);
-  if (!Number.isInteger(id) || !Number.isInteger(sessionVersion)) return undefined;
-  return { userId: id, sessionVersion };
+  if (!parts.every((part) => /^\d+$/.test(part))) return undefined;
+  const [userId, sessionVersion, ...times] = parts.map(Number) as [number, number, ...number[]];
+  const expires = times.at(-1)!;
+  const loginAt = times.length === 2 ? times[0]! : expires - OLD_SESSION_LENGTH_MS;
+  if (!(expires > now) || !(loginAt + SESSION_MAX_MS > now)) return undefined;
+  if (!Number.isSafeInteger(userId) || !Number.isSafeInteger(sessionVersion)) return undefined;
+  return { userId, sessionVersion, loginAt, expires };
+}
+
+/**
+ * A fresh cookie for a session that's being used, if it's due one: once the cookie is a day old (it runs
+ * out less than 14 days from now), and only if a fresh one would run out later, which it can't once the
+ * absolute limit is less than 15 days away.
+ */
+export function refreshedSessionToken(session: Session, secret: string, now = Date.now()): string | undefined {
+  if (session.expires - now > SESSION_IDLE_MS - SESSION_REFRESH_MS) return undefined;
+  if (expiryOf(session.loginAt, now) <= session.expires) return undefined;
+  return createSessionToken(secret, session.userId, session.sessionVersion, now, session.loginAt);
+}
+
+/**
+ * What stays the same for a session as its cookie is refreshed, so the live connections it opened can
+ * still be found by it (see Live.sessionEnded) once the browser has a fresher cookie.
+ */
+export function sessionKey(token: string | undefined, secret: string): string | undefined {
+  // Read as at time 0, so a cookie that has since run out still finds the connections it opened.
+  const session = readSessionToken(token, secret, 0);
+  return session && `${session.userId}.${session.sessionVersion}.${session.loginAt}`;
 }
 
 /** Reads one cookie from the request's Cookie header (an API request or a WebSocket connection). */
@@ -99,11 +152,16 @@ export function readCookie(req: IncomingMessage, name: string): string | undefin
 
 /** The user a request's (or WebSocket connection's) session cookie belongs to, if it's still valid. */
 export function sessionUser(req: IncomingMessage, users: Users, secret: string): User | undefined {
+  return validSession(req, users, secret)?.user;
+}
+
+/** The request's session, and its user, if the cookie is still valid. */
+export function validSession(req: IncomingMessage, users: Users, secret: string): { session: Session; user: User } | undefined {
   const session = readSessionToken(readCookie(req, SESSION_COOKIE), secret);
   if (!session) return undefined;
   const user = users.byId(session.userId);
   if (!user || user.disabled || user.sessionVersion !== session.sessionVersion) return undefined;
-  return user;
+  return { session, user };
 }
 
 /**
