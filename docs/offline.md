@@ -39,3 +39,5 @@ If you edit a note that has been changed somewhere else since you started (in an
 If you edit a long note offline, and it was changed (or deleted) somewhere else before the connection came back, your offline changes aren't thrown away and don't replace that change: they're saved as a new long note with "(offline copy)" after its title, and a notice says so. You can then put the two together by hand. Other notes work differently: the last change to reach the server wins.
 
 Tabs in the same browser share your login: logging out in one logs out the others. Changes made in a tab that has lost its connection are sent by any other tab that still has one.
+
+If you're in a [team](teams.md), its notes have their own offline copy too. Changes made to them offline are sent to the team when the connection comes back, even if you're looking at your own notes by then.

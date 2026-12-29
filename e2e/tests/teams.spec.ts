@@ -1,5 +1,5 @@
 import type { APIRequestContext, Browser, BrowserContext, Locator, Page } from "@playwright/test";
-import { accountButton, expect, expectTitles, logIn, noteTitles, openNotes, openSettings, test } from "./fixtures";
+import { accountButton, expect, expectTitles, logIn, noteRow, noteTitles, openNotes, openSettings, test } from "./fixtures";
 
 /*
  * Teams (see Specs/teams.md): the Teams page, opened from the account menu, creating teams and changing who
@@ -410,6 +410,40 @@ test("a team's changes waiting from offline are counted by logging out, and sent
   await openSettings(personal);
   await personal.getByRole("button", { name: "Log out" }).click();
   await expect(personal.getByRole("button", { name: "Log in" })).toBeVisible();
+});
+
+test("two people editing a team's long note: the padlock says who has it, and the History who changed it", async ({ page, browser }) => {
+  const pat = await addPerson(page.request, "Pat Smith", "pat@example.com");
+  const home = await createTeam(page.request, "Home", "HM");
+  expect((await page.request.post(`/api/teams/${home}/members`, { data: { loginName: "pat@example.com", role: "member" } })).ok()).toBe(true);
+  const added = await page.request.post("/api/notes", {
+    data: { titleText: "Gate plans", detailsText: "Measure the posts", tagIds: [] },
+    headers: { "X-Account": String(home) },
+  });
+  expect(added.ok()).toBe(true);
+  const editor = (on: Page) => on.getByRole("dialog", { name: "Long note" });
+  const openGatePlans = async (on: Page) => {
+    await on.goto(`/team/${home}/`);
+    await noteRow(on, /^Gate plans/).getByRole("button", { name: "Edit note" }).click();
+    await expect(editor(on)).toBeVisible();
+  };
+
+  // The admin has it open; then Pat opens it, and takes it over.
+  await openGatePlans(page);
+  const patPage = await loggedIn(browser, "pat@example.com", pat.password);
+  await openGatePlans(patPage);
+  const padlock = editor(page).getByRole("button", { name: "Edit the note here" });
+  await expect(padlock).toHaveAttribute("title", "Pat Smith is editing this note: tap to edit here");
+  await expect(editor(page)).toContainText("Pat Smith is editing this note · updated");
+
+  // Pat's change shows in the team's History, with who made it.
+  await editor(patPage).getByRole("textbox", { name: "Details" }).fill("Measure the posts\nBuy hinges");
+  await editor(patPage).getByRole("button", { name: "Finish" }).click();
+  await expect(editor(patPage)).toHaveCount(0);
+  await page.goto(`/team/${home}/history`);
+  await expect(page.getByRole("heading", { name: "History", level: 1 })).toBeVisible();
+  await expect(page.getByText('Edited long note "Gate plans" (by Pat Smith)')).toBeVisible();
+  await patPage.context().close();
 });
 
 async function openTeamsFromAddress(page: Page) {

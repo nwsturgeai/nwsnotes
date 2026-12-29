@@ -1507,8 +1507,11 @@ export type LiveMessage =
   | { type: "data-changed" }
   /** The page with this connection id disconnected. */
   | { type: "page-gone"; page: string }
-  /** An editor message from the page `from` (possibly this one). */
-  | (EditorMessage & { from: string });
+  /**
+   * An editor message from the page `from` (possibly this one), with the person whose page it is (their id and
+   * display name), so a team's padlock can say who holds the note (see Specs/teams.md).
+   */
+  | (EditorMessage & { from: string; fromUser?: number; fromName?: string });
 
 /** The most a page's message can be, in bytes: the server drops longer ones. */
 export const EDITOR_MESSAGE_MAX_BYTES = 1024;

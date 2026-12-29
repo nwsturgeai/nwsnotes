@@ -107,7 +107,8 @@ export class LiveUpdates {
       return;
     }
     const message = parseEditorMessage(raw);
-    if (message) this.broadcast(client.accountId, { ...message, from: client.id });
+    // With who sent it, so a team's padlock can name them.
+    if (message) this.broadcast(client.accountId, { ...message, from: client.id, fromUser: client.userId, fromName: this.users.byId(client.userId)?.displayName });
   }
 
   /** A connection is gone, however it ended: forgets it, and tells the user's other pages. */

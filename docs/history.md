@@ -16,6 +16,8 @@ In **Settings**, tap **History**. The changes are listed, newest first. Tap **Go
 
 Going back is itself a change in the History, so if you go back too far, you can undo that too.
 
+A [team](teams.md) has its own History, which its team admins open from the team's Settings. Each change made by someone else is marked with their name, such as `Edited "Fix the gate" (by Pat Smith)`.
+
 ## Backups
 
 For a copy you keep yourself, use **Download backup** in Settings.

@@ -1,6 +1,8 @@
 # Settings
 
-Tap the button with your initials at the top right, then **Settings**. (With tabs side by side, the button is at the right of the last column's header.)
+Tap the button with your initials at the top right, then **Settings**. (With tabs side by side, the button is at the right of the last column's header.) This is always your own Settings, even while you're looking at a team's notes: a team's are opened from the **Teams** page. See [Teams](teams.md).
+
+The same menu has **Teams…**, for the teams you're in and creating one, and then a list of your teams, to switch to one.
 
 ## Remembered on each device
 
@@ -34,7 +36,7 @@ These are kept separately on each of your devices, so your phone and tablet can 
 - **Change password:** choose your own password. Your other devices are logged out, and you log in there again with the new one. You're emailed to say it was changed, so you'd know if someone else did it.
 - **Log out.**
 
-Each person's notes are completely separate: nobody else can see yours.
+Each person's notes are completely separate: nobody else can see yours, unless you [share a Tag](sharing.md) with them. Notes in a [team](teams.md) belong to the team, not to you.
 
 ## App version
 

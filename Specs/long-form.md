@@ -475,7 +475,7 @@ A sign of life in a locked editor, showing that it's following the holder's save
 - **Where:** in the bottom row, just left of Cancel, the padlock, the "…" menu and Finish, with the spare space of the row to its left.
 - **Look:** 13px text in the muted grey (following dark mode), on one line, no wrapping. It starts with an 8px dot: green while connected, grey while not.
 - **Text:**
-  - Locked and connected: "Editing in another window · updated 12 seconds ago".
+  - Locked and connected: "Editing in another window · updated 12 seconds ago". In a team's note held by someone else: "Pat Smith is editing this note · updated 12 seconds ago" (see [teams.md](teams.md)).
   - The time counts from when this window last showed a new version from the holder, or from when it became locked, by this device's clock. It reads "just now" for the first 10 seconds, then "10 seconds ago", "15 seconds ago" and so on in steps of 5, then "1 minute ago", "2 minutes ago" and so on, then "over an hour ago". It's redrawn every 5 seconds.
   - Not connected: "Not connected · updated 3 minutes ago" (grey dot). It shows how stale the view might be.
   - Taking over: "Waiting for the other window to save…", with no dot (the padlock shows the spinner).

@@ -126,7 +126,7 @@ Both are sent through Brevo, as plain text and HTML, after answering, and never 
 
 ### Live updates
 - Each WebSocket connection says which account it's showing (`/ws?id=…&account=<team id>`), and is checked like a request: a team the person isn't in (or the site admin's view of one they're not in) is refused. "Data changed" for an account goes to every connection of that person (whatever it shows: their name and teams show on all of them) and every connection showing that team, other than the one that made the change.
-- Editor-lock messages (see `client/src/editorLock.ts`) are relayed to every connection showing the same account, not only the person's own. (Built in stage 3.) They'll carry the holder's display name for the padlock's message in stage 5.
+- Editor-lock messages (see `client/src/editorLock.ts`) are relayed to every connection showing the same account, not only the person's own (stage 3). The server adds the sender's person to each one it relays (`fromUser`, `fromName`), so when the page holding a note, or the one a page is waiting for, is someone else's, the locked editor names them: its padlock "Pat Smith is editing this note: tap to edit here", its line "Pat Smith is editing this note · updated 12 seconds ago", and while taking over "Waiting for Pat Smith to save…". The person's own other windows still say "another window".
 - Being taken out of a team (or leaving) closes that person's connections showing it, with close code 4002 (`LIVE_LEFT_TEAM_CLOSE_CODE`). The page then reloads its data, gets 404 for the team, and switches to Personal.
 
 ### Offline copy and outbox
@@ -154,7 +154,7 @@ Both are sent through Brevo, as plain text and HTML, after answering, and never 
 
 ### Tests
 - A new `teams-api.spec.ts`: creating teams (the cap, and not for the site admin); adding, changing and removing people, and the last-team-admin rule; that nobody outside a team can read or change anything in it through any route (404), that members get 403 on the team-admin routes, and that the site admin with "Show all teams" can manage a team but can't read its notes; that a team row can't log in or reset a password; the emails sent.
-- A new `teams.spec.ts`: the Teams page; the account menu and switching; team addresses (including one for a team you're not in, and being removed while viewing it); live updates between two people viewing a team; the editor lock between two people; the History's " (by <name>)".
+- A new `teams.spec.ts`: the Teams page; the account menu and switching; team addresses (including one for a team you're not in, and being removed while viewing it); live updates between two people viewing a team; the editor lock between two people, naming who has the note; the History page's " (by <name>)".
 - `teams.spec.ts` also covers a change made offline in a team going to the team, a team's waiting change being counted by logging out from Personal, and it being sent by a page showing Personal.
 - `account.spec.ts`, `side-by-side.spec.ts` and `settings.spec.ts` are re-run for the account menu's new items.
 
@@ -165,5 +165,5 @@ Each stage is its own pull request, released on its own. This spec and the help 
 2. **The Teams page** (built): **Teams…** in the account menu, creating a team, name and initials, adding, removing and changing people, leaving, both emails, and the site admin's "Show all teams". Switching to a team isn't possible yet.
 3. **Switching accounts** (built): the teams and Personal in the account menu, the team's initials on the button, `/team/<id>/` addresses, the team's Settings for team admins, live updates to everyone viewing a team, and the offline copy and outbox kept per account. Teams become usable at the end of this stage.
 4. **Offline for every account opened on the device** (built): each account's copy is kept (stage 3); every account's outbox is sent when the connection returns, not only the one on screen, and logging out's question counts every account's waiting changes.
-5. **Who made each change, and two people editing a long note:** the History's " (by <name>)" for team changes (most of which exists already, from sharing), and the editor lock between different people, with "Pat is editing this note."
-6. **Help pages:** a Teams page in `docs/`, and updates to the settings and account help.
+5. **Who made each change, and two people editing a long note** (built): the History's " (by <name>)" for team changes (most of which exists already, from sharing), and the editor lock between different people, with "Pat is editing this note."
+6. **Help pages** (built): a Teams page in `docs/teams.md` (after Sharing in the contents), and mentions of teams in the Getting started, Settings, History, Long notes and Offline pages.

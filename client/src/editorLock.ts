@@ -14,6 +14,7 @@
  */
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { EditorMessage, LiveMessage } from "@nwsnotes/shared";
+import { pageUser } from "./api";
 import { connectionId, isLiveConnected, sendEditorMessage, subscribeLive } from "./live";
 import { isOffline } from "./offline";
 
@@ -32,6 +33,11 @@ export interface LockView {
   othersOpen: boolean;
   /** The live-updates connection is open: without it, the lock can't be taken over. */
   connected: boolean;
+  /**
+   * Locked (or waiting) by someone else's page, not one of this person's own: their name, for "Pat Smith is
+   * editing this note" (a team's long note: see Specs/teams.md).
+   */
+  holderName?: string;
 }
 
 /** What the lock asks of an editor. */
@@ -74,6 +80,8 @@ class EditorLocks {
   private readonly mine = new Map<number, Mine>();
   /** The other pages that have each note open, and whether each holds it. */
   private readonly others = new Map<number, Map<string, boolean>>();
+  /** Whose each page that has sent a message is (the server says), by page id. */
+  private readonly people = new Map<string, { userId: number; name?: string }>();
   private readonly listeners = new Set<() => void>();
   private connected = isLiveConnected();
   private seq = 0;
@@ -147,6 +155,7 @@ class EditorLocks {
     this.seq += 1;
     const from = message.from;
     const mine = from === connectionId;
+    if (message.fromUser !== undefined) this.people.set(from, { userId: message.fromUser, name: message.fromName });
     switch (message.type) {
       case "hello":
         if (!mine) for (const m of this.mine.values()) this.send({ type: "open", noteId: m.noteId, holding: m.status === "holding" });
@@ -301,6 +310,7 @@ class EditorLocks {
   }
 
   private pageGone(page: string): void {
+    this.people.delete(page);
     for (const pages of this.others.values()) pages.delete(page);
     for (const m of this.mine.values()) if (m.status === "taking" && m.waitingFor === page) this.resolve(m, undefined);
     this.refresh();
@@ -380,8 +390,12 @@ class EditorLocks {
     for (const m of this.mine.values()) {
       const status: LockStatus = m.status === "claiming" ? "holding" : m.status;
       const othersOpen = (this.others.get(m.noteId)?.size ?? 0) > 0;
-      if (m.view.status !== status || m.view.othersOpen !== othersOpen || m.view.connected !== this.connected) {
-        m.view = { status, othersOpen, connected: this.connected };
+      // Who holds it, when that's someone else (not one of this person's own pages).
+      const holderPage = status === "taking" ? m.waitingFor : status === "locked" ? this.holder(m.noteId) : undefined;
+      const person = holderPage === undefined ? undefined : this.people.get(holderPage);
+      const holderName = person && person.userId !== pageUser() ? person.name : undefined;
+      if (m.view.status !== status || m.view.othersOpen !== othersOpen || m.view.connected !== this.connected || m.view.holderName !== holderName) {
+        m.view = { status, othersOpen, connected: this.connected, ...(holderName !== undefined && { holderName }) };
         changed = true;
       }
     }

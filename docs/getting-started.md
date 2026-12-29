@@ -10,7 +10,7 @@ You stay logged in on each device while you keep using the app there. A device y
 
 Once you've logged in, you're straight into the main app screen.  At the bottom is an area to type a new note.  Clicking ENTER saves the note, or you can click the "+" button.
 
-In the top-right, there is a button showing your initials.  Clicking it opens a menu: choose **Settings** to go to the Settings page.
+In the top-right, there is a button showing your initials.  Clicking it opens a menu: choose **Settings** to go to the Settings page, or **Teams…** to share notes with a group of people (see [Teams](teams.md)).
 
 ## Tags
 
