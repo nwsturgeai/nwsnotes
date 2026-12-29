@@ -193,6 +193,7 @@ In this section, **Sam** is the note's creator and **Pat** is the tag's owner.
 - **Online only:** it needs the server, so offline the "Shared with me" choices on Sam's own notes stay greyed out.
 - **Pat's limits apply:** if Pat's notebook is full (notes, or stylus notes), the move is refused: "Pat's notebook is full, so this note can't be moved there."
 - **Long notes:** a note with a parent, or with child notes, can't be moved: "Take "Buy milk" out of its long note first." / "A long note with notes inside it can't be moved to Pat's notebook."
+- **Sam's own shared tags:** a note with one of Sam's own tags that Sam shares with anyone (Kim, say) can't be moved, as Kim would silently stop seeing it: "Stop sharing "Buy milk" with others first: it has your tag Groceries, which you share."
 - **Only one move:** the note goes to the tag's owner and no further (see "Which shared tags a moved note can have").
 
 #### While Pat has the note
@@ -243,7 +244,7 @@ These happen even when Sam's notebook is full, since the note can't stay where i
 - **Tags:** moving splits the note's tags. Pat's tags stay on the note. Sam's own tags go into a `sharedNoteTags` row in Sam's notebook, and any row Pat already had for the note (Pat's tags from an earlier time it was shared with Pat) goes back onto the note and is deleted. Taking it back does the reverse: Pat's tags on the note go into a `sharedNoteTags` row in Pat's notebook, and Sam's row goes back onto the note and is deleted.
 - **One transaction:** moving and taking back write both notebooks' rows and both History changes in one database transaction, then update both notebooks in memory. If anything fails, neither notebook changes. This needs a save that spans two notebooks (`server/src/store.ts`, `server/src/persist.ts`); every other change still saves one notebook.
 - **Server checks** (`server/src/sharing.ts`, with the rule itself as a shared helper in `shared/src/` with unit tests):
-  - Moving: the tag is shared with the user at edit or above, the note has no parent and no children, and Pat's limits.
+  - Moving: the tag is shared with the user at edit or above, the note has none of the user's own tags that they share (waiting shares included), no parent and no children, and Pat's limits.
   - Every save of an away-from-home note, by anyone: every shared tag on it is one of the owner's tags shared with its creator; nobody but the creator takes off the last one; no parent and no children.
   - Taking back: the creator's limits, no parent and no children.
 - **Returns by themselves:** after a category is saved or deleted, a tag's shares are saved, a recipient stops viewing a tag, or the owner goes back in the History, the server takes off each away-from-home note's tags that are no longer shared with its creator, and moves back those left with none. This runs where shares of deleted tags are already removed.
@@ -255,8 +256,5 @@ These happen even when Sam's notebook is full, since the note can't stay where i
 - **No save-file change:** `createdByUserId` is already saved; the save-files stay at version 7.
 - **Tests:**
   - Unit tests for the shared rule (which shared tags an away-from-home note may have, and who may take off the last).
-  - `sharing-api.spec.ts`: moving and taking back, with tags on both sides; read-only refused for moving but allowed for taking back; Pat can't take off the last shared tag but can take off others; a tag shared with others only, or someone else's, refused; both notebooks full; long notes both ways; older notes Sam added in Pat's notebook; every return by itself; Empty Bin and the daily clearing; going back in either History; Undo and Redo; another recipient seeing it straight away; a transaction that fails part-way leaving both notebooks unchanged.
+  - `sharing-api.spec.ts`: moving and taking back, with tags on both sides; read-only refused for moving but allowed for taking back; a note with one of Sam's own shared tags refused; Pat can't take off the last shared tag but can take off others; a tag shared with others only, or someone else's, refused; both notebooks full; long notes both ways; older notes Sam added in Pat's notebook; every return by itself; Empty Bin and the daily clearing; going back in either History; Undo and Redo; another recipient seeing it straight away; a transaction that fails part-way leaving both notebooks unchanged.
   - `sharing.spec.ts`: moving and taking back in the edit dialog and long editor, with their confirmations, and Pat's locked pill.
-
-### Open questions
-- **Sam's note already has one of Sam's own shared tags** (shared with Kim). Once it moves, that tag is only Sam's private tag on it, so Kim would stop seeing the note. Suggestion: refuse the move: "Stop sharing "Buy milk" with others first: it has your tag Groceries, which you share."
