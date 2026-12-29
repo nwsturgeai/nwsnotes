@@ -38,14 +38,19 @@ A **Team account** is a notebook that belongs to a group of people rather than t
 - **While a note is being edited,** switching follows the same rule as Settings: with a title, the note is saved first; otherwise the team items and Personal are greyed out with "Finish or cancel the edit first".
 
 ### The Teams page
-- Opened by **Teams…**. Lists every team you're in, alphabetically: its name and initials, your role, and **Open** (switches to the team).
-- **Create team:** boxes for the name and initials, then **Create**. You become its team admin. At the cap: "You've already created 5 teams, the most you can."
+- Opened by **Teams…** (address `/teams`, with "← Notes" in the header). Heading "Teams", then "A team has its own notes, which everyone in it can see and change. Its team admins can also change its name, initials, settings and who is in it."
+- **The list** (labelled "Teams"): every team you're in, alphabetically: its initials (drawn like the account button), its name, your role ("Team admin" or "Member"), and **Open** (switches to the team; from stage 3). With none: "You're not in any teams yet."
+- **Create team:** boxes "Team name" and "Initials" (hint "Up to 3 letters, numbers or symbols, with no spaces. Shown on the button at the top right while you look at the team's notes."), "You'll be its team admin, and can then add other people.", and **Create**. Checked in the page first ("Please enter the team's name.", then the initials rule). A sixth is refused by the server: "You've already created 5 teams, the most you can."
 - **For each team you're a team admin of** (or every team, for the site admin after "Show all teams"):
-  - **Edit name and initials.**
-  - **Settings:** opens that team's Settings page.
-  - **Members:** the list of team admins and members, each with a role choice and **Remove**, and a box for an email with a role choice and **Add**.
-- **For each team you're a member of:** the list of who is in it (read only), and **Leave team** (after "Leave <team>? You'll no longer see its notes.").
-- Not available offline, like Settings.
+  - **Edit name and initials:** the same two boxes, with Save and Cancel.
+  - **Settings:** opens that team's Settings page (from stage 3).
+  - **Who is in it:** each person's name and email, with a role choice ("Team admin" or "Member", saved as soon as it's changed) and **Remove** (not on your own row), after "Remove <name> from <team>? They'll no longer see its notes."
+  - **Add someone by their email**, with "As" (Member or Team admin), the hint "They need an nwsnotes account already. They're added straight away, and emailed a link to the team's notes.", and **Add**. Checked in the page first: "Please enter their email address, e.g. pat@example.com."
+- **For each team you're a member of:** who is in it, with their roles (read only).
+- **Leave team,** for every team you're in, after "Leave <team>? You'll no longer see its notes." The last team admin is refused, under the team: "A team must have at least one team admin."
+- **The site admin** also sees each team's note limit ("Note limit: 1,000"), and its edit form has a "Note limit" box. After **Show all teams**: "Showing every team. As the admin, you can manage any of them, but only read the notes of those you're in."; a team they're not in is marked "Not in it", and has no Leave team.
+- **Live:** the list is loaded again whenever someone else changes a team (any live "data changed"), so a person leaving or being added shows without a reload.
+- Not available offline, like Settings: "Teams aren't available offline. They'll be back once there's a connection."
 
 ### Addresses
 - A team's pages have the team in their address: `/team/<team id>/` for its notes (with `?tab=` and `&note=` as for Personal notes), and `/team/<team id>/settings…` for its Settings pages. Personal addresses don't change, so existing bookmarks keep working.
@@ -151,7 +156,7 @@ Both are sent through Brevo, as plain text and HTML, after answering, and never 
 Each stage is its own pull request, released on its own. This spec and the help pages are updated in the stage that builds each part.
 
 1. **Server groundwork** (built), with nothing for people to see: team rows and `team_members`; the acting person and target account split, with `X-Account` and its membership checks on every route; the teams API; daily jobs, backups and `--restore --team` for teams; no reminders for team notes; texts and Alexa always Personal; no sharing for teams. Covered by `teams-api.spec.ts`.
-2. **The Teams page:** **Teams…** in the account menu, creating a team, name and initials, adding, removing and changing people, leaving, both emails, and the site admin's "Show all teams". Switching to a team isn't possible yet.
+2. **The Teams page** (built): **Teams…** in the account menu, creating a team, name and initials, adding, removing and changing people, leaving, both emails, and the site admin's "Show all teams". Switching to a team isn't possible yet.
 3. **Switching accounts:** the teams and Personal in the account menu, the team's initials on the button, `/team/<id>/` addresses, the team's Settings for team admins, live updates to everyone viewing a team, and the offline copy and outbox kept per account. Teams become usable at the end of this stage.
 4. **Offline for every account opened on the device:** each account's copy is kept and every outbox is sent when the connection returns (if not already done in stage 3).
 5. **Who made each change, and two people editing a long note:** the History's " (by <name>)" for team changes (most of which exists already, from sharing), and the editor lock between different people, with "Pat is editing this note."

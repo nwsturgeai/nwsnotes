@@ -9,14 +9,16 @@ export interface AccountMenuProps {
   /** Why Settings can't be opened just now, if it can't (a note being edited that can't be saved yet). */
   settingsBlocked?: string;
   onSettings: () => void;
+  /** Opens the Teams page (see Specs/teams.md). Blocked when Settings is. */
+  onTeams: () => void;
 }
 
 /**
  * The account button at the top right of the notes page (see Specs/users.md): a rounded rectangle with
- * the person's initials, opening a menu that has only "Settings" for now. In the header strip, or side by
+ * the person's initials, opening a menu with "Settings" and "Teams…". In the header strip, or side by
  * side at the right of the last column's header.
  */
-export function AccountMenu({ initials, offline, settingsBlocked, onSettings }: AccountMenuProps) {
+export function AccountMenu({ initials, offline, settingsBlocked, onSettings, onTeams }: AccountMenuProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   /** Where the open menu sits, on the window (below the button, lined up with its right edge). */
@@ -85,6 +87,22 @@ export function AccountMenu({ initials, offline, settingsBlocked, onSettings }: 
             }}
           >
             Settings
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="tag-option"
+            // Like Settings, it saves an edit that can be saved first.
+            data-saves-edit
+            aria-disabled={settingsBlocked !== undefined || undefined}
+            title={settingsBlocked}
+            onClick={() => {
+              if (settingsBlocked !== undefined) return;
+              setPosition(undefined);
+              onTeams();
+            }}
+          >
+            Teams…
           </button>
         </div>
       )}

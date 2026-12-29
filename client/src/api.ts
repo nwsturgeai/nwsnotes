@@ -19,6 +19,8 @@ import {
   type TabMoveRequest,
   type LoginRequest,
   type Me,
+  type TeamRole,
+  type TeamSummary,
   type BinDaysRequest,
   type NewDaysRequest,
   type RecentHoursRequest,
@@ -347,6 +349,15 @@ export const api = {
   /** Makes the user; `emailed` says whether they were emailed that it's ready. */
   confirmAccountRequest: (id: number) => request<{ user: UserSummary; emailed: boolean }>("POST", `/api/users/requests/${id}/confirm`),
   declineAccountRequest: (id: number) => request<{ ok: true }>("DELETE", `/api/users/requests/${id}`),
+  /** The Teams page (see Specs/teams.md): the teams you're in, or with `all` every team (the site admin only). */
+  teams: (all: boolean) => request<TeamSummary[]>("GET", all ? "/api/teams?all=1" : "/api/teams"),
+  createTeam: (body: { displayName: string; initials: string }) => request<TeamSummary>("POST", "/api/teams", body, changeHeaders()),
+  updateTeam: (id: number, body: { displayName?: string; initials?: string; noteLimit?: number }) =>
+    request<TeamSummary>("PUT", `/api/teams/${id}`, body, changeHeaders()),
+  addTeamMember: (id: number, body: { loginName: string; role: TeamRole }) => request<TeamSummary>("POST", `/api/teams/${id}/members`, body, changeHeaders()),
+  setTeamRole: (id: number, userId: number, role: TeamRole) => request<TeamSummary>("PUT", `/api/teams/${id}/members/${userId}`, { role }, changeHeaders()),
+  /** Takes someone out of a team; your own id is leaving it. */
+  removeTeamMember: (id: number, userId: number) => request<{ ok: true }>("DELETE", `/api/teams/${id}/members/${userId}`, undefined, changeHeaders()),
   /** The server's recent errors and warnings, the most recently seen first (admins only). */
   serverLog: () => request<ServerLogEntry[]>("GET", "/api/server-log"),
   clearServerLog: () => request<{ ok: true }>("DELETE", "/api/server-log"),

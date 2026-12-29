@@ -30,6 +30,7 @@ import { HistoryPage } from "./HistoryPage";
 import { PasswordPage } from "./PasswordPage";
 import { AccountPage } from "./AccountPage";
 import { UsersPage } from "./UsersPage";
+import { TeamsPage } from "./TeamsPage";
 import { ServerLogPage } from "./ServerLogPage";
 import { SettingsPage, type SettingsSection } from "./SettingsPage";
 import { takeShare } from "./shareTarget";
@@ -269,7 +270,12 @@ export function App() {
     void loadNotes();
   }, [loadNotes]);
 
-  useLiveUpdates(state.screen === "notes", refreshNotes);
+  /** How many times the server has said something may have changed: the Teams page reloads its list each time. */
+  const [liveChanges, setLiveChanges] = useState(0);
+  useLiveUpdates(state.screen === "notes", () => {
+    setLiveChanges((count) => count + 1);
+    return refreshNotes();
+  });
 
   /** Applies a change this page just saved. */
   const applySaved = useCallback(
@@ -750,8 +756,10 @@ export function App() {
           ) : offlineState.offline && page.name !== "notes" ? (
             // Settings (and category and tab editing) need the server.
             <main className="settings-page">
-              <h1>Settings</h1>
-              <p>Settings aren't available offline. They'll be back once there's a connection.</p>
+              <h1>{page.name === "teams" ? "Teams" : "Settings"}</h1>
+              <p>
+                {page.name === "teams" ? "Teams aren't" : "Settings aren't"} available offline. They'll be back once there's a connection.
+              </p>
               <a
                 href="/"
                 className="button"
@@ -822,6 +830,8 @@ export function App() {
               me={state.me}
               onMeChanged={(me) => setState((prev) => (prev.screen === "notes" ? { ...prev, me: { ...prev.me, ...me } } : prev))}
               onClose={() => navigate({ name: "settings" })} onSessionExpired={sessionExpired} />
+          ) : page.name === "teams" ? (
+            <TeamsPage me={state.me} liveChanges={liveChanges} onSessionExpired={sessionExpired} />
           ) : page.name === "serverLog" && state.me.admin ? (
             <ServerLogPage onClose={() => navigate({ name: "settings" })} onSessionExpired={sessionExpired} />
           ) : page.name === "history" ? (
@@ -912,6 +922,7 @@ export function App() {
                         offline: offlineState.offline,
                         settingsBlocked: tabsBlocked ? BLOCKED_HINT : undefined,
                         onSettings: () => navigate({ name: "settings" }),
+                        onTeams: () => navigate({ name: "teams" }),
                       },
                       onShowThird: sideCount === 2 && fitCount >= 3 ? () => setThirdColumn(true) : undefined,
                       cornerRef: setSideCorner,

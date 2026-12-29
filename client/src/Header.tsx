@@ -156,7 +156,7 @@ export function Header({
   }
 
   const back: { page: Page; label: string } | undefined =
-    page.name === "settings" || page.name === "conversation"
+    page.name === "settings" || page.name === "conversation" || page.name === "teams"
       ? { page: notesPage ?? { name: "notes", tab: selectedTabId }, label: "← Notes" }
       : page.name === "category" || page.name === "tab" || page.name === "history" || page.name === "password" || page.name === "account" || page.name === "users" || page.name === "serverLog"
         ? { page: { name: "settings" }, label: "← Settings" }
@@ -245,6 +245,7 @@ export function Header({
               offline={offline}
               settingsBlocked={editing ? BLOCKED_HINT : undefined}
               onSettings={() => onNavigate({ name: "settings" })}
+              onTeams={() => onNavigate({ name: "teams" })}
             />
           )}
         </div>

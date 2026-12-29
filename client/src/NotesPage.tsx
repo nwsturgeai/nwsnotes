@@ -2686,7 +2686,11 @@ export function NotesPage({
                         onToggleOrder: () => setOrdering(!ordering),
                         onShowThird: sideBySide.onShowThird,
                         // Settings finishes every open editor first.
-                        account: { ...sideBySide.account, onSettings: () => void finishAllThen(sideBySide.account.onSettings) },
+                        account: {
+                          ...sideBySide.account,
+                          onSettings: () => void finishAllThen(sideBySide.account.onSettings),
+                          onTeams: () => void finishAllThen(sideBySide.account.onTeams),
+                        },
                         iconsRef: sideBySide.iconsRef,
                       }
                     : undefined

@@ -19,6 +19,8 @@ export type Page =
   | { name: "account" }
   /** The admin's users page. */
   | { name: "users" }
+  /** The teams you're in, creating one, and changing who is in them (see Specs/teams.md). */
+  | { name: "teams" }
   /** The server's recent errors (admins only). */
   | { name: "serverLog" }
   /** Adding (id "new") or editing a category. */
@@ -47,6 +49,8 @@ export function pathFor(page: Page): string {
       return "/settings/account";
     case "users":
       return "/settings/users";
+    case "teams":
+      return "/teams";
     case "serverLog":
       return "/settings/server-errors";
     case "category":
@@ -65,6 +69,7 @@ function pageFromAddress(pathname: string, search: string): Page {
   // The account page's own address, and those of the pages it took the place of (changing the name, and the email).
   if (pathname === "/settings/account" || pathname === "/settings/name" || pathname === "/settings/email") return { name: "account" };
   if (pathname === "/settings/users") return { name: "users" };
+  if (pathname === "/teams") return { name: "teams" };
   if (pathname === "/settings/server-errors") return { name: "serverLog" };
   if (pathname === "/settings/tabs/all") return { name: "tab", id: "all" };
   // Category -2 is "Shared with me" (its tags' order and colours).
