@@ -94,7 +94,7 @@ export class Notebooks {
    * Once a day, for all users: one small query, so Supabase sees the database as in use (free projects are
    * paused after a week without activity); each user's backup file in `backups/<user id>/`, keeping the last
    * seven; each user's notes that have been New for their number of days made Active; each user's notes that have been in the Bin for their number of days deleted (after the backup, so
-   * it still has them); every user's history older than 30 days deleted; and pasted images nothing names any more
+   * it still has them); each user's own tags on shared notes that no longer exist dropped; every user's history older than 30 days deleted; and pasted images nothing names any more
    * deleted. Failures are logged, and tried
    * again the next day.
    */
@@ -132,6 +132,16 @@ export class Notebooks {
         console.error(`Couldn't clear out user ${user.id}'s bin:`, error);
       }
     }
+    // After the Bins are cleared out: a user's own tags on other users' notes that no longer exist anywhere go.
+    try {
+      const noteIds = new Set((await this.db.query<{ id: number }>("SELECT id FROM nwsnotes.notes")).map((row) => Number(row.id)));
+      for (const user of this.users.list()) {
+        const gone = await (await this.for(user.id)).pruneSharedNoteTags((id) => noteIds.has(id));
+        if (gone > 0) console.log(`Dropped user ${user.id}'s own tags on ${gone} shared note(s) that no longer exist.`);
+      }
+    } catch (error) {
+      console.warn("Couldn't tidy the tags on shared notes:", error instanceof Error ? error.message : error);
+    }
     try {
       const pruned = await pruneHistory(this.db, HISTORY_DAYS);
       if (pruned > 0) console.log(`Deleted ${pruned} change(s) older than ${HISTORY_DAYS} days from the history.`);
@@ -156,7 +166,7 @@ export class Notebooks {
     await this.db.transaction(async (query) => {
       for (const id of removed) await emptyNotebook(query, id);
       // Anything else left by a user no longer there.
-      for (const table of ["changes", "notes", "categories", "tabs", "meta", "images"]) {
+      for (const table of ["changes", "notes", "categories", "tabs", "meta", "shared_note_tags", "images"]) {
         // (`meta` rows of user 0 belong to no user, and are kept.)
         await query(`DELETE FROM nwsnotes.${table} WHERE user_id <> $1${table === "meta" ? " AND user_id <> 0" : ""}`, [ADMIN_ID]);
       }

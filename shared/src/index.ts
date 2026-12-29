@@ -866,6 +866,8 @@ export function tagsForTabMove(note: Note, categories: Category[], to: Tab, from
       tagIds = tagIds.filter((id) => !crossed.includes(id));
     }
     if (filter.tagIds.length === 0) continue;
+    // A note shared with the user that already has one of the shared tags the tab shows is in it already.
+    if (category?.shared && filter.tagIds.some((id) => tagIds.includes(id))) continue;
     if (!category || category.shared) {
       return { ok: false, error: `"${to.name}" shows tags shared with you, so your own notes can't be moved into it.` };
     }
@@ -900,9 +902,94 @@ export function tagsForTabMove(note: Note, categories: Category[], to: Tab, from
   return { ok: true, tagIds, changes };
 }
 
+/**
+ * `tagsForTabMove` for a note shared with the user (`note` as they see it: its shared tags, their own tags,
+ * then its Lifetime). Only the user's own tags can change: a tab that needs a shared tag the note doesn't have,
+ * crosses one it has, or would change its Lifetime is refused, and the shared tags of the tab it came from stay
+ * on it. `categories`: the user's own, "Shared with me" and Lifetime.
+ */
+export function tagsForSharedNoteTabMove(note: Note, categories: Category[], to: Tab, from: Tab | undefined): TabMove {
+  const refused: TabMove = { ok: false, error: `You can't change the tags of ${note.shared?.ownerName ?? "their owner"}'s notes.` };
+  const sharedIds = sharedTagIdsOf(categories);
+  const needsSharedChange = to.categories.some((filter) => {
+    if (!categories.find((category) => category.id === filter.categoryId)?.shared) return false;
+    return (filter.tagIds.length > 0 && !filter.tagIds.some((id) => note.tagIds.includes(id))) || (filter.notTagIds ?? []).some((id) => note.tagIds.includes(id));
+  });
+  if (needsSharedChange) return refused;
+  const move = tagsForTabMove(note, categories, to, from);
+  if (!move.ok) return move;
+  const lifetime = lifetimeOf(note);
+  if (lifetimeOf({ ...note, tagIds: move.tagIds }) !== lifetime) return refused;
+  const shared = note.tagIds.filter((id) => sharedIds.has(id));
+  const own = move.tagIds.filter((id) => !sharedIds.has(id) && !isLifetimeTag(id));
+  const changes = move.changes.filter((change) => !categories.find((category) => category.id === change.categoryId)?.shared);
+  return { ok: true, tagIds: [...shared, ...own, lifetime], changes };
+}
+
 /** Whether two notes' tag lists hold the same tags, in any order. */
 export function sameTags(a: number[], b: number[]): boolean {
   return a.length === b.length && a.every((id) => b.includes(id));
+}
+
+/**
+ * A recipient's own tags on one of another user's notes shared with them (see Specs/sharing.md, "Recipients'
+ * own tags on shared notes"). Kept in the recipient's notebook: the owner's note never changes. Only the
+ * recipient's own tags: never tags shared with them, nor Lifetime.
+ */
+export interface SharedNoteTags {
+  noteId: number;
+  tagIds: number[];
+  /** When the recipient last changed them (ISO 8601, UTC), or the time of a change made offline. */
+  tagsChangedDateTime: string;
+}
+
+/**
+ * A note's tags split three ways, as someone it's shared with sees them: `shared`, the tags shared with them
+ * ("Shared with me"); `lifetime`, its Lifetime tag (if any); and `own`, the rest (the recipient's own tags).
+ * `sharedTagIds`: the ids of every tag in "Shared with me".
+ */
+export function splitSharedNoteTags(tagIds: readonly number[], sharedTagIds: ReadonlySet<number>): { shared: number[]; own: number[]; lifetime?: number } {
+  const lifetime = tagIds.find(isLifetimeTag);
+  return {
+    shared: tagIds.filter((id) => sharedTagIds.has(id)),
+    own: tagIds.filter((id) => !sharedTagIds.has(id) && !isLifetimeTag(id)),
+    ...(lifetime !== undefined && { lifetime }),
+  };
+}
+
+/** The ids of every tag in the user's "Shared with me" category (none if they have none). */
+export function sharedTagIdsOf(categories: readonly Category[]): Set<number> {
+  return new Set(categories.filter((category) => category.shared).flatMap((category) => category.tags.map((tag) => tag.id)));
+}
+
+/**
+ * Why a multi-select tag change can't be made, or undefined if it can: `add` and `remove` must be tags of the
+ * user's own `categories` (not Lifetime, not "Shared with me"), none in both, and at most one added from each
+ * single-select category.
+ */
+export function bulkTagsProblem(add: readonly number[], remove: readonly number[], categories: readonly Category[]): string | undefined {
+  const own = categories.filter((category) => !category.system && !category.shared);
+  const unknown = [...add, ...remove].find((id) => !own.some((category) => category.tags.some((tag) => tag.id === id)));
+  if (unknown !== undefined) return `Tag ${unknown} doesn't exist or can't be changed this way.`;
+  if (add.some((id) => remove.includes(id))) return "A tag can't be both added and removed.";
+  const single = own.find((category) => !category.multiSelect && add.filter((id) => category.tags.some((tag) => tag.id === id)).length > 1);
+  return single ? `Only one tag can be chosen from "${single.name}".` : undefined;
+}
+
+/**
+ * A note's tags after a multi-select change (already checked by `bulkTagsProblem`): `remove` taken off, then
+ * each of `add` put on, an added tag of a single-select category replacing that category's other tags. A
+ * Lifetime tag, if there is one, stays last.
+ */
+export function withBulkTags(tagIds: readonly number[], add: readonly number[], remove: readonly number[], categories: readonly Category[]): number[] {
+  let result = tagIds.filter((id) => !remove.includes(id));
+  for (const tagId of add) {
+    const category = categories.find((c) => c.tags.some((t) => t.id === tagId));
+    if (category && !category.multiSelect) result = result.filter((id) => id === tagId || !category.tags.some((t) => t.id === id));
+    if (!result.includes(tagId)) result.push(tagId);
+  }
+  const lifetime = result.find(isLifetimeTag);
+  return lifetime === undefined ? result : [...result.filter((id) => id !== lifetime), lifetime];
 }
 
 /** Body of POST /api/categories and PUT /api/categories/:id. Tags without an id are new. */

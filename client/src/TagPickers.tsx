@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCaretDown, faCaretRight, faCheck, faLock, faXmark } from "@fortawesome/free-solid-svg-icons";
-import { FILTER_ROW_NONE_ID, LIFETIME_CATEGORY_ID, tagLabel, type Category, type Note, type TabFilter, type Tag } from "@nwsnotes/shared";
+import { FILTER_ROW_NONE_ID, LIFETIME_CATEGORY_ID, SHARED_CATEGORY_ID, tagLabel, type Category, type Note, type TabFilter, type Tag } from "@nwsnotes/shared";
 import { faCircleMinusOutline, faCirclePlusOutline } from "./icons";
 import { SharingIcons } from "./sharingIcons";
 
@@ -623,6 +623,9 @@ function Option({
   );
 }
 
+/** For `lockedCategoryIds`: "Shared with me" alone, greyed out on a note shared with you (only its owner changes those tags). */
+export const SHARED_CATEGORY_LOCK: ReadonlySet<number> = new Set([SHARED_CATEGORY_ID]);
+
 /** Props of the add/edit area's tag chooser: which categories are dropdowns, the rest being pills. */
 interface MixedProps extends Props {
   /** Categories shown as a dropdown (the others are pill lines). */
@@ -630,6 +633,8 @@ interface MixedProps extends Props {
   onCollapsedChange: (categoryIds: number[]) => void;
   /** Double-clicking a pill: called with the selection with that tag set (when editing, to save the note). */
   onPillDoubleClick?: (selection: TagSelection) => void;
+  /** Categories shown but greyed out, so they can't be changed ("Shared with me" on a note shared with me). */
+  lockedCategoryIds?: ReadonlySet<number>;
 }
 
 /**
@@ -653,8 +658,10 @@ export function MixedTagPicker({
   collapsed,
   onCollapsedChange,
   onPillDoubleClick,
+  lockedCategoryIds,
 }: MixedProps) {
   if (categories.length === 0 && !lastRow) return null;
+  const greyedOut = (category: Category) => disabled || lockedCategoryIds?.has(category.id) === true;
   const lockHint = tabName ? `set by the "${tabName}" tab's filters` : "set by this tab's filters";
   const dropdowns = categories.filter((category) => collapsed.includes(category.id));
   const pillLines = categories.filter((category) => !collapsed.includes(category.id));
@@ -672,7 +679,7 @@ export function MixedTagPicker({
                 excluded={excluded}
                 tabName={tabName}
                 checkList={category.multiSelect}
-                disabled={disabled}
+                disabled={greyedOut(category)}
                 onChange={(tagIds) => onChange({ ...selection, [category.id]: tagIds })}
                 showSharing={showSharing}
               />
@@ -759,7 +766,7 @@ export function MixedTagPicker({
                               ? `${tagLabel(tag)} (not shown in this tab)`
                               : tagLabel(tag)
                       }
-                      disabled={disabled || locked || unavailable}
+                      disabled={greyedOut(category) || locked || unavailable}
                       onClick={() => toggle(tag.id)}
                       onDoubleClick={() => setAndFinish(tag.id)}
                     >

@@ -1,4 +1,4 @@
-import { mergeNoteOrders, WHITEBOARD_RECT_FILLS, type WhiteboardRectFill, type Category, type HistoryChange, type Note, type Tab, type TabPlacement, type WhiteboardLabel, type WhiteboardNote, type WhiteboardRect } from "@nwsnotes/shared";
+import { mergeNoteOrders, WHITEBOARD_RECT_FILLS, type WhiteboardRectFill, type Category, type HistoryChange, type Note, type SharedNoteTags, type Tab, type TabPlacement, type WhiteboardLabel, type WhiteboardNote, type WhiteboardRect } from "@nwsnotes/shared";
 import type { Db, Query } from "./db.js";
 
 /*
@@ -28,10 +28,15 @@ export interface Snapshot {
   whiteboardLabels: WhiteboardLabel[];
   /** The rectangles on whiteboard tabs. Saved with the rest, but not in the History. */
   whiteboardRects: WhiteboardRect[];
+  /** The user's own tags on other users' notes shared with them, by note id (in the History). */
+  sharedNoteTags: SharedNoteTags[];
 }
 
-/** "setting": a small setting such as the All tab's placement (item id 1) or the note order (2), kept in `meta`. */
-export type Kind = "note" | "category" | "tab" | "setting";
+/**
+ * "setting": a small setting such as the All tab's placement (item id 1) or the note order (2), kept in `meta`.
+ * "sharedNoteTags": the user's own tags on a note shared with them, by the note's id.
+ */
+export type Kind = "note" | "category" | "tab" | "setting" | "sharedNoteTags";
 
 /** The settings kept in `meta` that the history covers, with their item ids. */
 const ALL_TAB_PLACEMENT_ID = 1;
@@ -58,8 +63,8 @@ export function readOrder(value: unknown): number[] {
   return Array.isArray(value) ? value.filter((id): id is number => Number.isInteger(id)) : [];
 }
 
-/** An item as stored in the history: a note's JSON, or a category's or tab's position and JSON. */
-export type Copy = Note | { position: number; data: Category | Tab } | { value: unknown };
+/** An item as stored in the history: a note's JSON, a category's or tab's position and JSON, a setting, or the user's own tags on a shared note. */
+export type Copy = Note | { position: number; data: Category | Tab } | { value: unknown } | SharedNoteTags;
 
 /** One history entry, as the API sends it. */
 export type ChangeSummary = HistoryChange;
@@ -150,6 +155,12 @@ const TABLES = [
    )`,
   // A rectangle's fill colour, by name (null for none). Added after the table.
   "ALTER TABLE nwsnotes.whiteboard_rects ADD COLUMN IF NOT EXISTS fill text",
+  // A user's own tags on other users' notes shared with them (Specs/sharing.md, "Recipients' own tags on shared
+  // notes"): one row per note, `data` holding its tag ids and when they changed. In the user's History.
+  `CREATE TABLE IF NOT EXISTS nwsnotes.shared_note_tags (
+     user_id integer NOT NULL, note_id integer NOT NULL, data jsonb NOT NULL,
+     PRIMARY KEY (user_id, note_id)
+   )`,
   // Images pasted into typed long details (images.ts, Specs/long-form.md "Pasted images"): JPEGs, by an id made
   // from their bytes, in the notebook whose notes name them. Kept apart from the notes, so the History's copies
   // of a note only name them. Not in the History themselves: one is deleted only once nothing there names it.
@@ -358,6 +369,10 @@ export async function loadSnapshot(db: Db, userId: number): Promise<{ snapshot: 
     "SELECT tab_id, rect_id, x, y, width, height, fill FROM nwsnotes.whiteboard_rects WHERE user_id = $1 ORDER BY tab_id, rect_id",
     [userId],
   );
+  const sharedNoteTags = await db.query<{ note_id: number; data: { tagIds?: unknown; tagsChangedDateTime?: unknown } }>(
+    "SELECT note_id, data FROM nwsnotes.shared_note_tags WHERE user_id = $1 ORDER BY note_id",
+    [userId],
+  );
   const snapshot: Snapshot = {
     notes: notes.map((row) => row.data),
     categories: categories.map((row) => row.data),
@@ -390,6 +405,10 @@ export async function loadSnapshot(db: Db, userId: number): Promise<{ snapshot: 
       // A name this version doesn't know (written by a newer one) reads as no fill.
       ...(WHITEBOARD_RECT_FILLS.includes(row.fill as WhiteboardRectFill) && { fill: row.fill as WhiteboardRectFill }),
     })),
+    sharedNoteTags: sharedNoteTags.flatMap((row) => {
+      const tags = readSharedNoteTags({ noteId: Number(row.note_id), ...row.data });
+      return tags ? [tags] : [];
+    }),
   };
   if (order) return { snapshot };
   // From before the order was shared: make it from the tabs' own orders (the higher tab wins).
@@ -403,7 +422,7 @@ export async function loadSnapshot(db: Db, userId: number): Promise<{ snapshot: 
 
 /** Deletes one user's whole notebook, history included (their change items go with their changes). */
 export async function emptyNotebook(query: Query, userId: number): Promise<void> {
-  for (const table of ["changes", "notes", "categories", "tabs", "meta", "whiteboard_notes", "whiteboard_labels", "whiteboard_rects", "images"]) {
+  for (const table of ["changes", "notes", "categories", "tabs", "meta", "whiteboard_notes", "whiteboard_labels", "whiteboard_rects", "shared_note_tags", "images"]) {
     await query(`DELETE FROM nwsnotes.${table} WHERE user_id = $1`, [userId]);
   }
 }
@@ -432,6 +451,36 @@ function diff<T extends { id: number }>(kind: Kind, before: T[], after: T[], pos
     result.befores.push({ kind, id, before: copy(item, position) });
   }
   return result;
+}
+
+/**
+ * One stored row of the user's own tags on a shared note (from the database, the History or a save-file), or
+ * undefined if it isn't one: a note id, whole-number tag ids (once each) and a time.
+ */
+export function readSharedNoteTags(raw: unknown): SharedNoteTags | undefined {
+  const row = (typeof raw === "object" && raw !== null ? raw : {}) as Partial<Record<keyof SharedNoteTags, unknown>>;
+  if (!Number.isInteger(row.noteId) || !Array.isArray(row.tagIds) || typeof row.tagsChangedDateTime !== "string") return undefined;
+  const tagIds = [...new Set(row.tagIds.filter((id): id is number => Number.isInteger(id)))];
+  return tagIds.length > 0 ? { noteId: row.noteId as number, tagIds, tagsChangedDateTime: row.tagsChangedDateTime } : undefined;
+}
+
+/** The rows of the user's own tags on shared notes to write and delete, with their "before" copies for the History. */
+function sharedNoteTagsDiff(
+  before: SharedNoteTags[],
+  after: SharedNoteTags[],
+): { upserts: SharedNoteTags[]; deletes: number[]; befores: { kind: Kind; id: number; before: Copy | null }[] } {
+  const old = new Map(before.map((row) => [row.noteId, row]));
+  const upserts: SharedNoteTags[] = [];
+  const befores: { kind: Kind; id: number; before: Copy | null }[] = [];
+  for (const row of after) {
+    const previous = old.get(row.noteId);
+    old.delete(row.noteId);
+    if (previous && JSON.stringify(previous) === JSON.stringify(row)) continue;
+    upserts.push(row);
+    befores.push({ kind: "sharedNoteTags", id: row.noteId, before: previous ?? null });
+  }
+  for (const [noteId, row] of old) befores.push({ kind: "sharedNoteTags", id: noteId, before: row });
+  return { upserts, deletes: [...old.keys()], befores };
 }
 
 /** A whiteboard row's key: which tab, and which note. */
@@ -506,7 +555,8 @@ export async function writeChange(
     categories: diff("category", before.categories, after.categories, true),
     tabs: diff("tab", before.tabs, after.tabs, true),
   };
-  const befores = Object.values(tables).flatMap((table) => table.befores);
+  const ownTags = sharedNoteTagsDiff(before.sharedNoteTags, after.sharedNoteTags);
+  const befores = [...Object.values(tables).flatMap((table) => table.befores), ...ownTags.befores];
   const placementChanged = before.allTabPlacement !== after.allTabPlacement;
   if (placementChanged) befores.push({ kind: "setting", id: ALL_TAB_PLACEMENT_ID, before: { value: before.allTabPlacement } });
   const hierarchyChanged = before.allTabHierarchy !== after.allTabHierarchy;
@@ -569,6 +619,20 @@ export async function writeChange(
          SELECT $2, e->>'id', (e->>'tabId')::int, (e->>'x')::int, (e->>'y')::int, (e->>'width')::int, (e->>'height')::int, e->>'fill' FROM jsonb_array_elements($1::jsonb) e
          ON CONFLICT (user_id, rect_id) DO UPDATE SET tab_id = excluded.tab_id, x = excluded.x, y = excluded.y, width = excluded.width, height = excluded.height, fill = excluded.fill`,
         [JSON.stringify(rects.upserts), userId],
+      );
+    }
+    if (ownTags.deletes.length > 0) {
+      await query(
+        "DELETE FROM nwsnotes.shared_note_tags WHERE user_id = $2 AND note_id IN (SELECT (jsonb_array_elements_text($1::jsonb))::int)",
+        [JSON.stringify(ownTags.deletes), userId],
+      );
+    }
+    if (ownTags.upserts.length > 0) {
+      await query(
+        `INSERT INTO nwsnotes.shared_note_tags (user_id, note_id, data)
+         SELECT $2, (e->>'noteId')::int, e - 'noteId' FROM jsonb_array_elements($1::jsonb) e
+         ON CONFLICT (user_id, note_id) DO UPDATE SET data = excluded.data`,
+        [JSON.stringify(ownTags.upserts), userId],
       );
     }
     for (const [table, changes] of Object.entries(tables)) {
@@ -697,9 +761,14 @@ export async function revertedSnapshot(db: Db, userId: number, toId: number, cur
   let allTabPlacement = current.allTabPlacement;
   let allTabHierarchy = current.allTabHierarchy;
   let noteOrder = current.noteOrder;
+  const ownTags = new Map(current.sharedNoteTags.map((row) => [row.noteId, row]));
   for (const item of items) {
     const id = Number(item.item_id);
-    if (item.kind === "setting") {
+    if (item.kind === "sharedNoteTags") {
+      const row = readSharedNoteTags(item.before);
+      if (row) ownTags.set(id, row);
+      else ownTags.delete(id);
+    } else if (item.kind === "setting") {
       if (id === ALL_TAB_PLACEMENT_ID) allTabPlacement = (item.before as { value: unknown } | null)?.value === "left" ? "left" : "top";
       else if (id === ALL_TAB_HIERARCHY_ID) allTabHierarchy = (item.before as { value: unknown } | null)?.value === true;
       else if (id === NOTE_ORDER_ID) noteOrder = readOrder((item.before as { value: unknown } | null)?.value);
@@ -730,6 +799,7 @@ export async function revertedSnapshot(db: Db, userId: number, toId: number, cur
       whiteboards: current.whiteboards,
       whiteboardLabels: current.whiteboardLabels,
       whiteboardRects: current.whiteboardRects,
+      sharedNoteTags: [...ownTags.values()].sort((a, b) => a.noteId - b.noteId),
     },
   };
 }

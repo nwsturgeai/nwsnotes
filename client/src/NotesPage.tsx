@@ -49,6 +49,7 @@ import {
   propertyContextOf,
   sortGroupOf,
   tagsForTabMove,
+  tagsForSharedNoteTabMove,
   validateTitle,
   validateTitleImage,
   withoutMarkers,
@@ -58,6 +59,7 @@ import {
   type NoteDetails,
   type NoteTitle,
   type Tab,
+  type TabMove,
   type TabMoveChange,
   type WhiteboardLabel,
   type WhiteboardLabelSize,
@@ -124,6 +126,7 @@ import {
   missingRequiredCategory,
   selectedTagIds,
   MixedTagPicker,
+  SHARED_CATEGORY_LOCK,
   passesNoneChoices,
   type BulkTagChanges,
   type TagSelection,
@@ -1142,6 +1145,14 @@ export function NotesPage({
     return parentForTabMove({ ...note, parentId }, to, notes.filter((other) => !other.shared));
   }
 
+  /**
+   * The tags a note dragged onto tab `to` from `from` gets (see `tagsForTabMove`). A note shared with me gets my
+   * own tags only: its owner's tags and its Lifetime can't change (see `tagsForSharedNoteTabMove`).
+   */
+  function tabMoveFor(note: Note, to: Tab, from: Tab | undefined): TabMove {
+    return note.shared ? tagsForSharedNoteTabMove(note, categories, to, from) : tagsForTabMove(note, categories, to, from);
+  }
+
   /** A line saying a moved note's parent changes, e.g. 'Parent: (none) → Holiday plans'. */
   function describeParentChange(from: number | undefined, to: number): string {
     const title = (id: number | undefined) => {
@@ -1163,16 +1174,13 @@ export function NotesPage({
       setNotice({ text: `"${to.name}" is a pinned note, not a set of tags, so notes can't be moved into it.`, error: true });
       return;
     }
-    if (note.shared) {
-      setNotice({ text: `You can't change the tags of ${note.shared.ownerName}'s notes.`, error: true });
-      return;
-    }
-    const move = tagsForTabMove(note, categories, to, moveFromTab);
+    const move = tabMoveFor(note, to, moveFromTab);
     if (!move.ok) {
       setNotice({ text: move.error, error: true });
       return;
     }
-    const parentId = tabMoveParent(note, to);
+    // A note shared with me keeps its parent: only its owner moves it into or out of long notes.
+    const parentId = note.shared ? undefined : tabMoveParent(note, to);
     if (move.changes.length === 0 && parentId === undefined) {
       setNotice({ text: "Already in that tab." });
       return;
@@ -1269,11 +1277,8 @@ export function NotesPage({
     const note = notes.find((n) => n.id === noteId);
     const toTab = columnMoveTab(to);
     if (!note || !toTab) return undefined;
-    const move = tagsForTabMove(note, categories, toTab, columnMoveTab(from));
-    if (!move.ok) return move.error;
-    if (move.changes.length === 0 && (note.shared || tabMoveParent(note, toTab) === undefined)) return undefined;
-    if (note.shared) return `You can't change the tags of ${note.shared.ownerName}'s notes.`;
-    return undefined;
+    const move = tabMoveFor(note, toTab, columnMoveTab(from));
+    return move.ok ? undefined : move.error;
   }
 
   /**
@@ -1287,7 +1292,7 @@ export function NotesPage({
     columnsAtDrag.current = undefined;
     const note = notes.find((n) => n.id === noteId);
     const toTab = columnMoveTab(to);
-    const move = note && toTab && from !== to ? tagsForTabMove(note, categories, toTab, columnMoveTab(from)) : undefined;
+    const move = note && toTab && from !== to ? tabMoveFor(note, toTab, columnMoveTab(from)) : undefined;
     const tree = columnCollapse?.[to]?.on === true ? treeChoiceAt(noteId, listed, columnDepths?.[to], target, columnDragDepth.current + shift) : undefined;
     // Not a note added: the notes inside it, left out while dragging, coming back don't jump the column to its bottom.
     holdColumnScroll.current = true;
@@ -1360,7 +1365,7 @@ export function NotesPage({
       const category = sortCategoryOf(columnTab(to));
       const note = notes.find((n) => n.id === noteId);
       const toTab = columnMoveTab(to);
-      const move = note && toTab && from !== to ? tagsForTabMove(note, categories, toTab, columnMoveTab(from)) : undefined;
+      const move = note && toTab && from !== to ? tabMoveFor(note, toTab, columnMoveTab(from)) : undefined;
       return withinGroup(noteId, target, listed, category, move?.ok ? move.tagIds : undefined);
     },
     (index) => columnCollapse?.[index]?.on === true,
@@ -2248,8 +2253,8 @@ export function NotesPage({
       setBulk(undefined);
       setSaveError(undefined);
     } else if (!listCheckHint) {
-      // Notes shared with you can't have their tags changed, so they're never selected.
-      setBulk({ noteIds: selectAll ? visibleNotes.filter((note) => !note.shared).map((note) => note.id) : [], changes: new Map() });
+      // Notes shared with you can be selected too: they get your own tags (never their owner's).
+      setBulk({ noteIds: selectAll ? visibleNotes.map((note) => note.id) : [], changes: new Map() });
       setSaveError(undefined);
       setPadInked(false);
     }
@@ -2260,7 +2265,7 @@ export function NotesPage({
 
   /** Selects or unselects a note, until a pill has been clicked. */
   function toggleBulkNote(noteId: number) {
-    if (!bulk || bulkChanged || notes.find((note) => note.id === noteId)?.shared) return;
+    if (!bulk || bulkChanged) return;
     const noteIds = bulk.noteIds.includes(noteId) ? bulk.noteIds.filter((id) => id !== noteId) : [...bulk.noteIds, noteId];
     setBulk({ ...bulk, noteIds });
   }
@@ -2268,8 +2273,7 @@ export function NotesPage({
   /** The filter row's "All" and "None": selects exactly these notes, until a pill has been clicked. */
   function selectBulkNotes(noteIds: number[]) {
     if (!bulk || bulkChanged) return;
-    const shared = new Set(notes.filter((note) => note.shared).map((note) => note.id));
-    setBulk({ ...bulk, noteIds: noteIds.filter((id) => !shared.has(id)) });
+    setBulk({ ...bulk, noteIds });
   }
 
   /** Accept: clicked pills that ended chosen are added to every selected note, the others removed. */
@@ -2331,7 +2335,14 @@ export function NotesPage({
     bulkParent && hasPossibleParents ? (
       <div className="tag-pill-row" role="group" aria-label="Parent">
         <span className="tag-pill-category">Parent</span>
-        <ParentPill notes={notes} parentId={bulkParent.parentId} mixed={bulkParent.mixed} disabled={saving} onClick={() => setChoosingParent(true)} />
+        {/* Only their owner moves notes shared with you into or out of long notes. */}
+        <ParentPill
+          notes={notes}
+          parentId={bulkParent.parentId}
+          mixed={bulkParent.mixed}
+          disabled={saving || notes.some((note) => note.shared && bulk?.noteIds.includes(note.id))}
+          onClick={() => setChoosingParent(true)}
+        />
       </div>
     ) : undefined;
   const parentRow =
@@ -2390,7 +2401,7 @@ export function NotesPage({
           showSharing  lastRow={bulkParentRow}
         />
       ) : editingNote ? (
-        // A note shared with you keeps its tags: only its owner changes them.
+        // A note shared with you keeps its owner's tags ("Shared with me"): only your own can change.
         <MixedTagPicker
           collapsed={collapsedCategories}
           onCollapsedChange={setCollapsedCategories}
@@ -2403,7 +2414,8 @@ export function NotesPage({
               if (!showCanvas) requestAnimationFrame(() => inputRef.current?.focus());
             });
           }}
-          disabled={saving || editingNote.shared !== undefined}
+          disabled={saving}
+          lockedCategoryIds={editingNote.shared ? SHARED_CATEGORY_LOCK : undefined}
           showSharing
           lastRow={parentRow}
         />

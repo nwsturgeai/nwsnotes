@@ -25,6 +25,7 @@ import {
   filtersWithoutTags,
   parentForTabMove,
   tagsForTabMove,
+  tagsForSharedNoteTabMove,
   validateCategory,
   validateNoteTab,
   validateMenuTab,
@@ -46,6 +47,7 @@ import {
   type NoteDetails,
   type NoteTitle,
   type AllTabRequest,
+  type SharedNoteTags,
   type Tab,
   type TabPlacement,
   type WhiteboardLabel,
@@ -69,6 +71,7 @@ import {
   listChanges,
   NOTE_ORDER_ID,
   readOrder,
+  readSharedNoteTags,
   loadSnapshot,
   markSetUp,
   nextNoteId,
@@ -91,11 +94,11 @@ export { RequestError };
 export const DAILY_BACKUP_PATTERN = /^notes-\d{4}-\d{2}-\d{2}\.json$/;
 
 /**
- * Contents of each save-file. Version 3 added `whiteboards`, version 4 `whiteboardLabels`, version 5 `images`, and
- * version 6 `whiteboardRects`; older files are read the same way, without them.
+ * Contents of each save-file. Version 3 added `whiteboards`, version 4 `whiteboardLabels`, version 5 `images`,
+ * version 6 `whiteboardRects`, and version 7 `sharedNoteTags`; older files are read the same way, without them.
  */
 interface SaveFile {
-  version: 2 | 3 | 4 | 5 | 6;
+  version: 2 | 3 | 4 | 5 | 6 | 7;
   savedDateTime: string;
   notes: Note[];
   /** User categories only; the built-in Lifetime category isn't stored. */
@@ -121,6 +124,8 @@ interface SaveFile {
   whiteboardRects?: WhiteboardRect[];
   /** The images pasted into the notes' typed details, as base64 JPEGs by id. Missing before version 5 (then none). */
   images?: Record<string, string>;
+  /** The user's own tags on other users' notes shared with them. Missing before version 7 (then none). */
+  sharedNoteTags?: SharedNoteTags[];
 }
 
 /** The data the store keeps and saves. */
@@ -231,7 +236,7 @@ function offlineTime(raw: unknown, now: Date): string | undefined {
 export const HISTORY_DAYS = 30;
 
 /** A note as history summaries name it: its title in quotes (shortened), or "a handwritten note". */
-function label(note: Note): string {
+export function label(note: Note): string {
   if (note.titleText === undefined) return "a handwritten note";
   const title = withoutMarkers(note.titleText);
   return `"${title.length > 40 ? `${title.slice(0, 39)}…` : title}"`;
@@ -287,6 +292,17 @@ function readWhiteboardLabels(raw: unknown): WhiteboardLabel[] {
   return labels;
 }
 
+/** A save-file's own tags on shared notes, keeping only well-formed ones (once each note). */
+function readSharedNoteTagsList(raw: unknown): SharedNoteTags[] {
+  if (!Array.isArray(raw)) return [];
+  const rows = new Map<number, SharedNoteTags>();
+  for (const entry of raw as unknown[]) {
+    const row = readSharedNoteTags(entry);
+    if (row && !rows.has(row.noteId)) rows.set(row.noteId, row);
+  }
+  return [...rows.values()].sort((a, b) => a.noteId - b.noteId);
+}
+
 /** A save-file's whiteboard rectangles, keeping only well-formed ones (once each). */
 function readWhiteboardRects(raw: unknown): WhiteboardRect[] {
   if (!Array.isArray(raw)) return [];
@@ -311,7 +327,7 @@ function parseSaveFile(name: string, text: string): ParsedSaveFile {
   }
   if (content.version === 1) {
     return {
-      version: 6,
+      version: 7,
       savedDateTime: content.savedDateTime,
       notes: content.notes.map((note) => ({ ...note, tagIds: [] })),
       categories: [],
@@ -323,9 +339,10 @@ function parseSaveFile(name: string, text: string): ParsedSaveFile {
       whiteboardLabels: [],
       whiteboardRects: [],
       images: {},
+      sharedNoteTags: [],
     };
   }
-  if ((content.version !== 2 && content.version !== 3 && content.version !== 4 && content.version !== 5 && content.version !== 6) || !Array.isArray(content.categories)) {
+  if (![2, 3, 4, 5, 6, 7].includes(content.version) || !Array.isArray(content.categories)) {
     throw new Error(`Save-file ${name} has an unknown format (version ${String((content as { version?: unknown }).version)}).`);
   }
   // Files saved before tabs existed have no "tabs" list.
@@ -345,6 +362,7 @@ function parseSaveFile(name: string, text: string): ParsedSaveFile {
     whiteboards: readWhiteboards(content.whiteboards),
     whiteboardLabels: readWhiteboardLabels(content.whiteboardLabels),
     whiteboardRects: readWhiteboardRects(content.whiteboardRects),
+    sharedNoteTags: readSharedNoteTagsList(content.sharedNoteTags),
     // Checked as they're restored (see restoreImages).
     images: typeof content.images === "object" && content.images !== null ? content.images : {},
   };
@@ -368,12 +386,24 @@ function snapshotOf(content: ParsedSaveFile): Snapshot {
     whiteboards: content.whiteboards,
     whiteboardLabels: content.whiteboardLabels,
     whiteboardRects: content.whiteboardRects,
+    sharedNoteTags: content.sharedNoteTags,
   };
 }
 
 
 /** An empty notebook. */
-const EMPTY: Snapshot = { notes: [], categories: [], tabs: [], allTabPlacement: "top", allTabHierarchy: false, noteOrder: [], whiteboards: [], whiteboardLabels: [], whiteboardRects: [] };
+const EMPTY: Snapshot = {
+  notes: [],
+  categories: [],
+  tabs: [],
+  allTabPlacement: "top",
+  allTabHierarchy: false,
+  noteOrder: [],
+  whiteboards: [],
+  whiteboardLabels: [],
+  whiteboardRects: [],
+  sharedNoteTags: [],
+};
 
 /** Every tag id in the categories. */
 function tagIdsOf(categories: Category[]): number[] {
@@ -409,6 +439,8 @@ export class NoteStore {
   private whiteboardLabels: WhiteboardLabel[] = [];
   /** The rectangles on whiteboard tabs (not in the History). */
   private whiteboardRects: WhiteboardRect[] = [];
+  /** The user's own tags on other users' notes shared with them. */
+  private sharedNoteTags: SharedNoteTags[] = [];
   private lastSaveMs = 0;
   /** False until the data has been loaded from the database; until then the API answers 503. */
   private ready = false;
@@ -460,6 +492,7 @@ export class NoteStore {
       whiteboards: this.whiteboards,
       whiteboardLabels: this.whiteboardLabels,
       whiteboardRects: this.whiteboardRects,
+      sharedNoteTags: this.sharedNoteTags,
     };
   }
 
@@ -473,6 +506,7 @@ export class NoteStore {
     this.whiteboards = snapshot.whiteboards;
     this.whiteboardLabels = snapshot.whiteboardLabels;
     this.whiteboardRects = snapshot.whiteboardRects;
+    this.sharedNoteTags = snapshot.sharedNoteTags;
   }
 
   getAll(): NotesData {
@@ -495,13 +529,13 @@ export class NoteStore {
     return [...this.categories, LIFETIME_CATEGORY];
   }
 
-  /** Everything, in the save-file format (version 6), images included: for "Download backup" and the daily backup files. */
+  /** Everything, in the save-file format (version 7), images included: for "Download backup" and the daily backup files. */
   async backup(now = new Date()): Promise<{ name: string; content: string }> {
     if (!this.ready) throw databaseUnreachable();
     const notes = this.notes;
     const images = await imagesForBackup(this.db, this.userId, [...new Set(notes.flatMap((note) => imageIdsOf(note.detailsText)))]);
     const content: SaveFile = {
-      version: 6,
+      version: 7,
       savedDateTime: now.toISOString(),
       notes: this.notes,
       categories: this.categories,
@@ -513,6 +547,7 @@ export class NoteStore {
       whiteboardLabels: this.whiteboardLabels,
       whiteboardRects: this.whiteboardRects,
       images,
+      sharedNoteTags: this.sharedNoteTags,
     };
     return { name: fileNameFor(now), content: JSON.stringify(content, null, 2) };
   }
@@ -579,13 +614,13 @@ export class NoteStore {
       }
       const items = await itemsBefore(this.db, changeIds);
       const isOrder = (item: { kind: string; id: number }) => item.kind === "setting" && item.id === NOTE_ORDER_ID;
-      if (items.some((item) => item.kind !== "note" && !isOrder(item))) {
+      if (items.some((item) => item.kind !== "note" && item.kind !== "sharedNoteTags" && !isOrder(item))) {
         throw new RequestError(400, "Only changes to notes can be undone here. Use History instead.");
       }
       const onlyOrder = items.every(isOrder);
       const touched = await itemsTouchedAfter(this.db, this.userId, Math.min(...changeIds), changeIds);
       const orderTouched = touched.has(`setting:${NOTE_ORDER_ID}`);
-      const changedNotes = items.filter((item) => item.kind === "note" && touched.has(`note:${item.id}`));
+      const changedNotes = items.filter((item) => (item.kind === "note" || item.kind === "sharedNoteTags") && touched.has(`${item.kind}:${item.id}`));
       if (changedNotes.length > 0 || (onlyOrder && orderTouched)) {
         const what = onlyOrder ? "The order of the notes has" : changedNotes.length === 1 && items.length === 1 ? "That note has" : "A note it changed has";
         throw new RequestError(409, `${what} changed since, so it can't be undone here. Use History to go back further.`);
@@ -602,6 +637,14 @@ export class NoteStore {
       for (const [id, note] of notes) {
         const sent = current.get(id)?.reminderSentFor;
         if (sent !== undefined && note.dueDateTime === sent && note.reminderSentFor !== sent) notes.set(id, { ...note, reminderSentFor: sent });
+      }
+      // The user's own tags on notes shared with them, as they were.
+      const ownTags = new Map(this.sharedNoteTags.map((row) => [row.noteId, row]));
+      for (const item of items) {
+        if (item.kind !== "sharedNoteTags") continue;
+        const row = readSharedNoteTags(item.before);
+        if (row) ownTags.set(item.id, row);
+        else ownTags.delete(item.id);
       }
       if (check) {
         const ids = items.filter((item) => item.kind === "note").map((item) => item.id);
@@ -624,7 +667,15 @@ export class NoteStore {
       const what = summary.replace(/ \(by [^)]*\)$/, "").replace(/^(Undid|Redid): /, "");
       const undid = /^Undid: /.test(summary) ? "Redid" : "Undid";
       const record = `${undid}: ${what}`;
-      await this.save(this.nextSaveTime(), { notes: [...notes.values()].sort((a, b) => a.id - b.id), noteOrder }, { record: { summary: record } });
+      await this.save(
+        this.nextSaveTime(),
+        {
+          notes: [...notes.values()].sort((a, b) => a.id - b.id),
+          noteOrder,
+          ...(items.some((item) => item.kind === "sharedNoteTags") && { sharedNoteTags: [...ownTags.values()].sort((a, b) => a.noteId - b.noteId) }),
+        },
+        { record: { summary: record } },
+      );
       return record;
     });
   }
@@ -1098,18 +1149,7 @@ export class NoteStore {
       const body = (raw ?? {}) as Partial<Record<"toTabId" | "fromTabId" | "baseModifiedDateTime" | "noteOrder" | "parentId", unknown>>;
       const existing = this.notes.find((n) => n.id === id);
       if (!existing) throw new RequestError(404, `There is no note with id ${id}.`);
-      const tabOf = (tabId: unknown, name: string) => {
-        if (!Number.isInteger(tabId)) throw new RequestError(400, `"${name}" must be a tab id.`);
-        const tab = this.tabs.find((t) => t.id === tabId);
-        if (!tab) throw new RequestError(404, `There is no tab with id ${String(tabId)}.`);
-        return tab;
-      };
-      const to = tabOf(body.toTabId, "toTabId");
-      const from = body.fromTabId === undefined || body.fromTabId === null ? undefined : tabOf(body.fromTabId, "fromTabId");
-      if (isMenuTab(to)) throw new RequestError(400, `"${to.name}" is a menu, so notes can't be moved into it.`);
-      if (to.noteId !== undefined || from?.noteId !== undefined) {
-        throw new RequestError(400, `"${(to.noteId !== undefined ? to : from)!.name}" pins a note and has no tags, so notes can't be moved into or out of it.`);
-      }
+      const { to, from } = this.tabMoveTabs(body);
       const base = body.baseModifiedDateTime;
       if (base !== undefined && base !== null) {
         if (typeof base !== "string") throw new RequestError(400, `"baseModifiedDateTime" must be a date and time.`);
@@ -1146,6 +1186,63 @@ export class NoteStore {
         },
       });
       return note;
+    });
+  }
+
+  /** The tabs of a tab move (see `moveToTab`), checked: tabs of this notebook, `to` neither a menu nor a pinned note, nor `from` a pinned note. */
+  private tabMoveTabs(body: { toTabId?: unknown; fromTabId?: unknown }): { to: Tab; from: Tab | undefined } {
+    const tabOf = (tabId: unknown, name: string) => {
+      if (!Number.isInteger(tabId)) throw new RequestError(400, `"${name}" must be a tab id.`);
+      const tab = this.tabs.find((t) => t.id === tabId);
+      if (!tab) throw new RequestError(404, `There is no tab with id ${String(tabId)}.`);
+      return tab;
+    };
+    const to = tabOf(body.toTabId, "toTabId");
+    const from = body.fromTabId === undefined || body.fromTabId === null ? undefined : tabOf(body.fromTabId, "fromTabId");
+    if (isMenuTab(to)) throw new RequestError(400, `"${to.name}" is a menu, so notes can't be moved into it.`);
+    if (to.noteId !== undefined || from?.noteId !== undefined) {
+      throw new RequestError(400, `"${(to.noteId !== undefined ? to : from)!.name}" pins a note and has no tags, so notes can't be moved into or out of it.`);
+    }
+    return { to, from };
+  }
+
+  /**
+   * Edit-order mode, for a note shared with the user (`view`, as they see it: its shared tags, their own, then
+   * its Lifetime): dragged onto tab `toTabId`, it gets the user's own tags that put it in that tab, as for
+   * their own notes (see `moveToTab`), saved in this notebook. Its shared tags and Lifetime can't change: a
+   * tab needing other ones is refused (see `tagsForSharedNoteTabMove`), and the shared tags of the tab it came
+   * from stay on it. It keeps its parent: a new one is refused with `refusal`. `sharedCategory`: the user's
+   * "Shared with me"; `sharedIds`: the notes shared with them.
+   * Returns the note's own tags after it.
+   */
+  moveSharedNoteToTab(
+    view: Note,
+    raw: unknown,
+    sharedCategory: Category | undefined,
+    sharedIds: ReadonlySet<number>,
+    refusal: string,
+    summary: (tabName: string) => string,
+  ): Promise<number[]> {
+    return this.enqueue(async () => {
+      const body = (raw ?? {}) as Partial<Record<"toTabId" | "fromTabId" | "noteOrder" | "parentId", unknown>>;
+      const { to, from } = this.tabMoveTabs(body);
+      if (body.parentId !== undefined && body.parentId !== (view.parentId ?? null)) throw new RequestError(400, refusal);
+      const shared = new Set(sharedCategory?.tags.map((tag) => tag.id) ?? []);
+      const move = tagsForSharedNoteTabMove(view, [...this.categories, ...(sharedCategory ? [sharedCategory] : []), LIFETIME_CATEGORY], to, from);
+      if (!move.ok) throw new RequestError(400, move.error);
+      const own = move.tagIds.filter((id) => !shared.has(id) && !isLifetimeTag(id));
+      const current = this.sharedNoteTags.find((row) => row.noteId === view.id);
+      if (sameTags(own, current?.tagIds ?? [])) throw new RequestError(400, `That note is already in "${to.name}".`);
+      const valid = validateTagIds(own, this.categories);
+      if (!valid.ok) throw new RequestError(400, valid.error);
+      const noteOrder = body.noteOrder === undefined || body.noteOrder === null ? undefined : this.validNoteOrder(body.noteOrder, sharedIds);
+      const now = this.nextSaveTime();
+      const others = this.sharedNoteTags.filter((row) => row.noteId !== view.id);
+      const sharedNoteTags = (own.length === 0 ? others : [...others, { noteId: view.id, tagIds: own, tagsChangedDateTime: now.toISOString() }]).sort(
+        (a, b) => a.noteId - b.noteId,
+      );
+      await this.save(now, { sharedNoteTags, ...(noteOrder && { noteOrder }) }, { record: { summary: summary(to.name) } });
+      return own;
     });
   }
 
@@ -1472,15 +1569,23 @@ export class NoteStore {
         }
         return tagIds.length === note.tagIds.length ? note : { ...note, tagIds };
       });
+      const sharedNoteTags = this.tidiedSharedNoteTags((tagIds) => {
+        let kept = tagIds.filter((tagId) => !deleted.includes(tagId));
+        if (nowSingle) {
+          const first = category.tags.find((tag) => kept.includes(tag.id))?.id;
+          kept = kept.filter((tagId) => tagId === first || !category.tags.some((tag) => tag.id === tagId));
+        }
+        return kept;
+      });
       if (deleted.length === 0) {
-        await this.save(this.nextSaveTime(), { categories, notes }, { record });
+        await this.save(this.nextSaveTime(), { categories, notes, sharedNoteTags }, { record });
         return category;
       }
       const tabs = this.tabs.map((tab) => ({
         ...tab,
         categories: filtersWithoutTags(tab.categories, (tagId) => deleted.includes(tagId)),
       }));
-      await this.save(this.nextSaveTime(), { categories, notes, tabs }, { record });
+      await this.save(this.nextSaveTime(), { categories, notes, tabs, sharedNoteTags }, { record });
       return category;
     });
   }
@@ -1510,11 +1615,90 @@ export class NoteStore {
           categories: tab.categories.filter((filter) => filter.categoryId !== id),
         };
       });
+      const sharedNoteTags = this.tidiedSharedNoteTags((tagIds) => tagIds.filter((tagId) => !deleted.has(tagId)));
       await this.save(
         this.nextSaveTime(),
-        { categories: this.categories.filter((c) => c.id !== id), notes, tabs },
+        { categories: this.categories.filter((c) => c.id !== id), notes, tabs, sharedNoteTags },
         { record: { summary: `Deleted category "${existing.name}"` } },
       );
+    });
+  }
+
+  /**
+   * The user's own tags on shared notes after deleting some of their tags (`keep` gives what's left of each
+   * row's): rows left with none are dropped. Tidying up, so their changed times stay as they are.
+   */
+  private tidiedSharedNoteTags(keep: (tagIds: number[]) => number[]): SharedNoteTags[] {
+    return this.sharedNoteTags.flatMap((row) => {
+      const tagIds = keep(row.tagIds);
+      return tagIds.length === 0 ? [] : [tagIds.length === row.tagIds.length ? row : { ...row, tagIds }];
+    });
+  }
+
+  // --- The user's own tags on other users' notes shared with them -------------------------
+
+  /** The user's own tags on each note shared with them that they've tagged, by note id. */
+  sharedNoteTagsByNote(): ReadonlyMap<number, SharedNoteTags> {
+    return new Map(this.sharedNoteTags.map((row) => [row.noteId, row]));
+  }
+
+  /**
+   * Checks tags sent for a note shared with the user (their own tags only, Lifetime and shared tags already
+   * taken out) without saving anything: refused (400) as for the user's own notes. Returns them, without any
+   * since deleted.
+   */
+  async checkSharedNoteTags(rawTagIds: unknown): Promise<number[]> {
+    if (!this.ready) throw databaseUnreachable();
+    const tagIds = validateTagIds(await this.withoutDeletedTags(rawTagIds), this.categories);
+    if (!tagIds.ok) throw new RequestError(400, tagIds.error);
+    return tagIds.value;
+  }
+
+  /**
+   * Changes the user's own tags on notes shared with them (other users' notes, which never change), as one
+   * change in this notebook's History. `next` gives each note's new tags (only the user's own: no Lifetime or
+   * shared tags) from its current ones and the user's categories; they're checked as for the user's own notes.
+   * A note whose tags really change gets `rawTagsChanged` (an offline change's time) or now as their changed time.
+   * Nothing is saved if none change. Returns each note's tags after it.
+   */
+  changeSharedNoteTags(
+    noteIds: readonly number[],
+    next: (current: number[], categories: readonly Category[]) => unknown,
+    summary: string,
+    rawTagsChanged?: unknown,
+  ): Promise<Map<number, number[]>> {
+    return this.enqueue(async () => {
+      const rows = new Map(this.sharedNoteTags.map((row) => [row.noteId, row]));
+      const now = this.nextSaveTime();
+      const result = new Map<number, number[]>();
+      let changed = false;
+      for (const noteId of new Set(noteIds)) {
+        const current = rows.get(noteId);
+        const tagIds = validateTagIds(await this.withoutDeletedTags(next(current?.tagIds ?? [], this.categories)), this.categories);
+        if (!tagIds.ok) throw new RequestError(400, tagIds.error);
+        result.set(noteId, tagIds.value);
+        if (sameTags(current?.tagIds ?? [], tagIds.value)) continue;
+        changed = true;
+        if (tagIds.value.length === 0) rows.delete(noteId);
+        else rows.set(noteId, { noteId, tagIds: tagIds.value, tagsChangedDateTime: offlineTime(rawTagsChanged, now) ?? now.toISOString() });
+      }
+      if (changed) {
+        await this.save(now, { sharedNoteTags: [...rows.values()].sort((a, b) => a.noteId - b.noteId) }, { record: { summary } });
+      }
+      return result;
+    });
+  }
+
+  /**
+   * The daily tidy-up: drops the user's own tags on notes that no longer exist anywhere (`exists` says whether a
+   * note id is in any notebook), without a History entry. Returns how many rows went.
+   */
+  pruneSharedNoteTags(exists: (noteId: number) => boolean): Promise<number> {
+    return this.enqueue(async () => {
+      const kept = this.sharedNoteTags.filter((row) => exists(row.noteId));
+      const gone = this.sharedNoteTags.length - kept.length;
+      if (gone > 0) await this.save(this.nextSaveTime(), { sharedNoteTags: kept });
+      return gone;
     });
   }
 
@@ -1890,6 +2074,8 @@ export class NoteStore {
     };
     // Moving notes on a whiteboard, and its labels and rectangles, aren't in the History, and aren't seen by anyone the notebook is shared with.
     const onlyWhiteboards = Object.keys(change).every((key) => key === "whiteboards" || key === "whiteboardLabels" || key === "whiteboardRects");
+    // Nor is the user's own tagging of notes shared with them (it's in the History, though).
+    const onlyOwnTags = Object.keys(change).every((key) => key === "sharedNoteTags");
     // Only the same person's autosaves join: someone else's start a change of their own.
     const actingId = acting?.userId ?? this.userId;
     if (options.record) options = { ...options, record: { ...options.record, madeBy: actingId } };
@@ -1910,7 +2096,7 @@ export class NoteStore {
     if (onlyWhiteboards) return;
     this.lastLongFormUpdate =
       options.longFormUpdateId !== undefined && changeId !== undefined ? { noteId: options.longFormUpdateId, changeId, userId: actingId } : undefined;
-    this.onSaved?.();
+    if (!onlyOwnTags) this.onSaved?.();
   }
 }
 

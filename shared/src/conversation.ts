@@ -625,9 +625,9 @@ function lifetimeName(id: number): LifetimeChange | "New" | undefined {
 
 /** Why a note can't be changed this way, or undefined if it can (`what`: the kind of change). */
 function cantChange(note: Note, what: "lifetime" | "tags" | "due" | "title" | "details"): string | undefined {
-  if (!note.shared) return undefined;
+  // "tags": the user's own tags, which they can put on any note shared with them (the owner's never change).
+  if (!note.shared || what === "tags") return undefined;
   if (note.shared.permission === "read") return `You can't change this note: it's in ${note.shared.ownerName}'s notebook.`;
-  if (what === "tags") return `Only ${note.shared.ownerName} can change the tags of their notes.`;
   if (what === "due") return `Only ${note.shared.ownerName} can change the due dates of their notes.`;
   return undefined;
 }
@@ -748,14 +748,16 @@ export function conversationReply(heard: string, data: ConversationData, given: 
   if (command.command === "add" || command.command === "insert") {
     if (command.title === "") return same(`Say the note's title after "${command.command} note".`);
     // The tab's tags, as for text messages: the first ticked tag of each category (not Lifetime: new notes
-    // are New). A tab of tags shared with me adds to their owner's notebook, which needs one shared tag.
+    // are New). A tab of tags shared with me adds to their owner's notebook, which needs one shared tag; the
+    // tab's own tags go on it too (mine, in my notebook).
     const shared = tab?.categories.find((filter) => filter.categoryId === SHARED_CATEGORY_ID && filter.tagIds.length > 0);
     if (shared && shared.tagIds.length > 1) {
       return same(`The tab ${tab!.name} has several tags shared with you, so voice commands can't choose one. Add it in the app.`);
     }
-    const tagIds = shared
-      ? shared.tagIds
-      : (tab?.categories ?? []).filter((filter) => filter.categoryId !== LIFETIME_CATEGORY_ID).flatMap((filter) => filter.tagIds.slice(0, 1));
+    const ownTagIds = (tab?.categories ?? [])
+      .filter((filter) => filter.categoryId !== LIFETIME_CATEGORY_ID && filter.categoryId !== SHARED_CATEGORY_ID)
+      .flatMap((filter) => filter.tagIds.slice(0, 1));
+    const tagIds = shared ? [...shared.tagIds, ...ownTagIds] : ownTagIds;
     const ownerId = shared
       ? data.categories.find((category) => category.id === SHARED_CATEGORY_ID)?.tags.find((tag) => tag.id === shared.tagIds[0])?.ownerId
       : undefined;

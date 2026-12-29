@@ -188,7 +188,7 @@ export function NoteItem({ note, list, ctx }: { note: Note; list: NoteListView; 
     !coloured && lifetime === LIFETIME_ARCHIVED && "archived",
     lifetime === LIFETIME_BIN && "binned",
     selected && "selected",
-    bulk && (bulk.changes.size > 0 || bulk.parent !== undefined || note.shared ? "selection-locked" : "selectable"),
+    bulk && (bulk.changes.size > 0 || bulk.parent !== undefined ? "selection-locked" : "selectable"),
   ].filter(Boolean);
   /** A note can only be open in one column at a time: its copies in the others have every button greyed out. */
   const openElsewhere = openNoteIds.has(note.id);
