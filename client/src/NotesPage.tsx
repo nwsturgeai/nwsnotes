@@ -145,6 +145,9 @@ import {
   noteOwner,
   selectionFor,
   sharedNoteProblem,
+  creatorTagLock,
+  noteMoveOf,
+  noteMoveQuestion,
   tagsOwner,
 } from "./notesPageHelpers";
 
@@ -1633,6 +1636,8 @@ export function NotesPage({
 
   /** Tapping a "New" pill asks whether to change every New note to Active. */
   const [confirmResetNew, setConfirmResetNew] = useState(false);
+  /** An edit that would move the note to someone else's notebook, or take it back, waiting for the user to confirm. */
+  const [confirmMove, setConfirmMove] = useState<{ selection: TagSelection; message: string; details: string }>();
   const [resettingNew, setResettingNew] = useState(false);
 
   async function resetNew() {
@@ -1812,10 +1817,16 @@ export function NotesPage({
    * Saves the note being edited, as Update does, and goes back to adding notes. Returns whether it was
    * saved: if not, the edit stays open with the error shown.
    */
-  async function saveEdit(selection: TagSelection = editSelection): Promise<boolean> {
+  async function saveEdit(selection: TagSelection = editSelection, moveConfirmed = false): Promise<boolean> {
     if (!editingNote || saving) return false;
     const noteTitle = newTitle();
     if (!noteTitle) return false;
+    // Moving the note to someone else's notebook, or taking it back, is asked about first.
+    const move = noteMoveOf(editingNote, selectedTagIds(userCategories, selection), userCategories);
+    if (move && !moveConfirmed) {
+      setConfirmMove({ selection, ...noteMoveQuestion(editingNote, move) });
+      return false;
+    }
     setSaving(true);
     setSaveError(undefined);
     try {
@@ -2415,7 +2426,9 @@ export function NotesPage({
             });
           }}
           disabled={saving}
-          lockedCategoryIds={editingNote.shared ? SHARED_CATEGORY_LOCK : undefined}
+          // Your own note can move into a tag shared with you, and one of yours shared with you can come back, but only online.
+          lockedCategoryIds={(editingNote.shared && !editingNote.shared.yours) || offline ? SHARED_CATEGORY_LOCK : undefined}
+          lockedTags={creatorTagLock(editingNote)}
           showSharing
           lastRow={parentRow}
         />
@@ -2881,6 +2894,21 @@ export function NotesPage({
             void moveNoteToTab(tabMove.note, tabMove.to, tabMove.changes, tabMove.parentId, false);
           }}
           onCancel={() => setTabMove(undefined)}
+        />
+      )}
+      {confirmMove && (
+        <ConfirmDialog
+          message={confirmMove.message}
+          details={confirmMove.details}
+          confirmLabel="Yes"
+          cancelLabel="No"
+          danger={false}
+          onConfirm={() => {
+            const { selection } = confirmMove;
+            setConfirmMove(undefined);
+            void saveEdit(selection, true);
+          }}
+          onCancel={() => setConfirmMove(undefined)}
         />
       )}
       {confirmResetNew && (

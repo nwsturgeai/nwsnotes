@@ -671,8 +671,9 @@ export function createApp(
     }
     const category = await notebookOf(res).updateCategory(id, req.body);
     notifyChanged(req, res);
-    // Deleted tags are no longer shared.
+    // Deleted tags are no longer shared, and notes left without a tag shared with their creators go back to them.
     notifyUsers(await sharing.pruneDeletedTags(userOf(res).id));
+    notifyUsers(await sharing.reconcileAway(userOf(res).id));
     res.json((await sharing.withSharedOut(userOf(res).id, [category]))[0]);
   });
 
@@ -687,6 +688,7 @@ export function createApp(
     notifyChanged(req, res);
     // Its tags are no longer shared: the people they were shared with are told, and their pages reload.
     notifyUsers(await sharing.pruneDeletedTags(userOf(res).id));
+    notifyUsers(await sharing.reconcileAway(userOf(res).id));
     res.json({ ok: true });
   });
 
@@ -715,7 +717,9 @@ export function createApp(
   // of yours (this one too), for the sharing icons on the tag's pills. Someone new is emailed to ask first.
   sharingRouter.put("/tags/:id/shares", ...signedIn, async (req: Request<{ id: string }>, res) => {
     const { shares, changed, toAsk } = await sharing.setSharesOfTag(userOf(res), tagIdOf(req), req.body, shareInvites.asksNewPeople);
-    notifyUsers([...changed, userOf(res).id]);
+    // Notes whose creators no longer have the tag lose it, and go back to them if it was their last.
+    const moved = await sharing.reconcileAway(userOf(res).id, [tagIdOf(req)]);
+    notifyUsers([...new Set([...changed, ...moved, userOf(res).id])]);
     const asked = new Set(shareInvites.asksNewPeople ? toAsk.map((user) => user.id) : []);
     res.json(shares.map((share) => (asked.has(share.userId) ? { ...share, asked: true } : share)));
     shareInvites.ask(req, userOf(res), toAsk).catch((error: unknown) => console.error("Couldn't ask about sharing:", error));
@@ -737,6 +741,8 @@ export function createApp(
   // Stops seeing a tag shared with you; its owner is emailed. All your pages reload (this one too), and theirs.
   sharingRouter.delete("/shared-tags/:id", ...signedIn, async (req: Request<{ id: string }>, res) => {
     const { owner, tagName } = await sharing.leaveSharedTag(userOf(res).id, tagIdOf(req));
+    // The user's notes with the tag lose it, and come back if it was their last.
+    await sharing.reconcileAway(owner.id, [tagIdOf(req)]);
     notifyUsers([userOf(res).id, owner.id]);
     res.json({ ok: true });
     shareInvites.tellOwnerLeft(owner, userOf(res), tagName);
@@ -911,8 +917,9 @@ export function createApp(
   historyRouter.post("/revert", async (req, res) => {
     const result = await notebookOf(res).revert(req.body);
     notifyChanged(req, res);
-    // Going back past a tag's creation ends its shares.
+    // Going back past a tag's creation ends its shares, and notes left without a tag shared with their creators go back.
     notifyUsers(await sharing.pruneDeletedTags(userOf(res).id));
+    notifyUsers(await sharing.reconcileAway(userOf(res).id));
     res.json(result);
   });
 

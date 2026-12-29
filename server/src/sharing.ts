@@ -1,5 +1,6 @@
 import {
   allows,
+  awayNoteTagsProblem,
   bulkTagsProblem,
   filtersWithoutTags,
   higherPermission,
@@ -22,6 +23,7 @@ import {
   tagLabel,
   type Category,
   type Note,
+  type NoteCreator,
   type NoteDetails,
   type NotesData,
   type NoteTitle,
@@ -32,12 +34,13 @@ import {
   type Tag,
   type TagShare,
 } from "@nwsnotes/shared";
+import { actingUser } from "./context.js";
 import type { Db } from "./db.js";
-import { changeOwners } from "./persist.js";
-import { requireImages } from "./images.js";
+import { changeOwners, movesIn, noteBefore } from "./persist.js";
+import { MissingImagesError, requireImages } from "./images.js";
 import { RequestError } from "./errors.js";
 import type { Notebooks } from "./notebooks.js";
-import { label, type NoteStore } from "./store.js";
+import { label, NoteStore, type TransferPlan } from "./store.js";
 import { noteLimitOf, type User } from "./users.js";
 
 /*
@@ -71,6 +74,8 @@ export type ResolvedNote =
 /** What a recipient can see of one owner's notebook. */
 interface SharedNotebook {
   owner: User;
+  /** Who it's shared with (the user whose view this is). */
+  recipientId: number;
   store: NoteStore;
   /** The owner's tags shared with this recipient, with the recipient's permission for each. */
   permissions: Map<number, SharePermission>;
@@ -129,7 +134,15 @@ export class Sharing {
   constructor(
     private readonly db: Db,
     private readonly notebooks: Notebooks,
-  ) {}
+  ) {
+    // Every notebook keeps to the rules for notes away from their creator's notebook, and Bin notes away from their
+    // creator's go back to them instead of being deleted.
+    notebooks.configure((store) => {
+      store.homeOf = (note) => this.homeOf(store.userId, note);
+      store.awayCheck = (before, after, categories) => this.awayCheck(store.userId, before, after, categories);
+    });
+    notebooks.returnAwayBinNotes = (ownerId, days) => this.returnAwayBinNotes(ownerId, days);
+  }
 
   private get users() {
     return this.notebooks.users;
@@ -200,7 +213,7 @@ export class Sharing {
         ownerId: owner.id,
         permission: row.permission,
       });
-      const shared = notebooks.get(owner.id) ?? { owner, store, permissions: new Map(), ownTags };
+      const shared = notebooks.get(owner.id) ?? { owner, recipientId: userId, store, permissions: new Map(), ownTags };
       shared.permissions.set(tag.id, row.permission);
       notebooks.set(owner.id, shared);
     }
@@ -222,7 +235,12 @@ export class Sharing {
       ...rest,
       tagIds: [...visible, ...(own?.tagIds ?? []), lifetimeOf(note)],
       ...(own && own.tagsChangedDateTime > note.tagsChangedDateTime && { tagsChangedDateTime: own.tagsChangedDateTime }),
-      shared: { ownerId: shared.owner.id, ownerName: shared.owner.displayName, permission },
+      shared: {
+        ownerId: shared.owner.id,
+        ownerName: shared.owner.displayName,
+        permission,
+        ...(note.createdByUserId === shared.recipientId && { yours: true as const }),
+      },
     };
   }
 
@@ -286,7 +304,12 @@ export class Sharing {
       }),
     );
     const userCategories = await this.withSharedOut(userId, own.categories.filter((c) => !c.system));
-    const notes = byCreation([...own.notes, ...sharedNotes]);
+    // The user's notes away from their creators' notebooks say whose they are, and which tags are shared with them.
+    const ownNotes = own.notes.map((note) => {
+      const creator = this.creatorOf(userId, note, own.categories);
+      return creator ? { ...note, creator } : note;
+    });
+    const notes = byCreation([...ownNotes, ...sharedNotes]);
     // Whiteboard rows of notes the user can no longer see (no longer shared, or deleted by their owner) are left out.
     const visible = new Set(notes.map((note) => note.id));
     return {
@@ -463,21 +486,34 @@ export class Sharing {
     const newParent = options.parentId ?? undefined;
     const parent =
       newParent === undefined || newParent === resolved.note.parentId ? undefined : await this.resolve(user.id, newParent).catch(() => undefined);
+    const sent = Array.isArray(rawTagIds) ? rawTagIds.filter((tagId): tagId is number => typeof tagId === "number") : undefined;
+    const sharedTagIds = await this.sharedTagIds(user.id);
+    const split = sent && splitSharedNoteTags(sent, sharedTagIds);
     if (resolved.kind === "own") {
       if (parent?.kind === "shared") {
         throw new RequestError(400, `Your note can't go inside ${parent.owner.displayName}'s long note: a note's parent must belong to the same person.`);
       }
+      // Tags shared with the user move their own note into the notebook of the person sharing them.
+      if (split && split.shared.length > 0) return this.moveIntoShared(user, resolved.store, resolved.note, title, split, details, options);
       await requireImages(this.db, user.id, user.id, details?.detailsText, resolved.note.detailsText);
       return resolved.store.updateNote(id, title, rawTagIds, details, { ...options, stylusNoteLimit: stylusNoteLimitOf(noteLimitOf(user)) });
     }
     const owner = resolved.owner;
-    const sent = Array.isArray(rawTagIds) ? rawTagIds.filter((tagId): tagId is number => typeof tagId === "number") : undefined;
-    const sharedTagIds = await this.sharedTagIds(user.id);
-    const split = sent && splitSharedNoteTags(sent, sharedTagIds);
     const seen = splitSharedNoteTags(resolved.view.tagIds, sharedTagIds);
-    if (split && !sameSet(split.shared, seen.shared)) {
-      throw new RequestError(400, `You can't change the tags of ${owner.displayName}'s notes.`);
+    // The note's creator (who moved it here, or added it) can change its shared tags, and takes it back with the last.
+    const yours = resolved.note.createdByUserId === user.id;
+    const added = split ? split.shared.filter((tagId) => !seen.shared.includes(tagId)) : [];
+    const removed = split ? seen.shared.filter((tagId) => !split.shared.includes(tagId)) : [];
+    const sharedChange = added.length > 0 || removed.length > 0;
+    if (sharedChange && !yours) throw new RequestError(400, `You can't change the tags of ${owner.displayName}'s notes.`);
+    if (added.length > 0) {
+      const { category } = await this.sharedWith(user.id);
+      for (const tag of (category?.tags ?? []).filter((t) => added.includes(t.id))) {
+        if (tag.ownerId !== owner.id) throw new RequestError(400, "A note can only have tags shared with you by one person.");
+        if (!allows(tag.permission!, "edit")) throw new RequestError(403, `"${tagLabel(tag)}" is shared with you to read only, so you can't put it on notes.`);
+      }
     }
+    const takingBack = yours && split !== undefined && split.shared.length === 0;
     const ownTagIds = split?.own ?? seen.own;
     const ownTagsChange = !sameSet(ownTagIds, seen.own);
     const ownStore = await this.notebooks.for(user.id);
@@ -494,13 +530,14 @@ export class Sharing {
       (options.noReminder === true) === (note.noReminder === true) &&
       (options.returnWhenDue === true) === (note.returnWhenDue === true);
     // Only the user's own tags (or nothing) changed: saved in their notebook, whatever their permission.
-    if (contentSame) {
+    if (contentSame && !sharedChange) {
       if (ownTagsChange) {
         await ownStore.changeSharedNoteTags([id], () => ownTagIds, Sharing.ownTagsSummary(owner, resolved.view), options.tagsChangedDateTime);
       }
       return this.viewAfter(user.id, note);
     }
-    this.require(resolved, "edit");
+    // Taking it back needs no permission; anything else changed with it needs edit.
+    if (!contentSame || (sharedChange && !takingBack)) this.require(resolved, "edit");
     if (newParent !== undefined && newParent !== resolved.note.parentId) {
       if (!parent || parent.kind !== "shared" || parent.owner.id !== owner.id) {
         throw new RequestError(400, `${owner.displayName}'s note can only go inside one of their own long notes shared with you.`);
@@ -518,22 +555,331 @@ export class Sharing {
     }
     // Checked before the owner's note is saved, so the edit isn't saved with the user's tags refused.
     if (ownTagsChange) await ownStore.checkSharedNoteTags(ownTagIds);
-    await requireImages(this.db, owner.id, user.id, details?.detailsText, resolved.note.detailsText);
-    const saved = await resolved.store.updateNote(id, title, withoutLifetime(resolved.note.tagIds), details, {
-      // It keeps the owner's due date and its options, long notes included.
-      dueDateTime: resolved.note.dueDateTime,
-      noReminder: resolved.note.noReminder === true,
-      returnWhenDue: resolved.note.returnWhenDue === true,
-      tagsChangedDateTime: options.tagsChangedDateTime,
-      baseModifiedDateTime: options.baseModifiedDateTime,
-      stylusNoteLimit: stylusNoteLimitOf(noteLimitOf(owner)),
-      ownerName: owner.displayName,
-      parentId: options.parentId,
-    });
+    let saved = note;
+    if (!contentSame || !takingBack) {
+      await requireImages(this.db, owner.id, user.id, details?.detailsText, resolved.note.detailsText);
+      saved = await resolved.store.updateNote(
+        id,
+        title,
+        // When taking it back, its tags stay until it goes.
+        takingBack ? withoutLifetime(note.tagIds) : [...withoutLifetime(note.tagIds).filter((tagId) => !removed.includes(tagId)), ...added],
+        details,
+        {
+          // It keeps the owner's due date and its options, long notes included.
+          dueDateTime: resolved.note.dueDateTime,
+          noReminder: resolved.note.noReminder === true,
+          returnWhenDue: resolved.note.returnWhenDue === true,
+          tagsChangedDateTime: options.tagsChangedDateTime,
+          baseModifiedDateTime: options.baseModifiedDateTime,
+          stylusNoteLimit: stylusNoteLimitOf(noteLimitOf(owner)),
+          ownerName: owner.displayName,
+          parentId: options.parentId,
+        },
+      );
+    }
     if (ownTagsChange) {
       await ownStore.changeSharedNoteTags([id], () => ownTagIds, Sharing.ownTagsSummary(owner, saved), options.tagsChangedDateTime);
     }
+    if (takingBack) return this.takeBack(owner, resolved.store, id, "creator");
     return this.viewAfter(user.id, saved);
+  }
+
+  // --- Moving a note into a shared tag, and back (see Specs/sharing.md, "Moving your own notes into a shared tag") ---
+
+  /** The creator whose notebook a note in `ownerId`'s notebook is away from, or undefined if it isn't away from home. */
+  private homeOf(ownerId: number, note: Note): number | undefined {
+    const creatorId = note.createdByUserId;
+    return creatorId !== undefined && creatorId !== ownerId && this.users.byId(creatorId) ? creatorId : undefined;
+  }
+
+  /** The ids of the tags in these categories (a notebook's own: not Lifetime or "Shared with me"). */
+  private static tagIdsIn(categories: readonly Category[]): Set<number> {
+    return new Set(categories.filter((category) => !category.system && !category.shared).flatMap((category) => category.tags.map((tag) => tag.id)));
+  }
+
+  /** The owner's tags (among `categories`) shared with this user, in use. */
+  private sharedWithUser(ownerId: number, userId: number, categories: readonly Category[]): Set<number> {
+    const exists = Sharing.tagIdsIn(categories);
+    return new Set(
+      this.rows.filter((row) => row.ownerId === ownerId && row.recipientId === userId && !row.pending && exists.has(row.tagId)).map((row) => row.tagId),
+    );
+  }
+
+  /** The owner's tags (among `categories`) shared with anyone, waiting shares included. */
+  private sharedOutTags(ownerId: number, categories: readonly Category[]): Set<number> {
+    const exists = Sharing.tagIdsIn(categories);
+    return new Set(
+      this.rows.filter((row) => row.ownerId === ownerId && exists.has(row.tagId) && this.users.byId(row.recipientId)).map((row) => row.tagId),
+    );
+  }
+
+  /** For the owner's view: who created a note away from their notebook, and which of its tags are shared with them. */
+  private creatorOf(ownerId: number, note: Note, categories: readonly Category[]): NoteCreator | undefined {
+    const creatorId = this.homeOf(ownerId, note);
+    if (creatorId === undefined) return undefined;
+    const withCreator = this.sharedWithUser(ownerId, creatorId, categories);
+    return { userId: creatorId, name: this.users.byId(creatorId)!.displayName, tagIds: note.tagIds.filter((tagId) => withCreator.has(tagId)) };
+  }
+
+  /** NoteStore.awayCheck: a change to the tags of a note away from its creator's notebook must keep to the rules. */
+  private async awayCheck(ownerId: number, before: Note, after: Note, categories: readonly Category[]): Promise<void> {
+    const creatorId = this.homeOf(ownerId, before);
+    if (creatorId === undefined) return;
+    await this.ready();
+    const names = new Map(categories.flatMap((category) => category.tags.map((tag) => [tag.id, tag.name] as const)));
+    const problem = awayNoteTagsProblem({
+      before: before.tagIds,
+      after: after.tagIds,
+      sharedOut: this.sharedOutTags(ownerId, categories),
+      withCreator: this.sharedWithUser(ownerId, creatorId, categories),
+      byCreator: actingUser.getStore()?.userId === creatorId,
+      creatorName: this.users.byId(creatorId)!.displayName,
+      tagName: (tagId) => names.get(tagId) ?? `tag ${tagId}`,
+    });
+    if (problem) throw new RequestError(400, problem);
+  }
+
+  /** Copies the images a note's details name into the notebook it's moving to (any it can't find are left out). */
+  private async copyImages(toId: number, fromId: number, details: string | undefined): Promise<void> {
+    try {
+      await requireImages(this.db, toId, fromId, details);
+    } catch (error) {
+      if (!(error instanceof MissingImagesError)) throw error;
+    }
+  }
+
+  /** Whether an edit would change anything about a note but its tags. */
+  private static editChanges(
+    note: Note,
+    title: NoteTitle,
+    details: NoteDetails | undefined,
+    options: { dueDateTime?: string; noReminder?: boolean; returnWhenDue?: boolean; waitNow?: boolean; parentId?: number | null },
+  ): boolean {
+    return !(
+      title.titleText === note.titleText &&
+      title.titleImage === note.titleImage &&
+      details?.detailsText === note.detailsText &&
+      details?.detailsImage === note.detailsImage &&
+      detailsPagesOf(details ?? {}).join() === detailsPagesOf(note).join() &&
+      (options.parentId ?? undefined) === note.parentId &&
+      options.waitNow !== true &&
+      options.dueDateTime === note.dueDateTime &&
+      (options.noReminder === true) === (note.noReminder === true) &&
+      (options.returnWhenDue === true) === (note.returnWhenDue === true)
+    );
+  }
+
+  /**
+   * An edit of the user's own note giving it tags shared with them: any other change is saved first, as an ordinary edit,
+   * then the note moves to the notebook of the person sharing them.
+   */
+  private async moveIntoShared(
+    user: User,
+    store: NoteStore,
+    note: Note,
+    title: NoteTitle,
+    split: { shared: number[]; own: number[] },
+    details: NoteDetails | undefined,
+    options: { dueDateTime?: string; noReminder?: boolean; returnWhenDue?: boolean; waitNow?: boolean; tagsChangedDateTime?: unknown; baseModifiedDateTime?: unknown; parentId?: number | null },
+  ): Promise<Note> {
+    const creatorId = this.homeOf(user.id, note);
+    if (creatorId !== undefined) {
+      throw new RequestError(400, `${label(note)} belongs to ${this.users.byId(creatorId)!.displayName}, so it can't be moved to another notebook.`);
+    }
+    const { category, notebooks } = await this.sharedWith(user.id);
+    const chosen = (category?.tags ?? []).filter((tag) => split.shared.includes(tag.id));
+    if (new Set(chosen.map((tag) => tag.ownerId)).size > 1) throw new RequestError(400, "A note can only have tags shared with you by one person.");
+    const readOnly = chosen.find((tag) => !allows(tag.permission!, "edit"));
+    if (readOnly) throw new RequestError(403, `"${tagLabel(readOnly)}" is shared with you to read only, so you can't move notes to it.`);
+    const shared = notebooks.find((notebook) => notebook.owner.id === chosen[0]!.ownerId)!;
+    // The user's own tags go with it (into their notebook), checked first.
+    const own = await store.checkSharedNoteTags(split.own);
+    if (Sharing.editChanges(note, title, details, options)) {
+      await requireImages(this.db, user.id, user.id, details?.detailsText, note.detailsText);
+      await store.updateNote(note.id, title, own, details, { ...options, stylusNoteLimit: stylusNoteLimitOf(noteLimitOf(user)) });
+    }
+    return this.moveToOwner(user, note.id, shared, chosen.map((tag) => tag.id), own);
+  }
+
+  /**
+   * Moves the user's own note into the notebook of the person sharing `tagIds` with them, with those tags. The user's own
+   * tags on it (`ownTagIds`, or those it has) are kept for them, in their notebook.
+   */
+  private async moveToOwner(user: User, noteId: number, shared: SharedNotebook, tagIds: number[], ownTagIds?: number[]): Promise<Note> {
+    const ownStore = await this.notebooks.for(user.id);
+    const owner = shared.owner;
+    await this.copyImages(owner.id, user.id, ownStore.noteById(noteId)?.detailsText);
+    await NoteStore.transferNote(ownStore, shared.store, noteId, async (note, fromTags, toTags): Promise<TransferPlan> => {
+      if (note.parentId !== undefined) throw new RequestError(400, `Take ${label(note)} out of its long note first.`);
+      if (ownStore.getAll().notes.some((n) => n.parentId === note.id)) {
+        throw new RequestError(400, `A long note with notes inside it can't be moved to ${owner.displayName}'s notebook.`);
+      }
+      await this.ready();
+      const sharedOut = this.sharedOutTags(user.id, ownStore.getAll().categories);
+      const sharing = (ownTagIds ?? note.tagIds).find((tagId) => sharedOut.has(tagId));
+      if (sharing !== undefined) {
+        const name = ownStore.getAll().categories.flatMap((c) => c.tags).find((tag) => tag.id === sharing)?.name ?? "";
+        throw new RequestError(400, `Stop sharing ${label(note)} with others first: it has your tag "${name}", which you share.`);
+      }
+      // The owner's own tags on it from before (when it was shared with them) go back on it; the user's go into their notebook.
+      const ownerTags = Sharing.tagIdsIn(shared.store.getAll().categories);
+      const theirs = (toTags.get(noteId)?.tagIds ?? []).filter((tagId) => ownerTags.has(tagId) && !tagIds.includes(tagId));
+      const own = ownTagIds ?? note.tagIds.filter((tagId) => !isLifetimeTag(tagId));
+      const fromRows = [...fromTags.values()].filter((row) => row.noteId !== noteId);
+      if (own.length > 0) fromRows.push({ noteId, tagIds: own, tagsChangedDateTime: note.tagsChangedDateTime });
+      return {
+        note: {
+          ...note,
+          createdByUserId: note.createdByUserId ?? user.id,
+          tagIds: [...tagIds, ...theirs, lifetimeOf(note)],
+          tagsChangedDateTime: new Date().toISOString(),
+        },
+        fromSharedNoteTags: fromRows.sort((a, b) => a.noteId - b.noteId),
+        toSharedNoteTags: [...toTags.values()].filter((row) => row.noteId !== noteId),
+        fromSummary: `Moved ${label(note)} to ${owner.displayName}'s notebook`,
+        toSummary: `Added ${user.displayName}'s note ${label(note)}`,
+        noteLimit: noteLimitOf(owner),
+        stylusNoteLimit: stylusNoteLimitOf(noteLimitOf(owner)),
+        fullMessage: `${owner.displayName}'s notebook is full, so this note can't be moved there.`,
+      };
+    });
+    return this.noteFor(user.id, noteId);
+  }
+
+  /**
+   * Moves a note away from its creator's notebook back into it: taken back by its creator ("creator", subject to their
+   * limits), left with no tag shared with them ("auto"), or reached by emptying the owner's Bin ("bin"). The owner's tags
+   * on it (apart from those shared with the creator) are kept in the owner's notebook, out of sight, and the creator's own
+   * tags go back on it. Returns the note, as it now is in its creator's notebook.
+   */
+  private async takeBack(owner: User, ownerStore: NoteStore, noteId: number, why: "creator" | "auto" | "bin"): Promise<Note> {
+    const found = ownerStore.noteById(noteId);
+    const creatorId = found && this.homeOf(owner.id, found);
+    if (!found || creatorId === undefined) throw new RequestError(409, "That note is already back in its creator's notebook.");
+    const creator = this.users.byId(creatorId)!;
+    const creatorStore = await this.notebooks.for(creatorId);
+    await this.copyImages(creatorId, owner.id, found.detailsText);
+    await NoteStore.transferNote(ownerStore, creatorStore, noteId, async (note, fromTags, toTags): Promise<TransferPlan> => {
+      const hasChildren = ownerStore.getAll().notes.some((n) => n.parentId === noteId);
+      if (why === "creator" && note.parentId !== undefined) throw new RequestError(400, `Take ${label(note)} out of ${owner.displayName}'s long note first.`);
+      if (hasChildren) throw new RequestError(400, `Take the notes out of ${label(note)} first.`);
+      await this.ready();
+      const ownerCategories = ownerStore.getAll().categories;
+      const withCreator = this.sharedWithUser(owner.id, creatorId, ownerCategories);
+      const ownerTags = Sharing.tagIdsIn(ownerCategories);
+      const creatorTags = Sharing.tagIdsIn(creatorStore.getAll().categories);
+      const theirs = note.tagIds.filter((tagId) => ownerTags.has(tagId) && !withCreator.has(tagId));
+      const mine = (toTags.get(noteId)?.tagIds ?? []).filter((tagId) => creatorTags.has(tagId));
+      const fromRows = [...fromTags.values()].filter((row) => row.noteId !== noteId);
+      const now = new Date().toISOString();
+      if (theirs.length > 0) fromRows.push({ noteId, tagIds: theirs, tagsChangedDateTime: now });
+      const { parentId: _parentId, ...rest } = note;
+      const what = label(note);
+      return {
+        note: { ...rest, tagIds: [...mine, lifetimeOf(note)], tagsChangedDateTime: now },
+        fromSharedNoteTags: fromRows.sort((a, b) => a.noteId - b.noteId),
+        toSharedNoteTags: [...toTags.values()].filter((row) => row.noteId !== noteId),
+        fromSummary: `Returned ${creator.displayName}'s note ${what} to them${why === "bin" ? ", as it was emptied from the bin" : ""}`,
+        toSummary:
+          why === "creator"
+            ? `Took back ${what} from ${owner.displayName}`
+            : why === "bin"
+              ? `${what} came back to your bin from ${owner.displayName}'s notebook`
+              : `${what} came back from ${owner.displayName}'s notebook`,
+        ...(why === "creator" && {
+          noteLimit: noteLimitOf(creator),
+          stylusNoteLimit: stylusNoteLimitOf(noteLimitOf(creator)),
+          fullMessage: "Your notebook is full, so you can't take this note back. Empty the Bin to make room.",
+        }),
+      };
+    });
+    return creatorStore.noteById(noteId)!;
+  }
+
+  /**
+   * After the owner's tags or their shares change: tags in `strip` that are no longer shared with an away note's creator,
+   * but still with others, come off it, and every note left with no tag shared with its creator goes back to them.
+   * Returns the users whose notes changed.
+   */
+  async reconcileAway(ownerId: number, strip: readonly number[] = []): Promise<number[]> {
+    await this.ready();
+    const owner = this.users.byId(ownerId);
+    if (!owner) return [];
+    const store = await this.notebooks.for(ownerId);
+    const told = new Set<number>();
+    if (strip.length > 0) {
+      const categories = store.getAll().categories;
+      const sharedOut = this.sharedOutTags(ownerId, categories);
+      const off = new Map<number, number[]>();
+      for (const note of store.getAll().notes) {
+        const creatorId = this.homeOf(ownerId, note);
+        if (creatorId === undefined) continue;
+        const withCreator = this.sharedWithUser(ownerId, creatorId, categories);
+        const tags = note.tagIds.filter((tagId) => strip.includes(tagId) && sharedOut.has(tagId) && !withCreator.has(tagId));
+        if (tags.length > 0) off.set(note.id, tags);
+      }
+      if (off.size > 0) {
+        await store.takeTagsOff(off, `Took tags no longer shared with their creators off ${off.size === 1 ? "1 note" : `${off.size} notes`}`);
+        told.add(ownerId);
+      }
+    }
+    const categories = store.getAll().categories;
+    for (const note of store.getAll().notes) {
+      const creatorId = this.homeOf(ownerId, note);
+      if (creatorId === undefined || note.tagIds.some((tagId) => this.sharedWithUser(ownerId, creatorId, categories).has(tagId))) continue;
+      try {
+        await this.takeBack(owner, store, note.id, "auto");
+        told.add(ownerId).add(creatorId);
+      } catch (error) {
+        console.warn(`Couldn't return note ${note.id} to user ${creatorId}:`, error instanceof Error ? error.message : error);
+      }
+    }
+    return [...told];
+  }
+
+  /**
+   * Before the owner's Bin is emptied (or, with `days`, cleared out by the daily jobs): Bin notes away from their
+   * creators' notebooks go back into their creators' Bins. Returns the users whose notes changed.
+   */
+  async returnAwayBinNotes(ownerId: number, days?: number): Promise<number[]> {
+    const owner = this.users.byId(ownerId);
+    if (!owner) return [];
+    const store = await this.notebooks.for(ownerId);
+    const told = new Set<number>();
+    for (const note of store.awayBinNotes(days)) {
+      try {
+        await this.takeBack(owner, store, note.id, "bin");
+        told.add(ownerId).add(note.createdByUserId!);
+      } catch (error) {
+        console.warn(`Couldn't return binned note ${note.id} to its creator:`, error instanceof Error ? error.message : error);
+      }
+    }
+    return [...told];
+  }
+
+  /**
+   * Undo (and Redo) of a move on the notes page: a note the user moved to someone else's notebook is taken back, and one
+   * they took back goes to that notebook again, with the tags it had there that are still shared with them to edit.
+   */
+  private async undoMove(user: User, noteId: number, moves: { changeId: number; userId: number }[]): Promise<void> {
+    const resolved = await this.resolve(user.id, noteId).catch(() => undefined);
+    if (resolved?.kind === "shared" && resolved.note.createdByUserId === user.id) {
+      await this.takeBack(resolved.owner, resolved.store, noteId, "creator");
+      return;
+    }
+    if (resolved?.kind === "own" && this.homeOf(user.id, resolved.note) === undefined) {
+      const there = moves.find((move) => move.userId !== user.id);
+      const copy = there && (await noteBefore(this.db, there.changeId, noteId));
+      const { notebooks } = await this.sharedWith(user.id);
+      const shared = there && notebooks.find((notebook) => notebook.owner.id === there.userId);
+      const tagIds = copy && shared ? copy.tagIds.filter((tagId) => allows(shared.permissions.get(tagId) ?? "read", "edit")) : [];
+      if (!shared || tagIds.length === 0) {
+        throw new RequestError(409, "Its tags are no longer shared with you to edit, so it can't go back there. Use History instead.");
+      }
+      await this.moveToOwner(user, noteId, shared, tagIds);
+      return;
+    }
+    throw new RequestError(409, "That note has moved since, so it can't be undone here. Use History instead.");
   }
 
   /**
@@ -568,6 +914,15 @@ export class Sharing {
     const ids = (raw as { changeIds?: unknown } | undefined)?.changeIds;
     if (!Array.isArray(ids) || ids.length === 0 || ids.length > 10 || !ids.every((id) => Number.isInteger(id))) {
       throw new RequestError(400, '"changeIds" must be a list of change ids.');
+    }
+    // Moving a note between notebooks is undone by moving it back.
+    const moves = await movesIn(this.db, ids as number[]);
+    if (moves.length > 0) {
+      if (moves.some((move) => (move.madeBy ?? move.userId) !== user.id)) {
+        throw new RequestError(409, "A note went back to someone else's notebook, so that can't be undone here. Use History instead.");
+      }
+      for (const noteId of new Set(moves.map((move) => move.noteId))) await this.undoMove(user, noteId, moves.filter((move) => move.noteId === noteId));
+      return [];
     }
     const owners = await changeOwners(this.db, ids as number[]);
     if (owners.size !== new Set(ids).size) throw new RequestError(404, "That change is no longer in the History (it may be over 30 days old).");
@@ -688,7 +1043,12 @@ export class Sharing {
    */
   async bulkLifetime(user: User, action: "reset-new" | "archived-to-bin" | "waiting-to-archived" | "empty-bin", rawNoteIds: unknown): Promise<number> {
     const store = await this.notebooks.for(user.id);
-    if (action === "empty-bin") return store.emptyBin();
+    if (action === "empty-bin") {
+      // Notes away from their creators' notebooks go back to their creators' Bins rather than being deleted.
+      const returned = store.awayBinNotes().length;
+      await this.returnAwayBinNotes(user.id);
+      return returned + (await store.emptyBin());
+    }
     const noteIds = noteIdList(rawNoteIds);
     const own =
       action === "reset-new" ? await store.resetNew(noteIds) : action === "archived-to-bin" ? await store.archivedToBin(noteIds) : await store.waitingToArchived(noteIds);

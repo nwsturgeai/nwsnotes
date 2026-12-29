@@ -2,7 +2,7 @@
  * Helpers for the notes page (NotesPage.tsx) that need no React: what a tab's notes show, search,
  * due-date styling, and the rules for notes added with tags shared with you.
  */
-import { allows, tagLabel, type Category, type Note, type Tab } from "@nwsnotes/shared";
+import { allows, tagLabel, withoutMarkers, type Category, type Note, type Tab } from "@nwsnotes/shared";
 import type { Due } from "./DueDateDialog";
 import type { TreeEntry } from "./parents";
 import type { TagSelection } from "./TagPickers";
@@ -66,4 +66,51 @@ export function sharedNoteProblem(tagIds: number[], categories: Category[], dueD
   if (readOnly) return `"${tagLabel(readOnly)}" is shared with you to read only, so you can't add notes to it.`;
   if (dueDate) return `Only ${shared[0]!.ownerName ?? "its owner"} can set due dates on their notes.`;
   return undefined;
+}
+
+/**
+ * What saving a note with these tags does to where it lives (see Specs/sharing.md, "Moving your own notes into a shared
+ * tag"): your own note given tags shared with you moves to their owner's notebook ("move"); a note of yours in someone
+ * else's notebook left with none of their tags comes back ("takeBack"). Undefined when it stays where it is. `tagNames`
+ * are the shared tags concerned (those it's given, or those it loses).
+ */
+export function noteMoveOf(
+  note: Note,
+  tagIds: number[],
+  categories: Category[],
+): { kind: "move" | "takeBack"; ownerName: string; tagNames: string[] } | undefined {
+  const sharedTags = categories.find((category) => category.shared)?.tags ?? [];
+  if (!note.shared) {
+    const chosen = sharedTags.filter((tag) => tagIds.includes(tag.id));
+    if (chosen.length === 0) return undefined;
+    return { kind: "move", ownerName: chosen[0]!.ownerName ?? "its owner", tagNames: chosen.map((tag) => tag.name) };
+  }
+  if (!note.shared.yours || sharedTags.some((tag) => tagIds.includes(tag.id))) return undefined;
+  const losing = sharedTags.filter((tag) => note.tagIds.includes(tag.id));
+  return { kind: "takeBack", ownerName: note.shared.ownerName, tagNames: losing.map((tag) => tag.name) };
+}
+
+/** "Shopping", "Shopping and Reading", "Shopping, Reading and Home". */
+function namesList(names: string[]): string {
+  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** The question and explanation asked before a note moves to someone else's notebook, or comes back. */
+export function noteMoveQuestion(note: Note, move: { kind: "move" | "takeBack"; ownerName: string; tagNames: string[] }): { message: string; details: string } {
+  const title = note.titleText !== undefined ? `"${withoutMarkers(note.titleText)}"` : "this note";
+  const owner = move.ownerName;
+  const tags = namesList(move.tagNames);
+  return move.kind === "move"
+    ? {
+        message: `Move ${title} to ${owner}'s notebook?`,
+        details: `${owner}, and everyone ${owner} shares ${tags} with, will see it. Only you can take it back, by removing ${tags}.`,
+      }
+    : { message: `Take ${title} back from ${owner}?`, details: `${owner} and the people ${owner} shares ${tags} with will no longer see it.` };
+}
+
+/** For the owner editing a note away from its creator's notebook: its last tag shared with the creator, which only they can take off. */
+export function creatorTagLock(note: Note | undefined): { ids: ReadonlySet<number>; hint: string } | undefined {
+  if (!note?.creator || note.creator.tagIds.length !== 1) return undefined;
+  const name = note.creator.name;
+  return { ids: new Set(note.creator.tagIds), hint: `Only ${name} can remove this tag, as it's ${name}'s note.` };
 }

@@ -138,9 +138,9 @@ test("adding notes with a shared tag puts them in the owner's notebook, under th
   };
   expect(await refused({ tagIds: [SHOPPING, HOME] })).toEqual([403, '"Home (Admin)" is shared with you to read only, so you can\'t add notes to it.']);
   expect(await refused({ tagIds: [SHOPPING], dueDateTime: "2030-01-01T09:00:00.000Z" })).toEqual([400, "Only Admin can set due dates on their notes."]);
-  // Sam's own notes can't have the admin's tags added later either.
+  // Giving one of Sam's own notes a tag shared read-only can't move it there either (see "moving your own note" below).
   const own = (await (await sam.post("/api/notes", { data: { titleText: "Sam's", tagIds: [errands] } })).json()) as ApiNote;
-  expect((await sam.put(`/api/notes/${own.id}`, { data: { titleText: "Sam's", tagIds: [errands, SHOPPING] } })).status()).toBe(400);
+  expect((await sam.put(`/api/notes/${own.id}`, { data: { titleText: "Sam's", tagIds: [errands, HOME] } })).status()).toBe(403);
 
   // The admin's note limit applies, with a message naming whose notebook is full.
   expect((await admin.put("/api/users/1", { data: { noteLimit: 10 } })).ok()).toBe(true);
@@ -381,4 +381,228 @@ test("a recipient's own tags on a shared note: theirs alone, at any permission",
   expect((await milkOf(sam)).tagIds).toEqual([SHOPPING, -1]);
   await sam.dispose();
   await robin.dispose();
+});
+
+// --- Moving your own notes into a shared tag (see Specs/sharing.md) ---------------------------------
+
+const IDEAS = 3;
+const READING = 5;
+const WORK = 1;
+
+interface MovableNote extends ApiNote {
+  createdByUserId?: number;
+  shared?: { ownerId: number; ownerName: string; permission: string; yours?: true };
+  creator?: { userId: number; name: string; tagIds: number[] };
+  parentId?: number;
+}
+
+/** Sam with a category of their own ("Mine": Errands, Kept), and the admin's Shopping and Reading shared with them to edit. */
+async function samWithShares(admin: APIRequestContext, baseURL: string) {
+  const sam = await userSession(admin, baseURL, "Sam", "sam@example.com");
+  const kim = await userSession(admin, baseURL, "Kim", "kim@example.com");
+  await share(admin, SHOPPING, [
+    { loginName: "sam@example.com", permission: "edit" },
+    { loginName: "kim@example.com", permission: "read" },
+  ]);
+  await share(admin, READING, [
+    { loginName: "sam@example.com", permission: "edit" },
+    { loginName: "kim@example.com", permission: "read" },
+  ]);
+  await share(admin, IDEAS, [{ loginName: "kim@example.com", permission: "read" }]);
+  const mine = await sam.post("/api/categories", { data: { name: "Mine", multiSelect: true, tags: [{ name: "Errands" }, { name: "Kept" }] } });
+  const [errands, kept] = ((await mine.json()) as { id: number; tags: { id: number }[] }).tags.map((tag) => tag.id) as [number, number];
+  const samId = (await (await sam.get("/api/me")).json()) as { id: number };
+  return { sam, kim, errands, kept, samId: samId.id };
+}
+
+const noteIn = async (session: APIRequestContext, id: number) => (await data(session)).notes.find((n) => n.id === id) as MovableNote | undefined;
+const summaries = async (session: APIRequestContext, count: number) =>
+  ((await (await session.get("/api/history")).json()) as { changes: { summary: string }[] }).changes.slice(0, count).map((c) => c.summary);
+const madeChanges = (response: { headers(): Record<string, string> }) =>
+  JSON.parse(decodeURIComponent(response.headers()["x-changes"] ?? "[]")) as { id: number; summary: string }[];
+
+test("moving your own note into a shared tag, and taking it back", async ({ page, baseURL }) => {
+  const admin = page.request;
+  const { sam, kim, errands, samId } = await samWithShares(admin, baseURL!);
+  const added = await sam.post("/api/notes", { data: { titleText: "Sam's list", tagIds: [errands] } });
+  const list = (await added.json()) as MovableNote;
+
+  // Sam gives it Shopping: it moves to the admin's notebook. Sam sees it as shared with them, theirs, with their own tag.
+  const moved = await edit(sam, list, { tagIds: [SHOPPING, errands] });
+  expect(moved.ok(), await moved.text()).toBe(true);
+  expect((await moved.json()) as MovableNote).toMatchObject({ id: list.id, tagIds: [SHOPPING, errands, -1], shared: { ownerId: 1, permission: "edit", yours: true } });
+  expect(await noteIn(admin, list.id)).toMatchObject({ tagIds: [SHOPPING, -1], createdByUserId: samId, creator: { userId: samId, name: "Sam", tagIds: [SHOPPING] } });
+  // Everyone else Shopping is shared with sees it straight away.
+  expect((await noteIn(kim, list.id))?.tagIds).toEqual([SHOPPING, -1]);
+  expect(await summaries(sam, 1)).toEqual(['Moved "Sam\'s list" to Admin\'s notebook']);
+  expect(await summaries(admin, 1)).toEqual(['Added Sam\'s note "Sam\'s list" (by Sam)']);
+
+  // The admin can add their own tags, but not one shared only with others, and can't take off the last tag shared with Sam.
+  let adminView = (await noteIn(admin, list.id))!;
+  expect((await edit(admin, adminView, { tagIds: [SHOPPING, HOME] })).ok()).toBe(true);
+  adminView = (await noteIn(admin, list.id))!;
+  const ideas = await edit(admin, adminView, { tagIds: [SHOPPING, HOME, IDEAS] });
+  expect([ideas.status(), ((await ideas.json()) as { error: string }).error]).toEqual([400, '"Ideas" isn\'t shared with Sam, so it can\'t go on Sam\'s note.']);
+  const last = await edit(admin, adminView, { tagIds: [HOME] });
+  expect([last.status(), ((await last.json()) as { error: string }).error]).toEqual([400, 'Only Sam can remove "Shopping", as it\'s Sam\'s note.']);
+  // Multi-select can't do it either.
+  expect((await admin.put("/api/notes/bulk-tags", { data: { noteIds: [list.id], addTagIds: [], removeTagIds: [SHOPPING] } })).status()).toBe(400);
+  // With Reading on it too, either can take off Shopping.
+  expect((await edit(admin, adminView, { tagIds: [SHOPPING, HOME, READING] })).ok()).toBe(true);
+  adminView = (await noteIn(admin, list.id))!;
+  expect((await edit(admin, adminView, { tagIds: [HOME, READING] })).ok()).toBe(true);
+  expect((await noteIn(admin, list.id))?.creator?.tagIds).toEqual([READING]);
+  // Nobody can put it into a long note.
+  expect((await edit(admin, adminView, { tagIds: [HOME, READING], parentId: 7 } as Partial<ApiNote>)).status()).toBe(400);
+
+  // Sam takes off the last shared tag: the note comes back, with Sam's tag. The admin and Kim no longer see it.
+  let samView = (await noteIn(sam, list.id))!;
+  expect(samView.tagIds).toEqual([READING, errands, -1]);
+  const back = await edit(sam, samView, { tagIds: [errands] });
+  expect(back.ok(), await back.text()).toBe(true);
+  expect(await noteIn(sam, list.id)).toMatchObject({ tagIds: [errands, -1] });
+  expect((await noteIn(sam, list.id))?.shared).toBeUndefined();
+  expect(await noteIn(admin, list.id)).toBeUndefined();
+  expect(await noteIn(kim, list.id)).toBeUndefined();
+  expect(await summaries(sam, 1)).toEqual(['Took back "Sam\'s list" from Admin']);
+  expect(await summaries(admin, 1)).toEqual(['Returned Sam\'s note "Sam\'s list" to them (by Sam)']);
+
+  // Moved again, it has the admin's Home tag back, kept for them while it was away.
+  samView = (await noteIn(sam, list.id))!;
+  expect((await edit(sam, samView, { tagIds: [SHOPPING, errands] })).ok()).toBe(true);
+  expect((await noteIn(admin, list.id))?.tagIds).toEqual([SHOPPING, HOME, -1]);
+
+  // A note Sam added in the admin's notebook (with a shared tag) is Sam's too: Sam can take it back.
+  const eggs = (await (await sam.post("/api/notes", { data: { titleText: "Eggs", tagIds: [SHOPPING] } })).json()) as MovableNote;
+  expect((await noteIn(admin, eggs.id))?.creator?.name).toBe("Sam");
+  expect((await edit(sam, eggs, { tagIds: [] })).ok()).toBe(true);
+  expect(await noteIn(sam, eggs.id)).toMatchObject({ tagIds: [-1] });
+  expect(await noteIn(admin, eggs.id)).toBeUndefined();
+  await Promise.all([sam.dispose(), kim.dispose()]);
+});
+
+test("what stops a note moving, or coming back", async ({ page, baseURL }) => {
+  const admin = page.request;
+  const { sam, kim, errands, samId } = await samWithShares(admin, baseURL!);
+  await share(admin, HOME, [{ loginName: "sam@example.com", permission: "read" }]);
+  const add = async (data: object) => (await (await sam.post("/api/notes", { data })).json()) as MovableNote;
+  const note = await add({ titleText: "Dentist", tagIds: [errands] });
+
+  // A tag shared read-only, or tags from two people, can't move it.
+  expect((await edit(sam, note, { tagIds: [HOME] })).status()).toBe(403);
+  // A note in a long note, or with notes in it, stays.
+  const plans = await add({ titleText: "Plans", tagIds: [], detailsText: "" });
+  const step = await add({ titleText: "Step", tagIds: [], parentId: plans.id });
+  const inside = await edit(sam, step, { tagIds: [SHOPPING], parentId: plans.id } as Partial<ApiNote>);
+  expect(((await inside.json()) as { error: string }).error).toBe('Take "Step" out of its long note first.');
+  const parent = await sam.put(`/api/notes/${plans.id}`, { data: { titleText: "Plans", detailsText: "", tagIds: [SHOPPING] } });
+  expect(((await parent.json()) as { error: string }).error).toBe("A long note with notes inside it can't be moved to Admin's notebook.");
+  // A note with one of Sam's own shared tags stays, so nobody silently loses it.
+  await admin.put("/api/users/" + samId, { data: { noteLimit: 1000 } });
+  await share(sam, errands, [{ loginName: "admin@example.com", permission: "read" }]);
+  const shared = await edit(sam, note, { tagIds: [SHOPPING, errands] });
+  expect(((await shared.json()) as { error: string }).error).toBe('Stop sharing "Dentist" with others first: it has your tag "Errands", which you share.');
+  await share(sam, errands, []);
+  // The admin's notebook is full.
+  const adminCount = (await data(admin)).notes.filter((n) => !n.shared).length;
+  expect((await admin.put("/api/users/1", { data: { noteLimit: adminCount } })).ok()).toBe(true);
+  const full = await edit(sam, note, { tagIds: [SHOPPING] });
+  expect([full.status(), ((await full.json()) as { error: string }).error]).toEqual([409, "Admin's notebook is full, so this note can't be moved there."]);
+  expect((await admin.put("/api/users/1", { data: { noteLimit: 1000 } })).ok()).toBe(true);
+  expect((await edit(sam, note, { tagIds: [SHOPPING] })).ok()).toBe(true);
+  // It moves only once: the admin can't give it a tag Kim shares with them, which would move it on to Kim.
+  const kims = await kim.post("/api/categories", { data: { name: "Kim's", multiSelect: true, tags: [{ name: "Club" }] } });
+  const club = ((await kims.json()) as { tags: { id: number }[] }).tags[0]!.id;
+  await share(kim, club, [{ loginName: "admin@example.com", permission: "edit" }]);
+  const onward = await edit(admin, (await noteIn(admin, note.id))!, { tagIds: [SHOPPING, club] });
+  expect([onward.status(), ((await onward.json()) as { error: string }).error]).toEqual([400, '"Dentist" belongs to Sam, so it can\'t be moved to another notebook.']);
+
+  // Sam's notebook is full: Sam can't take it back.
+  const samCount = (await data(sam)).notes.filter((n) => !n.shared).length;
+  expect((await admin.put(`/api/users/${samId}`, { data: { noteLimit: samCount } })).ok()).toBe(true);
+  const takeBack = await edit(sam, (await noteIn(sam, note.id))!, { tagIds: [] });
+  expect([takeBack.status(), ((await takeBack.json()) as { error: string }).error]).toEqual([
+    409,
+    "Your notebook is full, so you can't take this note back. Empty the Bin to make room.",
+  ]);
+  // Even read-only (and full), it comes back by itself when the admin stops sharing Shopping with Sam.
+  await share(admin, SHOPPING, [{ loginName: "sam@example.com", permission: "read" }]);
+  await share(admin, SHOPPING, [{ loginName: "kim@example.com", permission: "read" }]);
+  expect(await noteIn(admin, note.id)).toBeUndefined();
+  expect(await noteIn(sam, note.id)).toMatchObject({ tagIds: [-1] });
+  expect(await summaries(sam, 1)).toEqual(['"Dentist" came back from Admin\'s notebook (by Admin)']);
+  await Promise.all([sam.dispose(), kim.dispose()]);
+});
+
+test("a moved note comes back by itself when its tags stop being shared with its creator", async ({ page, baseURL }) => {
+  const admin = page.request;
+  const { sam, errands } = await samWithShares(admin, baseURL!);
+  const add = async (titleText: string) => (await (await sam.post("/api/notes", { data: { titleText, tagIds: [errands] } })).json()) as MovableNote;
+  const a = await add("A");
+  const b = await add("B");
+  expect((await edit(sam, a, { tagIds: [SHOPPING, READING, errands] })).ok()).toBe(true);
+  expect((await edit(sam, b, { tagIds: [SHOPPING] })).ok()).toBe(true);
+
+  // Reading stops being shared with Sam (but not with Kim): it comes off A, which keeps Shopping.
+  await share(admin, READING, [{ loginName: "kim@example.com", permission: "read" }]);
+  expect((await noteIn(admin, a.id))?.tagIds).toEqual([SHOPPING, -1]);
+  // Sam stops viewing Shopping: both come back, A with its own tag.
+  expect((await sam.delete(`/api/shared-tags/${SHOPPING}`)).ok()).toBe(true);
+  expect(await noteIn(sam, a.id)).toMatchObject({ tagIds: [errands, -1] });
+  expect(await noteIn(sam, b.id)).toMatchObject({ tagIds: [-1] });
+  expect((await data(admin)).notes.some((n) => n.id === a.id || n.id === b.id)).toBe(false);
+
+  // Moved again, then the admin deletes the category: it comes back.
+  await share(admin, SHOPPING, [{ loginName: "sam@example.com", permission: "edit" }]);
+  expect((await edit(sam, (await noteIn(sam, a.id))!, { tagIds: [SHOPPING, errands] })).ok()).toBe(true);
+  expect((await admin.delete("/api/categories/2")).ok()).toBe(true);
+  expect(await noteIn(sam, a.id)).toMatchObject({ tagIds: [errands, -1] });
+  await sam.dispose();
+});
+
+test("a moved note goes back to its creator's bin, and going back in the History leaves it where it is", async ({ page, baseURL }) => {
+  const admin = page.request;
+  const { sam, errands } = await samWithShares(admin, baseURL!);
+  const note = (await (await sam.post("/api/notes", { data: { titleText: "Receipt", tagIds: [errands] } })).json()) as MovableNote;
+  const before = ((await (await admin.get("/api/history")).json()) as { changes: { id: number }[] }).changes[0]!.id;
+  const samBefore = ((await (await sam.get("/api/history")).json()) as { changes: { id: number }[] }).changes[0]!.id;
+  expect((await edit(sam, note, { tagIds: [SHOPPING, errands] })).ok()).toBe(true);
+  const garden = (await noteIn(admin, GARDEN_IDEAS))!;
+  expect((await edit(admin, garden, { titleText: "Garden plans" })).ok()).toBe(true);
+
+  // Going back in either History never moves it.
+  expect((await admin.post("/api/history/revert", { data: { toChangeId: before } })).ok()).toBe(true);
+  expect((await noteIn(admin, note.id))?.creator?.name).toBe("Sam");
+  expect((await noteIn(admin, GARDEN_IDEAS))?.titleText).toBe("Garden ideas");
+  expect(await summaries(admin, 1)).toEqual([
+    "Went back to an earlier change (2 changes undone; 1 note moved to or from another notebook since left as it is)",
+  ]);
+  expect((await sam.post("/api/history/revert", { data: { toChangeId: samBefore } })).ok()).toBe(true);
+  expect((await data(sam)).notes.filter((n) => n.id === note.id).map((n) => n.shared?.ownerName)).toEqual(["Admin"]);
+
+  // The admin empties the Bin: it isn't deleted, but goes to Sam's Bin.
+  expect((await admin.put(`/api/notes/${note.id}/lifetime`, { data: { lifetime: "Bin" } })).ok()).toBe(true);
+  expect(await (await admin.post("/api/notes/empty-bin")).json()).toEqual({ count: 2 });
+  expect(await noteIn(admin, note.id)).toBeUndefined();
+  expect(await noteIn(sam, note.id)).toMatchObject({ tagIds: [errands, -4] });
+  await sam.dispose();
+});
+
+test("Undo and Redo of moving a note", async ({ page, baseURL }) => {
+  const admin = page.request;
+  const { sam, errands } = await samWithShares(admin, baseURL!);
+  const note = (await (await sam.post("/api/notes", { data: { titleText: "Swap", tagIds: [errands] } })).json()) as MovableNote;
+  const moved = await edit(sam, note, { tagIds: [SHOPPING] });
+  const made = madeChanges(moved);
+  expect(made.map((change) => change.summary)).toEqual(['Moved "Swap" to Admin\'s notebook', 'Added Sam\'s note "Swap"']);
+
+  // Undo takes it back; Redo moves it again.
+  const undone = await sam.post("/api/history/undo", { data: { changeIds: made.map((change) => change.id) } });
+  expect(undone.ok(), await undone.text()).toBe(true);
+  expect(await noteIn(admin, note.id)).toBeUndefined();
+  const redo = ((await undone.json()) as { changes: { id: number; summary: string }[] }).changes;
+  expect(redo[0]?.summary).toBe('Took back "Swap" from Admin');
+  expect((await sam.post("/api/history/undo", { data: { changeIds: redo.map((change) => change.id) } })).ok()).toBe(true);
+  expect((await noteIn(admin, note.id))?.tagIds).toEqual([SHOPPING, -1]);
+  await sam.dispose();
 });

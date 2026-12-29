@@ -35,8 +35,10 @@ export interface Snapshot {
 /**
  * "setting": a small setting such as the All tab's placement (item id 1) or the note order (2), kept in `meta`.
  * "sharedNoteTags": the user's own tags on a note shared with them, by the note's id.
+ * "noteMove": marks a change that moved this note into or out of the notebook (see Specs/sharing.md, "Moving your own
+ * notes into a shared tag"). Its copy is always empty: going back never moves a note between notebooks.
  */
-export type Kind = "note" | "category" | "tab" | "setting" | "sharedNoteTags";
+export type Kind = "note" | "category" | "tab" | "setting" | "sharedNoteTags" | "noteMove";
 
 /** The settings kept in `meta` that the history covers, with their item ids. */
 const ALL_TAB_PLACEMENT_ID = 1;
@@ -76,6 +78,8 @@ export interface ChangeRecord {
   undone?: number;
   /** Who made it: the notebook's owner, or someone a tag is shared with. Only they can Undo it from the notes page. */
   madeBy?: number;
+  /** The notes it moved into or out of the notebook: each gets a "noteMove" item. */
+  moved?: number[];
 }
 
 /** The tables, as they are now: every notebook's rows carry their user's id. */
@@ -550,13 +554,33 @@ export async function writeChange(
   record: ChangeRecord | undefined,
   joinChangeId?: number,
 ): Promise<number | undefined> {
+  const write = changeWriter(userId, before, after, time, record, joinChangeId);
+  return write ? db.transaction(write) : joinChangeId;
+}
+
+/**
+ * The work of writeChange, to run in a transaction (or undefined if nothing differs). Moving a note between notebooks
+ * runs two of these, one for each notebook, in one transaction.
+ */
+export function changeWriter(
+  userId: number,
+  before: Snapshot,
+  after: Snapshot,
+  time: Date,
+  record: ChangeRecord | undefined,
+  joinChangeId?: number,
+): ((query: Query) => Promise<number | undefined>) | undefined {
   const tables = {
     notes: diff("note", before.notes, after.notes, false),
     categories: diff("category", before.categories, after.categories, true),
     tabs: diff("tab", before.tabs, after.tabs, true),
   };
   const ownTags = sharedNoteTagsDiff(before.sharedNoteTags, after.sharedNoteTags);
-  const befores = [...Object.values(tables).flatMap((table) => table.befores), ...ownTags.befores];
+  const befores = [
+    ...Object.values(tables).flatMap((table) => table.befores),
+    ...ownTags.befores,
+    ...(record?.moved ?? []).map((id) => ({ kind: "noteMove" as const, id, before: null })),
+  ];
   const placementChanged = before.allTabPlacement !== after.allTabPlacement;
   if (placementChanged) befores.push({ kind: "setting", id: ALL_TAB_PLACEMENT_ID, before: { value: before.allTabPlacement } });
   const hierarchyChanged = before.allTabHierarchy !== after.allTabHierarchy;
@@ -574,9 +598,9 @@ export async function writeChange(
     labels.deletes.length > 0 ||
     rects.upserts.length > 0 ||
     rects.deletes.length > 0;
-  if (befores.length === 0 && !whiteboardsChanged) return joinChangeId;
+  if (befores.length === 0 && !whiteboardsChanged) return undefined;
 
-  return db.transaction(async (query) => {
+  return async (query) => {
     if (whiteboards.deletes.length > 0) {
       await query(
         `DELETE FROM nwsnotes.whiteboard_notes WHERE user_id = $2 AND (tab_id, note_id) IN (
@@ -706,7 +730,7 @@ export async function writeChange(
       [userId, HISTORY_MAX_CHANGES],
     );
     return change!.id;
-  });
+  };
 }
 
 /** The newest changes (older than `beforeId`, if given), newest first, and whether there are more. */
@@ -740,7 +764,12 @@ export async function listChanges(db: Db, userId: number, beforeId: number | und
  * Going back to just after change `toId`: that change's time, how many later changes there are, and
  * `after` (the snapshot) with every item they touched put back as it was then.
  */
-export async function revertedSnapshot(db: Db, userId: number, toId: number, current: Snapshot): Promise<{ time: string; undone: number; snapshot: Snapshot } | undefined> {
+export async function revertedSnapshot(
+  db: Db,
+  userId: number,
+  toId: number,
+  current: Snapshot,
+): Promise<{ time: string; undone: number; snapshot: Snapshot; leftMoved: number } | undefined> {
   const [target] = await db.query<{ time: Date | string }>("SELECT time FROM nwsnotes.changes WHERE id = $1 AND user_id = $2", [toId, userId]);
   if (!target) return undefined;
   const [{ count } = { count: 0 }] = await db.query<{ count: number }>("SELECT count(*)::int AS count FROM nwsnotes.changes WHERE id > $1 AND user_id = $2",
@@ -762,8 +791,11 @@ export async function revertedSnapshot(db: Db, userId: number, toId: number, cur
   let allTabHierarchy = current.allTabHierarchy;
   let noteOrder = current.noteOrder;
   const ownTags = new Map(current.sharedNoteTags.map((row) => [row.noteId, row]));
+  // A note moved into or out of the notebook since is left as it is: going back never moves a note between notebooks.
+  const moved = new Set(items.filter((item) => item.kind === "noteMove").map((item) => Number(item.item_id)));
   for (const item of items) {
     const id = Number(item.item_id);
+    if (item.kind === "noteMove" || ((item.kind === "note" || item.kind === "sharedNoteTags") && moved.has(id))) continue;
     if (item.kind === "sharedNoteTags") {
       const row = readSharedNoteTags(item.before);
       if (row) ownTags.set(id, row);
@@ -786,6 +818,7 @@ export async function revertedSnapshot(db: Db, userId: number, toId: number, cur
   return {
     time: new Date(target.time).toISOString(),
     undone: Number(count),
+    leftMoved: moved.size,
     snapshot: {
       notes: [...notes.values()].sort((a, b) => a.id - b.id),
       categories: ordered(positioned.category) as Category[],
@@ -793,8 +826,9 @@ export async function revertedSnapshot(db: Db, userId: number, toId: number, cur
       tabs: (ordered(positioned.tab) as Tab[]).map(withoutNoteOrder),
       allTabPlacement,
       allTabHierarchy,
-      // Notes that have gone (going back to before they were added) are left out.
-      noteOrder: noteOrder.filter((id) => notes.has(id)),
+      // Notes that have gone (going back to before they were added) are left out, apart from moved ones (the notebook's
+      // order also covers notes shared with the user, which a note moved out of it is).
+      noteOrder: noteOrder.filter((id) => notes.has(id) || moved.has(id)),
       // Not in the History: kept as they are (the store drops those of tabs and notes that have gone).
       whiteboards: current.whiteboards,
       whiteboardLabels: current.whiteboardLabels,
@@ -802,6 +836,30 @@ export async function revertedSnapshot(db: Db, userId: number, toId: number, cur
       sharedNoteTags: [...ownTags.values()].sort((a, b) => a.noteId - b.noteId),
     },
   };
+}
+
+/** The notes these changes moved between notebooks: each change's notebook, who made it, and the note's id. */
+export async function movesIn(db: Db, ids: number[]): Promise<{ changeId: number; userId: number; madeBy?: number; noteId: number }[]> {
+  const rows = await db.query<{ change_id: number; user_id: number; made_by: number | null; item_id: number }>(
+    `SELECT ci.change_id, c.user_id, c.made_by, ci.item_id FROM nwsnotes.change_items ci JOIN nwsnotes.changes c ON c.id = ci.change_id
+     WHERE ci.kind = 'noteMove' AND ci.change_id IN (SELECT (jsonb_array_elements_text($1::jsonb))::int) ORDER BY ci.change_id`,
+    [JSON.stringify(ids)],
+  );
+  return rows.map((row) => ({
+    changeId: Number(row.change_id),
+    userId: Number(row.user_id),
+    ...(row.made_by !== null && { madeBy: Number(row.made_by) }),
+    noteId: Number(row.item_id),
+  }));
+}
+
+/** A note as it was just before change `changeId` (undefined if the change made it, or didn't touch it). */
+export async function noteBefore(db: Db, changeId: number, noteId: number): Promise<Note | undefined> {
+  const [row] = await db.query<{ before: Note | null }>(
+    `SELECT "before" FROM nwsnotes.change_items WHERE change_id = $1 AND kind = 'note' AND item_id = $2`,
+    [changeId, noteId],
+  );
+  return row?.before ?? undefined;
 }
 
 /** Which notebook each of these changes is in (changes no longer in the History are left out). */

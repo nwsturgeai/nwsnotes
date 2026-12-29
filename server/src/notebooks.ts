@@ -24,6 +24,13 @@ export class Notebooks {
   onDailyChange?: (userId: number) => void;
   /** Also called after any notebook saves a change (Google Calendar's sync). */
   private readonly savedListeners: ((userId: number) => void)[] = [];
+  /** Sets up each notebook as it's made (Sharing's rules for notes away from their creator's notebook). */
+  private setUp?: (store: NoteStore) => void;
+  /**
+   * Called before the daily clearing of a user's Bin, with their number of days: notes it would reach that are away from
+   * their creators' notebooks go back to them (Sharing). Returns the users whose notes changed.
+   */
+  returnAwayBinNotes?: (userId: number, days: number) => Promise<number[]>;
 
   constructor(
     private readonly db: Db,
@@ -65,11 +72,18 @@ export class Notebooks {
     this.savedListeners.push(listener);
   }
 
+  /** Sets up every notebook, those already made and each made later, with `setUp`. */
+  configure(setUp: (store: NoteStore) => void): void {
+    this.setUp = setUp;
+    for (const store of this.stores.values()) void store.then(setUp, () => undefined);
+  }
+
   /** The user's notebook, loaded from the database the first time. */
   for(userId: number): Promise<NoteStore> {
     let store = this.stores.get(userId);
     if (!store) {
       const made = new NoteStore(this.db, userId);
+      this.setUp?.(made);
       made.onSaved = () => {
         this.onNotebookSaved?.(userId);
         for (const listener of this.savedListeners) listener(userId);
@@ -120,6 +134,12 @@ export class Notebooks {
         }
       } catch (error) {
         console.error(`Couldn't make user ${user.id}'s old New notes Active:`, error);
+      }
+      try {
+        // Notes it would reach that are away from their creators' notebooks go back to them instead.
+        for (const id of (await this.returnAwayBinNotes?.(user.id, binDaysOf(user))) ?? []) this.onDailyChange?.(id);
+      } catch (error) {
+        console.error(`Couldn't return the notes in user ${user.id}'s bin to their creators:`, error);
       }
       try {
         const store = await this.for(user.id);

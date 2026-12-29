@@ -25,6 +25,7 @@ import {
   shortOwnerName,
   sortByCategory,
   splitSharedNoteTags,
+  awayNoteTagsProblem,
   stylusNoteLimitOf,
   tagLabel,
   tagsForTabMove,
@@ -268,5 +269,39 @@ describe("the user's own tags on notes shared with them", () => {
     expect(withBulkTags([10, 20], [11, 21], [20], categories)).toEqual([11, 21]);
     expect(withBulkTags([10, LIFETIME_ACTIVE], [21], [], categories)).toEqual([10, 21, LIFETIME_ACTIVE]);
     expect(withBulkTags([], [], [], categories)).toEqual([]);
+  });
+});
+
+describe("tags of a note away from its creator's notebook", () => {
+  // The owner's tags: 30 and 31 are shared with the creator (Sam), 32 only with someone else, 33 with nobody.
+  const base = {
+    sharedOut: new Set([30, 31, 32]),
+    withCreator: new Set([30, 31]),
+    creatorName: "Sam",
+    tagName: (id: number) => `Tag ${id}`,
+  };
+
+  it("lets anyone add tags shared with the creator, or shared with nobody", () => {
+    expect(awayNoteTagsProblem({ ...base, before: [30, LIFETIME_NEW], after: [30, 31, 33, LIFETIME_NEW], byCreator: false })).toBeUndefined();
+    expect(awayNoteTagsProblem({ ...base, before: [30], after: [30, 31], byCreator: true })).toBeUndefined();
+  });
+
+  it("refuses a tag shared only with others, whoever adds it", () => {
+    expect(awayNoteTagsProblem({ ...base, before: [30], after: [30, 32], byCreator: false })).toBe(
+      '"Tag 32" isn\'t shared with Sam, so it can\'t go on Sam\'s note.',
+    );
+    expect(awayNoteTagsProblem({ ...base, before: [30], after: [30, 32], byCreator: true })).toBeDefined();
+    // One already on it (from before it was away) can stay.
+    expect(awayNoteTagsProblem({ ...base, before: [30, 32], after: [30, 32, 33], byCreator: false })).toBeUndefined();
+  });
+
+  it("lets either take off a shared tag while another stays, but only the creator the last", () => {
+    expect(awayNoteTagsProblem({ ...base, before: [30, 31], after: [31], byCreator: false })).toBeUndefined();
+    expect(awayNoteTagsProblem({ ...base, before: [30, 33], after: [33], byCreator: false })).toBe(
+      'Only Sam can remove "Tag 30", as it\'s Sam\'s note.',
+    );
+    expect(awayNoteTagsProblem({ ...base, before: [30, 33], after: [33], byCreator: true })).toBeUndefined();
+    // A deleted tag no longer counts as shared with the creator, so deleting it isn't refused.
+    expect(awayNoteTagsProblem({ ...base, withCreator: new Set([31]), before: [30], after: [], byCreator: false })).toBeUndefined();
   });
 });
