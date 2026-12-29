@@ -416,3 +416,52 @@ test("deleting a category warns who its shared tags are shared with, and ends th
   await expect.poll(async () => ((await (await sam.request.get("/api/notes")).json()) as { categories: { shared?: boolean }[] }).categories.some((c) => c.shared)).toBe(false);
   await sam.context().close();
 });
+
+test("a recipient moves their own note into a shared tag, after confirming, and takes it back; the owner can't take off its last shared tag", async ({ page, browser }) => {
+  const sam = await newUserPage(page.request, browser, "Sam", "sam@example.com");
+  await shareThroughApi(page.request, SHOPPING, "sam@example.com", "edit");
+  const made = await sam.request.post("/api/categories", { data: { name: "Mine", multiSelect: true, tags: [{ name: "Errands" }] } });
+  const errands = ((await made.json()) as { tags: { id: number }[] }).tags[0]!.id;
+  expect((await sam.request.post("/api/notes", { data: { titleText: "Sam's list", tagIds: [errands] } })).ok()).toBe(true);
+  await openNotes(sam);
+  const list = noteRow(sam, "Sam's list");
+  await sam.getByRole("button", { name: "Show all tags" }).click();
+
+  // Giving it Shopping asks first; "No" leaves it as it was.
+  await list.getByRole("button", { name: "Edit note" }).click();
+  const shopping = addArea(sam).getByRole("group", { name: "Shared with me" }).getByRole("button", { name: "Shopping (Admin)" });
+  await shopping.click();
+  await sam.getByRole("textbox", { name: "Note title" }).press("Enter");
+  const question = sam.getByRole("dialog");
+  await expect(question).toContainText("Move \"Sam's list\" to Admin's notebook?");
+  await expect(question).toContainText("Admin, and everyone Admin shares Shopping with, will see it. Only you can take it back, by removing Shopping.");
+  await question.getByRole("button", { name: "No" }).click();
+  await expect(pills(list)).toHaveText(["Errands", "New"]);
+
+  // "Yes" moves it: Sam sees it with Shopping, and the admin has it.
+  await sam.getByRole("textbox", { name: "Note title" }).press("Enter");
+  await sam.getByRole("dialog").getByRole("button", { name: "Yes" }).click();
+  await expect(pills(list)).toHaveText(["Errands", "Shopping (Admin)", "New"]);
+  await openNotes(page);
+  const adminList = noteRow(page, "Sam's list");
+  await expect(pills(adminList)).toHaveText(["Shopping", "New"]);
+
+  // The admin can't untick Shopping: only Sam can take it off.
+  await page.getByRole("button", { name: "Show all tags" }).click();
+  await adminList.getByRole("button", { name: "Edit note" }).click();
+  const locked = addArea(page).getByRole("group", { name: "Topic" }).getByRole("button", { name: "Shopping", exact: true });
+  await expect(locked).toBeDisabled();
+  await expect(locked).toHaveAttribute("title", "Shopping (Only Sam can remove this tag, as it's Sam's note.)");
+  await page.keyboard.press("Escape");
+
+  // Sam takes it back, after confirming.
+  await list.getByRole("button", { name: "Edit note" }).click();
+  await shopping.click();
+  await sam.getByRole("textbox", { name: "Note title" }).press("Enter");
+  await expect(sam.getByRole("dialog")).toContainText("Take \"Sam's list\" back from Admin?");
+  await sam.getByRole("dialog").getByRole("button", { name: "Yes" }).click();
+  await expect(pills(list)).toHaveText(["Errands", "New"]);
+  await openNotes(page);
+  await expect(noteRow(page, "Sam's list")).toHaveCount(0);
+  await sam.context().close();
+});

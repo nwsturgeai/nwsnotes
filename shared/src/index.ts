@@ -88,6 +88,20 @@ export interface Note {
    * recipient (and its Lifetime).
    */
   shared?: NoteShare;
+  /**
+   * Only in its owner's view (GET /api/notes) of a note away from its creator's notebook (see Specs/sharing.md, "Moving your
+   * own notes into a shared tag"): who created it, and which of its tags are shared with them (only the creator can take
+   * off the last of those). Never stored.
+   */
+  creator?: NoteCreator;
+}
+
+/** Who created a note that's away from their notebook, as its owner sees it. */
+export interface NoteCreator {
+  userId: number;
+  name: string;
+  /** The note's tags that are shared with its creator. */
+  tagIds: number[];
 }
 
 /** What a recipient may do with notes that have a tag shared with them. Each level includes the ones before it. */
@@ -114,6 +128,11 @@ export interface NoteShare {
   ownerId: number;
   ownerName: string;
   permission: SharePermission;
+  /**
+   * The logged-in user created the note, which they moved (or added) into the owner's notebook: they can change its
+   * shared tags, and take it back by taking off the last one (see Specs/sharing.md, "Moving your own notes into a shared tag").
+   */
+  yours?: true;
 }
 
 /** The built-in "Shared with me" category, holding every tag shared with the user (only when there are any). */
@@ -955,6 +974,33 @@ export function splitSharedNoteTags(tagIds: readonly number[], sharedTagIds: Rea
     own: tagIds.filter((id) => !sharedTagIds.has(id) && !isLifetimeTag(id)),
     ...(lifetime !== undefined && { lifetime }),
   };
+}
+
+/**
+ * Why a change to the tags of a note that's away from its creator's notebook can't be made, or undefined if it can (see
+ * Specs/sharing.md, "Which shared tags a moved note can have"). `before` and `after` are the note's tags (its Lifetime is
+ * ignored); `sharedOut` holds the owner's tags shared with anyone (waiting shares included) and `withCreator` those shared
+ * with the note's creator, in use, among the tags that exist after the change; `byCreator` says whether the creator is
+ * making it. A tag shared with someone can only be added if it's shared with the creator too, and only the creator can
+ * take off the last tag shared with them (which takes the note back: done elsewhere, not by this change).
+ */
+export function awayNoteTagsProblem(change: {
+  before: readonly number[];
+  after: readonly number[];
+  sharedOut: ReadonlySet<number>;
+  withCreator: ReadonlySet<number>;
+  byCreator: boolean;
+  creatorName: string;
+  tagName: (tagId: number) => string;
+}): string | undefined {
+  const { before, after, sharedOut, withCreator, creatorName, tagName } = change;
+  const notTheirs = after.find((id) => !before.includes(id) && !isLifetimeTag(id) && sharedOut.has(id) && !withCreator.has(id));
+  if (notTheirs !== undefined) return `"${tagName(notTheirs)}" isn't shared with ${creatorName}, so it can't go on ${creatorName}'s note.`;
+  const last = before.find((id) => withCreator.has(id) && !after.includes(id));
+  if (!change.byCreator && last !== undefined && !after.some((id) => withCreator.has(id))) {
+    return `Only ${creatorName} can remove "${tagName(last)}", as it's ${creatorName}'s note.`;
+  }
+  return undefined;
 }
 
 /** The ids of every tag in the user's "Shared with me" category (none if they have none). */

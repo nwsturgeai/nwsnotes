@@ -37,7 +37,7 @@ The same icon shows after the Tag's name in most other places it's listed: the C
 - They see the whole of each note with that Tag, so only share a Tag whose notes you're happy for them to read.
 - They don't see your other Tags on those notes.
 - Nobody you share with can change your Tags on a note, or its due date, or empty your Bin. Only you can. They can put their own Tags on your notes, to sort them for themselves: you never see those.
-- Notes they add with the Tag are yours: they're in your notebook, and count towards your note limit.
+- Notes they add with the Tag, or move into it, are in your notebook, and count towards your note limit. But they stay theirs: you can't take the last of their shared Tags off such a note (its pill has a padlock), and they can take the note back at any time. Emptying your Bin sends such a note back to their Bin instead of deleting it.
 - Their changes show in your [History](history.md), marked with their name, so you can go back past them.
 - If you delete the Tag, or take it off a note, those notes are no longer shared.
 
@@ -54,4 +54,6 @@ When someone shares a Tag with you, a Category called **Shared with me** appears
 - Tap **Shared with me** in Settings to choose the order and colours of its Tags. These only change how the notes look to you.
 - You can put shared notes in your own order, without changing the owner's order.
 - To stop seeing a Tag someone has shared with you, tap **Shared with me** in Settings, then the **exit** button (an arrow leaving a box) beside it, and confirm. The person who shared it gets an email saying you've stopped viewing it. Only they can share it with you again.
+- **Moving your own note to someone else:** edit one of your notes and give it a Tag shared with you (one you're allowed to edit). After you confirm, the note moves into that person's notebook, and they and everyone else they share that Tag with can see it. Your own Tags on it stay, for you. It moves only while you're online, and not while it's in a long note or has notes inside it, or has one of your own Tags that you share with someone.
+- **Taking it back:** edit the note and take off its last shared Tag, then confirm. It comes back into your notebook, as long as it isn't full. Only you can do this, even if you can only read the note now. It also comes back by itself if the Tag stops being shared with you.
 - [Texting a note](text-messages.md) to a Tab of a Tag shared with you adds it to that Tag, as long as the Tab shows just one shared Tag.

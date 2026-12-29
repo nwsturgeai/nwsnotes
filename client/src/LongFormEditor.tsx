@@ -80,6 +80,7 @@ import { isLiveConnected } from "./live";
 import { useEditorLock } from "./editorLock";
 import { checkServer, flush as sendOutbox, goOffline, isOffline, isWaiting, lastOnlineAt, offlineApi, onOfflineCopied, onWoken, useOfflineState } from "./offline";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { creatorTagLock, noteMoveOf, noteMoveQuestion } from "./notesPageHelpers";
 import { DueDateDialog, dueOf, dueRequest, dueTitle, sameDue, withoutWaitNow, type Due } from "./DueDateDialog";
 import { ParentDialog, ParentPill } from "./ParentDialog";
 import { NewNoteTitleDialog, PageTargetDialog, pageTargets, TextTargetDialog, textTargets } from "./ExtractPageDialogs";
@@ -455,6 +456,8 @@ function LongFormEditorBody({
   onOfflineReadOnly,
 }: BodyProps) {
   const [noteId, setNoteId] = useState(note?.id);
+  /** The note as the app has it now (it may have moved to someone else's notebook, or back, since it was opened). */
+  const liveNote = (noteId === undefined ? undefined : notes.find((other) => other.id === noteId)) ?? note;
   /** A new note in stylus mode starts with a suggested title (selected once shown, so typing replaces it). */
   const [suggestTitle] = useState(note === undefined && stylusMode && tabName !== undefined);
   const [title, setTitle] = useState(() =>
@@ -464,6 +467,8 @@ function LongFormEditorBody({
   const savedTitle = useRef(note?.titleText ?? "");
   const [titleLocked, setTitleLocked] = useState(note !== undefined);
   const [selection, setSelection] = useState<TagSelection>(() => selectionFor(note, categories, tabTags));
+  /** Tags chosen that would move the note to someone else's notebook, or take it back, waiting for the user to confirm. */
+  const [confirmingMove, setConfirmingMove] = useState<{ next: TagSelection; message: string; details: string }>();
   /**
    * Typed details in stylus mode: the padlock left of Finish, closed to start with. While it's closed the
    * details can't be typed in (tapping them doesn't bring up the on-screen keyboard); opening it allows typing.
@@ -1319,9 +1324,24 @@ function LongFormEditorBody({
   }
 
   function changeTags(next: TagSelection) {
+    // Tags that would move the note to someone else's notebook (or take it back) are asked about first, then saved straight away.
+    const current = liveNote;
+    if (current) {
+      const move = noteMoveOf(current, selectedTagIds(categories, next), categories);
+      if (move && !noteMoveOf(current, selectedTagIds(categories, selection), categories)) {
+        setConfirmingMove({ next, ...noteMoveQuestion(current, move) });
+        return;
+      }
+    }
+    applyTags(next);
+  }
+
+  function applyTags(next: TagSelection, saveNow = false) {
     setSelection(next);
     latest.current.selection = next;
-    if (detailsEditable) schedule();
+    if (!detailsEditable) return;
+    schedule();
+    if (saveNow) void flush();
   }
 
   /**
@@ -2135,9 +2155,11 @@ function LongFormEditorBody({
             categories={categories}
             selection={selection}
             onChange={changeTags}
-            // A note shared with you keeps its owner's tags ("Shared with me"): only your own can change.
+            // A note shared with you keeps its owner's tags ("Shared with me"): only your own can change. Unless it's
+            // your own note in their notebook; and your own note can move into a tag shared with you; both only online.
             disabled={busy || locked}
-            lockedCategoryIds={note?.shared ? SHARED_CATEGORY_LOCK : undefined}
+            lockedCategoryIds={(liveNote?.shared && !liveNote.shared.yours) || offline ? SHARED_CATEGORY_LOCK : undefined}
+            lockedTags={creatorTagLock(liveNote)}
             showSharing
             lastRow={
               <div className="tag-pill-row" role="group" aria-label="Parent">
@@ -2929,6 +2951,21 @@ function LongFormEditorBody({
             else resizeImage(imageDialog.block, lines);
           }}
           onCancel={closeImageDialog}
+        />
+      )}
+      {confirmingMove && (
+        <ConfirmDialog
+          message={confirmingMove.message}
+          details={confirmingMove.details}
+          confirmLabel="Yes"
+          cancelLabel="No"
+          danger={false}
+          onConfirm={() => {
+            const { next } = confirmingMove;
+            setConfirmingMove(undefined);
+            applyTags(next, true);
+          }}
+          onCancel={() => setConfirmingMove(undefined)}
         />
       )}
       {confirmingCancel && (

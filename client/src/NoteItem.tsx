@@ -356,10 +356,21 @@ export function NoteItem({ note, list, ctx }: { note: Note; list: NoteListView; 
         )}
           </>
         ) : (
-          // Read-only: no buttons, just a reminder whose note it is.
-          <span className="read-only-mark" title={`Shared by ${note.shared!.ownerName}, to read only`}>
-            <FontAwesomeIcon icon={faEye} />
-          </span>
+          <>
+            {/* Your own note, shared read-only: Edit is only for taking it back (taking off its last shared tag). */}
+            {note.shared?.yours && !isLongForm(note) && (
+              <IconButton
+                icon={faPen}
+                label={note.id === editingNote?.id ? "Editing this note" : (hint ?? "Edit note")}
+                disabled={busy || saving || note.id === editingNote?.id || openElsewhere}
+                onClick={() => startEdit(note)}
+              />
+            )}
+            {/* Read-only: no buttons, just a reminder whose note it is. */}
+            <span className="read-only-mark" title={`Shared by ${note.shared!.ownerName}, to read only`}>
+              <FontAwesomeIcon icon={faEye} />
+            </span>
+          </>
         )}
       </div>
       {/* The due date if the note has one, otherwise when it was created. */}

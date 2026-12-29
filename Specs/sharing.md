@@ -16,7 +16,7 @@ A user (the **owner**) can share any of their own tags with other users (**recip
 - Otherwise, a share takes effect straight away.
 - The owner can change a recipient's level, or stop sharing with them, at any time (a waiting share too). It takes effect straight away, including on the recipient's open pages.
 - **Leaving a share:** a recipient can stop viewing a tag shared with them, from the "Shared with me" category's page (an exit button, `fa-right-from-bracket`, "Stop viewing Shopping (Pat)", beside each tag), after confirming. It ends that share straight away, and the owner is emailed that the recipient has stopped viewing their shared tag. Only the owner can share it with them again.
-- If the owner renames the tag, the recipient sees the new name. If the owner deletes the tag, the shares of it end. If the owner removes the tag from a note, that note disappears for the recipient.
+- If the owner renames the tag, the recipient sees the new name. If the owner deletes the tag, the shares of it end. If the owner removes the tag from a note, that note disappears for the recipient (but not the last shared tag of a note the recipient created: see "Moving your own notes into a shared tag" below).
 - A recipient can't share the owner's tags onwards.
 
 ### Showing the owner what they've shared
@@ -56,7 +56,7 @@ A note's Lifetime is shared: if a recipient archives one of the owner's notes, i
 - A recipient with edit permission can add a note on a tab that filters on that shared tag. The note is created in the **owner's** notebook, with the shared tag(s) and Lifetime New, and counts towards the owner's limits.
 - If the tab filters on several shared tags, the recipient must choose at least one of them, so the new note shows on this tab, the same as adding into a tab with several filter options today. They can only choose shared tags they have edit permission for, from the same owner.
 - A note created with a shared tag can also be given the recipient's own tags: they stay the recipient's (see "Recipients' own tags on shared notes" below).
-- A recipient can't add a shared tag to one of their own existing notes.
+- A recipient can't add a shared tag to one of their own existing notes, except to move it into the owner's notebook (see "Moving your own notes into a shared tag" below).
 - **Limits:** the owner's note limit and stylus-note limit apply. When one is reached, the recipient is told, e.g. "Pat's notebook is full, so this note can't be added." (not the owner's "Empty the Bin…" message).
 - **Resetting New:** for a recipient, clicking the New pill resets New only on the notes they can change (their own, and the owner's notes shared with them at edit level or above). On a note shared read-only, the New pill does nothing.
 
@@ -172,3 +172,93 @@ A recipient can put their **own** tags on the owner's notes shared with them, to
 - **Pruning:** once a day, after the Bins are cleared out, rows whose note is in no notebook (Empty Bin, or the owner going back to before it was added) are removed, without a History entry (`NoteStore.pruneSharedNoteTags`). A row for a note that's no longer shared with them is kept.
 - **Save-files:** the recipient's save-file gets `sharedNoteTags` (version 7). Older files are read without it. The owner's save-files and backups are unchanged.
 - **Tests:** unit tests in `notes.test.ts` for the shared helpers above, and in `conversation.test.ts` for "Set tag" on a shared note; `sharing-api.spec.ts` for tagging a shared note read-only, the owner and another recipient not seeing it, the History and Undo, the recipient's single-select rule, multi-select, dragging onto a tab (and a tab that would change the Lifetime), unsharing and sharing again, deleting the recipient's category, and adding a note with both kinds of tags; `sharing.spec.ts` for multi-select and editing in the app.
+
+
+## Moving your own notes into a shared tag (built)
+
+A recipient can put a tag shared with them on a note they created. The note then **moves into the tag owner's notebook**, where the owner and everyone else the tag is shared with see it, as for any of the owner's notes with that tag. The note's creator stays in charge of whether it stays there: only they can take off its last shared tag, which moves the note **back into their own notebook**.
+
+In this section, **Sam** is the note's creator and **Pat** is the tag's owner.
+
+### Requirements
+
+#### Which notes
+- **Sam's own notes**, in Sam's notebook.
+- **Notes Sam already added in Pat's notebook**, with a shared tag, from a tab, by text message, by Alexa or by voice (see "Creating notes with a shared tag" above). These count as Sam's from now on, exactly like notes Sam moved: Sam can take them back, and Pat can no longer take off their last shared tag.
+- A note's creator is the user who added it (`createdByUserId`). Notes from before that was recorded have no creator: they belong to whoever's notebook they're in, as now.
+
+#### Moving a note to Pat
+- Sam can give one of their notes a tag Pat shares with them at **edit** level or above (not read-only, as Sam would lose the right to edit their own note). This replaces the rule "A recipient can't add a shared tag to one of their own existing notes".
+- **Where:** in the edit dialog and in the long editor's tags, where "Shared with me" is no longer greyed out on Sam's own notes. Sam is asked first: "Move "Buy milk" to Pat's notebook? Pat, and everyone Pat shares Shopping with, will see it. Only you can take it back, by removing Shopping." Not in multi-select or by dragging onto a tab, which still refuse it.
+- **Online only:** it needs the server, so offline the "Shared with me" choices on Sam's own notes stay greyed out.
+- **Pat's limits apply:** if Pat's notebook is full (notes, or stylus notes), the move is refused: "Pat's notebook is full, so this note can't be moved there."
+- **Long notes:** a note with a parent, or with child notes, can't be moved: "Take "Buy milk" out of its long note first." / "A long note with notes inside it can't be moved to Pat's notebook."
+- **Sam's own shared tags:** a note with one of Sam's own tags that Sam shares with anyone (Kim, say) can't be moved, as Kim would silently stop seeing it: "Stop sharing "Buy milk" with others first: it has your tag Groceries, which you share."
+- **Only one move:** the note goes to the tag's owner and no further (see "Which shared tags a moved note can have").
+
+#### While Pat has the note
+- It's one of Pat's notes in every way, except as listed here. Everyone else Pat shares its tags with sees it straight away, at their own level.
+- **Sam** sees it as a note shared with them, at Sam's level for its tags. Sam keeps their own tags on it, shown as before.
+- **Pat** can edit it, change its Lifetime (Bin included), set its due date (Pat gets the reminders, and it's synced with Pat's Google Calendar, not Sam's), and add Pat's own tags.
+- **Nobody can put it into a long note, or put notes into it**, while it's away from its creator's notebook, so it can always go back whole. (Sam can still add a new note straight into one of Pat's long notes shared with them, as before: that note is Sam's, inside Pat's long note, and can't be taken back until it's taken out.)
+- **Permanent deletion:** when Pat empties the Bin, or the daily clearing of Pat's Bin reaches it, the note isn't deleted. It goes back into **Sam's Bin** (even if Sam's notebook is full), and only Sam can delete it for good. Nobody but its creator ever permanently deletes a note.
+
+#### Which shared tags a moved note can have
+- **Every shared tag on it must be one of Pat's tags shared with Sam** (in use, not waiting). Pat's tags that aren't shared with anyone are fine. A tag of Pat's shared only with others, or a tag someone else shares with Pat, is refused: "Shopping isn't shared with Sam, so it can't go on Sam's note." This stops a note moving on again from Pat to someone else.
+- Checked by the server only; the app doesn't need to check first.
+- **Removing shared tags:** Sam (at edit level) or Pat can take off any of its shared tags while another stays on it. Only Sam can take off the **last** one, which moves the note back. For Pat, the last shared tag's pill can't be unticked: "Only Sam can remove this tag, as it's Sam's note."
+- **If a tag on it stops being shared with Sam** (Pat stops sharing it with Sam, but not with others), that tag comes off the note.
+
+#### Taking it back
+- Sam takes the note back by taking off its last shared tag (edit dialog or long editor), after "Take "Buy milk" back from Pat? Pat and the people Pat shares Shopping with will no longer see it." Sam can do this **at any level**, read-only included (if Pat lowered Sam's level later): a regular note shared read-only that Sam created keeps its Edit button (beside the eye) for this, though saving any other change is still refused. (A long one shared read-only can't be opened to take it back; Pat can raise Sam's level.)
+- **Sam's limits apply:** if Sam's notebook is full, it's refused: "Your notebook is full, so you can't take this note back. Empty the Bin to make room."
+- **Online only**, like moving it.
+- **What comes back:** the note's title, details, due date and Lifetime, as they are. Sam's own tags go back on it.
+- **Pat's tags on it** stay Pat's: Pat no longer sees the note, but its tags are kept out of sight in Pat's notebook, and come back if the note is shared with Pat again (the same as "Recipients' own tags on shared notes" above). The same is true for every other recipient's own tags on it.
+- **Long notes:** one of Sam's older notes that's inside one of Pat's long notes, or has notes inside it, can't be taken back: "Take "Buy milk" out of Pat's long note first." / "Take the notes out of "Holiday plans" first."
+
+#### When the note goes back by itself
+The note goes back to Sam straight away, as if Sam had taken off its last shared tag, whenever it's left with no tag of Pat's shared with Sam:
+- Pat deletes the tag, or its category.
+- Pat stops sharing the tag with Sam (or a tag on it stops being shared with Sam, above, and it was the last).
+- Sam stops viewing the tag ("Stop viewing" on the "Shared with me" page).
+- Pat goes back in the History to before the tag existed, or was shared with Sam.
+
+These happen even when Sam's notebook is full, since the note can't stay where it is. A note with notes inside it doesn't go back by itself (it's left, and the server log says so); one inside one of Pat's long notes is taken out of it as it goes back.
+
+They apply to every note Sam created in Pat's notebook, including those added before this was built: the first time one of the events above happens for Pat, any such note that has no tag shared with Sam goes back to Sam.
+
+#### History and Undo
+- **One change in each notebook:** moving is 'Moved "Buy milk" to Pat's notebook' in Sam's History and 'Added Sam's note "Buy milk" (by Sam)' in Pat's. Taking it back is 'Took back "Buy milk" from Pat' and 'Returned Sam's note "Buy milk" to them (by Sam)'. A return by itself is '"Buy milk" came back from Pat's notebook (by Pat)' in Sam's History; from the Bin, '"Buy milk" came back to your bin from Pat's notebook' and 'Returned Sam's note "Buy milk" to them, as it was emptied from the bin'.
+- If the same save also changes the note's title, details or other settings, that's saved first, as an ordinary edit, then the note moves. Sam's own tags go with the move itself.
+- **Undo** on the notes page, after moving, takes the note back (with the rules above: it's refused if Sam's notebook is full). Redo moves it again, with the tags it had in Pat's notebook that are still shared with Sam to edit. Likewise after taking it back. Undo of a move only moves the note back: an edit saved with it stays. A move made by someone else (a return caused by Pat) can't be undone on Sam's notes page.
+- **Going back in the History never moves a note between notebooks.** A note that has moved into or out of the notebook since the point gone back to is left as it is: going back neither brings it back, removes it nor changes it. The same applies to the hidden own-tags of such notes. The summary says so: "Went back to an earlier change (12 changes undone; 1 note moved to or from another notebook since left as it is)". If nothing else changed, going back saves nothing.
+
+#### Other features
+- **Note order:** Sam keeps the note where it was in Sam's order (which covers notes shared with Sam). In Pat's order it goes where a note added by someone a tag is shared with goes. When it comes back, it keeps its place in Sam's order.
+- **Whiteboards:** where Sam placed it on Sam's whiteboards stays. Pat's placements of it are kept out of sight once it's back with Sam, as for any note no longer shared.
+- **Pasted images** in its details go with it, so they still show in Pat's notebook and again when it's back.
+- **Backups:** the note is in the backups of whoever's notebook it's in. A backup holding a note that has moved between notebooks can't be restored into either notebook while the other has the note, or has it in their History (a backup with another user's note ids is refused, as now).
+- **Text messages, Alexa and voice** can't move a note or take it back.
+
+### Agreed technical decisions
+- **No new stored field:** a note's creator is `createdByUserId`. A note is **away from home** when its creator isn't the owner of the notebook it's in (and still has an account). Notes without `createdByUserId` are never away from home; one of Sam's moved by Sam gets Sam's id if it had none.
+- **What the app is told:** in the owner's view (`GET /api/notes`) an away note has `creator: { userId, name, tagIds }`, `tagIds` being its tags shared with the creator (the app locks the last one); in the creator's view it's a shared note with `shared.yours: true`. Neither is stored.
+- **Moving and taking back** are done by `PUT /api/notes/:id` (and the long editor's saves) whose tags add a shared tag to Sam's own note, or take off an away-from-home note's last shared tag. They're refused with 400 and the messages above when a rule is broken.
+- **Tags:** moving splits the note's tags. Pat's tags stay on the note. Sam's own tags go into a `sharedNoteTags` row in Sam's notebook, and any row Pat already had for the note (Pat's tags from an earlier time it was shared with Pat) goes back onto the note and is deleted. Taking it back does the reverse: Pat's tags on the note go into a `sharedNoteTags` row in Pat's notebook, and Sam's row goes back onto the note and is deleted.
+- **One transaction:** moving and taking back write both notebooks' rows and both History changes in one database transaction, then update both notebooks in memory. If anything fails, neither notebook changes. `NoteStore.transferNote` waits for both notebooks' queues (always the lower user id's first, so two moves the opposite ways can't wait for each other), works the move out from the note as it then is, and writes it with `changeWriter` (the work of `writeChange`, which every other change still uses for one notebook).
+- **Server checks** (`server/src/sharing.ts`, with the rule itself as `awayNoteTagsProblem` in `shared/src/index.ts`, unit tested in `notes.test.ts`). Every save of a notebook checks its away notes' tag changes (`NoteStore.awayCheck`, set by Sharing), so multi-select, dragging onto a tab and Google Calendar keep to the rules too; going back in the History and the moves themselves aren't checked. The parent rules are in `NoteStore.parentFor`.
+  - Moving: the tag is shared with the user at edit or above, the note has none of the user's own tags that they share (waiting shares included), no parent and no children, and Pat's limits.
+  - Every save of an away-from-home note, by anyone: every shared tag on it is one of the owner's tags shared with its creator; nobody but the creator takes off the last one; no parent and no children.
+  - Taking back: the creator's limits, no parent and no children.
+- **Returns by themselves:** after a category is saved or deleted, a tag's shares are saved, a recipient stops viewing a tag, or the owner goes back in the History, the server takes off each away-from-home note's tags that are no longer shared with its creator, and moves back those left with none. This runs where shares of deleted tags are already removed.
+- **Emptying a Bin:** Empty Bin and the daily clearing move away-from-home notes into their creator's notebook (with the Bin Lifetime) in place of deleting them, first; `emptyBin` and `emptyExpiredBin` never delete one either way. Empty Bin's count includes them.
+- **Going back in the History:** `revertedSnapshot` skips note and `sharedNoteTags` items for any note moved into or out of the notebook after the change gone back to. A move's change has an extra item of a new kind, `noteMove`, keyed by the note's id, with an empty copy, so they can be found (and Undo finds moves with `movesIn`).
+- **Images:** moving copies the images the note names into Pat's `images`, as saving a note in someone else's notebook already does (`requireImages`); taking back copies them into Sam's.
+- **Due dates:** the due date goes with the note, so reminders and the Google Calendar sync follow whoever's notebook it's in.
+- **Live updates:** both notebooks' saves tell their usual pages (each notebook's recipients, and its owner when someone else made the change).
+- **No save-file change:** `createdByUserId` is already saved; the save-files stay at version 7.
+- **Tests:**
+  - Unit tests for the shared rule (which shared tags an away-from-home note may have, and who may take off the last).
+  - `sharing-api.spec.ts`: moving and taking back, with tags on both sides; read-only refused for moving but allowed for taking back; a note with one of Sam's own shared tags refused; Pat can't take off the last shared tag but can take off others; a tag shared with others only, or someone else's, refused; both notebooks full; long notes both ways; older notes Sam added in Pat's notebook; every return by itself; Empty Bin and the daily clearing; going back in either History; Undo and Redo; another recipient seeing it straight away; a transaction that fails part-way leaving both notebooks unchanged.
+  - `sharing.spec.ts`: moving and taking back in the edit dialog and long editor, with their confirmations, and Pat's locked pill.

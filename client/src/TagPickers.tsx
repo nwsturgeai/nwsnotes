@@ -635,6 +635,8 @@ interface MixedProps extends Props {
   onPillDoubleClick?: (selection: TagSelection) => void;
   /** Categories shown but greyed out, so they can't be changed ("Shared with me" on a note shared with me). */
   lockedCategoryIds?: ReadonlySet<number>;
+  /** Tags that can't be taken off, with why (the last tag of a note's creator, which only they can take off). */
+  lockedTags?: { ids: ReadonlySet<number>; hint: string };
 }
 
 /**
@@ -648,7 +650,6 @@ interface MixedProps extends Props {
 export function MixedTagPicker({
   categories,
   selection,
-  onChange,
   disabled,
   constraints,
   excluded,
@@ -659,9 +660,23 @@ export function MixedTagPicker({
   onCollapsedChange,
   onPillDoubleClick,
   lockedCategoryIds,
+  lockedTags,
+  onChange: changeSelection,
 }: MixedProps) {
   if (categories.length === 0 && !lastRow) return null;
-  const greyedOut = (category: Category) => disabled || lockedCategoryIds?.has(category.id) === true;
+  // A locked tag that's chosen stays chosen, and a single-select category holding one can't change.
+  const lockedChosen = (category: Category) => category.tags.some((tag) => lockedTags?.ids.has(tag.id) && selection[category.id]?.includes(tag.id));
+  const greyedOut = (category: Category) =>
+    disabled || lockedCategoryIds?.has(category.id) === true || (!category.multiSelect && lockedChosen(category));
+  const onChange = (next: TagSelection) => {
+    if (!lockedTags) return changeSelection(next);
+    const kept = { ...next };
+    for (const category of categories) {
+      const locked = category.tags.filter((tag) => lockedTags.ids.has(tag.id) && selection[category.id]?.includes(tag.id)).map((tag) => tag.id);
+      if (locked.length > 0) kept[category.id] = [...new Set([...(kept[category.id] ?? []), ...locked])];
+    }
+    changeSelection(kept);
+  };
   const lockHint = tabName ? `set by the "${tabName}" tab's filters` : "set by this tab's filters";
   const dropdowns = categories.filter((category) => collapsed.includes(category.id));
   const pillLines = categories.filter((category) => !collapsed.includes(category.id));
@@ -682,6 +697,7 @@ export function MixedTagPicker({
                 disabled={greyedOut(category)}
                 onChange={(tagIds) => onChange({ ...selection, [category.id]: tagIds })}
                 showSharing={showSharing}
+                implied={lockedTags && lockedChosen(category) ? lockedTags : undefined}
               />
               <button
                 type="button"
@@ -745,7 +761,8 @@ export function MixedTagPicker({
                 </button>
                 {category.tags.map((tag) => {
                   const isChosen = chosen.includes(tag.id);
-                  const locked = tag.id === lockedTagId;
+                  const lockedHere = isChosen && lockedTags?.ids.has(tag.id) === true;
+                  const locked = tag.id === lockedTagId || lockedHere;
                   // Under a several-tag filter, a single-select category only offers the tab's tags.
                   // Nor a tag the tab crosses.
                   const crossed = excluded?.has(tag.id) === true;
@@ -758,7 +775,9 @@ export function MixedTagPicker({
                       className={classes.filter(Boolean).join(" ")}
                       aria-pressed={isChosen}
                       title={
-                        locked
+                        lockedHere
+                          ? `${tagLabel(tag)} (${lockedTags!.hint})`
+                          : locked
                           ? `${tagLabel(tag)} (${lockHint})`
                           : crossed
                             ? `${tagLabel(tag)} (${excludedHint(tabName)})`

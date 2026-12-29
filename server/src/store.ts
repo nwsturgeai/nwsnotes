@@ -83,6 +83,7 @@ import {
   formerTagIds,
   withoutNoteOrder,
   writeChange,
+  changeWriter,
   type ChangeRecord,
   type ChangeSummary,
   type Snapshot,
@@ -416,6 +417,38 @@ interface SaveOptions {
   record?: ChangeRecord;
   /** Set when this is an update of that long note: repeated autosaves join one change (see save()). */
   longFormUpdateId?: number;
+  /** Not checked against the rules for notes away from their creator's notebook (going back in the History, or moving a note). */
+  skipAwayCheck?: boolean;
+  /** A note moving out of this notebook: its whiteboard rows are kept (it's still seen there, as a shared note). */
+  movedOut?: number;
+}
+
+/** A change about to be saved, worked out by planSave and written by writeChange (or, for a move, changeWriter). */
+interface SavePlan {
+  before: Snapshot;
+  after: Snapshot;
+  options: SaveOptions;
+  join: number | undefined;
+  baseSummary: string | undefined;
+  actingId: number;
+  onlyWhiteboards: boolean;
+  onlyOwnTags: boolean;
+}
+
+/** How a note moves between notebooks (see NoteStore.transferNote), worked out from the note as it is when the move is made. */
+export interface TransferPlan {
+  /** The note as it goes into the other notebook. */
+  note: Note;
+  /** Each notebook's own tags on shared notes afterwards. */
+  fromSharedNoteTags: SharedNoteTags[];
+  toSharedNoteTags: SharedNoteTags[];
+  /** The History summaries, in the notebook it leaves and the one it goes to. */
+  fromSummary: string;
+  toSummary: string;
+  /** The limits of the notebook it goes to, if they apply, and what to say when it's full. */
+  noteLimit?: number;
+  stylusNoteLimit?: number;
+  fullMessage?: string;
 }
 
 /**
@@ -453,6 +486,13 @@ export class NoteStore {
   private queue: Promise<unknown> = Promise.resolve();
   /** Called after each change is saved (Notebooks uses it to tell the pages of users this notebook shares tags with). */
   onSaved?: () => void;
+  /**
+   * Checks a change to the tags of a note that's away from its creator's notebook, throwing if it breaks the rules (see
+   * Specs/sharing.md, "Which shared tags a moved note can have"). Set by Sharing.
+   */
+  awayCheck?: (before: Note, after: Note, categories: readonly Category[]) => Promise<void>;
+  /** The creator whose notebook a note is away from (undefined if it's in its creator's). Set by Sharing. */
+  homeOf?: (note: Note) => number | undefined;
 
   constructor(
     private readonly db: Db,
@@ -581,12 +621,14 @@ export class NoteStore {
         if (returned !== undefined && note.dueDateTime === returned && note.returnedFor !== returned) note = { ...note, returnedFor: returned };
         return note;
       });
+      const left = result.leftMoved > 0 ? `; ${plural(result.leftMoved, "note")} moved to or from another notebook since left as ${result.leftMoved === 1 ? "it is" : "they are"}` : "";
       await this.save(this.nextSaveTime(), { ...result.snapshot, notes }, {
         record: {
-          summary: `Went back to an earlier change (${plural(result.undone, "change")} undone)`,
+          summary: `Went back to an earlier change (${plural(result.undone, "change")} undone${left})`,
           revertedTo: result.time,
           undone: result.undone,
         },
+        skipAwayCheck: true,
       });
       return { undone: result.undone };
     });
@@ -784,7 +826,7 @@ export class NoteStore {
       if (details && title.titleText === undefined) {
         throw new RequestError(400, "A long note's title must be typed text.");
       }
-      const parentId = rawParentId === undefined || rawParentId === null ? undefined : this.parentFor(rawParentId);
+      const parentId = rawParentId === undefined || rawParentId === null ? undefined : this.parentFor(rawParentId, undefined, true);
 
       const now = this.nextSaveTime();
       const timestamp = now.toISOString();
@@ -1264,10 +1306,36 @@ export class NoteStore {
     return this.changeLifetimes(LIFETIME_WAITING, LIFETIME_ARCHIVED, rawNoteIds);
   }
 
+  /**
+   * Takes tags off notes (`off`: the tags to take off each, by note id), as one change in the History: tags no longer
+   * shared with a note's creator, though still with others (see Sharing.reconcileAway).
+   */
+  takeTagsOff(off: ReadonlyMap<number, readonly number[]>, summary: string): Promise<void> {
+    return this.enqueue(async () => {
+      const timestamp = this.nextSaveTime();
+      let changed = false;
+      const notes = this.notes.map((note) => {
+        const tags = off.get(note.id);
+        if (!tags || !note.tagIds.some((tagId) => tags.includes(tagId))) return note;
+        changed = true;
+        return { ...note, tagIds: note.tagIds.filter((tagId) => !tags.includes(tagId)), tagsChangedDateTime: timestamp.toISOString() };
+      });
+      if (changed) await this.save(timestamp, { notes }, { record: { summary } });
+    });
+  }
+
+  /** Bin notes away from their creator's notebook that Empty Bin (or, with `days`, the daily clearing of the Bin) would reach. */
+  awayBinNotes(days?: number, now = new Date()): Note[] {
+    return this.notes.filter(
+      (n) => lifetimeOf(n) === LIFETIME_BIN && this.homeOf?.(n) !== undefined && (days === undefined || binExpired(n, days, now)),
+    );
+  }
+
   /** The Settings "Empty Bin" button: every Bin note is deleted. Returns how many. */
   emptyBin(): Promise<number> {
     return this.enqueue(async () => {
-      const kept = this.withoutParents(this.notes.filter((n) => lifetimeOf(n) !== LIFETIME_BIN));
+      // A note away from its creator's notebook is never deleted here: it goes back to its creator's Bin (Sharing does that first).
+      const kept = this.withoutParents(this.notes.filter((n) => lifetimeOf(n) !== LIFETIME_BIN || this.homeOf?.(n) !== undefined));
       const count = this.notes.length - kept.length;
       if (count > 0) {
         await this.save(this.nextSaveTime(), { notes: kept, noteOrder: this.orderKeepingNotes(kept), ...this.tabsKeepingParents(kept) }, {
@@ -1310,7 +1378,7 @@ export class NoteStore {
         // save() gives them the time; not a change anyone made, so not in the History.
         await this.save(this.nextSaveTime(), { notes: [...this.notes] });
       }
-      const expired = new Set(this.notes.filter((n) => binExpired(n, days, now)).map((n) => n.id));
+      const expired = new Set(this.notes.filter((n) => binExpired(n, days, now) && this.homeOf?.(n) === undefined).map((n) => n.id));
       if (expired.size === 0) return 0;
       const kept = this.withoutParents(this.notes.filter((n) => !expired.has(n.id)));
       await this.save(this.nextSaveTime(), { notes: kept, noteOrder: this.orderKeepingNotes(kept), ...this.tabsKeepingParents(kept) }, {
@@ -1453,13 +1521,22 @@ export class NoteStore {
    * The parent a note is being given, checked: a long note in this notebook, and (for an existing
    * note, `childId`) not the note itself or one of its own descendants, which would make a loop.
    */
-  private parentFor(rawParentId: unknown, childId?: number): number {
+  private parentFor(rawParentId: unknown, childId?: number, adding = false): number {
     const parent = Number.isInteger(rawParentId) ? this.notes.find((n) => n.id === rawParentId) : undefined;
     if (!parent || !isLongForm(parent)) {
       throw new RequestError(400, `Note ${String(rawParentId)} isn't a long note in this notebook, so it can't be a parent.`);
     }
     if (childId !== undefined && (parent.id === childId || isAncestor(this.notes, childId, parent.id))) {
       throw new RequestError(400, "A note can't be put inside itself or one of its own child notes.");
+    }
+    // A note away from its creator's notebook must be able to go back whole: nothing goes into it, and (unless it's
+    // being added straight into a long note, as someone a tag is shared with can) it goes into no long note.
+    if (this.homeOf?.(parent) !== undefined) {
+      throw new RequestError(400, `${label(parent)} belongs to someone else, so notes can't be put inside it.`);
+    }
+    const child = childId === undefined ? undefined : this.notes.find((n) => n.id === childId);
+    if (!adding && child && this.homeOf?.(child) !== undefined) {
+      throw new RequestError(400, `${label(child)} belongs to someone else, so it can't be put inside a long note.`);
     }
     return parent.id;
   }
@@ -2054,6 +2131,16 @@ export class NoteStore {
    * previous change if it was an update of the same note, so a long editing session is one change.
    */
   private async save(now: Date, change: Partial<Snapshot>, options: SaveOptions = {}): Promise<void> {
+    const plan = await this.planSave(now, change, options);
+    const changeId = await writeChange(this.db, this.userId, plan.before, plan.after, now, plan.options.record, plan.join);
+    this.commitSave(plan, now, changeId);
+  }
+
+  /**
+   * Works out a change (only the parts given are replaced) without saving it: what the notebook becomes, and the History
+   * entry (`options.record`), checked against the rules for notes away from their creator's notebook.
+   */
+  private async planSave(now: Date, change: Partial<Snapshot>, options: SaveOptions = {}): Promise<SavePlan> {
     // A change made by someone a tag is shared with says who, in this notebook's History.
     const acting = actingUser.getStore();
     // A voice command's change says so (see Specs/conversation.md), before any "(by <name>)".
@@ -2068,10 +2155,17 @@ export class NoteStore {
     const merged: Snapshot = { ...before, ...change };
     const after: Snapshot = {
       ...merged,
-      whiteboards: keptWhiteboards(before, merged),
+      whiteboards: keptWhiteboards(before, merged, options.movedOut),
       whiteboardLabels: keptLabels(before, merged),
       whiteboardRects: keptRects(before, merged),
     };
+    if (change.notes && this.awayCheck && !options.skipAwayCheck) {
+      const previous = new Map(before.notes.map((note) => [note.id, note]));
+      for (const note of after.notes) {
+        const old = previous.get(note.id);
+        if (old && old !== note && !sameTags(old.tagIds, note.tagIds)) await this.awayCheck(old, note, after.categories);
+      }
+    }
     // Moving notes on a whiteboard, and its labels and rectangles, aren't in the History, and aren't seen by anyone the notebook is shared with.
     const onlyWhiteboards = Object.keys(change).every((key) => key === "whiteboards" || key === "whiteboardLabels" || key === "whiteboardRects");
     // Nor is the user's own tagging of notes shared with them (it's in the History, though).
@@ -2085,18 +2179,74 @@ export class NoteStore {
       this.lastLongFormUpdate.userId === actingId
         ? this.lastLongFormUpdate.changeId
         : undefined;
-    const changeId = await writeChange(this.db, this.userId, before, after, now, options.record, join);
-    this.apply(after);
+    return { before, after, options, join, baseSummary, actingId, onlyWhiteboards, onlyOwnTags };
+  }
+
+  /** Once a planned change is saved (as change `changeId`, if it's in the History): the notebook in memory becomes it. */
+  private commitSave(plan: SavePlan, now: Date, changeId: number | undefined): void {
+    const { options, baseSummary, actingId } = plan;
+    this.apply(plan.after);
     // The request learns which change it made, for the notes page's Undo (with its summary, without "by <name>").
+    const acting = actingUser.getStore();
     if (changeId !== undefined && baseSummary !== undefined && acting?.madeChanges && !acting.madeChanges.some((made) => made.id === changeId)) {
       acting.madeChanges.push({ id: changeId, summary: baseSummary });
     }
     this.lastSaveMs = now.getTime();
     // A long note's next autosave still joins its change after a note is moved on a whiteboard meanwhile.
-    if (onlyWhiteboards) return;
+    if (plan.onlyWhiteboards) return;
     this.lastLongFormUpdate =
       options.longFormUpdateId !== undefined && changeId !== undefined ? { noteId: options.longFormUpdateId, changeId, userId: actingId } : undefined;
-    if (!onlyOwnTags) this.onSaved?.();
+    if (!plan.onlyOwnTags) this.onSaved?.();
+  }
+
+  /**
+   * Moves a note from one notebook to another (see Specs/sharing.md, "Moving your own notes into a shared tag"): out of
+   * `from` and into `to`, with each notebook's own tags on shared notes changed too, as one change in each notebook's
+   * History, written in one transaction. If anything fails, neither notebook changes. `make` works out the move from
+   * the note and both notebooks' own tags on shared notes as they are once both notebooks' queues have reached it,
+   * and may refuse it. Each notebook's whiteboard rows of the note stay, and the History marks the change as a move,
+   * so going back never moves it. Returns the note as it now is.
+   */
+  static transferNote(
+    from: NoteStore,
+    to: NoteStore,
+    noteId: number,
+    make: (note: Note, fromTags: ReadonlyMap<number, SharedNoteTags>, toTags: ReadonlyMap<number, SharedNoteTags>) => Promise<TransferPlan>,
+  ): Promise<Note> {
+    // Both queues, always the lower user id's first, so two moves the opposite ways can't wait for each other.
+    const [first, second] = from.userId < to.userId ? [from, to] : [to, from];
+    return first.enqueue(() =>
+      second.enqueue(async () => {
+        const current = from.notes.find((n) => n.id === noteId);
+        if (!current) throw new RequestError(404, `There is no note with id ${noteId}.`);
+        if (to.notes.some((n) => n.id === noteId)) throw new RequestError(409, "That note has already moved.");
+        const plan = await make(current, from.sharedNoteTagsByNote(), to.sharedNoteTagsByNote());
+        if (plan.noteLimit !== undefined && to.notes.length >= plan.noteLimit) throw new RequestError(409, plan.fullMessage ?? "That notebook is full.");
+        if (isStylusNote(plan.note) && plan.stylusNoteLimit !== undefined && to.notes.filter(isStylusNote).length >= plan.stylusNoteLimit) {
+          throw new RequestError(409, plan.fullMessage ?? "That notebook has no room for more stylus notes.");
+        }
+        const fromNow = from.nextSaveTime();
+        const toNow = to.nextSaveTime();
+        const fromPlan = await from.planSave(
+          fromNow,
+          { notes: from.notes.filter((n) => n.id !== noteId), sharedNoteTags: plan.fromSharedNoteTags },
+          { record: { summary: plan.fromSummary, moved: [noteId] }, skipAwayCheck: true, movedOut: noteId },
+        );
+        const toPlan = await to.planSave(
+          toNow,
+          { notes: [...to.notes, plan.note], sharedNoteTags: plan.toSharedNoteTags },
+          { record: { summary: plan.toSummary, moved: [noteId] }, skipAwayCheck: true },
+        );
+        const writeFrom = changeWriter(from.userId, fromPlan.before, fromPlan.after, fromNow, fromPlan.options.record);
+        const writeTo = changeWriter(to.userId, toPlan.before, toPlan.after, toNow, toPlan.options.record);
+        const [fromChange, toChange] = await from.db.transaction(async (query) => [await writeFrom?.(query), await writeTo?.(query)] as const);
+        // The acting user's notebook's change first: the notes page's Undo is named after the first.
+        const commits = [() => from.commitSave(fromPlan, fromNow, fromChange), () => to.commitSave(toPlan, toNow, toChange)];
+        if (actingUser.getStore()?.userId === to.userId) commits.reverse();
+        for (const commit of commits) commit();
+        return to.notes.find((n) => n.id === noteId)!;
+      }),
+    );
   }
 }
 
@@ -2107,10 +2257,10 @@ export class NoteStore {
  * with the user are kept: their owner's notebook decides whether they still exist (GET /api/notes only
  * sends those of notes the user can see).
  */
-function keptWhiteboards(before: Snapshot, after: Snapshot): WhiteboardNote[] {
+function keptWhiteboards(before: Snapshot, after: Snapshot, movedOut?: number): WhiteboardNote[] {
   if (after.whiteboards === before.whiteboards && after.tabs === before.tabs && after.notes === before.notes) return after.whiteboards;
   const tabIds = new Set(after.tabs.filter(isFilterTab).map((tab) => tab.id));
-  const noteIds = new Set(after.notes.map((note) => note.id));
+  const noteIds = new Set([...after.notes.map((note) => note.id), ...(movedOut === undefined ? [] : [movedOut])]);
   const gone = new Set(before.notes.filter((note) => !noteIds.has(note.id)).map((note) => note.id));
   // In the order the database loads them (see loadSnapshot), so the API's order doesn't change after a restart.
   return after.whiteboards
