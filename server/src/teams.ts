@@ -101,7 +101,9 @@ export class Teams {
       .filter((row) => row.userId === userId)
       .flatMap((row) => {
         const team = this.users.teamById(row.teamId);
-        return team ? [{ id: team.id, displayName: team.displayName, initials: team.initials, role: row.role }] : [];
+        return team
+          ? [{ id: team.id, displayName: team.displayName, initials: team.initials, role: row.role, binDays: binDaysOf(team), newDays: newDaysOf(team), recentHours: recentHoursOf(team) }]
+          : [];
       })
       .sort((a, b) => a.displayName.localeCompare(b.displayName) || a.id - b.id);
   }
@@ -299,6 +301,7 @@ export class Teams {
     router.delete("/:id/members/:userId", async (req: Request<{ id: string; userId: string }>, res) => {
       const userId = idOf(req.params.userId);
       const { team, left } = await this.remove(userOf(res), idOf(req.params.id), userId);
+      this.live.leftTeam(userId, team.id);
       await this.notifyTeam(team.id, req, [userId]);
       if (left) await this.sendLeftEmails(req, team, userOf(res));
       res.json({ ok: true });

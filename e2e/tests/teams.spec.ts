@@ -1,9 +1,9 @@
 import type { APIRequestContext, Browser, BrowserContext, Locator, Page } from "@playwright/test";
-import { accountButton, expect, logIn, openNotes, test } from "./fixtures";
+import { accountButton, expect, expectTitles, logIn, noteTitles, openNotes, openSettings, test } from "./fixtures";
 
 /*
- * The Teams page (see Specs/teams.md): opening it from the account menu, creating teams, and changing who
- * is in them. Switching to a team's notes comes later.
+ * Teams (see Specs/teams.md): the Teams page, opened from the account menu, creating teams and changing who
+ * is in them; and switching to a team's notes and back, by the account menu and by address.
  */
 
 /** Another device: a new browser context, with this project's screen and settings, logged out. */
@@ -175,6 +175,18 @@ test("the site admin can show every team, and manage one they're not in", async 
   await expect(allotment).toContainText("Note limit: 1,000");
   await expect(allotment.getByRole("button", { name: "Leave team" })).toHaveCount(0);
 
+  // Its Settings, though not in it: nothing of its notes (History, Backup, the Lifetime buttons).
+  await allotment.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("heading", { name: "Settings for Allotment", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Categories", level: 2 })).toBeVisible();
+  for (const heading of ["History", "Backup"]) await expect(page.getByRole("heading", { name: heading, level: 2 })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Empty Bin/ })).toHaveCount(0);
+  // Nor its notes.
+  await page.goto(new URL(page.url()).pathname.replace(/settings$/, ""));
+  await expect(page.getByText("You're not a member of this team.", { exact: true })).toBeVisible();
+  await page.goto("/teams");
+  await page.getByRole("button", { name: "Show all teams" }).click();
+
   // The note limit, and adding themselves.
   await allotment.getByRole("button", { name: "Edit name and initials" }).click();
   await allotment.getByLabel("Note limit").fill("200");
@@ -186,3 +198,176 @@ test("the site admin can show every team, and manage one they're not in", async 
   await expect(allotment.locator(".user-names .user-label")).toHaveText("Member");
   await patPage.context().close();
 });
+
+/** Creates a team as whoever `request` is logged in as; returns its id. */
+async function createTeam(request: APIRequestContext, displayName: string, initials: string): Promise<number> {
+  const response = await request.post("/api/teams", { data: { displayName, initials } });
+  expect(response.status()).toBe(201);
+  return ((await response.json()) as { id: number }).id;
+}
+
+/** Adds a note to a team's notebook through the API. */
+async function addTeamNote(request: APIRequestContext, teamId: number, titleText: string) {
+  const response = await request.post("/api/notes", { data: { titleText, tagIds: [] }, headers: { "X-Account": String(teamId) } });
+  expect(response.ok()).toBe(true);
+}
+
+/** The account menu's items, opened from the account button. */
+async function menuItems(page: Page): Promise<Locator> {
+  await accountButton(page).click();
+  return page.getByRole("menu", { name: "Account menu" }).locator("[role^=menuitem]");
+}
+
+test("the account menu switches to a team's notes and back to Personal", async ({ page }) => {
+  const home = await createTeam(page.request, "Home", "HM");
+  await createTeam(page.request, "Allotment", "AL");
+  await addTeamNote(page.request, home, "Fix the gate");
+  await openNotes(page);
+  const personalInitials = await accountButton(page).textContent();
+  const personalTitles = await noteTitles(page);
+
+  // The teams, alphabetically, after a divider.
+  await expect(await menuItems(page)).toHaveText(["Settings", "Teams…", "Allotment", "Home"]);
+  await expect(page.getByRole("menu", { name: "Account menu" }).getByRole("separator")).toHaveCount(1);
+  await page.getByRole("menuitemradio", { name: "Home" }).click();
+  await expect(page).toHaveURL(new RegExp(`/team/${home}/$`));
+  await expect(accountButton(page)).toHaveText("HM");
+  await expectTitles(page, ["Fix the gate"]);
+
+  // In a team: Personal first, and the team ticked.
+  await expect(await menuItems(page)).toHaveText(["Personal", "Settings", "Teams…", /Allotment/, /Home/]);
+  await expect(page.getByRole("menuitemradio", { name: "Home" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("menuitemradio", { name: "Allotment" })).toHaveAttribute("aria-checked", "false");
+  await page.keyboard.press("Escape");
+
+  // A reload stays in the team, and opening the app in a new browser tab with no team in the address (as
+  // the home screen icon does) opens the last account viewed.
+  await page.reload();
+  await expect(accountButton(page)).toHaveText("HM");
+  const newTab = await page.context().newPage();
+  await newTab.goto("/");
+  await expect(newTab).toHaveURL(new RegExp(`/team/${home}/$`));
+  await expectTitles(newTab, ["Fix the gate"]);
+  await newTab.close();
+
+  // Personal switches back.
+  await (await menuItems(page)).filter({ hasText: "Personal" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page).not.toHaveURL(/team/);
+  await expect(accountButton(page)).toHaveText(personalInitials!);
+  await expectTitles(page, personalTitles);
+
+  // Back goes to the team's notes again.
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/team/${home}/$`));
+  await expect(accountButton(page)).toHaveText("HM");
+  await expectTitles(page, ["Fix the gate"]);
+
+  // The menu's Settings is always the person's own, even in a team.
+  await openSettings(page);
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Reminders" })).toBeVisible();
+});
+
+test("a team admin opens the team's Settings from the Teams page", async ({ page }) => {
+  const home = await createTeam(page.request, "Home", "HM");
+  await openNotes(page);
+  await openTeams(page);
+  await teamItem(page, "Home").getByRole("button", { name: "Settings" }).click();
+  await expect(page).toHaveURL(new RegExp(`/team/${home}/settings$`));
+  await expect(page.getByRole("heading", { name: "Settings for Home", level: 1 })).toBeVisible();
+  // Only the notebook's own settings: nothing of the person's own, nor kept on this device.
+  for (const heading of ["Lifetime", "Filters", "Categories", "Tabs", "History", "Backup"]) {
+    await expect(page.getByRole("heading", { name: heading, level: 2 })).toBeVisible();
+  }
+  for (const heading of ["Reminders", "Text messages", "Alexa", "Google Calendar", "Account", "App version"]) {
+    await expect(page.getByRole("heading", { name: heading, level: 2 })).toHaveCount(0);
+  }
+  await expect(page.getByRole("switch", { name: "Stylus mode" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Download backup" })).toHaveAttribute("href", `/api/notes/download?account=${home}`);
+
+  // Its Lifetime settings are the team's, not the person's.
+  await page.getByLabel("Notes in the Bin are deleted after").fill("12");
+  await page.getByLabel("Notes in the Bin are deleted after").press("Enter");
+  await expect(page.getByText("Notes will be deleted after 12 days in the bin.")).toBeVisible();
+  const teams = (await (await page.request.get("/api/teams")).json()) as { id: number; binDays: number }[];
+  expect(teams.find((team) => team.id === home)?.binDays).toBe(12);
+  expect(((await (await page.request.get("/api/me")).json()) as { binDays?: number }).binDays).not.toBe(12);
+
+  // "← Notes" goes to the team's notes; Open on the Teams page does too.
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await expect(page).toHaveURL(new RegExp(`/team/${home}/$`));
+  await expect(accountButton(page)).toHaveText("HM");
+  await openTeams(page);
+  await teamItem(page, "Home").getByRole("button", { name: "Open" }).click();
+  await expect(page).toHaveURL(new RegExp(`/team/${home}/$`));
+});
+
+test("a member sees the team's changes live, can't open its Settings, and is switched to Personal when removed", async ({ page, browser }) => {
+  const pat = await addPerson(page.request, "Pat Smith", "pat@example.com");
+  const home = await createTeam(page.request, "Home", "HM");
+  expect((await page.request.post(`/api/teams/${home}/members`, { data: { loginName: "pat@example.com", role: "member" } })).ok()).toBe(true);
+  await addTeamNote(page.request, home, "Fix the gate");
+
+  const patPage = await loggedIn(browser, "pat@example.com", pat.password);
+  await (await menuItems(patPage)).filter({ hasText: "Home" }).click();
+  await expect(accountButton(patPage)).toHaveText("HM");
+  await expectTitles(patPage, ["Fix the gate"]);
+
+  // A change someone else makes shows straight away.
+  await addTeamNote(page.request, home, "Paint the shed");
+  await expect.poll(async () => (await noteTitles(patPage)).sort()).toEqual(["Fix the gate", "Paint the shed"]);
+
+  // A member can't open the team's Settings; the Teams page gives them no Settings button either.
+  await patPage.goto(`/team/${home}/settings`);
+  await expect(patPage.getByRole("heading", { name: "Team admins only" })).toBeVisible();
+  await openTeamsFromAddress(patPage);
+  await expect(teamItem(patPage, "Home").getByRole("button", { name: "Settings" })).toHaveCount(0);
+  await teamItem(patPage, "Home").getByRole("button", { name: "Open" }).click();
+  await expectTitles(patPage, ["Fix the gate", "Paint the shed"]);
+
+  // Taken out of the team while viewing it: back to Personal, saying why.
+  expect((await page.request.delete(`/api/teams/${home}/members/${pat.id}`)).ok()).toBe(true);
+  await expect(patPage).not.toHaveURL(/team/);
+  await expect(patPage.getByText("You're no longer in Home, so you're back in your Personal notes.")).toBeVisible();
+  await expect(accountButton(patPage)).not.toHaveText("HM");
+  await expect(await menuItems(patPage)).toHaveText(["Settings", "Teams…"]);
+
+  // Its address now says they're not in it, and plain "/" opens their Personal notes.
+  await patPage.goto(`/team/${home}/`);
+  await expect(patPage.getByText("You're not a member of this team.")).toBeVisible();
+  await patPage.getByRole("link", { name: "Go to your Personal notes" }).click();
+  await expect(accountButton(patPage)).toBeVisible();
+  await expect(patPage).not.toHaveURL(/team/);
+  await patPage.context().close();
+});
+
+/** Opens the Teams page by its address (from a page with no account menu). */
+test("a change made in a team while offline is sent to the team's notes", async ({ page, context }) => {
+  // Syncing waits for the app's next check on the server (every 15 seconds), so allow time on a slow machine.
+  test.setTimeout(90_000);
+  const home = await createTeam(page.request, "Home", "HM");
+  await addTeamNote(page.request, home, "Fix the gate");
+  await page.goto(`/team/${home}/`);
+  await expectTitles(page, ["Fix the gate"]);
+
+  await context.setOffline(true);
+  const box = page.getByRole("textbox", { name: "New note" });
+  await box.fill("Written in the team offline");
+  await box.press("Enter");
+  await expect(page.getByRole("banner").getByRole("img", { name: /^Offline/ })).toBeVisible();
+  // The account can't be switched offline.
+  await expect(accountButton(page)).toHaveAttribute("aria-disabled", "true");
+
+  await context.setOffline(false);
+  const titles = async (headers: Record<string, string>) =>
+    ((await (await page.request.get("/api/notes", { headers })).json()) as { notes: { titleText?: string }[] }).notes.map((note) => note.titleText);
+  await expect.poll(() => titles({ "X-Account": String(home) }), { timeout: 45_000 }).toContain("Written in the team offline");
+  expect(await titles({})).not.toContain("Written in the team offline");
+});
+
+async function openTeamsFromAddress(page: Page) {
+  await page.goto("/teams");
+  await expect(page.getByRole("heading", { name: "Teams", level: 1 })).toBeVisible();
+}

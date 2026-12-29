@@ -478,6 +478,24 @@ body:has(.app) {
   cursor: not-allowed;
 }
 
+/* Between Teams… and the teams to switch to (see Specs/teams.md). */
+.account-menu-divider {
+  border-top: 1px solid var(--line);
+  margin: 4px 0;
+}
+
+/* The team shown is ticked; the others leave room for the tick, so their names line up. */
+.account-menu-team {
+  display: flex;
+  gap: 6px;
+}
+
+.account-menu-tick {
+  display: inline-block;
+  width: 1em;
+  flex: none;
+}
+
 /* Typed in capitals (the server saves them so). */
 .initials-input {
   max-width: 8rem;

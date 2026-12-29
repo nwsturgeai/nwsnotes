@@ -1081,6 +1081,10 @@ export interface MyTeam {
   displayName: string;
   initials: string;
   role: TeamRole;
+  /** The team's own Lifetime settings, used in place of the person's while its notes are shown. */
+  binDays: number;
+  newDays: number;
+  recentHours: number;
 }
 
 /** Someone in a team. */
@@ -1417,6 +1421,9 @@ export const LIVE_UPDATES_PATH = "/ws";
 
 /** The close code the server ends a live-updates connection with when its user's logins stop working. */
 export const LIVE_LOGGED_OUT_CLOSE_CODE = 4001;
+
+/** The close code for a page showing a team when its person is taken out of the team: the page then finds that out and switches to Personal. */
+export const LIVE_LEFT_TEAM_CLOSE_CODE = 4002;
 
 /** Header the website sends with every change, so the server doesn't notify the page that made it. */
 export const CONNECTION_ID_HEADER = "X-Connection-Id";

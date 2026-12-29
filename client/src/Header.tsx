@@ -4,8 +4,8 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faChevronLeft, faChevronRight, faCloud, faEllipsis, faMicrophone, faSignature, faSlash, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
 import { ALL_TAB_NAME, isMenuTab, menuMembers, menuTabLabel, type Category, type SharePermission, type Tab } from "@nwsnotes/shared";
 import { reloadToUpdate } from "./appUpdate";
-import { AccountMenu } from "./AccountMenu";
-import { pathFor, type Page } from "./route";
+import { AccountMenu, type AccountMenuProps } from "./AccountMenu";
+import { pathFor, type NavigateOptions, type Page } from "./route";
 import { SharingIcons, tabSharedOut } from "./sharingIcons";
 import { useLeftTabsHidden, type ConversationPlacement } from "./stylusMode";
 import { useUndoButton } from "./UndoButton";
@@ -60,14 +60,14 @@ interface Props {
    * the account button (which SideBySide shows).
    */
   sideSlots?: { corner: HTMLElement | null; icons: HTMLElement | null };
-  onNavigate: (page: Page) => void;
+  onNavigate: (page: Page, options?: NavigateOptions) => void;
   /** Set when a background reload of the notes failed. */
   refreshError?: string;
   onRetryRefresh: () => void;
   /** The server can't be reached: an icon says so, and the account button can't be used. */
   offline: boolean;
-  /** The logged-in person's initials, for the account button. */
-  initials: string;
+  /** The account button's initials, teams and switching (Settings and Teams… are done here). */
+  account: Pick<AccountMenuProps, "initials" | "teams" | "team" | "onSwitch">;
   /** Changes waiting to be sent, for the offline icon's tooltip. */
   pendingCount: number;
   /** A new version of the app is ready and nothing unsaved would be lost: offer "Reload". */
@@ -136,7 +136,7 @@ export function Header({
   refreshError,
   onRetryRefresh,
   offline,
-  initials,
+  account,
   pendingCount,
   showUpdateNotice,
   accountsWaiting = 0,
@@ -241,10 +241,11 @@ export function Header({
           {statusIcons}
           {page.name === "notes" && (
             <AccountMenu
-              initials={initials}
+              {...account}
               offline={offline}
               settingsBlocked={editing ? BLOCKED_HINT : undefined}
-              onSettings={() => onNavigate({ name: "settings" })}
+              // Always the person's own Settings: a team's are opened from the Teams page (see Specs/teams.md).
+              onSettings={() => onNavigate({ name: "settings" }, { account: "personal" })}
               onTeams={() => onNavigate({ name: "teams" })}
             />
           )}

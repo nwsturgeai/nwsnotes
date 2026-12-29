@@ -39,11 +39,11 @@ A **Team account** is a notebook that belongs to a group of people rather than t
 
 ### The Teams page
 - Opened by **Teams…** (address `/teams`, with "← Notes" in the header). Heading "Teams", then "A team has its own notes, which everyone in it can see and change. Its team admins can also change its name, initials, settings and who is in it."
-- **The list** (labelled "Teams"): every team you're in, alphabetically: its initials (drawn like the account button), its name, your role ("Team admin" or "Member"), and **Open** (switches to the team; from stage 3). With none: "You're not in any teams yet."
+- **The list** (labelled "Teams"): every team you're in, alphabetically: its initials (drawn like the account button), its name, your role ("Team admin" or "Member"), and **Open** (switches to the team, on the tab it was last on in this browser; not for a team the site admin isn't in). With none: "You're not in any teams yet."
 - **Create team:** boxes "Team name" and "Initials" (hint "Up to 3 letters, numbers or symbols, with no spaces. Shown on the button at the top right while you look at the team's notes."), "You'll be its team admin, and can then add other people.", and **Create**. Checked in the page first ("Please enter the team's name.", then the initials rule). A sixth is refused by the server: "You've already created 5 teams, the most you can."
 - **For each team you're a team admin of** (or every team, for the site admin after "Show all teams"):
   - **Edit name and initials:** the same two boxes, with Save and Cancel.
-  - **Settings:** opens that team's Settings page (from stage 3).
+  - **Settings:** opens that team's Settings page ("Settings for <team>", at `/team/<id>/settings`). It has only the notebook's own sections: the note count, Lifetime (with its buttons and days), Filters, History, Backup, Categories and Tabs. Nothing kept on the device (Stylus mode, Columns, Zoom, Pen...), and nothing of the person's own (App version, Reminders, Text messages, Alexa, Google Calendar, Users, Server errors, Account). The site admin, not in the team, also gets no History, Backup or Lifetime buttons, which are about its notes. A member opening its address sees "Team admins only: Only the team's admins can open its settings."
   - **Who is in it:** each person's name and email, with a role choice ("Team admin" or "Member", saved as soon as it's changed) and **Remove** (not on your own row), after "Remove <name> from <team>? They'll no longer see its notes."
   - **Add someone by their email**, with "As" (Member or Team admin), the hint "They need an nwsnotes account already. They're added straight away, and emailed a link to the team's notes.", and **Add**. Checked in the page first: "Please enter their email address, e.g. pat@example.com."
 - **For each team you're a member of:** who is in it, with their roles (read only).
@@ -55,8 +55,8 @@ A **Team account** is a notebook that belongs to a group of people rather than t
 ### Addresses
 - A team's pages have the team in their address: `/team/<team id>/` for its notes (with `?tab=` and `&note=` as for Personal notes), and `/team/<team id>/settings…` for its Settings pages. Personal addresses don't change, so existing bookmarks keep working.
 - **Each browser tab shows the account its address names,** so one browser tab can show a team while another shows your Personal notes.
-- **Opening the app with no team in the address** (e.g. the home screen icon) opens the account last viewed on this device.
-- **A team you're not in** (or no longer in): the page says "You're not a member of this team.", with a button to go to your Personal notes. If you're removed while viewing a team, the page switches to your Personal notes and says why.
+- **Opening the app with no team in the address** in a new browser tab (e.g. from the home screen icon) opens the account last viewed on this device, on its last tab. Within a browser tab, `/` is always the Personal notes, so choosing Personal, or Back to a Personal page, stays there.
+- **A team you're not in** (or no longer in): the page says "You're not a member of this team.", with "Go to your Personal notes". If you're removed while viewing a team, the page switches to your Personal notes and says "You're no longer in <team>, so you're back in your Personal notes." If the team was only the last one viewed (not named in the address), the app just opens on the Personal notes.
 - **Side by side** always shows one account: all its columns are the open account's tabs.
 
 ### Emails
@@ -125,18 +125,23 @@ Both are sent through Brevo, as plain text and HTML, after answering, and never 
 - Changing a team's name, initials or members sends a live "data changed" to everyone in it (and to whoever was removed), so menus and pages update without a reload.
 
 ### Live updates
-- Each WebSocket connection says which account it's showing (the same id as `X-Account`), and is checked for membership like a request. "Data changed" for a team goes to every connection showing that team, other than the one that made the change.
-- Editor-lock messages (see `client/src/editorLock.ts`) are relayed to every connection showing the same account, not only the person's own, and carry the holder's display name for the padlock's message.
-- Being removed from a team closes that person's connections showing it, with a reason the page uses to switch to Personal.
+- Each WebSocket connection says which account it's showing (`/ws?id=…&account=<team id>`), and is checked like a request: a team the person isn't in (or the site admin's view of one they're not in) is refused. "Data changed" for an account goes to every connection of that person (whatever it shows: their name and teams show on all of them) and every connection showing that team, other than the one that made the change.
+- Editor-lock messages (see `client/src/editorLock.ts`) are relayed to every connection showing the same account, not only the person's own. (Built in stage 3.) They'll carry the holder's display name for the padlock's message in stage 5.
+- Being taken out of a team (or leaving) closes that person's connections showing it, with close code 4002 (`LIVE_LEFT_TEAM_CLOSE_CODE`). The page then reloads its data, gets 404 for the team, and switches to Personal.
 
 ### Offline copy and outbox
-- The offline copy and the outbox in IndexedDB are kept under the account's id rather than the person's (they're under the person's id now, `client/src/offline.ts`). Each account's outbox has its own lock and its own temporary ids, and is sent with its own `X-Account`.
-- When the connection returns, each account's outbox is sent in turn.
-- The last account viewed on the device is kept in local storage, next to the saved `Me`.
+- The offline copy and the outbox in IndexedDB are kept under the account's id rather than the person's (`client/src/offline.ts`). Each account has its own temporary ids, and its outbox is sent with its own `X-Account`. (Built in stage 3; the outbox lock is still shared by every account, which only means one is changed at a time.)
+- When the connection returns, the outbox of the account on screen is sent. Sending every account's in turn is stage 4.
+- The last account viewed on the device (`nwsnotes.account`), and every account opened on it (`nwsnotes.opened`), are kept in local storage, next to the saved `Me`. Logging out clears every opened account's copy and outbox. (Its "changes haven't been saved" question still counts only the account on screen until stage 4.) Being found not to be in a team clears that team's.
+- Each account's last tab in this browser is kept in local storage (`nwsnotes.lastTabs`), for switching back to it.
 
 ### Addresses in the app
-- `Page` (`client/src/route.ts`) gains the team: `account?: number` on every page that shows a notebook or its settings, read from and written to the `/team/<id>/` prefix.
-- Links that the server builds into emails (e.g. "Email tab") use the team prefix for a team's tabs.
+- `Page` (`client/src/route.ts`) gains the team: `team?: number` on the pages of a notebook (notes, Settings, History, Conversation, a category's and a tab's page), read from and written to the `/team/<id>/` prefix. The others (Teams, Account, Password, Users, Server errors) are always the person's own, and keep the account shown in the background, so "← Notes" goes back to it.
+- **Switching account opens the app afresh** (a full page load of the new address), as does Back or Forward to another account's page. So nothing of one account (what's shown, the outbox being sent, the selected tags, side by side, temporary tabs) can mix with another's, and every request carries the right `X-Account` from the start.
+- `navigate` keeps the account shown unless told otherwise, and links (`pathFor`) do too, so opening a tab's link in a new browser tab opens the team's tab.
+- `GET /api/me`'s `teams` also carry each team's `binDays`, `newDays` and `recentHours`, used in place of the person's while the team is shown.
+- Download backup is a plain link, which can't send a header, so a `GET` may name the account as `?account=<id>` instead.
+- **"Email tab"** (by text or Alexa) always works on the Personal notes, so its emails never link to a team.
 
 ### The site admin's users page
 - Teams aren't listed on the users page, and aren't in its "All users" total; they're managed from the Teams page. The whole database's size, under it, includes them.
@@ -149,7 +154,7 @@ Both are sent through Brevo, as plain text and HTML, after answering, and never 
 ### Tests
 - A new `teams-api.spec.ts`: creating teams (the cap, and not for the site admin); adding, changing and removing people, and the last-team-admin rule; that nobody outside a team can read or change anything in it through any route (404), that members get 403 on the team-admin routes, and that the site admin with "Show all teams" can manage a team but can't read its notes; that a team row can't log in or reset a password; the emails sent.
 - A new `teams.spec.ts`: the Teams page; the account menu and switching; team addresses (including one for a team you're not in, and being removed while viewing it); live updates between two people viewing a team; the editor lock between two people; the History's " (by <name>)".
-- `offline.spec.ts`: a change made offline in a team goes to the team, and outboxes for two accounts are both sent.
+- `teams.spec.ts` also covers a change made offline in a team going to the team. Stage 4 adds outboxes for two accounts both being sent.
 - `account.spec.ts`, `side-by-side.spec.ts` and `settings.spec.ts` are re-run for the account menu's new items.
 
 ## Stages
@@ -157,7 +162,7 @@ Each stage is its own pull request, released on its own. This spec and the help 
 
 1. **Server groundwork** (built), with nothing for people to see: team rows and `team_members`; the acting person and target account split, with `X-Account` and its membership checks on every route; the teams API; daily jobs, backups and `--restore --team` for teams; no reminders for team notes; texts and Alexa always Personal; no sharing for teams. Covered by `teams-api.spec.ts`.
 2. **The Teams page** (built): **Teams…** in the account menu, creating a team, name and initials, adding, removing and changing people, leaving, both emails, and the site admin's "Show all teams". Switching to a team isn't possible yet.
-3. **Switching accounts:** the teams and Personal in the account menu, the team's initials on the button, `/team/<id>/` addresses, the team's Settings for team admins, live updates to everyone viewing a team, and the offline copy and outbox kept per account. Teams become usable at the end of this stage.
-4. **Offline for every account opened on the device:** each account's copy is kept and every outbox is sent when the connection returns (if not already done in stage 3).
+3. **Switching accounts** (built): the teams and Personal in the account menu, the team's initials on the button, `/team/<id>/` addresses, the team's Settings for team admins, live updates to everyone viewing a team, and the offline copy and outbox kept per account. Teams become usable at the end of this stage.
+4. **Offline for every account opened on the device:** each account's copy is already kept (stage 3); this stage sends every account's outbox when the connection returns, not only the one on screen, and makes logging out's question count every account's waiting changes.
 5. **Who made each change, and two people editing a long note:** the History's " (by <name>)" for team changes (most of which exists already, from sharing), and the editor lock between different people, with "Pat is editing this note."
 6. **Help pages:** a Teams page in `docs/`, and updates to the settings and account help.

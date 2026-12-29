@@ -1,4 +1,5 @@
 import {
+  ACCOUNT_HEADER,
   CHANGES_HEADER,
   CHANGE_SOURCE_HEADER,
   CONNECTION_ID_HEADER,
@@ -84,6 +85,10 @@ export class ApiError extends Error {
   }
 
   /** 401: not logged in (the session expired, this user's logins were stopped, or another tab logged in as someone else). */
+  get isNotFound(): boolean {
+    return this.status === 404;
+  }
+
   get isUnauthorized(): boolean {
     return this.status === 401;
   }
@@ -126,9 +131,29 @@ export function setPageUser(id: number | undefined) {
   pageUserId = id;
 }
 
+/** The team whose notebook this page shows, if it shows a team's (see Specs/teams.md): sent with every request (ACCOUNT_HEADER). */
+let pageTeamId: number | undefined;
+
+/** The team this page shows, or undefined for the person's own notes. */
+export function pageTeam(): number | undefined {
+  return pageTeamId;
+}
+
+/** The headers naming the page's user and team, for requests made without `request` (images). */
+export function pageHeaders(): Record<string, string> {
+  return {
+    ...(pageUserId !== undefined && { [USER_ID_HEADER]: String(pageUserId) }),
+    ...(pageTeamId !== undefined && { [ACCOUNT_HEADER]: String(pageTeamId) }),
+  };
+}
+
+/** Which team the page now shows (undefined: the person's own notes). Set by `offline.ts`, which keeps each account's copy apart. */
+export function setPageTeam(id: number | undefined) {
+  pageTeamId = id;
+}
+
 async function request<T>(method: string, url: string, body?: unknown, extraHeaders?: Record<string, string>): Promise<T> {
-  const headers: Record<string, string> = { ...extraHeaders };
-  if (pageUserId !== undefined) headers[USER_ID_HEADER] = String(pageUserId);
+  const headers: Record<string, string> = { ...pageHeaders(), ...extraHeaders };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   // Loading every note can take a while on a slow connection, so only changes, pings and single notes time out.
   const timesOut = method !== "GET" || url === PING_URL || NOTE_URL.test(url);

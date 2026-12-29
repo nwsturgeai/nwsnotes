@@ -1,7 +1,64 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
-/** The website's pages, each with its own address so the back button works. */
-export type Page =
+/**
+ * The website's pages, each with its own address so the back button works. A page of a team's notebook
+ * (its notes, Settings and so on: see `TEAM_PAGES`) has the team's id in `team`, and its address starts
+ * `/team/<id>` (see Specs/teams.md). Without one, it's the person's own (Personal) notebook.
+ */
+export type Page = PageOf & { team?: number };
+
+/** The pages that can show a team's notebook, rather than only the person's own. */
+const TEAM_PAGES: ReadonlySet<string> = new Set(["notes", "settings", "history", "conversation", "category", "tab"]);
+
+/**
+ * The team whose notebook the app shows (set by the app), so a page that doesn't say (a Settings link, or
+ * "← Notes" from the Teams page) stays in it.
+ */
+let shownTeam: number | undefined;
+
+export function setShownTeam(team: number | undefined) {
+  shownTeam = team;
+}
+
+/** Each account's last tab in this browser, by account ("personal" or the team's id), for switching back to it. */
+const LAST_TABS_KEY = "nwsnotes.lastTabs";
+
+function lastTabs(): Record<string, number> {
+  try {
+    const stored = JSON.parse(localStorage.getItem(LAST_TABS_KEY) ?? "{}") as unknown;
+    return stored && typeof stored === "object" ? (stored as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The tab an account's notes were last on in this browser ("All", undefined, the first time). */
+export function lastTabOf(team: number | undefined): number | undefined {
+  const tab = lastTabs()[team ?? "personal"];
+  return typeof tab === "number" ? tab : undefined;
+}
+
+/** Remembers the tab an account's notes are on (a temporary tab, which won't be there later, as "All"). */
+export function rememberLastTab(team: number | undefined, tab: number | undefined) {
+  const tabs = lastTabs();
+  const key = String(team ?? "personal");
+  const next = tab !== undefined && tab > 0 ? tab : undefined;
+  if (tabs[key] === next) return;
+  if (next === undefined) delete tabs[key];
+  else tabs[key] = next;
+  try {
+    localStorage.setItem(LAST_TABS_KEY, JSON.stringify(tabs));
+  } catch {
+    // Switching then opens on "All".
+  }
+}
+
+/** Whether a page belongs to a notebook, and so can be a team's (the others are always the person's own: their password, the Teams page...). */
+export function isTeamPage(name: Page["name"]): boolean {
+  return TEAM_PAGES.has(name);
+}
+
+type PageOf =
   /**
    * The notes, on a tab (undefined for "All"), with the long note open in the editor, if any ("new"
    * for one whose title hasn't been accepted yet). Each tab change, and each long note opened, is a
@@ -31,7 +88,23 @@ export type Page =
    */
   | { name: "tab"; id: number | "new" | "new-note" | "new-menu" | "all" };
 
+/**
+ * A page's address, for links: a notebook's page that doesn't name its team is in the account the app
+ * shows (so a tab's link in a team opens the team's tab in a new browser tab, too).
+ */
 export function pathFor(page: Page): string {
+  return exactPathFor(page.team === undefined ? { ...page, team: shownTeam } : page);
+}
+
+/** A page's address, exactly as given: without `team`, the person's own (Personal) one. */
+export function exactPathFor(page: Page): string {
+  const path = personalPathFor(page);
+  if (page.team === undefined || !isTeamPage(page.name)) return path;
+  // "/" becomes "/team/5/", "/?tab=3" "/team/5/?tab=3" and "/settings" "/team/5/settings".
+  return `/team/${page.team}${path}`;
+}
+
+function personalPathFor(page: Page): string {
   switch (page.name) {
     case "notes": {
       const query = [page.tab !== undefined && `tab=${page.tab}`, page.note !== undefined && `note=${page.note}`].filter(Boolean);
@@ -60,8 +133,18 @@ export function pathFor(page: Page): string {
   }
 }
 
-/** The page at an address (its path and query, e.g. "/?tab=3"). */
-function pageFromAddress(pathname: string, search: string): Page {
+/** The page at an address (its path and query, e.g. "/?tab=3", or a team's "/team/5/?tab=3"). */
+export function pageFromAddress(pathname: string, search: string): Page {
+  const team = /^\/team\/(\d+)(\/.*)?$/.exec(pathname);
+  if (team) {
+    const page = personalPageFromAddress(team[2] ?? "/", search);
+    // A page that isn't a notebook's (e.g. "/team/5/teams") is the team's notes.
+    return isTeamPage(page.name) ? { ...page, team: Number(team[1]) } : { name: "notes", team: Number(team[1]) };
+  }
+  return personalPageFromAddress(pathname, search);
+}
+
+function personalPageFromAddress(pathname: string, search: string): Page {
   if (pathname === "/settings") return { name: "settings" };
   if (pathname === "/history") return { name: "history" };
   if (pathname === "/conversation") return { name: "conversation" };
@@ -127,6 +210,11 @@ export interface NavigateOptions {
    * `HistoryState.layout`).
    */
   layout?: { from: EntryLayout; to: EntryLayout };
+  /**
+   * The account to show: a team's id, or "personal". Without it, a notebook's page stays in the account
+   * the app shows (so a tab or a Settings link in a team stays in the team), unless the page names its team.
+   */
+  account?: number | "personal";
 }
 
 function historyState(): HistoryState {
@@ -181,6 +269,11 @@ export function usePage(
         window.history.go(step);
         return;
       }
+      // Back or Forward to another account's page: the app opens afresh on it (see `navigate`).
+      if (isTeamPage(next.name) && next.team !== shownTeam) {
+        window.location.reload();
+        return;
+      }
       index.current = now;
       const layout = historyState().layout;
       if (layout) onLayout?.current?.(layout, next);
@@ -193,8 +286,17 @@ export function usePage(
     };
   }, [blocked, skip, onLayout]);
 
-  const navigate = useCallback((next: Page, options?: NavigateOptions) => {
-    const path = pathFor(next);
+  const navigate = useCallback((requested: Page, options?: NavigateOptions) => {
+    const account = options?.account ?? requested.team ?? shownTeam;
+    const { team: _team, ...rest } = requested;
+    const next: Page = isTeamPage(requested.name) && typeof account === "number" ? { ...rest, team: account } : rest;
+    const path = exactPathFor(next);
+    // Another account's page (switching to a team, or back to Personal): the app opens afresh on it, so
+    // nothing of one account's (what's shown, or changes waiting to be sent) can mix with another's.
+    if (isTeamPage(next.name) && next.team !== shownTeam) {
+      window.location.assign(path);
+      return;
+    }
     if (options?.layout) {
       window.history.replaceState({ ...historyState(), index: index.current, layout: options.layout.from } satisfies HistoryState, "");
       index.current += 1;

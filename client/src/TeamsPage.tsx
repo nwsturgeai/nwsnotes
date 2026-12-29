@@ -18,6 +18,10 @@ interface Props {
   me: Me;
   /** Goes up each time the server says something may have changed (someone else changed a team): the list is loaded again. */
   liveChanges: number;
+  /** Switches to a team's notes. */
+  onOpen: (teamId: number) => void;
+  /** Opens a team's Settings (its team admins, and the site admin). */
+  onSettings: (teamId: number) => void;
   onSessionExpired: () => void;
 }
 
@@ -95,7 +99,9 @@ function TeamItem({
   onChanged,
   onConfirm,
   failure,
-}: {
+  onOpen,
+  onSettings,
+}: Pick<Props, "onOpen" | "onSettings"> & {
   team: TeamSummary;
   me: Me;
   busy: boolean;
@@ -201,16 +207,29 @@ function TeamItem({
           </div>
         </form>
       ) : (
-        manages && (
+        (manages || team.role) && (
           <div className="lifetime-buttons">
-            <button
-              type="button"
-              className="button"
-              disabled={busy}
-              onClick={() => setEditing({ displayName: team.displayName, initials: team.initials, noteLimit: String(team.noteLimit) })}
-            >
-              Edit name and initials
-            </button>
+            {/* Only for those in it: the site admin can't see the notes of a team they're not in. */}
+            {team.role && (
+              <button type="button" className="button" onClick={() => onOpen(team.id)}>
+                Open
+              </button>
+            )}
+            {manages && (
+              <>
+                <button type="button" className="button" onClick={() => onSettings(team.id)}>
+                  Settings
+                </button>
+                <button
+                  type="button"
+                  className="button"
+                  disabled={busy}
+                  onClick={() => setEditing({ displayName: team.displayName, initials: team.initials, noteLimit: String(team.noteLimit) })}
+                >
+                  Edit name and initials
+                </button>
+              </>
+            )}
           </div>
         )
       )}
@@ -300,7 +319,7 @@ function TeamItem({
  * The Teams page (see Specs/teams.md): the teams you're in, creating one, and, for its team admins, changing
  * a team's name, initials and who is in it. The site admin can also show every team, and manage any of them.
  */
-export function TeamsPage({ me, liveChanges, onSessionExpired }: Props) {
+export function TeamsPage({ me, liveChanges, onOpen, onSettings, onSessionExpired }: Props) {
   const [teams, setTeams] = useState<TeamSummary[]>();
   const [showAll, setShowAll] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -414,6 +433,8 @@ export function TeamsPage({ me, liveChanges, onSessionExpired }: Props) {
               onChanged={replace}
               onConfirm={setConfirming}
               failure={error?.where === team.id ? error.message : undefined}
+              onOpen={onOpen}
+              onSettings={onSettings}
             />
           ))}
         </ul>

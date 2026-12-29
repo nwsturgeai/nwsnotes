@@ -21,7 +21,7 @@ import {
   type WhiteboardNote,
   type WhiteboardPlaceRequest,
 } from "@nwsnotes/shared";
-import { ApiError, api, setPageUser } from "./api";
+import { ApiError, api, setPageTeam, setPageUser } from "./api";
 import { idbAvailable, idbDelete, idbGet, idbSet } from "./offlineStore";
 
 /*
@@ -42,8 +42,9 @@ import { idbAvailable, idbDelete, idbGet, idbSet } from "./offlineStore";
  * A change that alters a note's tags carries the time it was made (tagsChangedDateTime), so the
  * server records when the tags changed rather than when the change reached it.
  *
- * The offline copy and the outbox are kept under the logged-in user's id, so two people using the same
- * device never see each other's notes. Logging out clears that user's.
+ * The offline copy and the outbox are kept under the account's id (the logged-in person's own, or the team's
+ * whose notes the page shows: see Specs/teams.md), so two people using the same device never see each other's
+ * notes, and a team's notes never mix with a person's. Logging out clears every account's opened on the device.
  *
  * Tabs in one browser share the outbox. Each tab re-reads it before deciding whether a change can go
  * straight to the server, so a change never overtakes one another tab queued earlier, and tells the
@@ -104,8 +105,17 @@ const emptyPending = (): Pending => ({ outbox: [], latest: {}, idMap: {}, places
 const placeKey = (tabId: number, noteId: number) => `${tabId}:${noteId}`;
 
 let pending: Pending = emptyPending();
-/** Whose copy and outbox these are; undefined until the app knows who is logged in. */
+/**
+ * Whose copy and outbox these are: the account's (the person's own id, or the team's); undefined until the
+ * app knows who is logged in.
+ */
 let userId: number | undefined;
+/** Who is logged in (the same as `userId` unless the page shows a team). */
+let personId: number | undefined;
+/** The accounts whose copies this device keeps (the person's and the teams they opened here), to clear them all on logging out. */
+const OPENED_KEY = "nwsnotes.opened";
+/** The account last viewed on this device (a team's id; missing for the person's own), for opening the app on it. */
+const LAST_ACCOUNT_KEY = "nwsnotes.account";
 const pendingKey = (id: number) => `pending:${id}`;
 const dataKey = (id: number) => `data:${id}`;
 /** The data the app is showing (kept by the app), to build offline versions of notes from. */
@@ -222,6 +232,7 @@ async function reloadPending() {
 
 // ---- Other tabs ------------------------------------------------------------
 
+/** `userId`: the account whose outbox changed, or the person who logged out. */
 type TabMessage = { type: "pending-changed" | "logged-out"; userId: number };
 
 const channel = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel("nwsnotes-offline");
@@ -237,7 +248,7 @@ function tellOtherTabs(message: TabMessage) {
 if (channel) {
   channel.onmessage = (event: MessageEvent<Partial<TabMessage>>) => {
     const message = event.data;
-    if (userId === undefined || message.userId !== userId) return;
+    if (message.type === "logged-out" ? message.userId !== personId || personId === undefined : userId === undefined || message.userId !== userId) return;
     if (message.type === "logged-out") {
       forgetUser();
       handlers.onLoggedOut?.();
@@ -293,15 +304,25 @@ function keepStorage() {
   }
 }
 
-/** Who is logged in (when the app starts, or after logging in): loads their waiting changes. */
-export async function setOfflineUser(me: Me): Promise<void> {
-  if (userId !== me.id) {
+/**
+ * Who is logged in, and which account the page shows (`team`, or the person's own): loads that account's
+ * waiting changes (when the app starts, after logging in, or on switching to a team or back). Any changes
+ * still being sent for the account shown before are sent first.
+ */
+export async function setOfflineUser(me: Me, team?: number): Promise<void> {
+  const account = team ?? me.id;
+  if (userId !== account) {
+    while (flushing) await flushed;
     window.clearTimeout(saveTimer);
-    userId = me.id;
+    userId = account;
     pending = emptyPending();
     data = undefined;
   }
+  personId = me.id;
   setPageUser(me.id);
+  setPageTeam(team);
+  remember(OPENED_KEY, [...new Set([...openedAccounts(), account])]);
+  remember(LAST_ACCOUNT_KEY, team);
   keepStorage();
   try {
     localStorage.setItem(USER_KEY, JSON.stringify(me));
@@ -310,6 +331,46 @@ export async function setOfflineUser(me: Me): Promise<void> {
   }
   await reloadPending();
   publish();
+}
+
+/** Keeps a value in local storage (or removes it, for undefined). */
+function remember(key: string, value: unknown) {
+  try {
+    if (value === undefined) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Without local storage, the app just opens on the person's own notes, and logging out clears only the account shown.
+  }
+}
+
+function recalled<T>(key: string): T | undefined {
+  try {
+    const text = localStorage.getItem(key);
+    return text ? (JSON.parse(text) as T) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function openedAccounts(): number[] {
+  const opened = recalled<unknown>(OPENED_KEY);
+  return Array.isArray(opened) ? opened.filter((id): id is number => typeof id === "number") : [];
+}
+
+/** The team last viewed on this device, if it was a team (not the person's own notes), for opening the app on it. */
+export function lastTeam(): number | undefined {
+  const team = recalled<unknown>(LAST_ACCOUNT_KEY);
+  return typeof team === "number" ? team : undefined;
+}
+
+/** A team the person isn't in any more: its copy and waiting changes go from this device. */
+export async function forgetTeam(team: number): Promise<void> {
+  if (lastTeam() === team) remember(LAST_ACCOUNT_KEY, undefined);
+  remember(OPENED_KEY, openedAccounts().filter((id) => id !== team));
+  await withLock("nwsnotes-outbox", async () => {
+    await idbDelete(pendingKey(team));
+    await idbDelete(dataKey(team));
+  });
 }
 
 /** The user last logged in on this device, for opening the app offline. */
@@ -328,28 +389,32 @@ function forgetUser() {
   window.clearInterval(probeTimer);
   probeTimer = undefined;
   userId = undefined;
+  personId = undefined;
   setPageUser(undefined);
+  setPageTeam(undefined);
   pending = emptyPending();
   data = undefined;
   publish({ offline: false });
 }
 
-/** Logging out: this user's offline copy and waiting changes are removed from this device, and their other tabs log out too. */
+/**
+ * Logging out: the offline copy and waiting changes of every account opened here (the person's own and their
+ * teams') are removed from this device, and their other tabs log out too.
+ */
 export async function clearOfflineUser(): Promise<void> {
-  const id = userId;
+  const person = personId;
+  const accounts = new Set([...openedAccounts(), ...(userId === undefined ? [] : [userId]), ...(person === undefined ? [] : [person])]);
   forgetUser();
-  try {
-    localStorage.removeItem(USER_KEY);
-  } catch {
-    // Nothing to remove.
-  }
-  if (id !== undefined) {
-    await withLock("nwsnotes-outbox", async () => {
+  remember(USER_KEY, undefined);
+  remember(OPENED_KEY, undefined);
+  remember(LAST_ACCOUNT_KEY, undefined);
+  await withLock("nwsnotes-outbox", async () => {
+    for (const id of accounts) {
       await idbDelete(pendingKey(id));
       await idbDelete(dataKey(id));
-    });
-    tellOtherTabs({ type: "logged-out", userId: id });
-  }
+    }
+  });
+  if (person !== undefined) tellOtherTabs({ type: "logged-out", userId: person });
 }
 
 let saveTimer: number | undefined;
@@ -891,6 +956,8 @@ document.addEventListener("visibilitychange", () => {
 // ---- Syncing ---------------------------------------------------------------
 
 let flushing = false;
+/** Resolves when the outbox being sent now is done (see `flushing`). */
+let flushed: Promise<void> = Promise.resolve();
 
 /** A short description of the note a change was for, for "changes lost" notices. */
 function describe(entry: OutboxEntry): string {
@@ -959,6 +1026,8 @@ async function send(entry: OutboxEntry): Promise<Note | undefined> {
 export async function flush(): Promise<void> {
   if (flushing || state.offline) return;
   flushing = true;
+  let done = () => {};
+  flushed = new Promise((resolve) => (done = resolve));
   let saved = 0;
   const lost: string[] = [];
   const copies: OfflineCopy[] = [];
@@ -1043,6 +1112,7 @@ export async function flush(): Promise<void> {
     });
   } finally {
     flushing = false;
+    done();
   }
   if (saved > 0 || lost.length > 0 || copies.length > 0) handlers.onSynced?.(saved, lost, copies);
 }

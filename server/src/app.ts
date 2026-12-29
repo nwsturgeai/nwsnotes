@@ -109,6 +109,12 @@ export function createApp(
 ) {
   const users = notebooks.users;
   const teams = new Teams(db, users, live, mailer, (req) => passwordResets.siteAddress(req));
+  // A team's pages get its live updates only if the person may see its notes (the site admin, not in it, may not).
+  live.canView = async (userId, accountId) => {
+    const person = users.byId(userId);
+    const access = person && (await teams.access(person, accountId));
+    return access === "teamAdmin" || access === "member";
+  };
 
   /**
    * Finds the account the request is for (after requireSession): the X-Account header's team, if the person
@@ -116,7 +122,8 @@ export function createApp(
    */
   const resolveAccount = async (req: Request, res: Response): Promise<void> => {
     const person = userOf(res);
-    const raw = req.get(ACCOUNT_HEADER);
+    // A plain link (Download backup) can't send a header, so a GET may name the account in its address instead.
+    const raw = req.get(ACCOUNT_HEADER) ?? (req.method === "GET" && typeof req.query.account === "string" ? req.query.account : undefined);
     if (raw === undefined || raw === "" || raw === String(person.id)) {
       res.locals.account = person;
       res.locals.access = "own";

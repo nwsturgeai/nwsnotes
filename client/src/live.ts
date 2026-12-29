@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { LIVE_LOGGED_OUT_CLOSE_CODE, LIVE_UPDATES_PATH, type EditorMessage, type LiveMessage } from "@nwsnotes/shared";
+import { LIVE_LEFT_TEAM_CLOSE_CODE, LIVE_LOGGED_OUT_CLOSE_CODE, LIVE_UPDATES_PATH, type EditorMessage, type LiveMessage } from "@nwsnotes/shared";
 
 /** Identifies this page to the server, so it isn't told about its own changes. */
 export const connectionId = crypto.randomUUID();
@@ -43,9 +43,10 @@ const MAX_RETRY_MS = 30_000;
 /**
  * While `enabled`, keeps a WebSocket open to the server and calls `onChanged` whenever
  * the notes may have changed elsewhere: when the server says so, after reconnecting
- * (a message may have been missed) and when the app comes back on screen.
+ * (a message may have been missed) and when the app comes back on screen. Showing another `team` (or the
+ * person's own notes again) opens a new connection for it.
  */
-export function useLiveUpdates(enabled: boolean, onChanged: () => void) {
+export function useLiveUpdates(enabled: boolean, onChanged: () => void, team?: number) {
   const onChangedRef = useRef(onChanged);
   useEffect(() => {
     onChangedRef.current = onChanged;
@@ -64,7 +65,8 @@ export function useLiveUpdates(enabled: boolean, onChanged: () => void) {
       retryTimer = undefined;
       attempts += 1;
       const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const url = `${protocol}//${window.location.host}${LIVE_UPDATES_PATH}?id=${encodeURIComponent(connectionId)}`;
+      // A team's page says so, to hear of changes to the team's notes (see Specs/teams.md).
+      const url = `${protocol}//${window.location.host}${LIVE_UPDATES_PATH}?id=${encodeURIComponent(connectionId)}${team === undefined ? "" : `&account=${team}`}`;
       const ws = new WebSocket(url);
       socket = ws;
 
@@ -91,6 +93,11 @@ export function useLiveUpdates(enabled: boolean, onChanged: () => void) {
         // This user's logins were stopped (e.g. their password changed elsewhere): reloading finds out
         // whether this page was logged out too, and shows the login page if so.
         if (event.code === LIVE_LOGGED_OUT_CLOSE_CODE) onChangedRef.current();
+        // Taken out of the team this page shows: reloading finds that out, and switches to Personal.
+        if (event.code === LIVE_LEFT_TEAM_CLOSE_CODE) {
+          onChangedRef.current();
+          return;
+        }
         if (!stopped) scheduleReconnect();
       };
     }
@@ -122,5 +129,5 @@ export function useLiveUpdates(enabled: boolean, onChanged: () => void) {
       socket?.close();
       setOpenSocket(undefined);
     };
-  }, [enabled]);
+  }, [enabled, team]);
 }
