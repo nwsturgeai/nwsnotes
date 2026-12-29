@@ -367,6 +367,51 @@ test("a change made in a team while offline is sent to the team's notes", async 
   expect(await titles({})).not.toContain("Written in the team offline");
 });
 
+test("a team's changes waiting from offline are counted by logging out, and sent from a page showing another account", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  const home = await createTeam(page.request, "Home", "HM");
+  await addTeamNote(page.request, home, "Fix the gate");
+  await page.goto(`/team/${home}/`);
+  await expectTitles(page, ["Fix the gate"]);
+
+  // A change in the team, made offline.
+  await context.setOffline(true);
+  const box = page.getByRole("textbox", { name: "New note" });
+  await box.fill("Written in the team offline");
+  await box.press("Enter");
+  await expect(page.getByRole("banner").getByRole("img", { name: /^Offline/ })).toBeVisible();
+
+  // Back online, but the server won't take new notes for now, so it stays waiting.
+  await context.route("**/api/notes", (route) =>
+    route.request().method() === "POST" ? route.fulfill({ status: 500, contentType: "application/json", body: '{"error":"Not now."}' }) : route.continue(),
+  );
+  await context.setOffline(false);
+  await page.close();
+
+  // Logging out, from the Personal Settings, counts the team's waiting change too.
+  const personal = await context.newPage();
+  await personal.goto("/settings");
+  await expect(personal.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+  await personal.getByRole("button", { name: "Log out" }).click();
+  await expect(personal.getByRole("dialog")).toContainText("1 change hasn't been saved to the server yet. Log out anyway and lose them?");
+  await personal.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+
+  // Once the server takes it, the page showing Personal sends the team's change, to the team.
+  await context.unroute("**/api/notes");
+  await personal.goto("/");
+  await expect(personal).not.toHaveURL(/team/);
+  await expect(personal.getByText("1 offline change saved.")).toBeVisible({ timeout: 30_000 });
+  const titles = async (headers: Record<string, string>) =>
+    ((await (await personal.request.get("/api/notes", { headers })).json()) as { notes: { titleText?: string }[] }).notes.map((note) => note.titleText);
+  expect(await titles({ "X-Account": String(home) })).toContain("Written in the team offline");
+  expect(await titles({})).not.toContain("Written in the team offline");
+
+  // Nothing waits now, so logging out doesn't ask.
+  await openSettings(personal);
+  await personal.getByRole("button", { name: "Log out" }).click();
+  await expect(personal.getByRole("button", { name: "Log in" })).toBeVisible();
+});
+
 async function openTeamsFromAddress(page: Page) {
   await page.goto("/teams");
   await expect(page.getByRole("heading", { name: "Teams", level: 1 })).toBeVisible();

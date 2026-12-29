@@ -10,6 +10,7 @@ import { useLiveUpdates } from "./live";
 import { LoginPage } from "./LoginPage";
 import { NotesPage, type LayoutControl, type NotesSearch } from "./NotesPage";
 import {
+  allPendingCount,
   clearOfflineUser,
   forgetTeam,
   goOffline,
@@ -974,7 +975,7 @@ export function App() {
                     )
               }
               team={team === undefined ? undefined : { id: team, displayName: myTeam?.displayName ?? outsiderTeamName ?? "the team", siteAdmin: outsider }}
-              pendingCount={offlineState.pendingCount}
+              countPending={allPendingCount}
               notice={settingsNotice}
               scrollTo={settingsSection}
               onScrolled={() => setSettingsSection(undefined)}

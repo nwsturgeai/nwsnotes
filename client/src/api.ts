@@ -223,8 +223,34 @@ export function byVoice<T>(start: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Changes send this page's connection id, so the server doesn't notify this page about them (and a voice command says so). */
-const changeHeaders = () => ({ [CONNECTION_ID_HEADER]: connectionId, ...(voiceSource && { [CHANGE_SOURCE_HEADER]: "voice" }) });
+/**
+ * While set, changes go to this account rather than the page's: offline.ts sending the waiting changes of
+ * another account opened on this device (the person's own id, or a team's). See `asAccount`.
+ */
+let sendingAs: number | undefined;
+
+/**
+ * Makes the change `call` starts go to `account` (the person's own id, or a team's) whatever the page shows.
+ * The change's headers are made as it starts, so this only needs to hold while `call` runs, not until it's done.
+ */
+export function asAccount<T>(account: number, call: () => Promise<T>): Promise<T> {
+  sendingAs = account;
+  try {
+    return call();
+  } finally {
+    sendingAs = undefined;
+  }
+}
+
+/**
+ * Changes send this page's connection id, so the server doesn't notify this page about them (and a voice command says so),
+ * and the account they're for when it isn't the page's (see `asAccount`).
+ */
+const changeHeaders = (): Record<string, string> => ({
+  [CONNECTION_ID_HEADER]: connectionId,
+  ...(voiceSource && { [CHANGE_SOURCE_HEADER]: "voice" }),
+  ...(sendingAs !== undefined && { [ACCOUNT_HEADER]: String(sendingAs) }),
+});
 
 const PING_URL = "/api/notes/ping";
 /** One note (GET /api/notes/:id): opening a long note waits for it, so it times out (see CHANGE_TIMEOUT_MS). */
@@ -243,7 +269,7 @@ export const api = {
   /** Images its details name that the server doesn't have yet are uploaded from this device (see withImagesUploaded). */
   addNote: (body: NewNoteRequest) => {
     const headers = changeHeaders();
-    return withImagesUploaded(() => request<Note>("POST", "/api/notes", body, headers));
+    return withImagesUploaded(() => request<Note>("POST", "/api/notes", body, headers), headers[ACCOUNT_HEADER]);
   },
   /**
    * `base`: the note's lastModifiedDateTime when the edit started; refused (isNoteChanged) if it has changed since.
@@ -251,8 +277,9 @@ export const api = {
    */
   updateNote: (id: number, body: NewNoteRequest, base?: string) => {
     const headers = changeHeaders();
-    return withImagesUploaded(() =>
-      request<Note>("PUT", `/api/notes/${id}`, { ...body, ...(base !== undefined && { baseModifiedDateTime: base }) }, headers),
+    return withImagesUploaded(
+      () => request<Note>("PUT", `/api/notes/${id}`, { ...body, ...(base !== undefined && { baseModifiedDateTime: base }) }, headers),
+      headers[ACCOUNT_HEADER],
     );
   },
   deleteNote: (id: number) => request<{ ok: true }>("DELETE", `/api/notes/${id}`, undefined, changeHeaders()),

@@ -98,8 +98,11 @@ interface Props {
   me: Me;
   /** Called with who is logged in after a setting of theirs changed (e.g. the Bin's number of days). */
   onMeChanged: (me: Me) => void;
-  /** Changes made offline and not yet sent: logging out would lose them, so it asks first. */
-  pendingCount: number;
+  /**
+   * Counts the changes made offline and not yet sent, in every account opened on this device (the person's own
+   * and their teams'): logging out would lose them, so it asks first.
+   */
+  countPending: () => Promise<number>;
   /** A message to show at the top (e.g. after changing the password). */
   notice?: string;
   /** The section to show when the page opens: coming back from editing a category or a tab. */
@@ -312,7 +315,7 @@ export function SettingsPage({
   onLogout,
   me,
   onMeChanged,
-  pendingCount,
+  countPending,
   notice,
   scrollTo,
   onScrolled,
@@ -346,7 +349,8 @@ export function SettingsPage({
     onScrolled?.();
     // Only when the page opens.
   }, []);
-  const [confirmingLogout, setConfirmingLogout] = useState(false);
+  /** Asking before logging out: how many changes would be lost. */
+  const [confirmingLogout, setConfirmingLogout] = useState<number>();
   const [confirming, setConfirming] = useState<{ action: BulkAction; message: string; label: string }>();
   /** A failed reorder, shown under that section's list. */
   const [orderError, setOrderError] = useState<{ section: "categories" | "tabs"; text: string }>();
@@ -1049,19 +1053,27 @@ export function SettingsPage({
               <button type="button" className="button" onClick={() => onNavigate({ name: "password" })}>
                 Change password
               </button>
-              <button type="button" className="button" onClick={() => (pendingCount > 0 ? setConfirmingLogout(true) : onLogout())}>
+              <button
+                type="button"
+                className="button"
+                onClick={() =>
+                  void countPending()
+                    .catch(() => 0)
+                    .then((count) => (count > 0 ? setConfirmingLogout(count) : onLogout()))
+                }
+              >
                 Log out
               </button>
             </div>
-            {confirmingLogout && (
+            {confirmingLogout !== undefined && (
               <ConfirmDialog
-                message={`${pendingCount} ${pendingCount === 1 ? "change hasn't" : "changes haven't"} been saved to the server yet. Log out anyway and lose them?`}
+                message={`${confirmingLogout} ${confirmingLogout === 1 ? "change hasn't" : "changes haven't"} been saved to the server yet. Log out anyway and lose them?`}
                 confirmLabel="Log out"
                 onConfirm={() => {
-                  setConfirmingLogout(false);
+                  setConfirmingLogout(undefined);
                   onLogout();
                 }}
-                onCancel={() => setConfirmingLogout(false)}
+                onCancel={() => setConfirmingLogout(undefined)}
               />
             )}
           </section>

@@ -130,9 +130,10 @@ Both are sent through Brevo, as plain text and HTML, after answering, and never 
 - Being taken out of a team (or leaving) closes that person's connections showing it, with close code 4002 (`LIVE_LEFT_TEAM_CLOSE_CODE`). The page then reloads its data, gets 404 for the team, and switches to Personal.
 
 ### Offline copy and outbox
-- The offline copy and the outbox in IndexedDB are kept under the account's id rather than the person's (`client/src/offline.ts`). Each account has its own temporary ids, and its outbox is sent with its own `X-Account`. (Built in stage 3; the outbox lock is still shared by every account, which only means one is changed at a time.)
-- When the connection returns, the outbox of the account on screen is sent. Sending every account's in turn is stage 4.
-- The last account viewed on the device (`nwsnotes.account`), and every account opened on it (`nwsnotes.opened`), are kept in local storage, next to the saved `Me`. Logging out clears every opened account's copy and outbox. (Its "changes haven't been saved" question still counts only the account on screen until stage 4.) Being found not to be in a team clears that team's.
+- The offline copy and the outbox in IndexedDB are kept under the account's id rather than the person's (`client/src/offline.ts`). Each account has its own temporary ids, and its outbox is sent with its own `X-Account`. The outbox lock is shared by every account, which only means one is changed at a time.
+- **When the connection returns, every account's outbox is sent:** the one on screen first, then each other account opened on the device, in turn, under the same "one tab sends at a time" lock. Another account's changes are sent with its id in `X-Account` (`asAccount` in `client/src/api.ts`, which also sends any images they need to that account), and changing its outbox doesn't touch what the page shows. The notice afterwards counts them all, and names a change that couldn't be saved with its account: `"Fix the gate" (in Home)`.
+- A page looks at the other accounts' outboxes once after it opens, and again whenever another browser tab says it queued changes for one of them, so a reload of the notes doesn't read them every time.
+- The last account viewed on the device (`nwsnotes.account`), and every account opened on it (`nwsnotes.opened`), are kept in local storage, next to the saved `Me`. Logging out clears every opened account's copy and outbox, and its "<n> changes haven't been saved" question counts every opened account's waiting changes. Being found not to be in a team clears that team's.
 - Each account's last tab in this browser is kept in local storage (`nwsnotes.lastTabs`), for switching back to it.
 
 ### Addresses in the app
@@ -154,7 +155,7 @@ Both are sent through Brevo, as plain text and HTML, after answering, and never 
 ### Tests
 - A new `teams-api.spec.ts`: creating teams (the cap, and not for the site admin); adding, changing and removing people, and the last-team-admin rule; that nobody outside a team can read or change anything in it through any route (404), that members get 403 on the team-admin routes, and that the site admin with "Show all teams" can manage a team but can't read its notes; that a team row can't log in or reset a password; the emails sent.
 - A new `teams.spec.ts`: the Teams page; the account menu and switching; team addresses (including one for a team you're not in, and being removed while viewing it); live updates between two people viewing a team; the editor lock between two people; the History's " (by <name>)".
-- `teams.spec.ts` also covers a change made offline in a team going to the team. Stage 4 adds outboxes for two accounts both being sent.
+- `teams.spec.ts` also covers a change made offline in a team going to the team, a team's waiting change being counted by logging out from Personal, and it being sent by a page showing Personal.
 - `account.spec.ts`, `side-by-side.spec.ts` and `settings.spec.ts` are re-run for the account menu's new items.
 
 ## Stages
@@ -163,6 +164,6 @@ Each stage is its own pull request, released on its own. This spec and the help 
 1. **Server groundwork** (built), with nothing for people to see: team rows and `team_members`; the acting person and target account split, with `X-Account` and its membership checks on every route; the teams API; daily jobs, backups and `--restore --team` for teams; no reminders for team notes; texts and Alexa always Personal; no sharing for teams. Covered by `teams-api.spec.ts`.
 2. **The Teams page** (built): **Teams…** in the account menu, creating a team, name and initials, adding, removing and changing people, leaving, both emails, and the site admin's "Show all teams". Switching to a team isn't possible yet.
 3. **Switching accounts** (built): the teams and Personal in the account menu, the team's initials on the button, `/team/<id>/` addresses, the team's Settings for team admins, live updates to everyone viewing a team, and the offline copy and outbox kept per account. Teams become usable at the end of this stage.
-4. **Offline for every account opened on the device:** each account's copy is already kept (stage 3); this stage sends every account's outbox when the connection returns, not only the one on screen, and makes logging out's question count every account's waiting changes.
+4. **Offline for every account opened on the device** (built): each account's copy is kept (stage 3); every account's outbox is sent when the connection returns, not only the one on screen, and logging out's question counts every account's waiting changes.
 5. **Who made each change, and two people editing a long note:** the History's " (by <name>)" for team changes (most of which exists already, from sharing), and the editor lock between different people, with "Pat is editing this note."
 6. **Help pages:** a Teams page in `docs/`, and updates to the settings and account help.

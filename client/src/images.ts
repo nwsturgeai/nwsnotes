@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  ACCOUNT_HEADER,
   IMAGE_ID_LENGTH,
   IMAGE_MAX_BYTES,
   imageStoredSize,
@@ -148,8 +149,8 @@ export async function makeImage(bitmap: ImageBitmap, crop: ImageCrop, lines: num
   return { id, lines };
 }
 
-/** Uploads an image this device has to the user's own notebook; false if it doesn't have it. */
-async function uploadImage(id: string): Promise<boolean> {
+/** Uploads an image this device has to the page's notebook (or `account`'s, an X-Account value); false if it doesn't have it. */
+async function uploadImage(id: string, account?: string): Promise<boolean> {
   const blob = await localImage(id);
   if (!blob) return false;
   const url = `/api/images/${id}`;
@@ -158,7 +159,7 @@ async function uploadImage(id: string): Promise<boolean> {
     response = await fetch(url, {
       method: "PUT",
       credentials: "same-origin",
-      headers: { "Content-Type": "image/jpeg", ...pageHeaders() },
+      headers: { "Content-Type": "image/jpeg", ...pageHeaders(), ...(account !== undefined && { [ACCOUNT_HEADER]: account }) },
       body: blob,
     });
   } catch (error) {
@@ -193,14 +194,14 @@ function missingImagesOf(error: unknown): string[] | undefined {
  * device and sends it once more. (Uploading only when asked means an image is sent once, with the first save
  * that needs it, however it got into the note: pasted, or copied in from another note.)
  */
-export async function withImagesUploaded<T>(send: () => Promise<T>): Promise<T> {
+export async function withImagesUploaded<T>(send: () => Promise<T>, account?: string): Promise<T> {
   try {
     return await send();
   } catch (error) {
     const missing = missingImagesOf(error);
     if (!missing || missing.length === 0) throw error;
     for (const id of missing) {
-      if (!(await uploadImage(id))) throw error;
+      if (!(await uploadImage(id, account))) throw error;
     }
     return send();
   }
