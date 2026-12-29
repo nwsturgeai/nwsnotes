@@ -8,6 +8,9 @@ import {
   WHITEBOARD_RECT_MIN_WIDTH,
   DETAILS_TEXT_MAX_LENGTH,
   isValidLoginName,
+  defaultInitials,
+  initialsOf,
+  validInitials,
   LIFETIME_ACTIVE,
   LIFETIME_ARCHIVED,
   LIFETIME_BIN,
@@ -55,6 +58,31 @@ describe("login names", () => {
     for (const name of ["pat", "pat@example", "pat @example.com", "@example.com", "pat@.com", "pat@example..com", `${"p".repeat(250)}@example.com`]) {
       expect(isValidLoginName(name), name).toBe(false);
     }
+  });
+});
+
+describe("initials", () => {
+  it("are 1 to 3 letters, numbers or symbols, in capitals", () => {
+    expect(validInitials("p")).toBe("P");
+    expect(validInitials(" ab ")).toBe("AB");
+    expect(validInitials("j-p")).toBe("J-P");
+    expect(validInitials("é9&")).toBe("É9&");
+    // As seen: an accent typed after its letter, or an emoji with a skin tone or joiners, is one character.
+    expect(validInitials("e\u0301ab")).toBe("E\u0301AB");
+    expect(validInitials("👍🏽")).toBe("👍🏽");
+    expect(validInitials("👨‍👩‍👧x")).toBe("👨‍👩‍👧X");
+    for (const initials of ["", "   ", "abcd", "a b", "a\tb", "a\u200bb", "a\u0007", 3, undefined]) {
+      expect(validInitials(initials), String(initials)).toBeUndefined();
+    }
+  });
+
+  it("start as the first character of the login email", () => {
+    expect(defaultInitials("pat@example.com")).toBe("P");
+    expect(defaultInitials("émile@example.com")).toBe("É");
+    expect(defaultInitials("admin")).toBe("A");
+    expect(defaultInitials("")).toBe("?");
+    expect(initialsOf({ loginName: "pat@example.com" })).toBe("P");
+    expect(initialsOf({ loginName: "pat@example.com", initials: "PS" })).toBe("PS");
   });
 });
 

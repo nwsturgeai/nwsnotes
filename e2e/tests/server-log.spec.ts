@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, logIn, test } from "./fixtures";
+import { expect, logIn, test, openSettings } from "./fixtures";
 
 /** Writes to the test server's log, as if something had gone wrong there. */
 async function logOnServer(page: Page, data: { level?: "error" | "warning"; message: string; fail?: boolean }) {
@@ -94,7 +94,7 @@ test("a user who isn't an admin sees no Server errors section, and the API refus
   const pat = await context.newPage();
   await pat.goto("/");
   await logIn(pat, "pat@example.com", password);
-  await pat.getByRole("link", { name: "Settings" }).click();
+  await openSettings(pat);
   await expect(pat.getByRole("heading", { name: "Account" })).toBeVisible();
   await expect(pat.getByRole("heading", { name: "Server errors" })).toHaveCount(0);
   await expect(pat.getByRole("link", { name: "View server errors" })).toHaveCount(0);

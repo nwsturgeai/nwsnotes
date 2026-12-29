@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faChevronLeft, faChevronRight, faCloud, faEllipsis, faGear, faMicrophone, faSignature, faSlash, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
+import { faChevronLeft, faChevronRight, faCloud, faEllipsis, faMicrophone, faSignature, faSlash, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
 import { ALL_TAB_NAME, isMenuTab, menuMembers, menuTabLabel, type Category, type SharePermission, type Tab } from "@nwsnotes/shared";
 import { reloadToUpdate } from "./appUpdate";
+import { AccountMenu } from "./AccountMenu";
 import { pathFor, type Page } from "./route";
 import { SharingIcons, tabSharedOut } from "./sharingIcons";
 import { useLeftTabsHidden, type ConversationPlacement } from "./stylusMode";
@@ -34,8 +35,8 @@ interface Props {
   notesPage?: Page;
   onSelectTab: (id: number | undefined) => void;
   /**
-   * While a note being edited has no title (or in multi-select), the tabs and the Settings cog are
-   * blocked. With a title, using them saves the note first (see NotesPage's `data-saves-edit`).
+   * While a note being edited has no title (or in multi-select), the tabs and the account menu's Settings
+   * are blocked. With a title, using them saves the note first (see NotesPage's `data-saves-edit`).
    */
   editing: boolean;
   /** Side-by-side tabs are showing: no tab strip (the notes page's columns each have a tab dropdown instead). */
@@ -55,15 +56,18 @@ interface Props {
   conversationPlacement: ConversationPlacement;
   /**
    * Side by side there's no header strip: the Undo button goes in the first column's header (`corner`) and
-   * the icons (offline, accounts waiting, stylus mode) in the last one's (`icons`); Settings is in its "…" menu.
+   * the icons (offline, accounts waiting, stylus mode) in the last one's (`icons`), before its "…" menu and
+   * the account button (which SideBySide shows).
    */
   sideSlots?: { corner: HTMLElement | null; icons: HTMLElement | null };
   onNavigate: (page: Page) => void;
   /** Set when a background reload of the notes failed. */
   refreshError?: string;
   onRetryRefresh: () => void;
-  /** The server can't be reached: an icon says so, and Settings isn't available. */
+  /** The server can't be reached: an icon says so, and the account button can't be used. */
   offline: boolean;
+  /** The logged-in person's initials, for the account button. */
+  initials: string;
   /** Changes waiting to be sent, for the offline icon's tooltip. */
   pendingCount: number;
   /** A new version of the app is ready and nothing unsaved would be lost: offer "Reload". */
@@ -77,7 +81,7 @@ interface Props {
   onSessionExpired: () => void;
 }
 
-/** Why the tabs and the cog can't be used while a note is being edited. */
+/** Why the tabs and the account menu's Settings can't be used while a note is being edited. */
 export const BLOCKED_HINT = "Finish or cancel the edit first";
 export const OFFLINE_HINT = "Not available offline";
 /** The Conversation link's tooltip, wherever it is. */
@@ -132,6 +136,7 @@ export function Header({
   refreshError,
   onRetryRefresh,
   offline,
+  initials,
   pendingCount,
   showUpdateNotice,
   accountsWaiting = 0,
@@ -140,7 +145,7 @@ export function Header({
   onSessionExpired,
 }: Props) {
   const undo = useUndoButton({ blocked: undoBlocked, onUndone, onSessionExpired });
-  const cogBlocked = editing || offline;
+  const linksBlocked = editing || offline;
   const [leftTabsHidden] = useLeftTabsHidden();
   const offlineTitle =
     pendingCount === 0 ? "Offline" : `Offline: ${pendingCount} ${pendingCount === 1 ? "change" : "changes"} waiting`;
@@ -153,11 +158,11 @@ export function Header({
   const back: { page: Page; label: string } | undefined =
     page.name === "settings" || page.name === "conversation"
       ? { page: notesPage ?? { name: "notes", tab: selectedTabId }, label: "← Notes" }
-      : page.name === "category" || page.name === "tab" || page.name === "history" || page.name === "password" || page.name === "users" || page.name === "serverLog"
+      : page.name === "category" || page.name === "tab" || page.name === "history" || page.name === "password" || page.name === "account" || page.name === "users" || page.name === "serverLog"
         ? { page: { name: "settings" }, label: "← Settings" }
         : undefined;
 
-  /** The icons that only show a state or need attention (the cog is added after them in the header strip). */
+  /** The icons that only show a state or need attention (the account button is added after them in the header strip). */
   const statusIcons = (
     <>
       {offline && (
@@ -169,15 +174,15 @@ export function Header({
         </span>
       )}
       {accountsWaiting > 0 && (
-        // Goes to the users page, where the requests are confirmed or declined. Blocked like the cog.
+        // Goes to the users page, where the requests are confirmed or declined. Blocked while editing or offline, like Settings.
         <a
           href={pathFor({ name: "users" })}
-          className={cogBlocked ? "accounts-waiting blocked" : "accounts-waiting"}
+          className={linksBlocked ? "accounts-waiting blocked" : "accounts-waiting"}
           data-saves-edit
           aria-label={waitingTitle}
-          aria-disabled={cogBlocked || undefined}
+          aria-disabled={linksBlocked || undefined}
           title={offline ? OFFLINE_HINT : editing ? BLOCKED_HINT : waitingTitle}
-          onClick={(event) => (cogBlocked ? event.preventDefault() : go(event, { name: "users" }))}
+          onClick={(event) => (linksBlocked ? event.preventDefault() : go(event, { name: "users" }))}
         >
           <FontAwesomeIcon icon={faTriangleExclamation} />
         </a>
@@ -235,17 +240,12 @@ export function Header({
         <div className="header-icons">
           {statusIcons}
           {page.name === "notes" && (
-            <a
-              href="/settings"
-              className={cogBlocked ? "cog blocked" : "cog"}
-              data-saves-edit
-              aria-label="Settings"
-              aria-disabled={cogBlocked || undefined}
-              title={offline ? OFFLINE_HINT : editing ? BLOCKED_HINT : "Settings"}
-              onClick={(event) => (cogBlocked ? event.preventDefault() : go(event, { name: "settings" }))}
-            >
-              <FontAwesomeIcon icon={faGear} />
-            </a>
+            <AccountMenu
+              initials={initials}
+              offline={offline}
+              settingsBlocked={editing ? BLOCKED_HINT : undefined}
+              onSettings={() => onNavigate({ name: "settings" })}
+            />
           )}
         </div>
       </header>

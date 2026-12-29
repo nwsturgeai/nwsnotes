@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { addArea, editorMenuItem, expect, filterRow, noteRow, openNotes, pills, selectTab, test } from "./fixtures";
+import { addArea, editorMenuItem, expect, filterRow, noteRow, openNotes, pills, selectTab, test, openSettings, accountButton } from "./fixtures";
 
 /*
  * Side-by-side tabs (Specs/tabs.md, "Side-by-side tabs"): on a wide window, a column per tab.
@@ -125,7 +125,7 @@ test("Side by side shows a column per tab, with no header strip, tab strip or fi
 test("the last column's … menu can show a third tab where it fits, and side by side starts with two again", async ({ page }) => {
   await turnOn(page);
   await moreButton(page).click();
-  await expect(moreMenu(page).getByRole("menuitem")).toHaveText(["Expand this tab", "Show a third tab", "Settings"]);
+  await expect(moreMenu(page).getByRole("menuitem")).toHaveText(["Expand this tab", "Show a third tab"]);
   await moreMenu(page).getByRole("menuitem", { name: "Show a third tab" }).click();
   // The next tab not shown; the "…" menu moves to the new last column, and column 2 gets an expand button.
   await expectColumn(page, 2, "Home", HOME);
@@ -133,7 +133,7 @@ test("the last column's … menu can show a third tab where it fits, and side by
   await expect(column(page, 1).getByRole("button", { name: "More options" })).toHaveCount(0);
   // Three is the most: there's no "Show a third tab" (nor a fourth), though four would fit.
   await moreButton(page).click();
-  await expect(moreMenu(page).getByRole("menuitem")).toHaveText(["Expand this tab", "Settings"]);
+  await expect(moreMenu(page).getByRole("menuitem")).toHaveText(["Expand this tab"]);
   await page.keyboard.press("Escape");
 
   // Too narrow for three: two again, and the option is back only once three fit.
@@ -264,14 +264,22 @@ test("Show only this tab goes back to one tab, with that column's tab selected",
   await expect(page.locator(".side-column")).toHaveCount(0);
 });
 
-test("the last column has a … menu instead of an expand button: expand, reorder notes and Settings", async ({ page }) => {
+test("the last column has a … menu instead of an expand button (expand and reorder notes), then the account button", async ({ page }) => {
   await turnOn(page);
+  // The account button, with the initials, is after the "…" button, at the right-hand edge; only the last column has it.
+  await expect(accountButton(page)).toHaveCount(1);
+  await expect(accountButton(column(page, 1))).toHaveText("A");
+  const more = (await moreButton(page).boundingBox())!;
+  const account = (await accountButton(page).boundingBox())!;
+  const last = (await column(page, 1).boundingBox())!;
+  expect(account.x).toBeGreaterThanOrEqual(more.x + more.width);
+  expect(Math.round(account.x + account.width)).toBe(Math.round(last.x + last.width));
   // The other column keeps its expand button.
   await expect(column(page, 0).getByRole("button", { name: "Show only this tab" })).toBeVisible();
   await expect(column(page, 1).getByRole("button", { name: "Show only this tab" })).toHaveCount(0);
 
   await moreButton(page).click();
-  await expect(moreMenu(page).getByRole("menuitem")).toHaveText(["Expand this tab", "Show a third tab", "Settings"]);
+  await expect(moreMenu(page).getByRole("menuitem")).toHaveText(["Expand this tab", "Show a third tab"]);
   const reorder = moreMenu(page).getByRole("menuitemcheckbox", { name: "Reorder notes" });
   await expect(reorder).toHaveAttribute("aria-checked", "false");
   // Escape closes it.
@@ -288,9 +296,9 @@ test("the last column has a … menu instead of an expand button: expand, reorde
   await reorder.click();
   await expect(page.getByTitle("Drag to reorder")).toHaveCount(0);
 
-  // Settings goes to the settings page; back from it, the columns are still there.
-  await moreButton(page).click();
-  await moreMenu(page).getByRole("menuitem", { name: "Settings" }).click();
+  // The account menu's Settings goes to the settings page; back from it, the columns are still there.
+  await accountButton(page).click();
+  await page.getByRole("menuitem", { name: "Settings" }).click();
   await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
   await page.getByRole("link", { name: "← Notes" }).click();
   await expectColumn(page, 1, "Work", WORK);
@@ -823,8 +831,8 @@ test("Settings finishes every open editor first", async ({ page }) => {
   await turnOn(page);
   await openEditor(page, 0, "Holiday plans");
   await typeDetails(page, 0, "Book the hotel");
-  await moreButton(page).click();
-  await moreMenu(page).getByRole("menuitem", { name: "Settings" }).click();
+  await accountButton(page).click();
+  await page.getByRole("menuitem", { name: "Settings" }).click();
   await expect(page).toHaveURL(/\/settings/);
   await expect.poll(() => savedDetails(page, "Holiday plans")).toBe("Book the hotel");
 });
@@ -837,8 +845,8 @@ test("if a Finish fails, the page stays side by side with every editor open, and
   await openEditor(page, 1, "Work plan");
   await typeDetails(page, 1, "Work notes");
   await changeHolidayPlansElsewhere(page);
-  await column(page, 2).getByRole("button", { name: "More options" }).click();
-  await moreMenu(page).getByRole("menuitem", { name: "Settings" }).click();
+  await accountButton(column(page, 2)).click();
+  await page.getByRole("menuitem", { name: "Settings" }).click();
   await expect(conflictQuestion(page)).toBeVisible();
   // Nothing closed, not even the editor that could be finished, and we're still on the notes page.
   await expect(page).not.toHaveURL(/\/settings/);
@@ -852,8 +860,8 @@ test("if a Finish fails, the page stays side by side with every editor open, and
   await expect(columnEditor(page, 0)).toBeVisible();
   await expect(columnEditor(page, 1)).toBeVisible();
   // Done again, it works.
-  await column(page, 2).getByRole("button", { name: "More options" }).click();
-  await moreMenu(page).getByRole("menuitem", { name: "Settings" }).click();
+  await accountButton(column(page, 2)).click();
+  await page.getByRole("menuitem", { name: "Settings" }).click();
   await expect(page).toHaveURL(/\/settings/);
   await expect.poll(() => savedDetails(page, "Work plan")).toBe("Work notes");
 });
@@ -1128,7 +1136,7 @@ test("opening, finishing and moving between editors leave the address and Histor
 test("in stylus mode, finger touches outside the Active column are ignored while an editor is open", async ({ page, isMobile }) => {
   test.skip(!isMobile, "needs a touch screen");
   await addWorkPlan(page);
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   await page.locator("label.switch").filter({ hasText: "Stylus mode" }).click();
   await page.getByRole("link", { name: "← Notes" }).click();
   await turnOn(page, true);

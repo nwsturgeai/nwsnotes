@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, noteRow, noteTitles, openNotes, seed, test } from "./fixtures";
+import { expect, noteRow, noteTitles, openNotes, seed, test, openSettings } from "./fixtures";
 
 async function addNote(page: Page, title: string) {
   const box = page.getByRole("textbox", { name: "New note" });
@@ -49,7 +49,7 @@ test("a save-file from before the order was shared gets one shared order, the hi
 
 test("Download backup gives every note in the save-file format", async ({ page }) => {
   await openNotes(page);
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   const download = page.waitForEvent("download");
   await page.getByRole("link", { name: "Download backup" }).click();
   const file = await download;

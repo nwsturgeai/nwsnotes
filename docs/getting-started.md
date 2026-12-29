@@ -10,7 +10,7 @@ You stay logged in on each device while you keep using the app there. A device y
 
 Once you've logged in, you're straight into the main app screen.  At the bottom is an area to type a new note.  Clicking ENTER saves the note, or you can click the "+" button.
 
-In the top-right, there is a cog icon.  Clicking this takes you to the Settings page.
+In the top-right, there is a button showing your initials.  Clicking it opens a menu: choose **Settings** to go to the Settings page.
 
 ## Tags
 
@@ -40,7 +40,7 @@ You can choose when to set notes to Waiting or Archived as you like.  I think of
 
 Once notes have been archived, you can choose when to remove them from your notes lists.
 
-To delete archived notes in your current tab, click the notes-ordering button just under the settings cog in the top-right.  Then a button saying "Archived -> Bin" should appear, which you can click.
+To delete archived notes in your current tab, click the notes-ordering button just under the button with your initials in the top-right.  Then a button saying "Archived -> Bin" should appear, which you can click.
 
 ## Quick notes on privacy and not losing data
 

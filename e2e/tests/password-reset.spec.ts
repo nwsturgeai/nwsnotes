@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { APIRequestContext, Browser, BrowserContext, Page } from "@playwright/test";
-import { expect, logIn, test } from "./fixtures";
+import { expect, logIn, test, accountButton } from "./fixtures";
 
 /** Another device, logged out, with this project's screen and settings. */
 async function newDevice(browser: Browser): Promise<BrowserContext> {
@@ -29,7 +29,7 @@ async function loggedIn(browser: Browser, loginName: string, password: string): 
   const page = await (await newDevice(browser)).newPage();
   await page.goto("/");
   await logIn(page, loginName, password);
-  await expect(page.getByRole("link", { name: "Settings" })).toBeVisible();
+  await expect(accountButton(page)).toBeVisible();
   return page;
 }
 
@@ -143,7 +143,7 @@ test("a forgotten password: the login page's link emails one to choose a new pas
   await device.getByRole("button", { name: "Log in" }).click();
   await expect(device.getByRole("alert")).toHaveText("Incorrect email or password.");
   await logIn(device, "kim@example.com", "my new long password");
-  await expect(device.getByRole("link", { name: "Settings" })).toBeVisible();
+  await expect(accountButton(device)).toBeVisible();
 
   // They're emailed to say it was changed.
   await expect.poll(async () => (await emailsTo(page.request, "kim@example.com")).map((sent) => sent.subject)).toEqual([

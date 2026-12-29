@@ -1,5 +1,5 @@
 import { request as newRequest, type APIRequestContext, type Page } from "@playwright/test";
-import { addArea, expect, expectTitles, filterRow, noteRow, noteTitles, openNotes, pills, shareTag, test } from "./fixtures";
+import { addArea, expect, expectTitles, filterRow, noteRow, noteTitles, openNotes, pills, shareTag, test, openSettings } from "./fixtures";
 
 /*
  * The Undo / Redo button on the notes page (Specs/undo.md). The seed's All tab lists these notes; "Buy
@@ -22,7 +22,7 @@ async function addNote(page: Page, title: string, key = "Enter") {
 
 /** Checks the History page's newest summaries (opened from the notes page, then back again). */
 async function expectHistory(page: Page, newest: string[]) {
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   await page.getByRole("link", { name: "History", exact: true }).click();
   await expect(page.getByRole("heading", { name: "History", level: 1 })).toBeVisible();
   // The list loads after the page opens.
@@ -44,15 +44,14 @@ test("Undo appears in the top-left corner after a change, undoes it, and becomes
   await expect(button).toHaveAccessibleName('Undo: Archived "Garden ideas"');
   await expect(button).toHaveAttribute("title", 'Undo: Archived "Garden ideas"');
   await expect(button.locator("svg")).toHaveAttribute("data-icon", "arrow-rotate-left");
-  // In the top-left corner, the cog's size, and before the first tab.
-  const cog = (await page.getByRole("link", { name: "Settings" }).boundingBox())!;
+  // In the top-left corner, a 40px square (the header's height), and before the first tab.
   const box = (await button.boundingBox())!;
   const firstTab = (await page.locator(".tab-strip .tab").first().boundingBox())!;
   expect(box.x).toBe(0);
   expect(Math.abs(box.y)).toBeLessThanOrEqual(0.5);
   expect(box.x + box.width).toBeLessThanOrEqual(firstTab.x + 1);
-  expect(box.width).toBe(cog.width);
-  expect(box.height).toBe(cog.height);
+  expect(box.width).toBe(40);
+  expect(box.height).toBe(40);
 
   await button.click();
   await expect(notice(page)).toHaveText(/^Undone: Archived "Garden ideas"/);
@@ -127,7 +126,7 @@ test("Settings changes don't bring up or replace Undo, and it isn't on Settings"
   await expect(undoButton(page)).toBeVisible();
 
   // A change on Settings (moving the All tab to the left and back).
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   await expect(undoButton(page)).toHaveCount(0);
   for (let i = 0; i < 2; i++) {
     await page.locator("section").filter({ has: page.getByRole("heading", { name: "Tabs", exact: true }) }).getByRole("link", { name: /^All\b/ }).click();

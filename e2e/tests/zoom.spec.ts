@@ -1,15 +1,10 @@
 import type { Page } from "@playwright/test";
-import { expect, filterRow, noteRow, openNotes, test } from "./fixtures";
+import { expect, filterRow, noteRow, openNotes, test, openSettings } from "./fixtures";
 
 /*
  * The Zoom setting (Specs/notes.md, "Zoom"): the size of the app's text, set in Settings or by pinching the
  * notes page.
  */
-
-async function openSettings(page: Page) {
-  await page.getByRole("link", { name: "Settings" }).click();
-  await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
-}
 
 const zoomGroup = (page: Page) => page.getByRole("group", { name: "Zoom" });
 /** The root font size (px), which everything sized in rem follows. */

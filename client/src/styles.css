@@ -372,7 +372,7 @@ body:has(.app) {
 
 /* Blocked while a note is being edited. */
 .tab[aria-disabled],
-.cog.blocked {
+.account-button.blocked {
   opacity: 0.4;
   cursor: not-allowed;
 }
@@ -419,7 +419,6 @@ body:has(.app) {
   gap: 0.25rem;
 }
 
-.cog,
 .undo-button,
 .stylus-indicator {
   display: grid;
@@ -429,6 +428,60 @@ body:has(.app) {
   border-radius: 6px;
   color: var(--muted);
   font-size: 1.2rem;
+}
+
+/*
+ * The account button, at the top right: the person's initials in a rounded rectangle, in a target the
+ * header's full height (at least as wide), reaching the right-hand edge. Its menu has Settings.
+ */
+.account-menu {
+  display: flex;
+  flex: none;
+}
+
+.account-button {
+  display: grid;
+  place-items: center;
+  min-width: 2.5rem;
+  min-height: 0;
+  height: 2.5rem;
+  padding: 0 0.3rem;
+  border: none;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.account-initials {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 1.8rem;
+  height: 1.6rem;
+  padding: 0 0.35rem;
+  border: 1.5px solid currentColor;
+  border-radius: 7px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.account-button:hover:not(.blocked) .account-initials,
+.account-button[aria-expanded="true"] .account-initials {
+  color: var(--text);
+  background: var(--surface);
+}
+
+.account-menu-list .tag-option[aria-disabled] {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+/* Typed in capitals (the server saves them so). */
+.initials-input {
+  max-width: 8rem;
+  text-transform: uppercase;
 }
 
 /* Account requests waiting for the admin: the stylus icon's size, in the error colour, as a link. */
@@ -488,7 +541,6 @@ body:has(.app) {
   margin-right: 0.25rem;
 }
 
-.cog:hover:not(.blocked),
 .undo-button:hover:not(.blocked) {
   color: var(--text);
   background: var(--bg);
@@ -5465,6 +5517,11 @@ button.tag-dropdown-caret:hover {
 .side-column-menu {
   display: flex;
   flex: none;
+}
+
+/* The account button reaches the column's right-hand edge, as in the header strip. */
+.side-column-header .account-menu {
+  margin-right: -0.4rem;
 }
 
 .side-column-tab {

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, expectTitles, filterRow, noteRow, noteTitles, openNotes, pills, selectTab, test } from "./fixtures";
+import { expect, expectTitles, filterRow, noteRow, noteTitles, openNotes, pills, selectTab, test, openSettings } from "./fixtures";
 
 /**
  * The Conversation page (Specs/conversation.md). Headless Chromium can neither hear nor speak, so the
@@ -241,7 +241,7 @@ test("the Conversation setting puts it in the … menu, or a tab of its own in t
   await openNotes(page);
   const strip = page.getByRole("tablist", { name: "Tabs", exact: true });
   const setting = async (choice: string) => {
-    await page.getByRole("link", { name: "Settings" }).click();
+    await openSettings(page);
     const group = page.getByRole("radiogroup", { name: "Conversation" });
     await group.getByRole("radio", { name: choice }).click();
     await expect(group.getByRole("radio", { name: choice })).toHaveAttribute("aria-checked", "true");

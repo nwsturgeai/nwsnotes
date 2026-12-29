@@ -100,14 +100,33 @@ The app can be used by several people, each with their own completely separate n
 - **Adding or renaming a user by hand** to an email that's waiting is refused: confirm or decline the request instead.
 
 ### Settings for every user
-- **Account section** (at the bottom, as now): "Logged in as <display name> (<login name>)", and the buttons "Change name", "Change email", "Change password" and "Log out".
+- **Account section** (at the bottom, as now): "Logged in as <display name> (<login name>)", and the buttons "Change name, initials or email", "Change password" and "Log out".
 - **Change password** page (`/settings/password`): "Current password", "New password" and "New password again", and "Change password". Saved with `PUT /api/me/password` and `{ currentPassword, newPassword }`. Errors: "The current password isn't right.", "The new password must be at least 10 characters.", "The new passwords don't match." (checked in the page). On success it goes back to Settings with "Password changed. Your other devices have been logged out.", and they're emailed to say so (see the "password changed" email under Forgotten passwords).
-- **Change name** and **Change email**: see "Changing your name or email" below.
+- **Change name, initials or email:** opens the Account page; see "The Account page" below.
 - Not available offline, like the rest of Settings.
 
-### Changing your name or email
-- **Change name** page (`/settings/name`): one box, "Your name" (filled in with the current one), with "Shown in Settings, and to anyone you share tags with.", and "Save name". Saved with `PUT /api/me/name` and `{ displayName }`, which returns the new `Me`; the same 1 to 60 characters as everywhere ("Please enter your name." in the page for an empty one). It goes back to Settings with "Name changed.". The person's other open pages, and those of everyone they share tags with, get a live "data changed", so the new name shows without a reload. No email is sent.
-- **Change email** page (`/settings/email`): "You log in with <email>.", boxes "New email" and "Current password", the hint "We'll email a link to the new address. Your email changes once you open it; until then, keep logging in with <email>.", and "Send the link".
+### Initials
+Every user has initials (as well as a name and an email), shown on the account button at the top right of the notes page (below).
+- **The rule:** 1 to 3 characters, counted as they're seen (an accented letter or an emoji with a skin tone is one): letters, numbers or symbols, with no spaces or other invisible characters. Saved in capitals ("ab" is saved as "AB"). Otherwise: "Your initials must be 1 to 3 letters, numbers or symbols, with no spaces." (`validInitials` and `INITIALS_RULE` in `shared`).
+- **To start with:** the first character of the login email, in capitals ("P" for pat@example.com), for accounts made by the admin, confirmed sign-up requests and the first admin. Accounts from before initials are given theirs the first time the server starts with this version. They're stored in the user's `data` (`initials`), so they don't change when the email does.
+- **Who sees them:** anyone may; for now they're only shown to the person themselves. The users page doesn't show them.
+- `GET /api/me` (and so `Me`) has `initials`. A copy of `Me` saved offline by an older version has none: the app shows the default from the email until it's reloaded (`initialsOf`).
+- **Tests:** `account.spec.ts`; the rule in `shared/test/validation.test.ts`.
+
+### The account button
+- **Where:** at the right-hand end of the notes page's header strip, in place of the cog that used to open Settings, reaching the right-hand edge of the screen. The header's other icons (offline, accounts waiting, stylus mode) stay just left of it. Only on the notes page, as the cog was. Side by side, where there's no header strip, it's at the right-hand end of the rightmost column's header, after the "…" button (see [tabs.md](tabs.md)).
+- **Looks:** the person's initials in a rounded rectangle (a 1.5px border in the icons' grey, 0.8rem bold text), in a target the header's height and at least as wide. Darker, on white, while hovered or open. Labelled "Account menu".
+- **The menu:** clicking it opens a menu like the tab dropdowns', below it and lined up with its right edge, which closes on a choice, a click elsewhere, Escape or a resize. For now it has one item, **Settings**, which opens the Settings page. Side by side, Settings finishes every open long editor first, as the "…" menu's items do; choosing it doesn't make the column Active.
+- **Offline:** the whole button is greyed out ("Not available offline") and does nothing, as none of its menu works offline. An open menu closes when the connection drops.
+- **While a note is being edited:** the button still opens its menu. With a title, Settings saves the note first, as the cog did. With no title (or while saving, or in multi-select) Settings is greyed out with "Finish or cancel the edit first".
+- **Tests:** `notes.spec.ts`, `offline.spec.ts`, `side-by-side.spec.ts`, `account.spec.ts`; most other tests open Settings with `openSettings` in `e2e/tests/fixtures.ts`.
+
+### The Account page
+- **The page** (`/settings/account`, heading "Account"; `/settings/name` and `/settings/email`, the addresses of the pages it replaced, open it too) has "← Settings" in the header, and two parts:
+  - **Name and initials:** boxes "Your name" (hint "Shown in Settings, and to anyone you share tags with.") and "Initials" (shown in capitals as typed; hint "Up to 3 letters, numbers or symbols, with no spaces. Shown on the button at the top right of your notes."), filled in with the current ones, and "Save".
+  - **Email:** a heading "Email", then changing the login email as below.
+- **Saving the name and initials:** checked in the page ("Please enter your name.", then the initials rule), then saved with `PUT /api/me/account` and `{ displayName?, initials? }` (only what changed; at least one; the same rules on the server, 400 otherwise), which returns the new `Me`. It goes back to Settings with "Name changed.", "Initials changed." or "Name and initials changed."; with nothing changed it just goes back, saving nothing. The person's other open pages, and those of everyone they share tags with, get a live "data changed", so the new name and initials show without a reload. No email is sent.
+- **Changing the email:** "You log in with <email>.", boxes "New email" and "Current password", the hint "We'll email a link to the new address. Your email changes once you open it; until then, keep logging in with <email>.", and "Send the link".
   - **Checked in the page:** "Please enter your new email address, e.g. pat@example.com.". **On the server** (`POST /api/me/email` with `{ loginName, currentPassword }`): "The current password isn't right.", the usual email rule, "That's already your email.", and "There's already an account, or a request for one, with that email." for another user's or a waiting request's, ignoring case. Changing only the email's letter case is allowed.
   - **Why the current password:** without it, anyone using a device left logged in could move the account to their own address and then reset the password there.
   - **Sent:** the link email is sent before answering, so the page can say if it fails: "The email couldn't be sent just now. Please try again later." (502), or, where email isn't set up, "Email isn't set up, so your email can't be changed here. Ask the admin to change it." (503). On success it goes back to Settings with "We've sent a link to <new email>. Your email will change once you open it (it works for 24 hours). Until then, keep logging in with <email>." Nothing about the account has changed yet.

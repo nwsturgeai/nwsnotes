@@ -1,5 +1,5 @@
 import type { APIRequestContext, Browser, Page } from "@playwright/test";
-import { addArea, expect, filterRow, logIn, noteRow, openNotes, pills, shareTag, sharingRequestLink, test } from "./fixtures";
+import { addArea, expect, filterRow, logIn, noteRow, openNotes, pills, shareTag, sharingRequestLink, test, accountButton } from "./fixtures";
 
 /*
  * Sharing tags, in the app: the owner's share dialog, and what a recipient sees and can do. The seed is
@@ -29,7 +29,7 @@ async function newUserPage(admin: APIRequestContext, browser: Browser, displayNa
   const page = await context.newPage();
   await page.goto("/");
   await logIn(page, loginName, password);
-  await expect(page.getByRole("link", { name: "Settings" })).toBeVisible();
+  await expect(accountButton(page)).toBeVisible();
   return page;
 }
 
@@ -86,7 +86,7 @@ test("the owner shares a tag from its category page", async ({ page, browser }) 
 
   // Sam sees nothing until accepting, on the page the emailed link opens.
   await sam.goto("/");
-  await expect(sam.getByRole("link", { name: "Settings" })).toBeVisible();
+  await expect(accountButton(sam)).toBeVisible();
   await expect(noteRow(sam, "Buy milk")).toHaveCount(0);
   await sam.goto(await sharingRequestLink(page.request, "sam@example.com"));
   await expect(sam.getByText('Admin (admin@example.com) would like to share their notes tagged “Shopping” with you.')).toBeVisible();
@@ -124,7 +124,7 @@ test("someone asked to accept a share can turn it down, and the owner is told", 
   await sam.goto(link);
   await expect(sam.getByRole("alert")).toHaveText("This sharing request has already been answered, or is no longer waiting.");
   await sam.goto("/");
-  await expect(sam.getByRole("link", { name: "Settings" })).toBeVisible();
+  await expect(accountButton(sam)).toBeVisible();
   await expect(noteRow(sam, "Buy milk")).toHaveCount(0);
   await sam.context().close();
 });

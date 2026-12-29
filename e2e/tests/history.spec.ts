@@ -1,11 +1,11 @@
 import type { Page } from "@playwright/test";
-import { expect, expectTitles, noteRow, openNotes, setFilter, test } from "./fixtures";
+import { expect, expectTitles, noteRow, openNotes, setFilter, test, openSettings } from "./fixtures";
 
 /** The seed's notes as the All tab lists them. */
 const ALL = ["Plan the team meeting", "Buy milk", "Read the quarterly report", "Old invoice", "", "Holiday plans", "Book flights", "Garden ideas"];
 
 async function openHistory(page: Page) {
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   await page.getByRole("link", { name: "History", exact: true }).click();
   await expect(page.getByRole("heading", { name: "History", level: 1 })).toBeVisible();
 }
@@ -85,7 +85,7 @@ test("going back undoes every later change: notes, edits, Lifetime and settings"
 });
 
 test("a bulk change is undone in one step", async ({ page }) => {
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   await page.getByRole("button", { name: "Archived to Bin (1)" }).click();
   await page.locator("dialog.confirm-dialog").getByRole("button", { name: "Move to bin" }).click();
   await page.getByRole("button", { name: "Empty Bin (2)" }).click();

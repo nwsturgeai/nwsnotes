@@ -1,12 +1,7 @@
 import type { Page } from "@playwright/test";
-import { addArea, expect, filterRow, noteRow, openFilter, openNotes, seed, setFilter, test } from "./fixtures";
+import { addArea, expect, filterRow, noteRow, openFilter, openNotes, seed, setFilter, test, openSettings } from "./fixtures";
 
 const topTabs = (page: Page) => page.getByRole("tablist", { name: "Tabs", exact: true }).getByRole("tab");
-
-async function openSettings(page: Page) {
-  await page.getByRole("link", { name: "Settings" }).click();
-  await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
-}
 
 const columnChoice = (page: Page, name: string) => page.getByRole("radiogroup", { name: "Columns" }).getByRole("radio", { name, exact: true });
 

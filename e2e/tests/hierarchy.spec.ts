@@ -1,5 +1,5 @@
 import type { APIRequestContext, Page } from "@playwright/test";
-import { expect, filterRow, noteRow, noteTitles, openNotes, selectTab, test } from "./fixtures";
+import { expect, filterRow, noteRow, noteTitles, openNotes, selectTab, test, openSettings } from "./fixtures";
 
 /*
  * Show in hierarchy (each tab's own setting, "All" included, on the tab's Settings page and saved with the tab, so
@@ -55,7 +55,7 @@ const hierarchyBox = (page: Page) => page.getByRole("switch", { name: "Show in h
 
 /** Opens a tab's settings page ("All" too) from the notes page. */
 async function openTabSettings(page: Page, tabName: string) {
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   await tabsSection(page).getByRole("link", { name: new RegExp(`^${tabName}\\b`) }).click();
 }
 

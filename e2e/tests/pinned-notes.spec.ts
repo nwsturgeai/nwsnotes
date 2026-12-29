@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, openNotes, selectTab, test } from "./fixtures";
+import { expect, openNotes, selectTab, test, openSettings } from "./fixtures";
 
 /*
  * Pinned notes ("pseudo-tabs", Specs/tabs.md): a long note pinned to the tab bar. The seed has the
@@ -12,7 +12,7 @@ const tabsSection = (page: Page) => page.locator("section").filter({ has: page.g
 
 /** Pins the note with this title from Settings, with the tab's default name, optionally on the left. */
 async function pinFromSettings(page: Page, title: string, left = false) {
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   await tabsSection(page).getByRole("link", { name: "Pin a long note" }).click();
   await page.getByRole("radio", { name: title }).check();
   if (left) await page.locator("label.switch").filter({ hasText: "Left" }).click();
@@ -124,7 +124,7 @@ test.describe("on the notes page", () => {
     const stripBox = (await strip.boundingBox())!;
     expect((await editor(page).boundingBox())!.x).toBeGreaterThanOrEqual(stripBox.x + stripBox.width - 1);
 
-    await page.getByRole("link", { name: "Settings" }).click();
+    await openSettings(page);
     await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
     // The row says what it pins.
     await expect(tabsSection(page).getByRole("link", { name: /Holiday plans.*Long note: Holiday plans/ })).toBeVisible();
@@ -138,7 +138,7 @@ test.describe("on the notes page", () => {
     await expect(page.getByText("This note is no longer available.")).toBeVisible();
     await expect(editor(page)).toHaveCount(0);
 
-    await page.getByRole("link", { name: "Settings" }).click();
+    await openSettings(page);
     await expect(tabsSection(page).getByText("Note no longer available")).toBeVisible();
     expect((await page.request.delete(`/api/tabs/${tab.id}`)).status()).toBe(200);
   });

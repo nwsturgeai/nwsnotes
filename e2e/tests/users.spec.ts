@@ -1,5 +1,5 @@
 import type { APIRequestContext, Browser, BrowserContext, Page } from "@playwright/test";
-import { ADMIN, PASSWORD, expect, logIn, noteRow, openNotes, test } from "./fixtures";
+import { ADMIN, PASSWORD, expect, logIn, noteRow, openNotes, test, openSettings, accountButton } from "./fixtures";
 
 /** Generated passwords: four groups of four, from lowercase letters and digits without 0, o, 1, l and i. */
 const GENERATED_PASSWORD = /^[a-hjkmnp-z2-9]{4}-[a-hjkmnp-z2-9]{4}-[a-hjkmnp-z2-9]{4}-[a-hjkmnp-z2-9]{4}$/;
@@ -39,7 +39,7 @@ async function loggedIn(browser: Browser, loginName: string, password: string): 
   const page = await (await newDevice(browser)).newPage();
   await page.goto("/");
   await logIn(page, loginName, password);
-  await expect(page.getByRole("link", { name: "Settings" })).toBeVisible();
+  await expect(accountButton(page)).toBeVisible();
   return page;
 }
 
@@ -220,7 +220,7 @@ test("live updates reach only the same user's other windows", async ({ page, con
   );
   await kim.goto("/");
   await logIn(kim, "kim@example.com", password);
-  await expect(kim.getByRole("link", { name: "Settings" })).toBeVisible();
+  await expect(accountButton(kim)).toBeVisible();
 
   await openNotes(page);
   const other = await context.newPage();
@@ -255,7 +255,7 @@ test("changing your own password: the old one stops working, this window stays l
   const alex = await loggedIn(browser, "alex@example.com", password);
   const alexElsewhere = await loggedIn(browser, "alex@example.com", password);
 
-  await alex.getByRole("link", { name: "Settings" }).click();
+  await openSettings(alex);
   await alex.getByRole("button", { name: "Change password" }).click();
   await expect(alex).toHaveURL(/\/settings\/password$/);
 
@@ -341,7 +341,7 @@ test("resetting a password and turning an account off log that user out; turned 
   await logIn(jo, "jody@example.com", password);
   await expect(jo.getByRole("alert")).toHaveText("Incorrect email or password.");
   await logIn(jo, "jody@example.com", newPassword);
-  await expect(jo.getByRole("link", { name: "Settings" })).toBeVisible();
+  await expect(accountButton(jo)).toBeVisible();
 
   // Turn off.
   await row.getByRole("button", { name: "Turn off" }).click();
@@ -361,7 +361,7 @@ test("resetting a password and turning an account off log that user out; turned 
   await row.getByRole("button", { name: "Turn on" }).click();
   await expect(row).not.toContainText("Turned off");
   await logIn(jo, "jody@example.com", newPassword);
-  await expect(jo.getByRole("link", { name: "Settings" })).toBeVisible();
+  await expect(accountButton(jo)).toBeVisible();
 
   // Edit: the names change, the notebook doesn't depend on them.
   await addNote(jo, "Jo's note");
@@ -409,7 +409,7 @@ test("login names must be email addresses, when adding a user and when editing o
 test("a user who isn't the admin sees no Users section, and the users API refuses them", async ({ page, browser }) => {
   const { id, password } = await addUser(page.request, "Pat", "pat@example.com");
   const pat = await loggedIn(browser, "pat@example.com", password);
-  await pat.getByRole("link", { name: "Settings" }).click();
+  await openSettings(pat);
   await expect(pat.getByRole("heading", { name: "Account" })).toBeVisible();
   await expect(pat.getByRole("heading", { name: "Users" })).toHaveCount(0);
   await expect(pat.getByRole("link", { name: "Manage users" })).toHaveCount(0);
@@ -420,8 +420,8 @@ test("a user who isn't the admin sees no Users section, and the users API refuse
   expect((await pat.request.put("/api/users/1", { data: { disabled: true } })).status()).toBe(403);
   expect((await pat.request.post("/api/users/1/reset-password")).status()).toBe(403);
   // Who they are.
-  expect(await (await pat.request.get("/api/me")).json()).toEqual({ id, loginName: "pat@example.com", displayName: "Pat", admin: false, binDays: 30, newDays: 7, recentHours: 24 });
-  expect(await (await page.request.get("/api/me")).json()).toEqual({ id: 1, loginName: ADMIN, displayName: "Admin", admin: true, binDays: 30, newDays: 7, recentHours: 24, accountsWaiting: 0 });
+  expect(await (await pat.request.get("/api/me")).json()).toEqual({ id, loginName: "pat@example.com", displayName: "Pat", initials: "P", admin: false, binDays: 30, newDays: 7, recentHours: 24 });
+  expect(await (await page.request.get("/api/me")).json()).toEqual({ id: 1, loginName: ADMIN, displayName: "Admin", initials: "A", admin: true, binDays: 30, newDays: 7, recentHours: 24, accountsWaiting: 0 });
   await pat.context().close();
 });
 
@@ -437,7 +437,7 @@ test("the login form refuses a wrong name or password", async ({ page, browser }
   await logIn(device, "nobody-here", password);
   await expect(device.getByRole("alert")).toHaveText("Incorrect email or password.");
   await logIn(device, "LEE@EXAMPLE.COM", password);
-  await expect(device.getByRole("link", { name: "Settings" })).toBeVisible();
+  await expect(accountButton(device)).toBeVisible();
   await device.context().close();
 });
 
@@ -456,7 +456,7 @@ test("logging out clears this user's offline copy from the device", async ({ pag
         }),
     );
   await expect.poll(keys).toContain("data:1");
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   await page.getByRole("button", { name: "Log out" }).click();
   await expectLoggedOut(page);
   await expect.poll(keys).not.toContain("data:1");
@@ -492,7 +492,7 @@ test("Settings shows how many notes you have and the space they take; the users 
   const { password } = await addUser(page.request, "Sam Smith", "sam@example.com");
   const sam = await loggedIn(browser, "sam@example.com", password);
   await addNote(sam, "Sam's note");
-  await sam.getByRole("link", { name: "Settings" }).click();
+  await openSettings(sam);
   const samStats = (await (await sam.request.get("/api/me/stats")).json()) as Stats;
   expect(samStats.noteCount).toBe(1);
   await expect(sam.locator(".note-stats")).toHaveText(
@@ -532,11 +532,11 @@ test("each user has a note limit, set by the admin, shown to them only when they
   const sam = await loggedIn(browser, "sam@example.com", password);
   await addNote(sam, "First");
   // 1 of 2 isn't within 20% of the limit, so it isn't mentioned.
-  await sam.getByRole("link", { name: "Settings" }).click();
+  await openSettings(sam);
   await expect(sam.locator(".note-stats")).toHaveText(/^You have 1 note, taking up /);
   await sam.getByRole("link", { name: "← Notes" }).click();
   await addNote(sam, "Second");
-  await sam.getByRole("link", { name: "Settings" }).click();
+  await openSettings(sam);
   await expect(sam.locator(".note-stats")).toHaveText(/^You have 2 of your 2 notes, taking up /);
   await sam.getByRole("link", { name: "← Notes" }).click();
 

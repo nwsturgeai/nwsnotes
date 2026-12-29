@@ -1,4 +1,4 @@
-import { expect, expectTitles, filterRow, noteRow, openFilter, openNotes, pills, seed, selectTab, setFilter, test } from "./fixtures";
+import { expect, expectTitles, filterRow, noteRow, openFilter, openNotes, pills, seed, selectTab, setFilter, test, openSettings } from "./fixtures";
 
 /** The seed's notes as the All tab lists them (Bin notes are hidden; the handwritten note has no text). */
 const ALL = ["Plan the team meeting", "Buy milk", "Read the quarterly report", "Old invoice", "", "Holiday plans", "Book flights", "Garden ideas"];
@@ -289,7 +289,7 @@ test("each tab change is a page in the browser's history: Back and Forward go be
   await page.reload();
   await selected("Work");
   await expectTitles(page, WORK);
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
   await page.getByRole("link", { name: "← Notes" }).click();
   await selected("Work");
@@ -450,7 +450,7 @@ test('"Created recently" and "Modified recently" look back the number of hours s
   await page.keyboard.press("Escape");
 
   // 48 hours takes in the note changed 30 hours ago.
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   const hours = page.getByLabel("Recently means within the last");
   await expect(hours).toHaveValue("24");
   await hours.fill("48");
@@ -513,7 +513,7 @@ test("a tab's own definition can use the Properties rules, ticked or crossed", a
   await selectTab(page, "Short");
   await expectTitles(page, ALL.filter((title) => title !== "Holiday plans"));
   // Remembered when the editor is opened again.
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   await tabs.getByRole("link", { name: /^Short/ }).click();
   await expect(page.getByRole("button", { name: /^Properties: / })).toHaveText("not Long");
 

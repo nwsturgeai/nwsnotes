@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
-import { expect, openNotes, test } from "./fixtures";
+import { expect, openNotes, test, openSettings } from "./fixtures";
 
 // New versions come through the service worker, so it's allowed here.
 test.use({ serviceWorkers: "allow" });
@@ -36,11 +36,6 @@ async function openWithServiceWorker(page: Page) {
     await page.reload();
     await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
   }
-}
-
-async function openSettings(page: Page) {
-  await page.getByRole("link", { name: "Settings" }).click();
-  await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
 }
 
 const versionSection = (page: Page) => page.locator("section").filter({ has: page.getByRole("heading", { name: "App version" }) });
