@@ -182,7 +182,7 @@ Every user has initials (as well as a name and an email), shown on the account b
 ### Backups, restore and daily jobs
 - **Daily backup files** go to `backups/<user id>/notes-YYYY-MM-DD.json`, seven kept for each user.
 - **"Download backup"** gives the logged-in user's own notebook, as now.
-- **Restoring by hand:** `node server.cjs --restore <file> --user <login email>`. Without `--user` it refuses.
+- **Restoring by hand:** `node server.cjs --restore <file> --user <login email>` (or `--team <team id>` for a team's, see [teams.md](teams.md)). Without either it refuses.
 - **A forgotten admin password:** `node server.cjs --reset-password <login email>` (or `setup-vm.sh --new-password <login email>`) on the VM prints a new generated password for that user and logs them out everywhere. This works for any user.
 - **The daily jobs** run once a day for all users: one keep-alive query, each user's backup, and pruning every user's history older than 30 days (each user's history is also kept to their newest 500 changes, as each change is saved).
 

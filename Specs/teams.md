@@ -69,7 +69,7 @@ Both are sent through Brevo, as plain text and HTML, after answering, and never 
 - No email is sent when someone is removed, or their role changes, for now.
 
 ### Other features in a team
-- **Reminders:** team notes don't send reminders, for now. Nothing in the app says so: a team note's due date is shown and can be set as usual, it just sends no reminder.
+- **Reminders:** team notes don't send reminders, for now. Nothing in the app says so: a team note's due date is shown and can be set as usual, it just sends no reminder. (Each is still recorded as reminded when it falls due, so turning reminders on later doesn't send a flood of old ones.) Waiting notes set to return when due still go back to Active.
 - **Text messages and Alexa** always add to your Personal notes, whichever account you're viewing.
 - **Google Calendar:** a team has no Calendar sync, for now. The team's Settings leave that section out.
 - **Sharing:** a team can't share its tags, and nobody can share a tag with a team, for now. A team's category pages have no share buttons. Your own "Shared with me" isn't shown in a team.
@@ -105,9 +105,10 @@ Both are sent through Brevo, as plain text and HTML, after answering, and never 
 ### Which notebook a request is for
 - The website sends the target account's id in an `X-Account` header on every data request. Without it, the target is the acting person's Personal notebook, so older pages, texts, Alexa and the Google Calendar sync are unchanged.
 - **Every route is split into acting person and target account.** The code that today uses `userOf(res)` to mean both is changed so that each route asks for the one it means. The acting person is used for: who made a change (the History's " (by <name>)"), sharing, device and push subscriptions, and the Account page. The target account is used for everything about the notebook.
-- **Membership is checked on every request** with `X-Account` set to a team: a person not in it gets 404, as for a note they can't see, so nobody can find out which teams exist. Routes that only team admins can use (categories, tabs, Lifetime buttons, History going back, backup download, team settings) answer 403 for members: "Only the team's admins can change this."
-- **The site admin, after "Show all teams",** passes the admin checks for every team, but not the member check for its notes: `GET /api/notes` and the note routes still answer 404 unless they're in the team.
-- **Shared tags** are only looked up for a Personal target: in a team, the notes and categories sent leave out "Shared with me", and the share routes answer 400 "Teams can't share tags yet."
+- **Membership is checked on every request** with `X-Account` set to a team: a person not in it gets 404 ("There's no such team, or you're not in it."), as for a note they can't see, so nobody can find out which teams exist. A header that isn't a number, or names another person, is answered the same. The routes that read the header are the notebook's (`/api/notes`, `/api/images`, `/api/categories`, `/api/tabs`, `/api/history`, the test routes that act on a notebook) and `/api/me/stats`, `/bin-days`, `/new-days` and `/recent-hours` (a team's own Lifetime settings, which answer with its `TeamSummary`). Every other route is the person's own, whatever the header says.
+- **What members can't do** (403, "Only the team's admins can change this."): anything under `/api/categories`; `/api/tabs` apart from whiteboard placements, labels and rectangles (part of the notes page); the Lifetime buttons without `noteIds` (the Settings page's; with `noteIds`, from edit-order mode, members may); `GET /api/history` and going back; Download backup; `/api/me/stats` and the Lifetime settings. Undo (`POST /api/history/undo`) is the notes page's, so members may.
+- **The site admin, when not in the team,** passes the team admins' checks, but nothing about its notes: `GET /api/notes` answers with the team's categories, tabs and settings but no notes, note order, whiteboard placements or labels (for its Settings); every other note, image, History and backup route answers 404.
+- **Shared tags:** nothing is ever shared with a team, so its notes and categories have no "Shared with me", and the share routes answer 400 "Teams can't share tags yet." with a team's `X-Account`.
 
 ### API
 - `GET /api/teams`: the teams the acting person is in (`TeamSummary[]`: id, name, initials, their role, the members with their names, emails and roles). With `?all=1`, every team (site admin only, 403 otherwise).
@@ -133,7 +134,7 @@ Both are sent through Brevo, as plain text and HTML, after answering, and never 
 - Links that the server builds into emails (e.g. "Email tab") use the team prefix for a team's tabs.
 
 ### The site admin's users page
-- Teams aren't listed on the users page; they're managed from the Teams page. The users page's total of notes and their size includes teams.
+- Teams aren't listed on the users page, and aren't in its "All users" total; they're managed from the Teams page. The whole database's size, under it, includes them.
 
 ### Backups and restoring
 - **Daily backups** go to `backups/<team id>/`, as for people.
@@ -149,7 +150,7 @@ Both are sent through Brevo, as plain text and HTML, after answering, and never 
 ## Stages
 Each stage is its own pull request, released on its own. This spec and the help pages are updated in the stage that builds each part.
 
-1. **Server groundwork,** with nothing for people to see: team rows and `team_members`; the acting person and target account split, with `X-Account` and its membership checks on every route; the teams API; daily jobs, backups and `--restore --team` for teams; no reminders for team notes; texts and Alexa always Personal; no sharing for teams. Covered by `teams-api.spec.ts`.
+1. **Server groundwork** (built), with nothing for people to see: team rows and `team_members`; the acting person and target account split, with `X-Account` and its membership checks on every route; the teams API; daily jobs, backups and `--restore --team` for teams; no reminders for team notes; texts and Alexa always Personal; no sharing for teams. Covered by `teams-api.spec.ts`.
 2. **The Teams page:** **Teams…** in the account menu, creating a team, name and initials, adding, removing and changing people, leaving, both emails, and the site admin's "Show all teams". Switching to a team isn't possible yet.
 3. **Switching accounts:** the teams and Personal in the account menu, the team's initials on the button, `/team/<id>/` addresses, the team's Settings for team admins, live updates to everyone viewing a team, and the offline copy and outbox kept per account. Teams become usable at the end of this stage.
 4. **Offline for every account opened on the device:** each account's copy is kept and every outbox is sent when the connection returns (if not already done in stage 3).

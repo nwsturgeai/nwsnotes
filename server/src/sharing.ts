@@ -41,7 +41,7 @@ import { MissingImagesError, requireImages } from "./images.js";
 import { RequestError } from "./errors.js";
 import type { Notebooks } from "./notebooks.js";
 import { label, NoteStore, type TransferPlan } from "./store.js";
-import { noteLimitOf, type User } from "./users.js";
+import { noteLimitOf, type Account, type User } from "./users.js";
 
 /*
  * Sharing tags (see Specs/sharing.md). An owner shares one of their tags with other users (recipients),
@@ -382,7 +382,7 @@ export class Sharing {
    * Otherwise it's an ordinary add to the user's own notebook.
    */
   async addNote(
-    user: User,
+    user: Account,
     title: NoteTitle,
     rawTagIds: unknown,
     details: NoteDetails | undefined,
@@ -466,7 +466,7 @@ export class Sharing {
    * the user's own tags on it (saved in their own notebook) can be changed at any level.
    */
   async updateNote(
-    user: User,
+    user: Account,
     id: number,
     title: NoteTitle,
     rawTagIds: unknown,
@@ -674,7 +674,7 @@ export class Sharing {
    * then the note moves to the notebook of the person sharing them.
    */
   private async moveIntoShared(
-    user: User,
+    user: Account,
     store: NoteStore,
     note: Note,
     title: NoteTitle,
@@ -705,7 +705,7 @@ export class Sharing {
    * Moves the user's own note into the notebook of the person sharing `tagIds` with them, with those tags. The user's own
    * tags on it (`ownTagIds`, or those it has) are kept for them, in their notebook.
    */
-  private async moveToOwner(user: User, noteId: number, shared: SharedNotebook, tagIds: number[], ownTagIds?: number[]): Promise<Note> {
+  private async moveToOwner(user: Account, noteId: number, shared: SharedNotebook, tagIds: number[], ownTagIds?: number[]): Promise<Note> {
     const ownStore = await this.notebooks.for(user.id);
     const owner = shared.owner;
     await this.copyImages(owner.id, user.id, ownStore.noteById(noteId)?.detailsText);
@@ -861,7 +861,7 @@ export class Sharing {
    * Undo (and Redo) of a move on the notes page: a note the user moved to someone else's notebook is taken back, and one
    * they took back goes to that notebook again, with the tags it had there that are still shared with them to edit.
    */
-  private async undoMove(user: User, noteId: number, moves: { changeId: number; userId: number }[]): Promise<void> {
+  private async undoMove(user: Account, noteId: number, moves: { changeId: number; userId: number }[]): Promise<void> {
     const resolved = await this.resolve(user.id, noteId).catch(() => undefined);
     if (resolved?.kind === "shared" && resolved.note.createdByUserId === user.id) {
       await this.takeBack(resolved.owner, resolved.store, noteId, "creator");
@@ -886,7 +886,7 @@ export class Sharing {
    * Deletes a note: only used when a new long note is cancelled. A shared one can only be deleted
    * that way, while its details are still empty, with edit permission (nobody else can delete an owner's notes).
    */
-  async deleteNote(user: User, id: number): Promise<void> {
+  async deleteNote(user: Account, id: number): Promise<void> {
     const resolved = await this.resolve(user.id, id);
     if (resolved.kind === "shared") {
       this.require(resolved, "edit");
@@ -898,7 +898,7 @@ export class Sharing {
   }
 
   /** Waiting, Archive and Reinstate need edit permission on a shared note; Move to bin needs edit-and-delete. */
-  async setLifetime(user: User, id: number, raw: unknown, rawTagsChanged: unknown): Promise<Note> {
+  async setLifetime(user: Account, id: number, raw: unknown, rawTagsChanged: unknown): Promise<Note> {
     const resolved = await this.resolve(user.id, id);
     if (resolved.kind === "own") return resolved.store.setLifetime(id, raw, rawTagsChanged);
     this.require(resolved, raw === "Bin" ? "delete" : "edit");
@@ -910,7 +910,7 @@ export class Sharing {
    * they're in (their own, or the owner's for notes shared with them, as their permission now allows).
    * Returns the changes the undo made.
    */
-  async undo(user: User, raw: unknown): Promise<string[]> {
+  async undo(user: Account, raw: unknown): Promise<string[]> {
     const ids = (raw as { changeIds?: unknown } | undefined)?.changeIds;
     if (!Array.isArray(ids) || ids.length === 0 || ids.length > 10 || !ids.every((id) => Number.isInteger(id))) {
       throw new RequestError(400, '"changeIds" must be a list of change ids.');
@@ -957,7 +957,7 @@ export class Sharing {
    * Dragging a note onto another tab. A note shared with the user gets their own tags for the tab (saved in their
    * notebook, at any permission): its owner's tags and its Lifetime can't change, so a tab needing that is refused.
    */
-  async moveToTab(user: User, id: number, raw: unknown): Promise<Note> {
+  async moveToTab(user: Account, id: number, raw: unknown): Promise<Note> {
     const resolved = await this.resolve(user.id, id);
     if (resolved.kind === "shared") {
       const owner = resolved.owner;
@@ -977,7 +977,7 @@ export class Sharing {
   }
 
   /** A parent sent for one of the user's own notes: it can't be someone else's note (a note's parent has the same owner). */
-  private async checkOwnParent(user: User, parentId: unknown) {
+  private async checkOwnParent(user: Account, parentId: unknown) {
     if (!Number.isInteger(parentId)) return;
     const parent = await this.resolve(user.id, parentId as number).catch(() => undefined);
     if (parent?.kind === "shared") {
@@ -989,7 +989,7 @@ export class Sharing {
    * Multi-select: tags (and parents) of the user's own notes, only inside their own long notes. Notes shared with
    * them get the user's own tags, saved in the user's notebook (at any permission), and can't be given a parent.
    */
-  async bulkTags(user: User, raw: unknown): Promise<Note[]> {
+  async bulkTags(user: Account, raw: unknown): Promise<Note[]> {
     const body = raw as { noteIds?: unknown; parentId?: unknown; addTagIds?: unknown; removeTagIds?: unknown } | undefined;
     const noteIds = body?.noteIds;
     const sharedIds = Array.isArray(noteIds) ? await this.sharedNoteIds(user.id) : new Set<number>();
@@ -1022,7 +1022,7 @@ export class Sharing {
   }
 
   /** The user's note order: their own notes and the shared ones they can see. */
-  async setNoteOrder(user: User, raw: unknown): Promise<{ noteOrder: number[]; note?: Note }> {
+  async setNoteOrder(user: Account, raw: unknown): Promise<{ noteOrder: number[]; note?: Note }> {
     // With a new parent for a note (edit-order mode with Show in hierarchy): only the user's own notes, inside their own.
     const parent = (raw as { parent?: { noteId?: unknown; parentId?: unknown } } | undefined)?.parent;
     if (parent && Number.isInteger(parent.noteId)) {
@@ -1041,7 +1041,7 @@ export class Sharing {
    * Archived → Bin those they may edit and delete. Without them (Settings), only the user's own notes.
    * Empty Bin is only ever the user's own. Returns how many notes changed, and whose notebooks did.
    */
-  async bulkLifetime(user: User, action: "reset-new" | "archived-to-bin" | "waiting-to-archived" | "empty-bin", rawNoteIds: unknown): Promise<number> {
+  async bulkLifetime(user: Account, action: "reset-new" | "archived-to-bin" | "waiting-to-archived" | "empty-bin", rawNoteIds: unknown): Promise<number> {
     const store = await this.notebooks.for(user.id);
     if (action === "empty-bin") {
       // Notes away from their creators' notebooks go back to their creators' Bins rather than being deleted.

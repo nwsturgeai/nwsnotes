@@ -163,3 +163,48 @@ export function shareLeftEmail(to: { email: string; name: string }, recipient: {
   ]);
   return { to: to.email, toName: to.name, subject: `${recipient.name} stopped viewing "${tagName}" on nwsnotes`, ...body };
 }
+
+/** The email telling someone they've been added to a team (see Specs/teams.md), with a link to its notes. */
+export function teamAddedEmail(to: { email: string; name: string }, adderName: string, team: string, role: "admin" | "member", link: string): Email {
+  const as = role === "admin" ? "a team admin" : "a member";
+  const body = emailBody([
+    { text: `Hello ${to.name},`, html: `Hello ${escapeHtml(to.name)},` },
+    {
+      text: `${adderName} has added you to the team ${team} on nwsnotes, as ${as}.`,
+      html: `${escapeHtml(adderName)} has added you to the team ${escapeHtml(team)} on nwsnotes, as ${as}.`,
+    },
+    {
+      text: `A team has its own notes, which everyone in it can see and change. Open them here: ${link}`,
+      html: `A team has its own notes, which everyone in it can see and change. <a href="${escapeHtml(link)}">Open them here</a>.`,
+    },
+    {
+      text: "To switch between your own notes and the team's, use the button with your initials at the top right.",
+      html: "To switch between your own notes and the team's, use the button with your initials at the top right.",
+    },
+    ...(role === "admin"
+      ? [
+          {
+            text: "As a team admin, you can also change the team's name, initials, settings and members, on the Teams page.",
+            html: "As a team admin, you can also change the team's name, initials, settings and members, on the Teams page.",
+          },
+        ]
+      : []),
+  ]);
+  return { to: to.email, toName: to.name, subject: `You've been added to the ${team} team on nwsnotes`, ...body };
+}
+
+/** The email telling a team admin that someone has left their team, with a link to the Teams page. */
+export function teamLeftEmail(to: { email: string; name: string }, leaver: { name: string; email: string }, team: string, teamsLink: string): Email {
+  const body = emailBody([
+    { text: `Hello ${to.name},`, html: `Hello ${escapeHtml(to.name)},` },
+    {
+      text: `${leaver.name} (${leaver.email}) has left the team ${team} on nwsnotes, and can no longer see its notes.`,
+      html: `${escapeHtml(leaver.name)} (${escapeHtml(leaver.email)}) has left the team ${escapeHtml(team)} on nwsnotes, and can no longer see its notes.`,
+    },
+    {
+      text: `You can add them again on the Teams page: ${teamsLink}`,
+      html: `You can add them again on the <a href="${escapeHtml(teamsLink)}">Teams page</a>.`,
+    },
+  ]);
+  return { to: to.email, toName: to.name, subject: `${leaver.name} has left the ${team} team`, ...body };
+}

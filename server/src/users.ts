@@ -23,6 +23,8 @@ import {
   NOTE_LIMIT_DEFAULT,
   NOTE_LIMIT_MAX,
   stylusNoteLimitOf,
+  TEAM_INITIALS_RULE,
+  TEAMS_CREATED_MAX,
   type AccountRequest,
   type Me,
   type NoteStats,
@@ -72,23 +74,26 @@ export interface UserData {
   alexaLinkedDateTime?: string;
 }
 
+/** The settings every account has, a person's or a team's. */
+export type AccountLimits = Pick<UserData, "noteLimit" | "binDays" | "newDays" | "recentHours">;
+
 /** A user's maximum number of notes. */
-export function noteLimitOf(user: UserData): number {
+export function noteLimitOf(user: AccountLimits): number {
   return user.noteLimit ?? NOTE_LIMIT_DEFAULT;
 }
 
 /** How many days a user's notes stay in the Bin before they're deleted. */
-export function binDaysOf(user: UserData): number {
+export function binDaysOf(user: AccountLimits): number {
   return user.binDays ?? BIN_DAYS_DEFAULT;
 }
 
 /** How many days a user's new notes stay New before they become Active. */
-export function newDaysOf(user: UserData): number {
+export function newDaysOf(user: AccountLimits): number {
   return user.newDays ?? NEW_DAYS_DEFAULT;
 }
 
 /** How many hours back a user's "Created recently" and "Modified recently" filters look. */
-export function recentHoursOf(user: UserData): number {
+export function recentHoursOf(user: AccountLimits): number {
   return user.recentHours ?? RECENT_HOURS_DEFAULT;
 }
 
@@ -97,13 +102,34 @@ export type NoteCounts = Omit<NoteStats, "noteLimit" | "stylusNoteLimit">;
 const NO_NOTES: NoteCounts = { noteCount: 0, noteBytes: 0, stylusNoteCount: 0, historyBytes: 0 };
 
 /** A user's note counts and size with their limits, as GET /api/me/stats returns them. */
-export function noteStatsOf(user: UserData, counts: NoteCounts = NO_NOTES): NoteStats {
+export function noteStatsOf(user: AccountLimits, counts: NoteCounts = NO_NOTES): NoteStats {
   return { ...counts, noteLimit: noteLimitOf(user), stylusNoteLimit: stylusNoteLimitOf(noteLimitOf(user)) };
 }
 
 export interface User extends UserData {
   id: number;
   loginName: string;
+}
+
+/**
+ * A team (see Specs/teams.md): a row in the `users` table with no login name, which nobody logs in to.
+ * Its `data` has `kind: "team"`. Who is in it is in the `team_members` table (teams.ts).
+ */
+export interface Team extends AccountLimits {
+  id: number;
+  kind: "team";
+  displayName: string;
+  initials: string;
+  /** The person who created it (for the cap on how many each person creates). */
+  createdBy: number;
+  createdDateTime: string;
+}
+
+/** Whose notebook something is: a person's or a team's. */
+export type Account = User | Team;
+
+export function isTeam(account: Account): account is Team {
+  return (account as Partial<Team>).kind === "team";
 }
 
 /** The admin: user 1, made on the first start with a new database. */
@@ -133,9 +159,9 @@ interface StoredRequest extends AccountRequest {
   passwordHash: string;
 }
 
-function checkedInitials(raw: unknown): string {
+function checkedInitials(raw: unknown, rule = INITIALS_RULE): string {
   const initials = validInitials(raw);
-  if (initials === undefined) throw new RequestError(400, INITIALS_RULE);
+  if (initials === undefined) throw new RequestError(400, rule);
   return initials;
 }
 
@@ -153,6 +179,8 @@ function validDisplayName(raw: unknown): string {
  */
 export class Users {
   private users = new Map<number, User>();
+  /** The teams, by id (their ids are from the same numbering as people's). */
+  private teams = new Map<number, Team>();
   /** Account requests waiting for an admin, by id. */
   private requests = new Map<number, StoredRequest>();
   private ready = false;
@@ -194,10 +222,14 @@ export class Users {
   }
 
   private async load(): Promise<void> {
-    const rows = await this.db.query<{ id: number; login_name: string; data: UserData }>(
+    const rows = await this.db.query<{ id: number; login_name: string | null; data: UserData | Omit<Team, "id"> }>(
       "SELECT id, login_name, data FROM nwsnotes.users ORDER BY id",
     );
-    this.users = new Map(rows.map((row) => [Number(row.id), { ...row.data, id: Number(row.id), loginName: row.login_name }]));
+    const isTeamRow = (data: UserData | Omit<Team, "id">): data is Omit<Team, "id"> => (data as Partial<Team>).kind === "team";
+    this.teams = new Map(rows.flatMap((row) => (isTeamRow(row.data) ? [[Number(row.id), { ...row.data, id: Number(row.id) }] as const] : [])));
+    this.users = new Map(
+      rows.flatMap((row) => (isTeamRow(row.data) || row.login_name === null ? [] : [[Number(row.id), { ...row.data, id: Number(row.id), loginName: row.login_name }] as const])),
+    );
     // Accounts from before initials get the default now, kept from then on (so changing the email doesn't change them).
     for (const user of this.users.values()) {
       if (user.initials === undefined) await this.save({ ...user, initials: defaultInitials(user.loginName) });
@@ -257,7 +289,7 @@ export class Users {
       const request = this.requiredRequest(id);
       // Made since? (An admin may have added them by hand.)
       if (this.byLoginName(request.loginName)) throw new RequestError(400, `There's already a user with the login name "${request.loginName}".`);
-      const userId = Math.max(0, ...this.users.keys()) + 1;
+      const userId = this.nextId();
       const user: User = {
         id: userId,
         loginName: request.loginName,
@@ -303,6 +335,73 @@ export class Users {
 
   isReady(): boolean {
     return this.ready;
+  }
+
+  /** A new account's id: people and teams share the numbering. */
+  private nextId(): number {
+    return Math.max(0, ...this.users.keys(), ...this.teams.keys()) + 1;
+  }
+
+  /** The team with this id, if there is one. */
+  teamById(id: number): Team | undefined {
+    return this.teams.get(id);
+  }
+
+  /** Every team, in id order. */
+  teamList(): Team[] {
+    return [...this.teams.values()].sort((a, b) => a.id - b.id);
+  }
+
+  /** The person or team with this id. */
+  accountById(id: number): Account | undefined {
+    return this.users.get(id) ?? this.teams.get(id);
+  }
+
+  /** Every account, people and teams, in id order (for the daily jobs). */
+  accounts(): Account[] {
+    return [...this.list(), ...this.teamList()].sort((a, b) => a.id - b.id);
+  }
+
+  /**
+   * A new team, made by `creator`, with an empty notebook. `alsoDo` runs in the same transaction (adding
+   * its first team admin). Each person can create TEAMS_CREATED_MAX teams; the site admin any number.
+   */
+  createTeam(creator: User, raw: unknown, alsoDo: (query: Query, team: Team) => Promise<void>): Promise<Team> {
+    return this.enqueue(async () => {
+      const body = (raw ?? {}) as { displayName?: unknown; initials?: unknown };
+      const displayName = validTeamName(body.displayName);
+      const initials = checkedInitials(body.initials, TEAM_INITIALS_RULE);
+      if (!creator.admin && this.teamList().filter((team) => team.createdBy === creator.id).length >= TEAMS_CREATED_MAX) {
+        throw new RequestError(409, `You've already created ${TEAMS_CREATED_MAX} teams, the most you can.`);
+      }
+      const id = this.nextId();
+      const team: Team = { id, kind: "team", displayName, initials, createdBy: creator.id, createdDateTime: new Date().toISOString() };
+      await this.db.transaction(async (query) => {
+        await query("INSERT INTO nwsnotes.users (id, login_name, data) VALUES ($1, NULL, $2)", [id, JSON.stringify(teamDataOf(team))]);
+        // The notebook is set up, and empty.
+        await markSetUp(query, id);
+        await alsoDo(query, team);
+      });
+      this.teams.set(id, team);
+      return team;
+    });
+  }
+
+  /** A team admin changing a team's name or initials, or the site admin its note limit (`limitAllowed`). */
+  updateTeam(id: number, raw: unknown, limitAllowed: boolean): Promise<Team> {
+    return this.enqueue(async () => {
+      const existing = this.requiredTeam(id);
+      const body = (raw ?? {}) as { displayName?: unknown; initials?: unknown; noteLimit?: unknown };
+      if (body.noteLimit !== undefined && !limitAllowed) throw new RequestError(403, "Only the admin can change a team's note limit.");
+      const next: Team = {
+        ...existing,
+        ...(body.displayName !== undefined && { displayName: validTeamName(body.displayName) }),
+        ...(body.initials !== undefined && { initials: checkedInitials(body.initials, TEAM_INITIALS_RULE) }),
+        ...(body.noteLimit !== undefined && { noteLimit: validNoteLimit(body.noteLimit) }),
+      };
+      await this.saveAccount(next);
+      return next;
+    });
   }
 
   /** Every user, in id order. */
@@ -472,7 +571,7 @@ export class Users {
       const loginName = this.unusedLoginName(body.loginName);
       const displayName = validDisplayName(body.displayName);
       const password = generatePassword();
-      const id = Math.max(0, ...this.users.keys()) + 1;
+      const id = this.nextId();
       const user: User = {
         id,
         loginName,
@@ -507,13 +606,7 @@ export class Users {
       const unchanged = typeof body.loginName === "string" && body.loginName.trim() === existing.loginName;
       if (body.loginName !== undefined && !unchanged) next.loginName = this.unusedLoginName(body.loginName, id);
       if (body.displayName !== undefined) next.displayName = validDisplayName(body.displayName);
-      if (body.noteLimit !== undefined) {
-        const limit = body.noteLimit;
-        if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > NOTE_LIMIT_MAX) {
-          throw new RequestError(400, `The note limit must be a whole number from 1 to ${NOTE_LIMIT_MAX.toLocaleString("en-GB")}.`);
-        }
-        next.noteLimit = limit;
-      }
+      if (body.noteLimit !== undefined) next.noteLimit = validNoteLimit(body.noteLimit);
       if (body.smsConfirmations !== undefined) {
         if (typeof body.smsConfirmations !== "boolean") throw new RequestError(400, '"smsConfirmations" must be true or false.');
         if (body.smsConfirmations) next.smsConfirmations = true;
@@ -573,37 +666,37 @@ export class Users {
   }
 
   /** Settings: how many days the person's own notes stay in the Bin before they're deleted. */
-  changeOwnBinDays(id: number, raw: unknown): Promise<User> {
+  changeOwnBinDays(id: number, raw: unknown): Promise<Account> {
     return this.enqueue(async () => {
-      const existing = this.required(id);
+      const existing = this.requiredAccount(id);
       const binDays = validBinDays((raw as { binDays?: unknown } | undefined)?.binDays);
       if (binDays === undefined) throw new RequestError(400, BIN_DAYS_RULE);
       const next = { ...existing, binDays };
-      await this.save(next);
+      await this.saveAccount(next);
       return next;
     });
   }
 
   /** Settings: how many days the person's own new notes stay New before they become Active. */
-  changeOwnNewDays(id: number, raw: unknown): Promise<User> {
+  changeOwnNewDays(id: number, raw: unknown): Promise<Account> {
     return this.enqueue(async () => {
-      const existing = this.required(id);
+      const existing = this.requiredAccount(id);
       const newDays = validNewDays((raw as { newDays?: unknown } | undefined)?.newDays);
       if (newDays === undefined) throw new RequestError(400, NEW_DAYS_RULE);
       const next = { ...existing, newDays };
-      await this.save(next);
+      await this.saveAccount(next);
       return next;
     });
   }
 
   /** Settings: how many hours back the person's "Created recently" and "Modified recently" filters look. */
-  changeOwnRecentHours(id: number, raw: unknown): Promise<User> {
+  changeOwnRecentHours(id: number, raw: unknown): Promise<Account> {
     return this.enqueue(async () => {
-      const existing = this.required(id);
+      const existing = this.requiredAccount(id);
       const recentHours = validRecentHours((raw as { recentHours?: unknown } | undefined)?.recentHours);
       if (recentHours === undefined) throw new RequestError(400, RECENT_HOURS_RULE);
       const next = { ...existing, recentHours };
-      await this.save(next);
+      await this.saveAccount(next);
       return next;
     });
   }
@@ -688,6 +781,9 @@ export class Users {
       await this.db.query("DELETE FROM nwsnotes.account_requests");
       this.requests.clear();
       for (const id of others) this.users.delete(id);
+      others.push(...this.teams.keys());
+      this.teams.clear();
+      await this.db.query("DELETE FROM nwsnotes.team_members");
       const admin = this.required(ADMIN_ID);
       const { noteLimit: _limit, binDays: _binDays, newDays: _newDays, recentHours: _recentHours, smsConfirmations: _confirmations, ...asStarted } = withoutAlexa(withoutPhone(admin));
       await this.save({
@@ -721,6 +817,26 @@ export class Users {
     return name;
   }
 
+  private requiredTeam(id: number): Team {
+    if (!this.ready) throw databaseUnreachable();
+    const team = this.teams.get(id);
+    if (!team) throw new RequestError(404, "There's no such team.");
+    return team;
+  }
+
+  private requiredAccount(id: number): Account {
+    if (!this.ready) throw databaseUnreachable();
+    const account = this.accountById(id);
+    if (!account) throw new RequestError(404, `There is no user with id ${id}.`);
+    return account;
+  }
+
+  private async saveAccount(account: Account): Promise<void> {
+    if (!isTeam(account)) return this.save(account);
+    await this.db.query("UPDATE nwsnotes.users SET data = $2 WHERE id = $1", [account.id, JSON.stringify(teamDataOf(account))]);
+    this.teams.set(account.id, account);
+  }
+
   private async save(user: User): Promise<void> {
     await this.db.query("UPDATE nwsnotes.users SET login_name = $2, data = $3 WHERE id = $1", [user.id, user.loginName, JSON.stringify(dataOf(user))]);
     this.users.set(user.id, user);
@@ -742,6 +858,24 @@ function withoutPhone(user: User): User {
 function withoutAlexa(user: User): User {
   const { alexaUserId: _alexa, alexaLinkedDateTime: _linked, ...rest } = user;
   return rest;
+}
+
+function teamDataOf(team: Team): Omit<Team, "id"> {
+  const { id: _id, ...data } = team;
+  return data;
+}
+
+function validNoteLimit(limit: unknown): number {
+  if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > NOTE_LIMIT_MAX) {
+    throw new RequestError(400, `The note limit must be a whole number from 1 to ${NOTE_LIMIT_MAX.toLocaleString("en-GB")}.`);
+  }
+  return limit;
+}
+
+function validTeamName(raw: unknown): string {
+  const name = typeof raw === "string" ? raw.trim() : "";
+  if (name.length < 1 || name.length > DISPLAY_NAME_MAX_LENGTH) throw new RequestError(400, `A team's name must be 1 to ${DISPLAY_NAME_MAX_LENGTH} characters.`);
+  return name;
 }
 
 function dataOf(user: User): UserData {

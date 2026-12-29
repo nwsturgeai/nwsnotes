@@ -5,6 +5,7 @@ import { WebPushError, type PushSubscription } from "web-push";
 import { withoutMarkers } from "@nwsnotes/shared";
 import type { Notebooks } from "./notebooks.js";
 import { RequestError } from "./store.js";
+import { isTeam } from "./users.js";
 
 /** A device's subscription, and the user whose device it is. */
 type Device = PushSubscription & { userId: number };
@@ -165,19 +166,25 @@ export class PushReminders {
       const users = this.notebooks.users;
       if (!users.isReady()) return;
       const ids = new Set([
-        ...users.list().map((user) => user.id),
+        ...users.accounts().map((account) => account.id),
         ...this.subscriptions.map((device) => device.userId),
         ...(await this.notebooks.loaded()).map((store) => store.userId),
       ]);
       for (const userId of ids) {
-        const user = users.byId(userId);
-        if (!user || user.disabled) continue;
+        const account = users.accountById(userId);
+        if (!account || (!isTeam(account) && account.disabled)) continue;
         try {
           const store = await this.notebooks.for(userId);
           const toReturn = store.dueToReturn(new Date());
           if (toReturn.length > 0 && (await store.returnDue(toReturn)).length > 0) this.onReturned?.(userId);
           const due = store.dueForReminder(new Date());
           if (due.length === 0) continue;
+          // Team notes send no reminders, for now (see Specs/teams.md). They're recorded as reminded all
+          // the same, so turning reminders on later doesn't send a flood of old ones.
+          if (isTeam(account)) {
+            await store.markReminded(due);
+            continue;
+          }
           for (const note of due) {
             // Recorded as reminded all the same, so disconnecting doesn't send a late one.
             if (this.alertsElsewhere?.(userId, note.id)) continue;

@@ -1068,7 +1068,47 @@ export interface Me {
   recentHours?: number;
   /** Admins only: how many account requests are waiting to be confirmed (from GET /api/me; missing elsewhere). */
   accountsWaiting?: number;
+  /** The teams they're in, by name (from GET /api/me; missing elsewhere, and in a copy saved offline by an older version). See Specs/teams.md. */
+  teams?: MyTeam[];
 }
+
+/** A team member's role: a team admin, who can change the team's settings and members, or a member. */
+export type TeamRole = "admin" | "member";
+
+/** A team someone is in, as GET /api/me lists them. */
+export interface MyTeam {
+  id: number;
+  displayName: string;
+  initials: string;
+  role: TeamRole;
+}
+
+/** Someone in a team. */
+export interface TeamMember {
+  userId: number;
+  displayName: string;
+  loginName: string;
+  role: TeamRole;
+}
+
+/** A team, as GET /api/teams lists them (see Specs/teams.md). */
+export interface TeamSummary {
+  id: number;
+  displayName: string;
+  initials: string;
+  /** The asker's role; missing when the site admin sees a team they're not in ("Show all teams"). */
+  role?: TeamRole;
+  /** Team admins first, then members, each by name. */
+  members: TeamMember[];
+  noteLimit: number;
+  /** The team's own Lifetime settings, as `Me` has a person's. */
+  binDays: number;
+  newDays: number;
+  recentHours: number;
+}
+
+/** The most teams one person can create (the site admin can create any number). Teams can't be deleted, so every team they've created counts. */
+export const TEAMS_CREATED_MAX = 5;
 
 /** How serious a server log entry is: from console.error or console.warn. */
 export type ServerLogLevel = "error" | "warning";
@@ -1329,6 +1369,8 @@ export const DISPLAY_NAME_MAX_LENGTH = 60;
 /** The most characters a person's initials can have (as seen: an emoji with a skin tone is one). */
 export const INITIALS_MAX_LENGTH = 3;
 export const INITIALS_RULE = `Your initials must be 1 to ${INITIALS_MAX_LENGTH} letters, numbers or symbols, with no spaces.`;
+/** The same rule, for a team's initials. */
+export const TEAM_INITIALS_RULE = `A team's initials must be 1 to ${INITIALS_MAX_LENGTH} letters, numbers or symbols, with no spaces.`;
 
 /** How many characters `text` shows as: grapheme clusters, so "é" written as e plus an accent is one. */
 function shownLength(text: string): number {
@@ -1392,6 +1434,12 @@ export const CHANGE_SOURCE_HEADER = "X-Change-Source";
  * can't show or change the other person's notes as if they were its own.
  */
 export const USER_ID_HEADER = "X-User-Id";
+
+/**
+ * Header naming the account whose notebook a request is for: a team's id (see Specs/teams.md). Without it,
+ * or with the logged-in person's own id, it's their own notebook. Someone not in the team is answered 404.
+ */
+export const ACCOUNT_HEADER = "X-Account";
 
 /**
  * Header on the reply to a change: the History changes it made (usually one; a change touching notes in
