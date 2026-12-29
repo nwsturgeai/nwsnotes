@@ -4,7 +4,7 @@ Tags are how notes are organised. Every Tag belongs to a **Category**, such as a
 
 ## Setting up Categories and Tags
 
-In **Settings** (the cog at the top right), the **Categories** section lists your Categories with their Tags.
+In **Settings** (in the menu of the button with your initials, at the top right), the **Categories** section lists your Categories with their Tags.
 
 - **Add category** creates a new one. Give it a name and at least one Tag, then **Save**.
 - Tap a Category to rename it or its Tags, add Tags, or delete Tags. Deleting a Tag takes it off every note that had it (the app asks first).

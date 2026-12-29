@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
-import { ALL_TAB_NAME, isMenuTab, tabBarEntries, noteMatchesFilters, noteMatchesTab, propertyContextOf, type Category, type Me, type Note, type NotesData, type Tab, type WhiteboardLabel, type WhiteboardNote, type WhiteboardRect } from "@nwsnotes/shared";
+import { ALL_TAB_NAME, initialsOf, isMenuTab, tabBarEntries, noteMatchesFilters, noteMatchesTab, propertyContextOf, type Category, type Me, type Note, type NotesData, type Tab, type WhiteboardLabel, type WhiteboardNote, type WhiteboardRect } from "@nwsnotes/shared";
 import { ApiError, api } from "./api";
 import { useUpdateReady } from "./appUpdate";
 import { CategoryEditPage } from "./CategoryEditPage";
 import { ConversationPage, type ConversationLine, type ConversationNote } from "./ConversationPage";
 import { ErrorPage } from "./ErrorPage";
-import { BLOCKED_HINT, barEntry, Header, OFFLINE_HINT } from "./Header";
+import { BLOCKED_HINT, barEntry, Header } from "./Header";
 import { useLiveUpdates } from "./live";
 import { LoginPage } from "./LoginPage";
 import { NotesPage, type LayoutControl, type NotesSearch } from "./NotesPage";
@@ -28,8 +28,7 @@ import { registerReminders, turnOffReminders } from "./reminders";
 import { usePage, type EntryLayout, type Page } from "./route";
 import { HistoryPage } from "./HistoryPage";
 import { PasswordPage } from "./PasswordPage";
-import { NamePage } from "./NamePage";
-import { EmailPage } from "./EmailPage";
+import { AccountPage } from "./AccountPage";
 import { UsersPage } from "./UsersPage";
 import { ServerLogPage } from "./ServerLogPage";
 import { SettingsPage, type SettingsSection } from "./SettingsPage";
@@ -90,10 +89,10 @@ export function App() {
   }, [selectedTabId]);
   /**
    * The note being edited, as it was when editing started (live updates don't change an open edit).
-   * While set, the tabs, the Settings cog and the other notes' edit icons are blocked.
+   * While set, the tabs, the account menu's Settings and the other notes' edit icons are blocked.
    */
   const [editingNote, setEditingNote] = useState<Note>();
-  /** Multi-select (bulk tag editing) is on: the tabs and the Settings cog are blocked, as during an edit. */
+  /** Multi-select (bulk tag editing) is on: the tabs and the account menu's Settings are blocked, as during an edit. */
   const [bulkActive, setBulkActive] = useState(false);
   /** The notes page has unsaved work, so the "new version" notice (whose Reload would lose it) is hidden. */
   const [notesUnsaved, setNotesUnsaved] = useState(false);
@@ -101,7 +100,7 @@ export function App() {
   const [undoBlocked, setUndoBlocked] = useState(false);
   /** The note being edited has no title (or is being saved), so nothing else can be used until it's finished. */
   const [editLocked, setEditLocked] = useState(false);
-  /** The tabs and cog are blocked: while an edit can't be saved by using them (see NotesPage), or in multi-select. */
+  /** The tabs and the account menu's Settings are blocked: while an edit can't be saved by using them (see NotesPage), or in multi-select. */
   const tabsBlocked = (editingNote !== undefined && editLocked) || bulkActive;
   // While a note is being edited (whose tabs save it first) or notes are being selected, Back and Forward
   // do nothing, rather than change tab under the edit or the selection.
@@ -673,7 +672,7 @@ export function App() {
   /** The settings section to open at, after saving or cancelling a category or a tab. */
   const [settingsSection, setSettingsSection] = useState<SettingsSection>();
   useEffect(() => {
-    if (page.name !== "settings" && page.name !== "password" && page.name !== "name" && page.name !== "email") setSettingsNotice(undefined);
+    if (page.name !== "settings" && page.name !== "password" && page.name !== "account") setSettingsNotice(undefined);
   }, [page.name]);
 
   switch (state.screen) {
@@ -714,6 +713,7 @@ export function App() {
             refreshError={refreshError}
             onRetryRefresh={() => void refreshNotes()}
             offline={offlineState.offline}
+            initials={initialsOf(state.me)}
             pendingCount={offlineState.pendingCount}
             showUpdateNotice={updateReady && !notesUnsaved}
             accountsWaiting={state.me.admin ? state.me.accountsWaiting : undefined}
@@ -799,27 +799,22 @@ export function App() {
               onClose={() => navigate({ name: "settings" })}
               onSessionExpired={sessionExpired}
             />
-          ) : page.name === "name" ? (
-            <NamePage
+          ) : page.name === "account" ? (
+            <AccountPage
               me={state.me}
-              onChanged={(me) => {
-                setState((prev) => (prev.screen === "notes" ? { ...prev, me: { ...prev.me, ...me } } : prev));
-                setSettingsNotice("Name changed.");
+              onSaved={(me, changed) => {
+                if (me) setState((prev) => (prev.screen === "notes" ? { ...prev, me: { ...prev.me, ...me } } : prev));
+                setSettingsNotice(
+                  changed.name && changed.initials ? "Name and initials changed." : changed.name ? "Name changed." : changed.initials ? "Initials changed." : undefined,
+                );
                 navigate({ name: "settings" });
               }}
-              onClose={() => navigate({ name: "settings" })}
-              onSessionExpired={sessionExpired}
-            />
-          ) : page.name === "email" ? (
-            <EmailPage
-              me={state.me}
-              onSent={(loginName) => {
+              onEmailLinkSent={(loginName) => {
                 setSettingsNotice(
                   `We've sent a link to ${loginName}. Your email will change once you open it (it works for 24 hours). Until then, keep logging in with ${state.me.loginName}.`,
                 );
                 navigate({ name: "settings" });
               }}
-              onClose={() => navigate({ name: "settings" })}
               onSessionExpired={sessionExpired}
             />
           ) : page.name === "users" && state.me.admin ? (
@@ -912,8 +907,12 @@ export function App() {
                         if (noteId !== undefined) navigate({ name: "notes", tab: id, note: noteId }, { replace: true });
                         else selectTab(id, true);
                       },
-                      settingsBlocked: offlineState.offline ? OFFLINE_HINT : tabsBlocked ? BLOCKED_HINT : undefined,
-                      onSettings: () => navigate({ name: "settings" }),
+                      account: {
+                        initials: initialsOf(state.me),
+                        offline: offlineState.offline,
+                        settingsBlocked: tabsBlocked ? BLOCKED_HINT : undefined,
+                        onSettings: () => navigate({ name: "settings" }),
+                      },
                       onShowThird: sideCount === 2 && fitCount >= 3 ? () => setThirdColumn(true) : undefined,
                       cornerRef: setSideCorner,
                       iconsRef: setSideIcons,

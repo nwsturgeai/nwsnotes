@@ -27,7 +27,7 @@ import {
   type EmailChangeLink,
   type ShareInviteLink,
   type EmailChangeRequest,
-  type NameChangeRequest,
+  type AccountChangeRequest,
   type PasswordResetConfirmRequest,
   type PasswordResetRequest,
   type ServerLogEntry,
@@ -321,7 +321,7 @@ export const api = {
   /** Settings: how many days your new notes stay New before they become Active. Returns who is logged in, with it. */
   setNewDays: (body: NewDaysRequest) => request<Me>("PUT", "/api/me/new-days", body, changeHeaders()),
   setRecentHours: (body: RecentHoursRequest) => request<Me>("PUT", "/api/me/recent-hours", body, changeHeaders()),
-  changeName: (body: NameChangeRequest) => request<Me>("PUT", "/api/me/name", body, changeHeaders()),
+  changeAccount: (body: AccountChangeRequest) => request<Me>("PUT", "/api/me/account", body, changeHeaders()),
   /** Emails a link to the new email; the change is made once it's opened. Returns the new email as the server took it. */
   askToChangeEmail: (body: EmailChangeRequest) => request<{ loginName: string }>("POST", "/api/me/email", body),
   checkEmailLink: (token: string) => request<EmailChangeLink>("POST", "/api/email-change/check", { token }),

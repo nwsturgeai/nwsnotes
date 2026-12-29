@@ -1,10 +1,9 @@
 import type { Page } from "@playwright/test";
-import { addArea, expect, filterRow, noteRow, openNotes, pills, seed, test } from "./fixtures";
+import { addArea, expect, filterRow, noteRow, openNotes, pills, seed, test, openSettings as openSettingsFromNotes } from "./fixtures";
 
 async function openSettings(page: Page) {
   await openNotes(page);
-  await page.getByRole("link", { name: "Settings" }).click();
-  await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+  await openSettingsFromNotes(page);
 }
 
 /** One of the settings page's sections, by its heading. */
@@ -271,7 +270,7 @@ test.describe("tabs", () => {
     await expect(page.locator(".note-list li[data-note-id]")).toHaveCount(1);
     await expect(noteRow(page, "Garden ideas")).toBeVisible();
 
-    await page.getByRole("link", { name: "Settings" }).click();
+    await openSettings(page);
     await section(page, "Tabs").getByRole("link", { name: /^Ideas/ }).click();
     await page.getByLabel("Name", { exact: true }).fill("Thoughts");
     await page.getByRole("button", { name: "Save" }).click();
@@ -338,7 +337,7 @@ test("back from saving or cancelling a tab or a category, the settings page open
 
   // Opened any other way, it starts at the top.
   await page.getByRole("link", { name: "← Notes" }).click();
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
   await expect.poll(() => settings.evaluate((main) => main.scrollTop)).toBe(0);
 });
@@ -355,7 +354,7 @@ test("stylus mode and columns are remembered on this device", async ({ page }) =
   await expect(page.locator(".note-list ul").first()).toHaveCSS("column-count", "1");
   await expect(addArea(page).getByRole("img", { name: "Writing area for a new note" })).toBeVisible();
 
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   await page.locator("label.switch").filter({ hasText: "Stylus mode" }).click();
   await expect(page.getByRole("switch", { name: "Stylus mode" })).not.toBeChecked();
   await page.getByRole("link", { name: "← Notes" }).click();

@@ -1057,6 +1057,8 @@ export interface Me {
   id: number;
   loginName: string;
   displayName: string;
+  /** 1 to INITIALS_MAX_LENGTH characters, in capitals, shown on the account button. Missing in a copy saved offline by an older version (see initialsOf). */
+  initials?: string;
   admin: boolean;
   /** How many days their notes stay in the Bin before they're deleted (BIN_DAYS_MIN to BIN_DAYS_MAX). Missing in a copy saved offline by an older version. */
   binDays?: number;
@@ -1132,9 +1134,10 @@ export interface RecentHoursRequest {
   recentHours: number;
 }
 
-/** Body of PUT /api/me/name: changing your own display name. */
-export interface NameChangeRequest {
-  displayName: string;
+/** Body of PUT /api/me/account: changing your own display name and initials (only the parts given change). */
+export interface AccountChangeRequest {
+  displayName?: string;
+  initials?: string;
 }
 
 /** Body of POST /api/me/email: asking to change your own login email, which is done once a link emailed to the new address is opened. */
@@ -1322,6 +1325,42 @@ export function isValidLoginName(name: string): boolean {
   return name.length <= LOGIN_NAME_MAX_LENGTH && LOGIN_NAME_PATTERN.test(name);
 }
 export const DISPLAY_NAME_MAX_LENGTH = 60;
+
+/** The most characters a person's initials can have (as seen: an emoji with a skin tone is one). */
+export const INITIALS_MAX_LENGTH = 3;
+export const INITIALS_RULE = `Your initials must be 1 to ${INITIALS_MAX_LENGTH} letters, numbers or symbols, with no spaces.`;
+
+/** How many characters `text` shows as: grapheme clusters, so "é" written as e plus an accent is one. */
+function shownLength(text: string): number {
+  return [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)].length;
+}
+
+/** Spaces, and invisible or control characters, apart from the joiner inside emoji such as a family. */
+const NOT_IN_INITIALS = /(?!\u200d)[\s\p{C}]/u;
+
+/**
+ * Initials as typed, made tidy (spaces either side dropped, in capitals), or undefined if they break the
+ * rule: 1 to INITIALS_MAX_LENGTH letters, numbers or symbols, with no spaces.
+ */
+export function validInitials(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const initials = raw.trim().toLocaleUpperCase("en-GB");
+  const length = shownLength(initials);
+  if (length < 1 || length > INITIALS_MAX_LENGTH || NOT_IN_INITIALS.test(initials)) return undefined;
+  return initials;
+}
+
+/** A new account's initials: the first character of its login email, in capitals ("P" for pat@example.com). */
+export function defaultInitials(loginName: string): string {
+  const first = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(loginName.trim())][0]?.segment ?? "";
+  // An email can't start with a space, but a name from before the email rule might start with anything.
+  return validInitials(first) ?? "?";
+}
+
+/** A person's initials: their own, or for a copy saved offline by an older version, the default from their email. */
+export function initialsOf(me: { initials?: string; loginName: string }): string {
+  return me.initials ?? defaultInitials(me.loginName);
+}
 /** Passwords people choose. */
 export const PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_LENGTH = 200;

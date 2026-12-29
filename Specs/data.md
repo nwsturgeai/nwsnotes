@@ -92,6 +92,6 @@ Bulk changes (such as Empty Bin, or changing the tags of several notes at once) 
   - Each change apart from the newest has a "Go back to here" button. It asks first: "Go back to how everything was just after this change, at 09:40 on 18 Nov? This undoes the 12 later changes. You can undo this too." with "Go back" and "Cancel".
   - Afterwards, a short message says how many changes were undone, and the new change shows at the top of the list.
   - "Load older changes" at the bottom, while there are more.
-  - It needs the server, so the link is greyed out offline, like the settings cog.
+  - It needs the server, so the link is greyed out offline, like the account button.
 - **Not in the history:** device settings (stylus mode, columns, pen thickness, full-tag-list mode, a tab's additional filters and which add-area categories are dropdowns), push devices, and logging in or out.
 - **Tests:** a new `history.spec.ts`. Changes are listed with their summaries. Going back undoes later notes, edits, Lifetime changes and settings changes. A bulk change is undone in one step. A revert can itself be undone. Long autosaves make one change.

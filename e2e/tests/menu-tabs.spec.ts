@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, expectTitles, openNotes, selectTab, test } from "./fixtures";
+import { expect, expectTitles, openNotes, selectTab, test, openSettings } from "./fixtures";
 
 /*
  * Menu tabs (Specs/tabs.md, "Menu tabs"): a tab that holds other tabs, which then show only in its dropdown.
@@ -194,7 +194,7 @@ test.describe("Settings", () => {
     await page.getByRole("link", { name: "← Notes" }).click();
     await expect(topTabs(page)).toHaveText(["All", "Work", "Home", "On hold"]);
 
-    await page.getByRole("link", { name: "Settings" }).click();
+    await openSettings(page);
     await page.getByRole("link", { name: "History", exact: true }).click();
     await expect(page.locator(".history-list .history-summary").first()).toHaveText('Deleted menu "Projects"');
     await page.locator(".history-list > li").nth(1).getByRole("button", { name: "Go back to here" }).click();

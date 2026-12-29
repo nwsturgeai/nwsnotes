@@ -107,6 +107,7 @@ import { LongFormEditor, type TagsPanel } from "./LongFormEditor";
 import { PinnedNote } from "./PinnedNote";
 import { initialAlongside, type AlongsideChoice } from "./AlongsideDialog";
 import { pathFor, type Page } from "./route";
+import type { AccountMenuProps } from "./AccountMenu";
 import { LeftTabStrip, LeftTabsToggle, type TabEntry } from "./Header";
 import { useLongPress } from "./longPress";
 import { useNoteDrag } from "./noteDrag";
@@ -300,9 +301,8 @@ export interface SideBySideView {
   onExpand: (index: number, noteId?: number) => void;
   /** With two columns and room for a third: the "…" menu's "Show a third tab". */
   onShowThird?: () => void;
-  /** Why Settings (in the last column's "…" menu) can't be opened just now, if it can't. */
-  settingsBlocked?: string;
-  onSettings: () => void;
+  /** The account button, at the right of the last column's header (there's no header strip side by side). */
+  account: AccountMenuProps;
   /** The first column's place for the Undo button (there's no header strip side by side). */
   cornerRef: (element: HTMLElement | null) => void;
   /** The last column's place for the header icons, just left of its "…" menu. */
@@ -2176,7 +2176,7 @@ export function NotesPage({
   /** Why list-check can't be turned on now, if it can't. */
   const titleEmpty = showCanvas ? !padInked : title.trim() === "";
   /**
-   * While a note is being edited, the tabs, cog, filter row, edit-order button and other notes' buttons
+   * While a note is being edited, the tabs, Settings, filter row, edit-order button and other notes' buttons
    * save it first (as Update does) and then do what they do. Only when it has no title (typed, or written
    * on the canvas), or while it's being saved, are they blocked instead.
    */
@@ -2685,8 +2685,8 @@ export function NotesPage({
                         orderBlocked: sideOrderBlocked,
                         onToggleOrder: () => setOrdering(!ordering),
                         onShowThird: sideBySide.onShowThird,
-                        settingsBlocked: sideBySide.settingsBlocked,
-                        onSettings: () => void finishAllThen(sideBySide.onSettings),
+                        // Settings finishes every open editor first.
+                        account: { ...sideBySide.account, onSettings: () => void finishAllThen(sideBySide.account.onSettings) },
                         iconsRef: sideBySide.iconsRef,
                       }
                     : undefined

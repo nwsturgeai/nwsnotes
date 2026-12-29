@@ -15,10 +15,8 @@ export type Page =
   | { name: "conversation" }
   /** Changing your own password. */
   | { name: "password" }
-  /** Changing your own display name. */
-  | { name: "name" }
-  /** Changing your own login email (by a link emailed to the new one). */
-  | { name: "email" }
+  /** Your own display name, initials and login email (changed by a link emailed to the new one). */
+  | { name: "account" }
   /** The admin's users page. */
   | { name: "users" }
   /** The server's recent errors (admins only). */
@@ -45,10 +43,8 @@ export function pathFor(page: Page): string {
       return "/conversation";
     case "password":
       return "/settings/password";
-    case "name":
-      return "/settings/name";
-    case "email":
-      return "/settings/email";
+    case "account":
+      return "/settings/account";
     case "users":
       return "/settings/users";
     case "serverLog":
@@ -66,8 +62,8 @@ function pageFromAddress(pathname: string, search: string): Page {
   if (pathname === "/history") return { name: "history" };
   if (pathname === "/conversation") return { name: "conversation" };
   if (pathname === "/settings/password") return { name: "password" };
-  if (pathname === "/settings/name") return { name: "name" };
-  if (pathname === "/settings/email") return { name: "email" };
+  // The account page's own address, and those of the pages it took the place of (changing the name, and the email).
+  if (pathname === "/settings/account" || pathname === "/settings/name" || pathname === "/settings/email") return { name: "account" };
   if (pathname === "/settings/users") return { name: "users" };
   if (pathname === "/settings/server-errors") return { name: "serverLog" };
   if (pathname === "/settings/tabs/all") return { name: "tab", id: "all" };

@@ -291,9 +291,9 @@ export function createApp(
     passwordResets.passwordChanged(req, user, "settings");
   });
 
-  // Changing your own display name: your other pages, and the pages of everyone you share with, show it without a reload.
-  meRouter.put("/name", async (req, res) => {
-    const user = await users.changeOwnName(userOf(res).id, req.body);
+  // Changing your own display name or initials: your other pages, and the pages of everyone you share with, show them without a reload.
+  meRouter.put("/account", async (req, res) => {
+    const user = await users.changeOwnAccount(userOf(res).id, req.body);
     live.notifyChanged(user.id, req.get(CONNECTION_ID_HEADER));
     notifyUsers(sharing.recipientsOf(user.id));
     res.json(users.me(user));

@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { addArea, expect, expectTitles, filterRow, noteRow, noteTitles, openNotes, selectTab, test } from "./fixtures";
+import { addArea, expect, expectTitles, filterRow, noteRow, noteTitles, openNotes, selectTab, test, openSettings } from "./fixtures";
 
 /** Waits for the shared note order to be saved. */
 const savedOrder = (page: Page) => page.waitForResponse((response) => /\/api\/notes\/order$/.test(response.url()) && response.ok());
@@ -111,7 +111,7 @@ test("every tab shares one order: a note keeps its place relative to the others 
 
   // Each move is a change in the History.
   await filterRow(page).getByRole("button", { name: "Finish ordering" }).click();
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   await page.getByRole("link", { name: "History", exact: true }).click();
   await expect(page.locator(".history-list .history-summary").first()).toHaveText("Changed the order of the notes");
 });

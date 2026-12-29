@@ -1,5 +1,5 @@
 import type { APIRequestContext, Page } from "@playwright/test";
-import { expect, noteRow, openNotes, test } from "./fixtures";
+import { expect, noteRow, openNotes, test, openSettings } from "./fixtures";
 
 /*
  * Google Calendar (Specs/google-calendar.md), against the fake Google in the test server (see
@@ -543,7 +543,7 @@ test("disconnecting stops the sync and leaves the calendar in Google", async ({ 
 /** Opens Settings, at the Google Calendar section. */
 async function googleSection(page: Page) {
   await openNotes(page);
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   const section = page.locator("section.google-calendar");
   await expect(section.getByRole("heading", { name: "Google Calendar" })).toBeVisible();
   return section;

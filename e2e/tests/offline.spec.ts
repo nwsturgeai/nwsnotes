@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, filterRow, noteRow, openNotes, test } from "./fixtures";
+import { expect, filterRow, noteRow, openNotes, test, openSettings, accountButton } from "./fixtures";
 
 /** The server's copy of the note with this title, if it has one. */
 async function savedNote(page: Page, title: string) {
@@ -79,14 +79,14 @@ test("what needs the server can't be used offline", async ({ page, context }) =>
   await addNote(page, "Noticed offline");
   await expect(offlineIcon(page)).toBeVisible();
 
-  await expect(page.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-disabled", "true");
+  await expect(accountButton(page)).toHaveAttribute("aria-disabled", "true");
   await expect(filterRow(page).getByRole("button", { name: /offline/i })).toBeDisabled();
   await page.getByRole("button", { name: "Show all tags" }).click();
   await expect(page.getByRole("button", { name: "Select notes to change their tags" })).toBeDisabled();
 
   await context.setOffline(false);
   await expect(offlineIcon(page)).toHaveCount(0, { timeout: 20_000 });
-  await expect(page.getByRole("link", { name: "Settings" })).not.toHaveAttribute("aria-disabled", "true");
+  await expect(accountButton(page)).not.toHaveAttribute("aria-disabled", "true");
   await expect(filterRow(page).getByRole("button", { name: "Edit order" })).toBeEnabled();
 });
 
@@ -457,7 +457,7 @@ test("a read-only editor stays open offline for more than 5 minutes, and after s
 
 /** Turns stylus mode on in Settings (it's remembered on this device) and goes back to the notes. */
 async function turnOnStylusMode(page: Page) {
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   // The switch's check box is hidden behind its drawn track, so its label is tapped.
   await page.locator("label.switch").filter({ hasText: "Stylus mode" }).click();
   await expect(page.getByRole("switch", { name: "Stylus mode" })).toBeChecked();

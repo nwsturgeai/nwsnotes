@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, expectTitles, filterRow, noteRow, openNotes, selectTab, test } from "./fixtures";
+import { expect, expectTitles, filterRow, noteRow, openNotes, selectTab, test, openSettings } from "./fixtures";
 
 const WORK = ["Plan the team meeting", "Read the quarterly report", "Old invoice"];
 
@@ -58,7 +58,7 @@ test("dragging a note onto another tab asks, then gives it that tab's tags in on
   await selectTab(page, "Home");
   await expect(noteRow(page, "Old invoice")).toBeVisible();
 
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   await page.getByRole("link", { name: "History", exact: true }).click();
   await expect(page.locator(".history-list .history-summary").first()).toHaveText('Moved "Old invoice" to tab "Home"');
 });
@@ -122,7 +122,7 @@ test("the tab showing and All aren't drop targets, and a note already in the tab
 
 test("a note can be dropped on a tab in the left strip too", async ({ page }) => {
   // Set Home to Left.
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   const tabsSection = page.locator("section").filter({ has: page.getByRole("heading", { name: "Tabs", exact: true }) });
   await tabsSection.getByRole("link", { name: /^Home\b/ }).click();
   await page.locator("label.switch").filter({ hasText: "Left" }).click();

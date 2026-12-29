@@ -1,4 +1,4 @@
-import { addArea, chooseTag, expect, filterRow, fingerHoldWithoutClick, noteRow, noteTitles, openNotes, pills, selectTab, test, tickTag } from "./fixtures";
+import { addArea, chooseTag, expect, filterRow, fingerHoldWithoutClick, noteRow, noteTitles, openNotes, pills, selectTab, test, tickTag, openSettings, accountButton } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
   await openNotes(page);
@@ -246,11 +246,11 @@ test("during an edit, another tab,another note's Edit button or the filter row s
   await expect(noteRow(page, "Old invoice, shredded")).toBeVisible();
 });
 
-test("during an edit, the Settings cog saves the note first, then opens Settings", async ({ page }) => {
+test("during an edit, the account menu's Settings saves the note first, then opens Settings", async ({ page }) => {
   await noteRow(page, "Garden ideas").getByRole("button", { name: "Edit note" }).click();
   await expect(page.getByRole("textbox", { name: "Note title" })).toBeFocused();
   await page.getByRole("textbox", { name: "Note title" }).fill("Garden ideas for spring");
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
   await page.getByRole("link", { name: "← Notes" }).click();
   await expect(noteRow(page, "Garden ideas for spring")).toBeVisible();
@@ -266,7 +266,12 @@ test("during an edit with no title, or one that can't be saved, the other contro
   // No title: blocked, as before, until there's one again.
   await title.fill("   ");
   await expect(work).toHaveAttribute("aria-disabled", "true");
-  await expect(page.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-disabled", "true");
+  // The account button still opens its menu, but Settings in it is blocked.
+  await accountButton(page).click();
+  await expect(page.getByRole("menuitem", { name: "Settings" })).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByRole("menuitem", { name: "Settings" })).toHaveAttribute("title", "Finish or cancel the edit first");
+  await accountButton(page).click();
+  await expect(page.getByRole("menuitem", { name: "Settings" })).toHaveCount(0);
   await expect(noteRow(page, "Garden ideas").getByRole("button", { name: "Finish or cancel the current edit first" }).first()).toBeDisabled();
   await expect(filterRow(page).getByRole("button", { name: "Search" })).toHaveCount(0);
   await work.dispatchEvent("click");

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, expectTitles, noteRow, openNotes, test } from "./fixtures";
+import { expect, expectTitles, noteRow, openNotes, test, openSettings, accountButton } from "./fixtures";
 
 const topTabs = (page: Page) => page.getByRole("tablist", { name: "Tabs", exact: true }).getByRole("tab");
 const leftStrip = (page: Page) => page.getByRole("tablist", { name: "Left tabs" });
@@ -7,11 +7,6 @@ const leftTabs = (page: Page) => leftStrip(page).getByRole("tab");
 
 /** The settings page's Tabs section. */
 const tabsSection = (page: Page) => page.locator("section").filter({ has: page.getByRole("heading", { name: "Tabs", exact: true }) });
-
-async function openSettings(page: Page) {
-  await page.getByRole("link", { name: "Settings" }).click();
-  await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
-}
 
 /** Opens a tab's page from Settings, flips its Top / Left switch, and saves. */
 async function moveTab(page: Page, name: string) {
@@ -113,9 +108,9 @@ test("tabs set to Left show in the left strip, in order, and can be chosen there
   expect(firstTop.x).toBe(strip.x + strip.width - 1);
   expect(firstTop.height).toBe(36);
   expect((await leftTabs(page).first().boundingBox())!.width).toBe(36);
-  // Nothing to the right of the cog.
-  const cog = (await page.getByRole("link", { name: "Settings" }).boundingBox())!;
-  expect(cog.x + cog.width).toBe(page.viewportSize()!.width);
+  // Nothing to the right of the account button.
+  const account = (await accountButton(page).boundingBox())!;
+  expect(account.x + account.width).toBe(page.viewportSize()!.width);
   expect(row.x).toBeGreaterThanOrEqual(strip.x + strip.width - 1);
   expect(Math.abs(strip.y - row.y)).toBeLessThan(2);
   const column = (await page.locator(".left-tabs-column").boundingBox())!;

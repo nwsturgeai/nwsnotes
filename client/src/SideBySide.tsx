@@ -1,16 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCheck, faChevronDown, faEllipsis, faUpRightAndDownLeftFromCenter } from "@fortawesome/free-solid-svg-icons";
+import { AccountMenu, type AccountMenuProps } from "./AccountMenu";
 import { BLOCKED_HINT, TabLabel, tabText, type TabEntry } from "./Header";
 
 /*
  * Side-by-side tabs (see Specs/tabs.md): one column per tab, each with a header (the tab dropdown and
  * the expand button) over its own scrolling list of notes. There's no header strip above them: the first
- * column's header holds the Undo button, and the last one's the header icons and a "…" menu in place of
- * its expand button.
+ * column's header holds the Undo button, and the last one's the header icons, a "…" menu in place of
+ * its expand button, and the account button.
  */
 
-/** The last column's "…" menu: expand, a third column (where it fits), edit order (for every column) and Settings. */
+/** The last column's "…" menu (expand, a third column where it fits, and edit order for every column), and its account button. */
 export interface ColumnMenu {
   /** Whether edit-order mode is on (ticked in the menu). */
   ordering: boolean;
@@ -19,9 +20,8 @@ export interface ColumnMenu {
   onToggleOrder: () => void;
   /** With two columns and room for a third: "Show a third tab" adds one. */
   onShowThird?: () => void;
-  /** Why Settings can't be opened just now, if it can't (offline, or a note being edited). */
-  settingsBlocked?: string;
-  onSettings: () => void;
+  /** The account button, after the "…" menu: its menu has Settings. */
+  account: AccountMenuProps;
   /** The place for the header's icons (offline, stylus mode, accounts waiting), just left of the "…" button. */
   iconsRef: (element: HTMLElement | null) => void;
 }
@@ -135,6 +135,7 @@ export function SideColumn({
           <>
             <div className="side-column-icons" ref={menu.iconsRef} />
             <ColumnMenuButton menu={menu} blocked={blocked} onExpand={onExpand} />
+            <AccountMenu {...menu.account} />
           </>
         ) : (
           <button
@@ -201,8 +202,8 @@ function usePopup<T>(rootRef: RefObject<HTMLElement | null>): [T | undefined, (p
 
 /**
  * The last column's "…" menu: "Expand this tab" (as the other columns' expand buttons), "Show a third tab"
- * (with two columns, where a third fits), "Reorder notes"
- * (edit-order mode for every column, ticked while on) and "Settings". The button is greyed out while a
+ * (with two columns, where a third fits) and "Reorder notes"
+ * (edit-order mode for every column, ticked while on). Settings is in the account menu, beside it. The button is greyed out while a
  * note is being edited, like the rest of the header, but stays usable to finish ordering.
  */
 function ColumnMenuButton({ menu, blocked, onExpand }: { menu: ColumnMenu; blocked: boolean; onExpand: () => void }) {
@@ -258,18 +259,6 @@ function ColumnMenuButton({ menu, blocked, onExpand }: { menu: ColumnMenu; block
           >
             <span className="tag-option-tick">{menu.ordering && <FontAwesomeIcon icon={faCheck} />}</span>
             Reorder notes
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="tag-option"
-            data-saves-edit
-            disabled={menu.settingsBlocked !== undefined}
-            title={menu.settingsBlocked}
-            onClick={choose(menu.onSettings)}
-          >
-            <span className="tag-option-tick" />
-            Settings
           </button>
         </div>
       )}

@@ -1,9 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
-import { addArea, editorMenu, editorMenuItem, expect, noteRow, noteTitles, openNotes, selectTab, test } from "./fixtures";
+import { addArea, editorMenu, editorMenuItem, expect, noteRow, noteTitles, openNotes, selectTab, test, openSettings } from "./fixtures";
 
 /** Turns stylus mode on in Settings (it's remembered on this device) and goes back to the notes. */
 async function turnOnStylusMode(page: Page) {
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   // The switch's check box is hidden behind its drawn track, so its label is tapped.
   await page.locator("label.switch").filter({ hasText: "Stylus mode" }).click();
   await expect(page.getByRole("switch", { name: "Stylus mode" })).toBeChecked();
@@ -281,7 +281,7 @@ test("the long editor has a pen-thickness menu beside the eraser, sharing the se
 
   // It's the same setting as in Settings.
   await editor.getByRole("button", { name: "Finish" }).click();
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   await expect(page.getByRole("radio", { name: "Pen thickness 1.5px" })).toHaveAttribute("aria-checked", "true");
 });
 
@@ -461,7 +461,7 @@ test("the pen thickness setting draws thicker or thinner lines", async ({ page }
 
   /** The ink of one line drawn at this thickness. */
   async function lineAt(width: string): Promise<number> {
-    await page.getByRole("link", { name: "Settings" }).click();
+    await openSettings(page);
     await page.getByRole("radio", { name: `Pen thickness ${width}` }).click();
     await expect(page.getByRole("radio", { name: `Pen thickness ${width}` })).toHaveAttribute("aria-checked", "true");
     await page.getByRole("link", { name: "← Notes" }).click();

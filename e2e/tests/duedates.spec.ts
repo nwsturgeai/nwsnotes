@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { addArea, editorMenuItem, expect, noteRow, openNotes, test } from "./fixtures";
+import { addArea, editorMenuItem, expect, noteRow, openNotes, test, openSettings } from "./fixtures";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -282,7 +282,7 @@ test("\"Remind me?\" unticked gives a due date with no reminder, shown by a cros
   await expect(noteRow(page, "Buy oat milk").locator("time")).toHaveText(`Due ${due.shown} 11:00`);
 
   // Turning the reminder off or on is a change of its own in the History.
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   await page.getByRole("link", { name: "History", exact: true }).click();
   await expect(page.locator(".history-list > li .history-summary").first()).toHaveText('Turned on the reminder for "Buy oat milk"');
 });
@@ -367,7 +367,7 @@ test("a Waiting note set to return when due goes back to Active when its due dat
   await page.request.post("/api/test/check-reminders");
   await expect(row.getByRole("button", { name: "Waiting", exact: true })).toBeVisible();
   await expect(row.locator(".note-returns")).toHaveCount(0);
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   await page.getByRole("link", { name: "History", exact: true }).click();
   await expect(page.locator(".history-list > li .history-summary").first()).toHaveText('"Buy milk" returned from Waiting, as it was due');
 });

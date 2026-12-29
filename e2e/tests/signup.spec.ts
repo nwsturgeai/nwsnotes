@@ -1,5 +1,5 @@
 import type { APIRequestContext, Browser, BrowserContext, Page } from "@playwright/test";
-import { ADMIN, expect, logIn, test } from "./fixtures";
+import { ADMIN, expect, logIn, test, openSettings, accountButton } from "./fixtures";
 
 /** Another device, logged out, with this project's screen and settings. */
 async function newDevice(browser: Browser): Promise<BrowserContext> {
@@ -67,7 +67,7 @@ test("asking for an account on the public sign-up page, which can't log in until
 
 test("the admin sees a warning icon while accounts are waiting, and confirms them on the users page", async ({ page, browser }) => {
   await page.goto("/");
-  await expect(page.getByRole("link", { name: "Settings" })).toBeVisible();
+  await expect(accountButton(page)).toBeVisible();
   await expect(waitingIcon(page)).toHaveCount(0);
 
   // The icon comes without reloading, through the live updates.
@@ -80,7 +80,7 @@ test("the admin sees a warning icon while accounts are waiting, and confirms the
   expect((await requestAccount(page.request, "lee@example.com", "Lee")).status()).toBe(201);
   await expect(waitingIcon(page)).toHaveAttribute("title", "2 accounts are waiting to be confirmed");
   // It's shown on Settings too.
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   await expect(waitingIcon(page)).toBeVisible();
 
   await waitingIcon(page).click();
@@ -101,7 +101,7 @@ test("the admin sees a warning icon while accounts are waiting, and confirms the
   // Kim logs in with the password they chose, to an empty notebook.
   await device.goto("/");
   await logIn(device, "kim@example.com", "kim's long password");
-  await expect(device.getByRole("link", { name: "Settings" })).toBeVisible();
+  await expect(accountButton(device)).toBeVisible();
   expect(((await (await device.request.get("/api/notes")).json()) as { notes: unknown[] }).notes).toEqual([]);
   // The email they were sent on being confirmed, with the link to log in.
   const [confirmedEmail] = (await (await device.request.get("/api/test/emails")).json()) as { subject: string; text: string; html: string; toName: string }[];

@@ -1,11 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, noteRow, openNotes, pills, selectTab, test } from "./fixtures";
-
-/** Opens the settings page from the notes page. */
-async function openSettings(page: Page) {
-  await page.getByRole("link", { name: "Settings" }).click();
-  await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
-}
+import { expect, noteRow, openNotes, pills, selectTab, test, openSettings } from "./fixtures";
 
 test.describe("on a note", () => {
   test.beforeEach(async ({ page }) => {

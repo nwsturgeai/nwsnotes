@@ -1,5 +1,5 @@
 import type { BrowserContext, Page } from "@playwright/test";
-import { ADMIN, PASSWORD, expect, logIn, openNotes, test } from "./fixtures";
+import { ADMIN, PASSWORD, expect, logIn, openNotes, test, accountButton } from "./fixtures";
 
 /*
  * How long a login lasts: a session runs out after 15 days without being used, and in any case 180 days
@@ -55,7 +55,7 @@ test("a session not used for 15 days runs out", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByLabel("Password")).toBeVisible();
   await logIn(page, ADMIN, PASSWORD);
-  await expect(page.getByRole("link", { name: "Settings" })).toBeVisible();
+  await expect(accountButton(page)).toBeVisible();
 });
 
 test("a session isn't extended past 180 days from logging in", async ({ page, context }) => {

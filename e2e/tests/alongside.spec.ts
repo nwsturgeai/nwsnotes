@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { editorMenu, editorMenuItem, expect, noteRow, openNotes, selectTab, test } from "./fixtures";
+import { editorMenu, editorMenuItem, expect, noteRow, openNotes, selectTab, test, openSettings } from "./fixtures";
 
 /*
  * "Open tab alongside" (Specs/long-form.md, "Opening a tab alongside"): from a one-tab long editor
@@ -206,7 +206,7 @@ test("opened from a list, the note's own pseudo-tab is greyed out too", async ({
 
 test("in stylus mode, finger taps on the \"…\" button and the option are ignored (they flash red); a stylus or mouse works", async ({ page, isMobile }) => {
   test.skip(!isMobile, "needs a touch screen");
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   await page.locator("label.switch").filter({ hasText: "Stylus mode" }).click();
   await page.getByRole("link", { name: "← Notes" }).click();
   await openHoliday(page);

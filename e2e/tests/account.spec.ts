@@ -1,5 +1,5 @@
 import { request as apiRequest, type APIRequestContext, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { expect, logIn, test } from "./fixtures";
+import { accountButton, expect, logIn, openSettings, test } from "./fixtures";
 
 /** Another device, logged out, with this project's screen and settings. */
 async function newDevice(browser: Browser): Promise<BrowserContext> {
@@ -27,7 +27,7 @@ async function loggedIn(browser: Browser, loginName: string, password: string): 
   const page = await (await newDevice(browser)).newPage();
   await page.goto("/");
   await logIn(page, loginName, password);
-  await expect(page.getByRole("link", { name: "Settings" })).toBeVisible();
+  await expect(accountButton(page)).toBeVisible();
   return page;
 }
 
@@ -53,9 +53,9 @@ async function emailedLink(request: APIRequestContext, to: string): Promise<stri
   return link!;
 }
 
-/** Asks to change the email from this page's Settings. */
+/** Asks to change the email from this page's Account page. */
 async function askToChangeEmail(page: Page, newEmail: string, password: string) {
-  await page.goto("/settings/email");
+  await page.goto("/settings/account");
   await page.getByLabel("New email").fill(newEmail);
   await page.getByLabel("Current password").fill(password);
   await page.getByRole("button", { name: "Send the link" }).click();
@@ -71,29 +71,69 @@ async function loginStatus(_request: APIRequestContext, loginName: string, passw
   }
 }
 
-test("changing your own name in Settings, which the people you share with see", async ({ page, browser }) => {
+test("changing your own name and initials on the Account page", async ({ page, browser }) => {
   const password = await addUser(page.request, "Pat", "pat@example.com");
   const pat = await loggedIn(browser, "pat@example.com", password);
-  await pat.goto("/settings");
-  await pat.getByRole("button", { name: "Change name" }).click();
-  await expect(pat).toHaveURL(/\/settings\/name$/);
+  // A new account's initials are the first letter of its email.
+  await expect(accountButton(pat)).toHaveText("P");
+  expect(((await (await pat.request.get("/api/me")).json()) as { initials: string }).initials).toBe("P");
+
+  await openSettings(pat);
+  await pat.getByRole("button", { name: "Change name, initials or email" }).click();
+  await expect(pat).toHaveURL(/\/settings\/account$/);
+  await expect(pat.getByRole("heading", { name: "Account", level: 1 })).toBeVisible();
   const name = pat.getByLabel("Your name");
+  const initials = pat.getByLabel("Initials");
   await expect(name).toHaveValue("Pat");
+  await expect(initials).toHaveValue("P");
+  await expect(pat.getByText("You log in with pat@example.com.")).toBeVisible();
 
+  // The page's checks.
   await name.fill("   ");
-  await pat.getByRole("button", { name: "Save name" }).click();
+  await pat.getByRole("button", { name: "Save", exact: true }).click();
   await expect(pat.getByRole("alert")).toHaveText("Please enter your name.");
-
   await name.fill("Pat Smith");
-  await pat.getByRole("button", { name: "Save name" }).click();
+  for (const bad of ["", "ABCD", "P S"]) {
+    await initials.fill(bad);
+    await pat.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(pat.getByRole("alert")).toHaveText("Your initials must be 1 to 3 letters, numbers or symbols, with no spaces.");
+  }
+
+  // Saved in capitals, letters, numbers and symbols alike.
+  await initials.fill("p&9");
+  await pat.getByRole("button", { name: "Save", exact: true }).click();
   await expect(pat).toHaveURL(/\/settings$/);
-  await expect(pat.getByText("Name changed.")).toBeVisible();
+  await expect(pat.getByText("Name and initials changed.")).toBeVisible();
   await expect(pat.getByText("Logged in as Pat Smith (pat@example.com)")).toBeVisible();
-  expect(((await (await pat.request.get("/api/me")).json()) as { displayName: string }).displayName).toBe("Pat Smith");
+  const me = (await (await pat.request.get("/api/me")).json()) as { displayName: string; initials: string };
+  expect(me).toMatchObject({ displayName: "Pat Smith", initials: "P&9" });
+  await pat.getByRole("link", { name: "← Notes" }).click();
+  await expect(accountButton(pat)).toHaveText("P&9");
+
+  // Only the initials this time; saving with nothing changed just goes back.
+  await pat.goto("/settings/account");
+  await pat.getByLabel("Initials").fill("ps");
+  await pat.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(pat.getByText("Initials changed.")).toBeVisible();
+  await pat.getByRole("button", { name: "Change name, initials or email" }).click();
+  await expect(pat.getByLabel("Initials")).toHaveValue("PS");
+  await pat.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(pat).toHaveURL(/\/settings$/);
+  await expect(pat.getByText("changed.", { exact: false })).toHaveCount(0);
+
+  // The old pages' addresses open the Account page.
+  for (const old of ["/settings/name", "/settings/email"]) {
+    await pat.goto(old);
+    await expect(pat.getByRole("heading", { name: "Account", level: 1 })).toBeVisible();
+  }
 
   // The server's checks.
-  expect((await pat.request.put("/api/me/name", { data: { displayName: "" } })).status()).toBe(400);
-  expect((await pat.request.put("/api/me/name", { data: { displayName: "x".repeat(61) } })).status()).toBe(400);
+  for (const data of [{}, { displayName: "" }, { displayName: "x".repeat(61) }, { initials: "" }, { initials: "ABCD" }, { initials: "A B" }, { initials: 7 }]) {
+    expect((await pat.request.put("/api/me/account", { data })).status(), JSON.stringify(data)).toBe(400);
+  }
+  const saved = await pat.request.put("/api/me/account", { data: { initials: " é👍🏽 " } });
+  expect(saved.ok()).toBe(true);
+  expect(((await saved.json()) as { initials: string }).initials).toBe("É👍🏽");
   await pat.context().close();
 });
 
@@ -102,8 +142,8 @@ test("changing your own email: a link to the new one makes the change, and the o
   await addUser(page.request, "Sam", "sam@example.com");
   const pat = await loggedIn(browser, "pat@example.com", password);
   await pat.goto("/settings");
-  await pat.getByRole("button", { name: "Change email" }).click();
-  await expect(pat).toHaveURL(/\/settings\/email$/);
+  await pat.getByRole("button", { name: "Change name, initials or email" }).click();
+  await expect(pat).toHaveURL(/\/settings\/account$/);
   await expect(pat.getByText("You log in with pat@example.com.")).toBeVisible();
 
   // The page's and the server's checks.
@@ -137,8 +177,9 @@ test("changing your own email: a link to the new one makes the change, and the o
   await other.getByRole("button", { name: "Confirm" }).click();
   await expect(other.getByRole("status")).toHaveText("You now log in with pat.new@example.com. You're still logged in on your devices.");
 
-  // Pat's open page shows it without a reload, and stays logged in.
+  // Pat's open page shows it without a reload, and stays logged in. The initials don't follow the email.
   await expect(pat.getByText("Logged in as Pat (pat.new@example.com)")).toBeVisible();
+  expect(((await (await pat.request.get("/api/me")).json()) as { initials: string }).initials).toBe("P");
   expect(await loginStatus(page.request, "pat.new@example.com", password)).toBe(200);
   expect(await loginStatus(page.request, "pat@example.com", password)).toBe(401);
 

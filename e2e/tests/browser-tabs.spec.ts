@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, noteRow, openNotes, test } from "./fixtures";
+import { expect, noteRow, openNotes, test, openSettings } from "./fixtures";
 
 /*
  * Several tabs of the app open in one browser. They share the session cookie and the offline outbox, so
@@ -28,7 +28,7 @@ test("logging out in one tab logs out the others", async ({ page, context }) => 
   const other = await context.newPage();
   await openNotes(other);
 
-  await other.getByRole("link", { name: "Settings" }).click();
+  await openSettings(other);
   await other.getByRole("button", { name: "Log out" }).click();
   await expect(other.getByLabel("Password")).toBeVisible({ timeout: 6_000 });
   await expect(page.getByLabel("Password")).toBeVisible({ timeout: 10_000 });

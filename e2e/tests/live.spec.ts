@@ -1,4 +1,4 @@
-import { expect, noteRow, openNotes, test } from "./fixtures";
+import { expect, noteRow, openNotes, test, openSettings } from "./fixtures";
 
 // Two windows on the same account, as with the app open on the tablet and the PC.
 
@@ -21,7 +21,7 @@ test("settings changed in one window appear in the other", async ({ page, contex
   const other = await context.newPage();
   await openNotes(other);
 
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   await page.locator("section").filter({ hasText: "Tabs" }).getByRole("button", { name: "Move up Home" }).click();
   await expect(other.getByRole("tablist", { name: "Tabs", exact: true }).getByRole("tab")).toHaveText(["All", "Home", "Work", "On hold"], {
     timeout: 10_000,
@@ -29,6 +29,6 @@ test("settings changed in one window appear in the other", async ({ page, contex
 
   await page.getByRole("button", { name: "Empty Bin (1)" }).click();
   await page.getByRole("button", { name: "Delete" }).click();
-  await other.getByRole("link", { name: "Settings" }).click();
+  await openSettings(other);
   await expect(other.getByRole("button", { name: "Empty Bin (0)" })).toBeVisible({ timeout: 10_000 });
 });

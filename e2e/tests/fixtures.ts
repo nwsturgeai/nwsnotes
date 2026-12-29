@@ -49,6 +49,18 @@ export async function shareTag(request: APIRequestContext, tagId: number, shares
   return saved.map(({ pending: _pending, ...share }) => share);
 }
 
+/** The account button at the top right of the notes page: the person's initials, opening a menu with Settings. */
+export function accountButton(within: Page | Locator): Locator {
+  return within.getByRole("button", { name: "Account menu" });
+}
+
+/** Opens Settings from the account menu, on the notes page. */
+export async function openSettings(page: Page) {
+  await accountButton(page).click();
+  await page.getByRole("menuitem", { name: "Settings" }).click();
+  await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+}
+
 /** Puts the test server's data back to the seed. */
 export async function resetData(page: Page) {
   const response = await page.request.post("/api/test/reset", { data: seed });

@@ -10,6 +10,10 @@ import {
   RECENT_HOURS_RULE,
   validRecentHours,
   DISPLAY_NAME_MAX_LENGTH,
+  defaultInitials,
+  initialsOf,
+  INITIALS_RULE,
+  validInitials,
   EMAIL_LINK_NOT_WORKING,
   LOGIN_NAME_RULE,
   isValidLoginName,
@@ -32,6 +36,12 @@ import { ensureSchema, HISTORY_MAX_CHANGES, markSetUp } from "./persist.js";
 /** What the `users` table's `data` column holds. */
 export interface UserData {
   displayName: string;
+  /**
+   * Shown on their account button: 1 to INITIALS_MAX_LENGTH characters, in capitals. Given when the account
+   * is made (the first character of its email), and to older accounts the first time the server starts with
+   * them, so they don't change when the email does. Missing only until then (initialsOf fills it in).
+   */
+  initials?: string;
   /** In the scrypt format of hashPassword(). */
   passwordHash: string;
   /** Only user 1, and it can't be changed in the app. */
@@ -102,7 +112,7 @@ const FIRST_SESSION_VERSION = 1;
 
 /** What GET /api/me answers. */
 export function meOf(user: User): Me {
-  return { id: user.id, loginName: user.loginName, displayName: user.displayName, admin: user.admin, binDays: binDaysOf(user), newDays: newDaysOf(user), recentHours: recentHoursOf(user) };
+  return { id: user.id, loginName: user.loginName, displayName: user.displayName, initials: initialsOf(user), admin: user.admin, binDays: binDaysOf(user), newDays: newDaysOf(user), recentHours: recentHoursOf(user) };
 }
 
 function validLoginName(raw: unknown): string {
@@ -121,6 +131,12 @@ function validNewPassword(raw: unknown, what: string): string {
 /** An account request as kept: what the users page shows, and the password they chose (only its hash). */
 interface StoredRequest extends AccountRequest {
   passwordHash: string;
+}
+
+function checkedInitials(raw: unknown): string {
+  const initials = validInitials(raw);
+  if (initials === undefined) throw new RequestError(400, INITIALS_RULE);
+  return initials;
 }
 
 function validDisplayName(raw: unknown): string {
@@ -166,6 +182,7 @@ export class Users {
     }
     const data: UserData = {
       displayName: "Admin",
+      initials: defaultInitials(loginName),
       passwordHash,
       admin: true,
       disabled: false,
@@ -181,6 +198,10 @@ export class Users {
       "SELECT id, login_name, data FROM nwsnotes.users ORDER BY id",
     );
     this.users = new Map(rows.map((row) => [Number(row.id), { ...row.data, id: Number(row.id), loginName: row.login_name }]));
+    // Accounts from before initials get the default now, kept from then on (so changing the email doesn't change them).
+    for (const user of this.users.values()) {
+      if (user.initials === undefined) await this.save({ ...user, initials: defaultInitials(user.loginName) });
+    }
     const requests = await this.db.query<{ id: number; login_name: string; data: Omit<StoredRequest, "id" | "loginName"> }>(
       "SELECT id, login_name, data FROM nwsnotes.account_requests ORDER BY id",
     );
@@ -241,6 +262,7 @@ export class Users {
         id: userId,
         loginName: request.loginName,
         displayName: request.displayName,
+        initials: defaultInitials(request.loginName),
         passwordHash: request.passwordHash,
         admin: false,
         disabled: false,
@@ -455,6 +477,7 @@ export class Users {
         id,
         loginName,
         displayName,
+        initials: defaultInitials(loginName),
         passwordHash: hashPassword(password),
         admin: false,
         disabled: false,
@@ -535,11 +558,15 @@ export class Users {
     });
   }
 
-  /** A person changing their own display name. Returns the user as it now is. */
-  changeOwnName(id: number, raw: unknown): Promise<User> {
+  /** A person changing their own display name or initials (only the parts given). Returns the user as it now is. */
+  changeOwnAccount(id: number, raw: unknown): Promise<User> {
     return this.enqueue(async () => {
       const existing = this.required(id);
-      const next = { ...existing, displayName: validDisplayName((raw as { displayName?: unknown } | undefined)?.displayName) };
+      const body = (raw ?? {}) as { displayName?: unknown; initials?: unknown };
+      if (body.displayName === undefined && body.initials === undefined) throw new RequestError(400, 'Give "displayName", "initials" or both.');
+      const next = { ...existing };
+      if (body.displayName !== undefined) next.displayName = validDisplayName(body.displayName);
+      if (body.initials !== undefined) next.initials = checkedInitials(body.initials);
       await this.save(next);
       return next;
     });
@@ -667,6 +694,7 @@ export class Users {
         ...asStarted,
         loginName: adminLoginName,
         displayName: "Admin",
+        initials: defaultInitials(adminLoginName),
         passwordHash,
         disabled: false,
         sessionVersion: FIRST_SESSION_VERSION,

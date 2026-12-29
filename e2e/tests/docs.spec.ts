@@ -1,4 +1,4 @@
-import { expect, openNotes, test } from "./fixtures";
+import { expect, openNotes, test, openSettings } from "./fixtures";
 
 test.describe("without logging in", () => {
   // The help pages are public, so these start logged out.
@@ -46,7 +46,7 @@ test.describe("without logging in", () => {
 
 test("Settings has a link to the help pages, and they link back to the app", async ({ page }) => {
   await openNotes(page);
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   await page.getByRole("link", { name: "Help pages" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Welcome to nwsnotes" })).toBeVisible();
   await page.getByRole("link", { name: "← Back to the app" }).click();
