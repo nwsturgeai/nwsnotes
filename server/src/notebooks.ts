@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
+import { ChangeFeed } from "./changeFeed.js";
 import type { Db } from "./db.js";
 import { deleteUnusedImages } from "./images.js";
 import { emptyNotebook, pruneHistory } from "./persist.js";
@@ -18,6 +19,8 @@ const RETRY_START_MS = 30_000;
  */
 export class Notebooks {
   private readonly stores = new Map<number, Promise<NoteStore>>();
+  /** Every change saved to any notebook, so pages can be sent only what changed (see changeFeed.ts). */
+  readonly changes = new ChangeFeed();
   /** Called after any notebook saves a change, with whose notebook it is (to tell the pages of users it's shared with). */
   onNotebookSaved?: (userId: number) => void;
   /** Called when the daily jobs changed a user's notes (old New notes made Active, or the Bin cleared out), so their open pages reload. */
@@ -36,7 +39,10 @@ export class Notebooks {
     private readonly db: Db,
     private readonly dataDir: string,
     readonly users: Users,
-  ) {}
+  ) {
+    // A person's or team's name shows on notes and tags shared with others, and who made a note.
+    users.onNamesChanged = () => this.changes.barrier();
+  }
 
   /**
    * Sets up the database and loads the users.
@@ -84,6 +90,8 @@ export class Notebooks {
     if (!store) {
       const made = new NoteStore(this.db, userId);
       this.setUp?.(made);
+      made.onCommitted = (before, after) => this.changes.recordChange(userId, before, after);
+      made.onReset = () => this.changes.recordReset(userId);
       made.onSaved = () => {
         this.onNotebookSaved?.(userId);
         for (const listener of this.savedListeners) listener(userId);

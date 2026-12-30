@@ -769,6 +769,58 @@ export interface NotesData {
 }
 
 /**
+ * Header of GET /api/notes: where its data is up to, for asking for only what changed since (GET /api/notes/changes,
+ * see Specs/offline-and-updates.md, "Only what changed").
+ */
+export const NOTES_CURSOR_HEADER = "X-Notes-Cursor";
+
+/**
+ * Response of GET /api/notes/changes?since=<cursor>: the notes added or changed since the cursor (as GET /api/notes
+ * has them), the ids of those gone (deleted, or no longer shared with the user), and each other part of
+ * GET /api/notes that changed, whole. `full`: that can't be told (the server restarted, the cursor is too old, or who
+ * sees what changed), so everything must be loaded again.
+ */
+export type NotesChanges =
+  | { full: true }
+  | ({ full?: undefined; cursor: string; notes: Note[]; removedNoteIds: number[] } & Partial<Omit<NotesData, "notes">>);
+
+/** When a note was created, in milliseconds (0 if it can't be read), for keeping notes in the order they were made. */
+function createdMs(note: { createdDateTime: string }): number {
+  const ms = Date.parse(note.createdDateTime);
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
+/** Notes oldest first by creation time, as GET /api/notes sends them, so unordered notes show newest last. Ties keep their order. */
+export function byCreation<T extends { createdDateTime: string }>(notes: T[]): T[] {
+  return notes
+    .map((note, index) => ({ note, index, ms: createdMs(note) }))
+    .sort((a, b) => a.ms - b.ms || a.index - b.index)
+    .map((entry) => entry.note);
+}
+
+/**
+ * `data` with `changes` applied (not `full`): changed notes replace theirs where they are, notes gone are taken out,
+ * and new ones go in by creation time (after any made at the same time), so the notes stay in GET /api/notes's order.
+ */
+export function withNotesChanges(data: NotesData, changes: Extract<NotesChanges, { cursor: string }>): NotesData {
+  const { full: _full, cursor: _cursor, notes: changed, removedNoteIds, ...parts } = changes;
+  const gone = new Set(removedNoteIds);
+  const byId = new Map(changed.map((note) => [note.id, note]));
+  const notes = data.notes.filter((note) => !gone.has(note.id)).map((note) => {
+    const next = byId.get(note.id);
+    if (next) byId.delete(note.id);
+    return next ?? note;
+  });
+  for (const note of byCreation([...byId.values()])) {
+    const ms = createdMs(note);
+    let at = notes.length;
+    while (at > 0 && createdMs(notes[at - 1]!) > ms) at--;
+    notes.splice(at, 0, note);
+  }
+  return { ...data, ...parts, notes };
+}
+
+/**
  * Makes one shared note order from tabs' own orders (as they were kept before the order was shared),
  * taking the tabs in their order: each tab's order is kept wherever it doesn't conflict with a tab above.
  * Each note not yet placed goes straight after the nearest note before it in that tab's order that is
