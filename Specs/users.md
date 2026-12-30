@@ -4,6 +4,8 @@
 
 The app can be used by several people, each with their own completely separate notebook. Nobody can see or change anyone else's notes, categories, tabs, history or settings. The one exception is tags an owner chooses to share, described in [sharing.md](sharing.md).
 
+Team accounts, notebooks shared by a group of people who each switch to them from their own account, are described in [teams.md](teams.md).
+
 ### Accounts
 - People ask for an account themselves on a public sign-up page (`/signup`), which the admin shares with family and friends, choosing their own password. The admin confirms each request before it can be used. The admin can also still add an account directly, with a generated password.
 - A person logs in with their email address and a password: every login name is an email address.
@@ -116,7 +118,7 @@ Every user has initials (as well as a name and an email), shown on the account b
 ### The account button
 - **Where:** at the right-hand end of the notes page's header strip, in place of the cog that used to open Settings, reaching the right-hand edge of the screen. The header's other icons (offline, accounts waiting, stylus mode) stay just left of it. Only on the notes page, as the cog was. Side by side, where there's no header strip, it's at the right-hand end of the rightmost column's header, after the "…" button (see [tabs.md](tabs.md)).
 - **Looks:** the person's initials in a rounded rectangle (a 1.5px border in the icons' grey, 0.8rem bold text), in a target the header's height and at least as wide. Darker, on white, while hovered or open. Labelled "Account menu".
-- **The menu:** clicking it opens a menu like the tab dropdowns', below it and lined up with its right edge, which closes on a choice, a click elsewhere, Escape or a resize. For now it has one item, **Settings**, which opens the Settings page. Side by side, Settings finishes every open long editor first, as the "…" menu's items do; choosing it doesn't make the column Active.
+- **The menu:** clicking it opens a menu like the tab dropdowns', below it and lined up with its right edge, which closes on a choice, a click elsewhere, Escape or a resize. It has **Settings**, which opens the Settings page, and **Teams…**, which opens the Teams page (see [teams.md](teams.md)). Side by side, Settings finishes every open long editor first, as the "…" menu's items do; choosing it doesn't make the column Active.
 - **Offline:** the whole button is greyed out ("Not available offline") and does nothing, as none of its menu works offline. An open menu closes when the connection drops.
 - **While a note is being edited:** the button still opens its menu. With a title, Settings saves the note first, as the cog did. With no title (or while saving, or in multi-select) Settings is greyed out with "Finish or cancel the edit first".
 - **Tests:** `notes.spec.ts`, `offline.spec.ts`, `side-by-side.spec.ts`, `account.spec.ts`; most other tests open Settings with `openSettings` in `e2e/tests/fixtures.ts`.
@@ -180,7 +182,7 @@ Every user has initials (as well as a name and an email), shown on the account b
 ### Backups, restore and daily jobs
 - **Daily backup files** go to `backups/<user id>/notes-YYYY-MM-DD.json`, seven kept for each user.
 - **"Download backup"** gives the logged-in user's own notebook, as now.
-- **Restoring by hand:** `node server.cjs --restore <file> --user <login email>`. Without `--user` it refuses.
+- **Restoring by hand:** `node server.cjs --restore <file> --user <login email>` (or `--team <team id>` for a team's, see [teams.md](teams.md)). Without either it refuses.
 - **A forgotten admin password:** `node server.cjs --reset-password <login email>` (or `setup-vm.sh --new-password <login email>`) on the VM prints a new generated password for that user and logs them out everywhere. This works for any user.
 - **The daily jobs** run once a day for all users: one keep-alive query, each user's backup, and pruning every user's history older than 30 days (each user's history is also kept to their newest 500 changes, as each change is saved).
 

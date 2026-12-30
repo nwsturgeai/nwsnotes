@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import {
+  ACCOUNT_HEADER,
   IMAGE_ID_LENGTH,
   IMAGE_MAX_BYTES,
-  USER_ID_HEADER,
   imageStoredSize,
   type MissingImagesBody,
 } from "@nwsnotes/shared";
-import { ApiError, pageUser } from "./api";
+import { ApiError, pageHeaders, pageUser } from "./api";
 import { idbGet, idbSet } from "./offlineStore";
 
 /*
@@ -58,10 +58,9 @@ function imageUrl(id: string, noteId: number | undefined): Promise<string | unde
       const stored = await localImage(id);
       if (stored) return loaded.get(id)!.url;
       try {
-        const user = pageUser();
         const response = await fetch(`/api/images/${id}${noteId !== undefined && noteId > 0 ? `?note=${noteId}` : ""}`, {
           credentials: "same-origin",
-          headers: user === undefined ? {} : { [USER_ID_HEADER]: String(user) },
+          headers: pageHeaders(),
         });
         if (!response.ok) return undefined;
         const blob = await response.blob();
@@ -150,18 +149,17 @@ export async function makeImage(bitmap: ImageBitmap, crop: ImageCrop, lines: num
   return { id, lines };
 }
 
-/** Uploads an image this device has to the user's own notebook; false if it doesn't have it. */
-async function uploadImage(id: string): Promise<boolean> {
+/** Uploads an image this device has to the page's notebook (or `account`'s, an X-Account value); false if it doesn't have it. */
+async function uploadImage(id: string, account?: string): Promise<boolean> {
   const blob = await localImage(id);
   if (!blob) return false;
   const url = `/api/images/${id}`;
-  const user = pageUser();
   let response: Response;
   try {
     response = await fetch(url, {
       method: "PUT",
       credentials: "same-origin",
-      headers: { "Content-Type": "image/jpeg", ...(user !== undefined && { [USER_ID_HEADER]: String(user) }) },
+      headers: { "Content-Type": "image/jpeg", ...pageHeaders(), ...(account !== undefined && { [ACCOUNT_HEADER]: account }) },
       body: blob,
     });
   } catch (error) {
@@ -196,14 +194,14 @@ function missingImagesOf(error: unknown): string[] | undefined {
  * device and sends it once more. (Uploading only when asked means an image is sent once, with the first save
  * that needs it, however it got into the note: pasted, or copied in from another note.)
  */
-export async function withImagesUploaded<T>(send: () => Promise<T>): Promise<T> {
+export async function withImagesUploaded<T>(send: () => Promise<T>, account?: string): Promise<T> {
   try {
     return await send();
   } catch (error) {
     const missing = missingImagesOf(error);
     if (!missing || missing.length === 0) throw error;
     for (const id of missing) {
-      if (!(await uploadImage(id))) throw error;
+      if (!(await uploadImage(id, account))) throw error;
     }
     return send();
   }

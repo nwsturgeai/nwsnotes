@@ -1,7 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
-import { EDITOR_MESSAGE_MAX_BYTES, LIVE_LOGGED_OUT_CLOSE_CODE, LIVE_UPDATES_PATH, parseEditorMessage, type LiveMessage } from "@nwsnotes/shared";
+import { EDITOR_MESSAGE_MAX_BYTES, LIVE_LEFT_TEAM_CLOSE_CODE, LIVE_LOGGED_OUT_CLOSE_CODE, LIVE_UPDATES_PATH, parseEditorMessage, type LiveMessage } from "@nwsnotes/shared";
 import { readCookie, SESSION_COOKIE, sessionKey, sessionUser } from "./auth.js";
 import type { Users } from "./users.js";
 
@@ -16,6 +16,9 @@ const PING_INTERVAL_MS = 30_000;
  * (Specs/long-form.md, "One editor per note across windows"). The server only relays those messages, with the
  * sender's connection id, to all the user's pages (the sender too), and says when a page's connection is gone.
  * It keeps no record of what's open.
+ *
+ * A page showing a team's notes (see Specs/teams.md) says so (`account` in the address), and is checked
+ * against `canView`: it's then told of changes to the team's notebook, as well as of its own person's.
  */
 export class LiveUpdates {
   private readonly wss = new WebSocketServer({ noServer: true, maxPayload: EDITOR_MESSAGE_MAX_BYTES });
@@ -24,7 +27,9 @@ export class LiveUpdates {
    * browser's tabs, and the same as its cookie is refreshed: see sessionKey) and whether it answered the
    * last ping.
    */
-  private readonly clients = new Map<WebSocket, { id: string | undefined; userId: number; session: string | undefined; alive: boolean }>();
+  private readonly clients = new Map<WebSocket, { id: string | undefined; userId: number; accountId: number; session: string | undefined; alive: boolean }>();
+  /** Whether a person may see a team's notebook (set once the teams are known; until then, only their own). */
+  canView?: (userId: number, accountId: number) => Promise<boolean>;
 
   constructor(
     private readonly users: Users,
@@ -36,6 +41,10 @@ export class LiveUpdates {
 
   /** "upgrade" listener for the HTTP(S) server: accepts or refuses a WebSocket connection. */
   readonly handleUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer): void => {
+    void this.upgrade(req, socket, head).catch(() => refuse(socket, 500, "Internal Server Error"));
+  };
+
+  private async upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     const url = new URL(req.url ?? "/", "http://localhost");
     if (url.pathname !== LIVE_UPDATES_PATH) {
       refuse(socket, 404, "Not Found");
@@ -52,29 +61,42 @@ export class LiveUpdates {
       return;
     }
     const id = url.searchParams.get("id") || undefined;
+    // A team's page: only for someone in the team (as for its notebook's routes).
+    const account = url.searchParams.get("account");
+    let accountId = user.id;
+    if (account && account !== String(user.id)) {
+      accountId = /^\d+$/.test(account) ? Number(account) : NaN;
+      if (Number.isNaN(accountId) || !(await this.canView?.(user.id, accountId))) {
+        refuse(socket, 404, "Not Found");
+        return;
+      }
+    }
     const session = sessionKey(readCookie(req, SESSION_COOKIE), this.sessionSecret);
-    this.wss.handleUpgrade(req, socket, head, (ws) => this.add(ws, id, user.id, session));
-  };
+    this.wss.handleUpgrade(req, socket, head, (ws) => this.add(ws, id, user.id, accountId, session));
+  }
 
-  /** Tells every page of this user, except the one that made the change, to reload the notes. */
-  notifyChanged(userId: number, senderId: string | undefined): void {
+  /**
+   * Tells every page of this account, except the one that made the change, to reload: every page of a person
+   * (whichever account it shows, as their name and teams show on all of them), and every page showing a team.
+   */
+  notifyChanged(accountId: number, senderId: string | undefined): void {
     const message: LiveMessage = { type: "data-changed" };
     const text = JSON.stringify(message);
     for (const [ws, client] of this.clients) {
-      if (client.userId !== userId || (senderId && client.id === senderId)) continue;
+      if ((client.userId !== accountId && client.accountId !== accountId) || (senderId && client.id === senderId)) continue;
       if (ws.readyState === ws.OPEN) ws.send(text);
     }
   }
 
-  /** Sends `message` to every page of the user, in the order the messages came. */
-  private broadcast(userId: number, message: LiveMessage): void {
+  /** Sends `message` to every page showing the account (a person's own notes, or a team's), in the order the messages came. */
+  private broadcast(accountId: number, message: LiveMessage): void {
     const text = JSON.stringify(message);
     for (const [ws, client] of this.clients) {
-      if (client.userId === userId && ws.readyState === ws.OPEN) ws.send(text);
+      if (client.accountId === accountId && ws.readyState === ws.OPEN) ws.send(text);
     }
   }
 
-  /** A page sent a message: if it's one of the editor messages, every page of its user (it too) gets it. */
+  /** A page sent a message: if it's one of the editor messages, every page showing the same account (it too) gets it. */
   private onMessage(ws: WebSocket, data: unknown): void {
     const client = this.clients.get(ws);
     if (!client || !client.id) return;
@@ -85,7 +107,8 @@ export class LiveUpdates {
       return;
     }
     const message = parseEditorMessage(raw);
-    if (message) this.broadcast(client.userId, { ...message, from: client.id });
+    // With who sent it, so a team's padlock can name them.
+    if (message) this.broadcast(client.accountId, { ...message, from: client.id, fromUser: client.userId, fromName: this.users.byId(client.userId)?.displayName });
   }
 
   /** A connection is gone, however it ended: forgets it, and tells the user's other pages. */
@@ -95,7 +118,16 @@ export class LiveUpdates {
     this.clients.delete(ws);
     // A page that reconnected has a newer connection: its old one closing late doesn't mean it's gone.
     const stillThere = [...this.clients.values()].some((other) => other.id === client.id);
-    if (client.id && !stillThere) this.broadcast(client.userId, { type: "page-gone", page: client.id });
+    if (client.id && !stillThere) this.broadcast(client.accountId, { type: "page-gone", page: client.id });
+  }
+
+  /** Someone was taken out of a team (or left it): closes their pages showing it, which then switch to Personal. */
+  leftTeam(userId: number, teamId: number): void {
+    for (const [ws, client] of this.clients) {
+      if (client.userId !== userId || client.accountId !== teamId) continue;
+      ws.close(LIVE_LEFT_TEAM_CLOSE_CODE, "Not in the team");
+      this.drop(ws);
+    }
   }
 
   /**
@@ -133,8 +165,8 @@ export class LiveUpdates {
     this.clients.clear();
   }
 
-  private add(ws: WebSocket, id: string | undefined, userId: number, session: string | undefined): void {
-    this.clients.set(ws, { id, userId, session, alive: true });
+  private add(ws: WebSocket, id: string | undefined, userId: number, accountId: number, session: string | undefined): void {
+    this.clients.set(ws, { id, userId, accountId, session, alive: true });
     ws.on("pong", () => {
       const client = this.clients.get(ws);
       if (client) client.alive = true;

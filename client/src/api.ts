@@ -1,4 +1,5 @@
 import {
+  ACCOUNT_HEADER,
   CHANGES_HEADER,
   CHANGE_SOURCE_HEADER,
   CONNECTION_ID_HEADER,
@@ -19,6 +20,8 @@ import {
   type TabMoveRequest,
   type LoginRequest,
   type Me,
+  type TeamRole,
+  type TeamSummary,
   type BinDaysRequest,
   type NewDaysRequest,
   type RecentHoursRequest,
@@ -82,6 +85,10 @@ export class ApiError extends Error {
   }
 
   /** 401: not logged in (the session expired, this user's logins were stopped, or another tab logged in as someone else). */
+  get isNotFound(): boolean {
+    return this.status === 404;
+  }
+
   get isUnauthorized(): boolean {
     return this.status === 401;
   }
@@ -124,9 +131,29 @@ export function setPageUser(id: number | undefined) {
   pageUserId = id;
 }
 
+/** The team whose notebook this page shows, if it shows a team's (see Specs/teams.md): sent with every request (ACCOUNT_HEADER). */
+let pageTeamId: number | undefined;
+
+/** The team this page shows, or undefined for the person's own notes. */
+export function pageTeam(): number | undefined {
+  return pageTeamId;
+}
+
+/** The headers naming the page's user and team, for requests made without `request` (images). */
+export function pageHeaders(): Record<string, string> {
+  return {
+    ...(pageUserId !== undefined && { [USER_ID_HEADER]: String(pageUserId) }),
+    ...(pageTeamId !== undefined && { [ACCOUNT_HEADER]: String(pageTeamId) }),
+  };
+}
+
+/** Which team the page now shows (undefined: the person's own notes). Set by `offline.ts`, which keeps each account's copy apart. */
+export function setPageTeam(id: number | undefined) {
+  pageTeamId = id;
+}
+
 async function request<T>(method: string, url: string, body?: unknown, extraHeaders?: Record<string, string>): Promise<T> {
-  const headers: Record<string, string> = { ...extraHeaders };
-  if (pageUserId !== undefined) headers[USER_ID_HEADER] = String(pageUserId);
+  const headers: Record<string, string> = { ...pageHeaders(), ...extraHeaders };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   // Loading every note can take a while on a slow connection, so only changes, pings and single notes time out.
   const timesOut = method !== "GET" || url === PING_URL || NOTE_URL.test(url);
@@ -196,8 +223,34 @@ export function byVoice<T>(start: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Changes send this page's connection id, so the server doesn't notify this page about them (and a voice command says so). */
-const changeHeaders = () => ({ [CONNECTION_ID_HEADER]: connectionId, ...(voiceSource && { [CHANGE_SOURCE_HEADER]: "voice" }) });
+/**
+ * While set, changes go to this account rather than the page's: offline.ts sending the waiting changes of
+ * another account opened on this device (the person's own id, or a team's). See `asAccount`.
+ */
+let sendingAs: number | undefined;
+
+/**
+ * Makes the change `call` starts go to `account` (the person's own id, or a team's) whatever the page shows.
+ * The change's headers are made as it starts, so this only needs to hold while `call` runs, not until it's done.
+ */
+export function asAccount<T>(account: number, call: () => Promise<T>): Promise<T> {
+  sendingAs = account;
+  try {
+    return call();
+  } finally {
+    sendingAs = undefined;
+  }
+}
+
+/**
+ * Changes send this page's connection id, so the server doesn't notify this page about them (and a voice command says so),
+ * and the account they're for when it isn't the page's (see `asAccount`).
+ */
+const changeHeaders = (): Record<string, string> => ({
+  [CONNECTION_ID_HEADER]: connectionId,
+  ...(voiceSource && { [CHANGE_SOURCE_HEADER]: "voice" }),
+  ...(sendingAs !== undefined && { [ACCOUNT_HEADER]: String(sendingAs) }),
+});
 
 const PING_URL = "/api/notes/ping";
 /** One note (GET /api/notes/:id): opening a long note waits for it, so it times out (see CHANGE_TIMEOUT_MS). */
@@ -216,7 +269,7 @@ export const api = {
   /** Images its details name that the server doesn't have yet are uploaded from this device (see withImagesUploaded). */
   addNote: (body: NewNoteRequest) => {
     const headers = changeHeaders();
-    return withImagesUploaded(() => request<Note>("POST", "/api/notes", body, headers));
+    return withImagesUploaded(() => request<Note>("POST", "/api/notes", body, headers), headers[ACCOUNT_HEADER]);
   },
   /**
    * `base`: the note's lastModifiedDateTime when the edit started; refused (isNoteChanged) if it has changed since.
@@ -224,8 +277,9 @@ export const api = {
    */
   updateNote: (id: number, body: NewNoteRequest, base?: string) => {
     const headers = changeHeaders();
-    return withImagesUploaded(() =>
-      request<Note>("PUT", `/api/notes/${id}`, { ...body, ...(base !== undefined && { baseModifiedDateTime: base }) }, headers),
+    return withImagesUploaded(
+      () => request<Note>("PUT", `/api/notes/${id}`, { ...body, ...(base !== undefined && { baseModifiedDateTime: base }) }, headers),
+      headers[ACCOUNT_HEADER],
     );
   },
   deleteNote: (id: number) => request<{ ok: true }>("DELETE", `/api/notes/${id}`, undefined, changeHeaders()),
@@ -347,6 +401,15 @@ export const api = {
   /** Makes the user; `emailed` says whether they were emailed that it's ready. */
   confirmAccountRequest: (id: number) => request<{ user: UserSummary; emailed: boolean }>("POST", `/api/users/requests/${id}/confirm`),
   declineAccountRequest: (id: number) => request<{ ok: true }>("DELETE", `/api/users/requests/${id}`),
+  /** The Teams page (see Specs/teams.md): the teams you're in, or with `all` every team (the site admin only). */
+  teams: (all: boolean) => request<TeamSummary[]>("GET", all ? "/api/teams?all=1" : "/api/teams"),
+  createTeam: (body: { displayName: string; initials: string }) => request<TeamSummary>("POST", "/api/teams", body, changeHeaders()),
+  updateTeam: (id: number, body: { displayName?: string; initials?: string; noteLimit?: number }) =>
+    request<TeamSummary>("PUT", `/api/teams/${id}`, body, changeHeaders()),
+  addTeamMember: (id: number, body: { loginName: string; role: TeamRole }) => request<TeamSummary>("POST", `/api/teams/${id}/members`, body, changeHeaders()),
+  setTeamRole: (id: number, userId: number, role: TeamRole) => request<TeamSummary>("PUT", `/api/teams/${id}/members/${userId}`, { role }, changeHeaders()),
+  /** Takes someone out of a team; your own id is leaving it. */
+  removeTeamMember: (id: number, userId: number) => request<{ ok: true }>("DELETE", `/api/teams/${id}/members/${userId}`, undefined, changeHeaders()),
   /** The server's recent errors and warnings, the most recently seen first (admins only). */
   serverLog: () => request<ServerLogEntry[]>("GET", "/api/server-log"),
   clearServerLog: () => request<{ ok: true }>("DELETE", "/api/server-log"),

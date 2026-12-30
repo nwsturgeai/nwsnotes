@@ -32,21 +32,33 @@ async function main() {
   const users = new Users(db, { loginName: config.adminLoginName, passwordHash: config.passwordHash }, config.testMode);
   const notebooks = new Notebooks(db, config.dataDir, users);
 
-  // `node server.cjs --restore <file> --user <login email>`: replaces that user's notebook with a backup
-  // file's, then stops.
+  // `node server.cjs --restore <file> --user <login email>` (or `--team <team id>`): replaces that user's
+  // (or team's) notebook with a backup file's, then stops.
   if (process.argv.includes("--restore")) {
+    const usage = "--restore <file> --user <login email>, or --restore <file> --team <team id>";
     const file = option("--restore");
     const loginName = option("--user");
-    if (!file || file.startsWith("--")) throw new Error("Give the backup file to restore: --restore <file> --user <login email>");
-    if (!loginName || loginName.startsWith("--")) {
-      throw new Error("Give whose notebook to restore it into: --restore <file> --user <login email>. Nothing was restored.");
-    }
+    const teamId = option("--team");
+    if (!file || file.startsWith("--")) throw new Error(`Give the backup file to restore: ${usage}`);
+    const given = (value: string | undefined) => value !== undefined && !value.startsWith("--");
+    if (given(loginName) === given(teamId)) throw new Error(`Give whose notebook to restore it into: ${usage}. Nothing was restored.`);
     await notebooks.init({ dailyJobs: false });
-    const user = users.byLoginName(loginName);
-    if (!user) throw new Error(`There is no user "${loginName}", so nothing was restored.`);
-    const store = await notebooks.for(user.id);
+    let id: number;
+    let whose: string;
+    if (given(loginName)) {
+      const user = users.byLoginName(loginName!);
+      if (!user) throw new Error(`There is no user "${loginName}", so nothing was restored.`);
+      id = user.id;
+      whose = `${user.loginName}'s`;
+    } else {
+      const team = /^\d+$/.test(teamId!) ? users.teamById(Number(teamId)) : undefined;
+      if (!team) throw new Error(`There is no team with id ${teamId}, so nothing was restored.`);
+      id = team.id;
+      whose = `the team ${team.displayName}'s`;
+    }
+    const store = await notebooks.for(id);
     const count = await store.restore(path.basename(file), readFileSync(file, "utf8"));
-    console.log(`Restored ${count} notes from ${file} into ${user.loginName}'s notebook. Restart the app (pm2 restart nwsnotes) so it loads them.`);
+    console.log(`Restored ${count} notes from ${file} into ${whose} notebook. Restart the app (pm2 restart nwsnotes) so it loads them.`);
     process.exit(0);
   }
 

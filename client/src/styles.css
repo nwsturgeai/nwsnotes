@@ -478,6 +478,24 @@ body:has(.app) {
   cursor: not-allowed;
 }
 
+/* Between Teams… and the teams to switch to (see Specs/teams.md). */
+.account-menu-divider {
+  border-top: 1px solid var(--line);
+  margin: 4px 0;
+}
+
+/* The team shown is ticked; the others leave room for the tick, so their names line up. */
+.account-menu-team {
+  display: flex;
+  gap: 6px;
+}
+
+.account-menu-tick {
+  display: inline-block;
+  width: 1em;
+  flex: none;
+}
+
 /* Typed in capitals (the server saves them so). */
 .initials-input {
   max-width: 8rem;
@@ -5204,6 +5222,57 @@ body:has(.dragging) {
 .settings-page .user-details {
   margin: 0.25rem 0 0.5rem;
   font-size: 0.9rem;
+}
+
+/* ---- Teams page (see Specs/teams.md) -------------------------------------- */
+
+/* A team's initials, drawn like the account button's. */
+.team-initials {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 1.8rem;
+  height: 1.6rem;
+  padding: 0 0.35rem;
+  border: 1.5px solid var(--muted);
+  border-radius: 7px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.teams-page .team-members-heading {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 0.95rem;
+}
+
+.team-members {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.team-members > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.35rem 0;
+}
+
+.teams-page > .lifetime-buttons {
+  margin-bottom: 1rem;
+}
+
+/* "Leave team", apart from the forms above it. */
+.team-list > li > .lifetime-buttons:last-child {
+  margin-top: 1rem;
+}
+
+.team-member-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .confirm-dialog .new-password {

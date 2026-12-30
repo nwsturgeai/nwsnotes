@@ -4,6 +4,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import {
+  ACCOUNT_HEADER,
   CHANGES_HEADER,
   CHANGE_SOURCE_HEADER,
   CONNECTION_ID_HEADER,
@@ -13,6 +14,7 @@ import {
   validateNoteDetails,
   validateNoteTitle,
   type LoginRequest,
+  type NotesData,
   type UndoReply,
 } from "@nwsnotes/shared";
 import { RequestError } from "./errors.js";
@@ -48,12 +50,46 @@ import type { FakeGoogle } from "./fakeGoogle.js";
 import { actingUser, type ActingUser } from "./context.js";
 import type { NoteStore } from "./store.js";
 import type { Sharing } from "./sharing.js";
-import { ADMIN_ID, binDaysOf, newDaysOf, noteStatsOf, type User } from "./users.js";
+import { ADMIN_ID, binDaysOf, isTeam, newDaysOf, noteStatsOf, type Account, type User } from "./users.js";
+import { TEAM_ADMINS_ONLY, Teams, type TeamAccess } from "./teams.js";
 import { serverLog } from "./serverLog.js";
 
-/** The logged-in user's notebook (after requireSession and withNotebook). */
+/** The notebook the request is for: the account's (after requireSession and withNotebook). */
 function notebookOf(res: Response): NoteStore {
   return res.locals.notebook as NoteStore;
+}
+
+/**
+ * The account whose notebook the request is for (after withAccount or withNotebook): the logged-in
+ * person's own, or a team's they're in, named by the X-Account header (see Specs/teams.md). `userOf`
+ * stays the person acting.
+ */
+function accountOf(res: Response): Account {
+  return res.locals.account as Account;
+}
+
+/** How the person may use the account: their own, or as a team admin, member or the site admin (see TeamAccess). */
+function accessOf(res: Response): "own" | TeamAccess {
+  return res.locals.access as "own" | TeamAccess;
+}
+
+const NO_SUCH_TEAM = "There's no such team, or you're not in it.";
+
+/** Routes about a team's notes: the site admin, when not in the team, is answered as if it weren't there. */
+function forNotes(_req: Request, res: Response, next: NextFunction): void {
+  if (accessOf(res) === "siteAdmin") throw new RequestError(404, NO_SUCH_TEAM);
+  next();
+}
+
+/** Routes for a team's Settings: only its team admins (and the site admin). */
+function forTeamAdmins(_req: Request, res: Response, next: NextFunction): void {
+  if (accessOf(res) === "member") throw new RequestError(403, TEAM_ADMINS_ONLY);
+  next();
+}
+
+/** The data as the site admin sees a team they're not in: its categories, tabs and settings, but none of its notes or what's written on its boards. */
+function withoutNotes(data: NotesData): NotesData {
+  return { ...data, notes: [], noteOrder: [], whiteboards: [], whiteboardLabels: [] };
 }
 
 /** The main website + API app. */
@@ -72,6 +108,37 @@ export function createApp(
   commands?: DictatedCommands,
 ) {
   const users = notebooks.users;
+  const teams = new Teams(db, users, live, mailer, (req) => passwordResets.siteAddress(req));
+  // A team's pages get its live updates only if the person may see its notes (the site admin, not in it, may not).
+  live.canView = async (userId, accountId) => {
+    const person = users.byId(userId);
+    const access = person && (await teams.access(person, accountId));
+    return access === "teamAdmin" || access === "member";
+  };
+
+  /**
+   * Finds the account the request is for (after requireSession): the X-Account header's team, if the person
+   * is in it (or is the site admin), else 404; without it, the person's own.
+   */
+  const resolveAccount = async (req: Request, res: Response): Promise<void> => {
+    const person = userOf(res);
+    // A plain link (Download backup) can't send a header, so a GET may name the account in its address instead.
+    const raw = req.get(ACCOUNT_HEADER) ?? (req.method === "GET" && typeof req.query.account === "string" ? req.query.account : undefined);
+    if (raw === undefined || raw === "" || raw === String(person.id)) {
+      res.locals.account = person;
+      res.locals.access = "own";
+      return;
+    }
+    const id = /^\d+$/.test(raw) ? Number(raw) : undefined;
+    const access = id === undefined ? undefined : await teams.access(person, id);
+    if (id === undefined || !access) throw new RequestError(404, NO_SUCH_TEAM);
+    res.locals.account = users.teamById(id);
+    res.locals.access = access;
+  };
+  const withAccount = async (req: Request, res: Response, next: NextFunction) => {
+    await resolveAccount(req, res);
+    next();
+  };
 
   /**
    * Loads the logged-in user's notebook (after requireSession): every data route works on it, or (for
@@ -79,7 +146,8 @@ export function createApp(
    * they make in someone else's notebook says so in its History.
    */
   const withNotebook = async (req: Request, res: Response, next: NextFunction) => {
-    res.locals.notebook = await notebooks.for(userOf(res).id);
+    await resolveAccount(req, res);
+    res.locals.notebook = await notebooks.for(accountOf(res).id);
     const user = userOf(res);
     const acting: ActingUser = {
       userId: user.id,
@@ -96,8 +164,8 @@ export function createApp(
     };
     actingUser.run(acting, next);
   };
-  /** Tells the user's other pages to reload, after a change. */
-  const notifyChanged = (req: { get(name: string): string | undefined }, res: Response) => live.notifyChanged(userOf(res).id, req.get(CONNECTION_ID_HEADER));
+  /** Tells the account's other pages to reload, after a change. */
+  const notifyChanged = (req: { get(name: string): string | undefined }, res: Response) => live.notifyChanged(accountOf(res).id, req.get(CONNECTION_ID_HEADER));
   /** Tells these users' pages to reload (their view of someone else's notes changed). */
   const notifyUsers = (ids: number[]) => {
     for (const id of ids) live.notifyChanged(id, undefined);
@@ -270,17 +338,21 @@ export function createApp(
   const meRouter = express.Router();
   meRouter.use(requireSession(users, config.sessionSecret));
 
-  meRouter.get("/", (_req, res) => {
+  meRouter.get("/", async (_req, res) => {
     res.set("Cache-Control", "no-store");
-    res.json(users.me(userOf(res)));
+    res.json({ ...users.me(userOf(res)), teams: await teams.teamsOf(userOf(res).id) });
   });
 
-  // Your number of notes and the space they take, for the top of Settings.
-  meRouter.get("/stats", async (_req, res) => {
-    const id = userOf(res).id;
+  // Your number of notes and the space they take, for the top of Settings (or a team's, for its team admins).
+  meRouter.get("/stats", withAccount, forTeamAdmins, async (_req, res) => {
+    const id = accountOf(res).id;
     res.set("Cache-Control", "no-store");
-    res.json(noteStatsOf(userOf(res), (await users.noteStats(id)).get(id)));
+    res.json(noteStatsOf(accountOf(res), (await users.noteStats(id)).get(id)));
   });
+
+  /** The answer to changing a Lifetime setting: the person's `Me`, or the team's summary. */
+  const settingsAnswer = async (res: Response, account: Account) =>
+    isTeam(account) ? (await teams.list(userOf(res), userOf(res).admin)).find((team) => team.id === account.id) : users.me(account);
 
   // Changing your own password: this browser gets a fresh cookie and stays logged in; the others are logged out.
   meRouter.put("/password", async (req, res) => {
@@ -300,24 +372,24 @@ export function createApp(
   });
 
   // How many days your notes stay in the Bin before they're deleted (the daily clear-out uses it).
-  meRouter.put("/bin-days", async (req, res) => {
-    const user = await users.changeOwnBinDays(userOf(res).id, req.body);
-    live.notifyChanged(user.id, req.get(CONNECTION_ID_HEADER));
-    res.json(users.me(user));
+  meRouter.put("/bin-days", withAccount, forTeamAdmins, async (req, res) => {
+    const account = await users.changeOwnBinDays(accountOf(res).id, req.body);
+    live.notifyChanged(account.id, req.get(CONNECTION_ID_HEADER));
+    res.json(await settingsAnswer(res, account));
   });
 
   // How many days your new notes stay New before they become Active (the daily check uses it).
-  meRouter.put("/new-days", async (req, res) => {
-    const user = await users.changeOwnNewDays(userOf(res).id, req.body);
-    live.notifyChanged(user.id, req.get(CONNECTION_ID_HEADER));
-    res.json(users.me(user));
+  meRouter.put("/new-days", withAccount, forTeamAdmins, async (req, res) => {
+    const account = await users.changeOwnNewDays(accountOf(res).id, req.body);
+    live.notifyChanged(account.id, req.get(CONNECTION_ID_HEADER));
+    res.json(await settingsAnswer(res, account));
   });
 
   // How many hours back your "Created recently" and "Modified recently" filters look.
-  meRouter.put("/recent-hours", async (req, res) => {
-    const user = await users.changeOwnRecentHours(userOf(res).id, req.body);
-    live.notifyChanged(user.id, req.get(CONNECTION_ID_HEADER));
-    res.json(users.me(user));
+  meRouter.put("/recent-hours", withAccount, forTeamAdmins, async (req, res) => {
+    const account = await users.changeOwnRecentHours(accountOf(res).id, req.body);
+    live.notifyChanged(account.id, req.get(CONNECTION_ID_HEADER));
+    res.json(await settingsAnswer(res, account));
   });
 
   // Asking to change your own login email: a link is emailed to the new one, and nothing changes until it's opened.
@@ -327,6 +399,10 @@ export function createApp(
   });
 
   app.use("/api/me", meRouter);
+
+  // --- Teams (see Specs/teams.md) ------------------------------------------------
+
+  app.use("/api/teams", requireSession(users, config.sessionSecret), teams.router());
 
   // --- The server's recent errors (admins only) ------------------------------
 
@@ -441,10 +517,15 @@ export function createApp(
   // --- Notes ----------------------------------------------------------------
 
   const notesRouter = express.Router();
-  notesRouter.use(requireSession(users, config.sessionSecret), withNotebook);
+  notesRouter.use(requireSession(users, config.sessionSecret), withNotebook, (req, res, next) => {
+    // The site admin, not in a team, may load its categories and tabs (for its Settings), but nothing about its notes.
+    if (req.method === "GET" && req.path === "/") next();
+    else forNotes(req, res, next);
+  });
 
   notesRouter.get("/", async (_req, res) => {
-    res.json(await sharing.dataFor(userOf(res).id));
+    const data = await sharing.dataFor(accountOf(res).id);
+    res.json(accessOf(res) === "siteAdmin" ? withoutNotes(data) : data);
   });
 
   // A small request the app sends while offline, to find out when the server can be reached again
@@ -464,7 +545,7 @@ export function createApp(
     }
     const id = Number(req.params.id);
     res.set("Cache-Control", "no-store");
-    res.json(await sharing.noteFor(userOf(res).id, id));
+    res.json(await sharing.noteFor(accountOf(res).id, id));
   });
 
   notesRouter.post(
@@ -484,7 +565,7 @@ export function createApp(
         res.status(400).json({ error: !check.ok ? check.error : !details.ok ? details.error : !due.ok ? due.error : "" });
         return;
       }
-      const { note, created } = await sharing.addNote(userOf(res), check.title, req.body?.tagIds, details.details, req.body?.parentId, {
+      const { note, created } = await sharing.addNote(accountOf(res), check.title, req.body?.tagIds, details.details, req.body?.parentId, {
         dueDateTime: due.dueDateTime,
         noReminder: due.noReminder,
         returnWhenDue: due.returnWhenDue,
@@ -502,13 +583,13 @@ export function createApp(
   // Multi-select: add and remove tags on several notes at once. (Before "/:id", which would match it.)
   // The shared note order (moving notes in edit-order mode, or adding at the top). Before "/:id".
   notesRouter.put("/order", async (req, res) => {
-    const saved = await sharing.setNoteOrder(userOf(res), req.body);
+    const saved = await sharing.setNoteOrder(accountOf(res), req.body);
     notifyChanged(req, res);
     res.json(saved);
   });
 
   notesRouter.put("/bulk-tags", async (req, res) => {
-    const notes = await sharing.bulkTags(userOf(res), req.body);
+    const notes = await sharing.bulkTags(accountOf(res), req.body);
     notifyChanged(req, res);
     res.json(notes);
   });
@@ -537,7 +618,7 @@ export function createApp(
       res.status(400).json({ error: '"parentId" must be a note id or null.' });
       return;
     }
-    const note = await sharing.updateNote(userOf(res), id, check.title, req.body?.tagIds, details.details, {
+    const note = await sharing.updateNote(accountOf(res), id, check.title, req.body?.tagIds, details.details, {
       dueDateTime: due.dueDateTime,
       noReminder: due.noReminder,
       returnWhenDue: due.returnWhenDue,
@@ -558,7 +639,7 @@ export function createApp(
       res.status(404).json({ error: `There is no note with id ${req.params.id}.` });
       return;
     }
-    await sharing.deleteNote(userOf(res), id);
+    await sharing.deleteNote(accountOf(res), id);
     notifyChanged(req, res);
     res.json({ ok: true });
   });
@@ -570,7 +651,7 @@ export function createApp(
       res.status(404).json({ error: `There is no note with id ${req.params.id}.` });
       return;
     }
-    const note = await sharing.moveToTab(userOf(res), id, req.body);
+    const note = await sharing.moveToTab(accountOf(res), id, req.body);
     notifyChanged(req, res);
     res.json(note);
   });
@@ -584,7 +665,7 @@ export function createApp(
         res.status(404).json({ error: `There is no note with id ${req.params.id}.` });
         return;
       }
-      const note = await sharing.setLifetime(userOf(res), id, req.body?.lifetime, req.body?.tagsChangedDateTime);
+      const note = await sharing.setLifetime(accountOf(res), id, req.body?.lifetime, req.body?.tagsChangedDateTime);
       notifyChanged(req, res);
       res.json(note);
     },
@@ -595,14 +676,16 @@ export function createApp(
   // user's permissions allow: see Sharing.bulkLifetime.)
   for (const action of ["reset-new", "archived-to-bin", "waiting-to-archived", "empty-bin"] as const) {
     notesRouter.post(`/${action}`, async (req: Request<object, object, { noteIds?: unknown } | undefined>, res) => {
-      const count = await sharing.bulkLifetime(userOf(res), action, req.body?.noteIds);
+      // Without noteIds, it's the Settings button: only a team's admins.
+      if (req.body?.noteIds === undefined && accessOf(res) === "member") throw new RequestError(403, TEAM_ADMINS_ONLY);
+      const count = await sharing.bulkLifetime(accountOf(res), action, req.body?.noteIds);
       if (count > 0) notifyChanged(req, res);
       res.json({ count });
     });
   }
 
   // Everything, in the save-file format, as a download (for manual backups).
-  notesRouter.get("/download", async (_req, res) => {
+  notesRouter.get("/download", forTeamAdmins, async (_req, res) => {
     const file = await notebookOf(res).backup();
     res.set("Cache-Control", "no-store");
     res.attachment(file.name);
@@ -614,13 +697,13 @@ export function createApp(
   // --- Images pasted into typed long details (images.ts) ---------------------
 
   const imagesRouter = express.Router();
-  imagesRouter.use(requireSession(users, config.sessionSecret), withNotebook);
+  imagesRouter.use(requireSession(users, config.sessionSecret), withNotebook, forNotes);
 
   // Uploads an image (a JPEG, its id the start of its SHA-256 hash) into the user's own notebook. A note
   // saved with it in someone else's notebook (one shared with the user) has it copied there.
   imagesRouter.put("/:id", express.raw({ type: "image/jpeg", limit: IMAGE_MAX_BYTES + 1024 }), async (req: Request<{ id: string }>, res) => {
     const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-    await saveImage(db, userOf(res).id, req.params.id, bytes);
+    await saveImage(db, accountOf(res).id, req.params.id, bytes);
     res.json({ ok: true });
   });
 
@@ -628,11 +711,11 @@ export function createApp(
   // may be someone else's; otherwise from the user's own. It never changes, so the browser keeps it.
   imagesRouter.get("/:id", async (req: Request<{ id: string }, unknown, unknown, { note?: string }>, res) => {
     const id = req.params.id;
-    let ownerId = userOf(res).id;
+    let ownerId = accountOf(res).id;
     if (req.query.note !== undefined) {
       const noteId = Number(req.query.note);
       if (!Number.isInteger(noteId)) throw new RequestError(404, "There is no such image.");
-      const resolved = await sharing.resolve(userOf(res).id, noteId);
+      const resolved = await sharing.resolve(accountOf(res).id, noteId);
       if (!imageIdsOf(resolved.note.detailsText).includes(id)) throw new RequestError(404, "There is no such image.");
       if (resolved.kind === "shared") ownerId = resolved.owner.id;
     }
@@ -647,12 +730,12 @@ export function createApp(
   // --- Categories (and their tags) ------------------------------------------
 
   const categoriesRouter = express.Router();
-  categoriesRouter.use(requireSession(users, config.sessionSecret), withNotebook);
+  categoriesRouter.use(requireSession(users, config.sessionSecret), withNotebook, forTeamAdmins);
 
   categoriesRouter.post("/", async (req, res) => {
     const category = await notebookOf(res).addCategory(req.body);
     notifyChanged(req, res);
-    res.status(201).json((await sharing.withSharedOut(userOf(res).id, [category]))[0]);
+    res.status(201).json((await sharing.withSharedOut(accountOf(res).id, [category]))[0]);
   });
 
   // The categories' order (the settings page's up and down buttons). Before "/:id", which would match it.
@@ -660,7 +743,7 @@ export function createApp(
     const categories = await notebookOf(res).reorderCategories(req.body);
     notifyChanged(req, res);
     // Shared tags keep their sharing icons.
-    res.json(await sharing.withSharedOut(userOf(res).id, categories));
+    res.json(await sharing.withSharedOut(accountOf(res).id, categories));
   });
 
   categoriesRouter.put("/:id", async (req: Request<{ id: string }>, res) => {
@@ -672,9 +755,9 @@ export function createApp(
     const category = await notebookOf(res).updateCategory(id, req.body);
     notifyChanged(req, res);
     // Deleted tags are no longer shared, and notes left without a tag shared with their creators go back to them.
-    notifyUsers(await sharing.pruneDeletedTags(userOf(res).id));
-    notifyUsers(await sharing.reconcileAway(userOf(res).id));
-    res.json((await sharing.withSharedOut(userOf(res).id, [category]))[0]);
+    notifyUsers(await sharing.pruneDeletedTags(accountOf(res).id));
+    notifyUsers(await sharing.reconcileAway(accountOf(res).id));
+    res.json((await sharing.withSharedOut(accountOf(res).id, [category]))[0]);
   });
 
   // Deletes a category: its tags come off every note and out of every tab's filter, and their shares end.
@@ -687,8 +770,8 @@ export function createApp(
     await notebookOf(res).deleteCategory(id);
     notifyChanged(req, res);
     // Its tags are no longer shared: the people they were shared with are told, and their pages reload.
-    notifyUsers(await sharing.pruneDeletedTags(userOf(res).id));
-    notifyUsers(await sharing.reconcileAway(userOf(res).id));
+    notifyUsers(await sharing.pruneDeletedTags(accountOf(res).id));
+    notifyUsers(await sharing.reconcileAway(accountOf(res).id));
     res.json({ ok: true });
   });
 
@@ -698,7 +781,14 @@ export function createApp(
 
   // Mounted at /api, so the session check is on each route (a router-wide one would catch every /api request).
   const sharingRouter = express.Router();
-  const signedIn = [requireSession(users, config.sessionSecret), withNotebook];
+  const signedIn = [
+    requireSession(users, config.sessionSecret),
+    withNotebook,
+    (_req: Request, res: Response, next: NextFunction) => {
+      if (accessOf(res) !== "own") throw new RequestError(400, "Teams can't share tags yet.");
+      next();
+    },
+  ];
 
   /** The tag id in the address. */
   const tagIdOf = (req: Request<{ id: string }>): number => {
@@ -753,13 +843,18 @@ export function createApp(
   // --- Tabs (saved filters) -------------------------------------------------
 
   const tabsRouter = express.Router();
-  tabsRouter.use(requireSession(users, config.sessionSecret), withNotebook);
+  tabsRouter.use(requireSession(users, config.sessionSecret), withNotebook, (req, res, next) => {
+    // Placing notes on a whiteboard, and its labels and rectangles, are part of the notes page: anyone in the team.
+    // The tabs themselves are Settings: only its team admins.
+    if (/^\/[^/]+\/whiteboard/.test(req.path)) forNotes(req, res, next);
+    else forTeamAdmins(req, res, next);
+  });
 
   tabsRouter.post("/", async (req, res) => {
     const tab = await notebookOf(res).addTab(
       req.body,
-      await sharing.sharedCategories(userOf(res).id),
-      await sharing.sharedNoteIds(userOf(res).id, true),
+      await sharing.sharedCategories(accountOf(res).id),
+      await sharing.sharedNoteIds(accountOf(res).id, true),
     );
     notifyChanged(req, res);
     res.status(201).json(tab);
@@ -788,8 +883,8 @@ export function createApp(
     const tab = await notebookOf(res).updateTab(
       id,
       req.body,
-      await sharing.sharedCategories(userOf(res).id),
-      await sharing.sharedNoteIds(userOf(res).id, true),
+      await sharing.sharedCategories(accountOf(res).id),
+      await sharing.sharedNoteIds(accountOf(res).id, true),
     );
     notifyChanged(req, res);
     res.json(tab);
@@ -810,7 +905,7 @@ export function createApp(
   tabsRouter.put("/:id/whiteboard/:noteId", async (req: Request<{ id: string; noteId: string }>, res) => {
     const ids = whiteboardIds(req, res);
     if (!ids) return;
-    const placed = await notebookOf(res).placeOnWhiteboard(ids.tabId, ids.noteId, req.body, await sharing.sharedNoteIds(userOf(res).id));
+    const placed = await notebookOf(res).placeOnWhiteboard(ids.tabId, ids.noteId, req.body, await sharing.sharedNoteIds(accountOf(res).id));
     notifyChanged(req, res);
     res.json(placed);
   });
@@ -907,25 +1002,26 @@ export function createApp(
   // --- History ----------------------------------------------------------------
 
   const historyRouter = express.Router();
-  historyRouter.use(requireSession(users, config.sessionSecret), withNotebook);
+  // Undo is the notes page's (anyone in the team); the History page and going back are Settings (its team admins).
+  historyRouter.use(requireSession(users, config.sessionSecret), withNotebook, forNotes);
 
-  historyRouter.get("/", async (req, res) => {
+  historyRouter.get("/", forTeamAdmins, async (req, res) => {
     res.set("Cache-Control", "no-store");
     res.json(await notebookOf(res).history(req.query.before, req.query.limit));
   });
 
-  historyRouter.post("/revert", async (req, res) => {
+  historyRouter.post("/revert", forTeamAdmins, async (req, res) => {
     const result = await notebookOf(res).revert(req.body);
     notifyChanged(req, res);
     // Going back past a tag's creation ends its shares, and notes left without a tag shared with their creators go back.
-    notifyUsers(await sharing.pruneDeletedTags(userOf(res).id));
-    notifyUsers(await sharing.reconcileAway(userOf(res).id));
+    notifyUsers(await sharing.pruneDeletedTags(accountOf(res).id));
+    notifyUsers(await sharing.reconcileAway(accountOf(res).id));
     res.json(result);
   });
 
   // Undo and Redo on the notes page: undoes changes this user made together (see Specs/undo.md).
   historyRouter.post("/undo", async (req, res) => {
-    await sharing.undo(userOf(res), req.body);
+    await sharing.undo(accountOf(res), req.body);
     notifyChanged(req, res);
     const reply: UndoReply = { changes: actingUser.getStore()?.madeChanges ?? [] };
     res.json(reply);
@@ -945,6 +1041,7 @@ export function createApp(
       db.simulateOutage = false;
       await notebooks.resetForTests(config.adminLoginName ?? DEV_ADMIN_LOGIN_NAME, hashPassword(DEV_PASSWORD));
       await sharing.resetForTests();
+      teams.resetForTests();
       await (await notebooks.for(ADMIN_ID)).resetTo(JSON.stringify(req.body));
       await push.forgetAllDevices();
       sms?.resetForTests();
@@ -1016,15 +1113,15 @@ export function createApp(
     // The daily clear-out of the logged-in user's Bin, now, as if it were `now` (an ISO time; default: really now).
     app.post("/api/test/empty-expired-bin", ...testSession, async (req: Request<object, object, { now?: unknown } | undefined>, res) => {
       const now = typeof req.body?.now === "string" ? new Date(req.body.now) : new Date();
-      const count = await notebookOf(res).emptyExpiredBin(binDaysOf(userOf(res)), now);
-      if (count > 0) notebooks.onDailyChange?.(userOf(res).id);
+      const count = await notebookOf(res).emptyExpiredBin(binDaysOf(accountOf(res)), now);
+      if (count > 0) notebooks.onDailyChange?.(accountOf(res).id);
       res.json({ count });
     });
     // The daily check of the logged-in user's New notes, now, as if it were `now` (an ISO time; default: really now).
     app.post("/api/test/new-to-active", ...testSession, async (req: Request<object, object, { now?: unknown } | undefined>, res) => {
       const now = typeof req.body?.now === "string" ? new Date(req.body.now) : new Date();
-      const count = await notebookOf(res).newToActive(newDaysOf(userOf(res)), now);
-      if (count > 0) notebooks.onDailyChange?.(userOf(res).id);
+      const count = await notebookOf(res).newToActive(newDaysOf(accountOf(res)), now);
+      if (count > 0) notebooks.onDailyChange?.(accountOf(res).id);
       res.json({ count });
     });
     // Sends the reminders of notes that have fallen due now, rather than at the next minute's check.

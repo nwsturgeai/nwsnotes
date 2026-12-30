@@ -98,14 +98,23 @@ interface Props {
   me: Me;
   /** Called with who is logged in after a setting of theirs changed (e.g. the Bin's number of days). */
   onMeChanged: (me: Me) => void;
-  /** Changes made offline and not yet sent: logging out would lose them, so it asks first. */
-  pendingCount: number;
+  /**
+   * Counts the changes made offline and not yet sent, in every account opened on this device (the person's own
+   * and their teams'): logging out would lose them, so it asks first.
+   */
+  countPending: () => Promise<number>;
   /** A message to show at the top (e.g. after changing the password). */
   notice?: string;
   /** The section to show when the page opens: coming back from editing a category or a tab. */
   scrollTo?: SettingsSection;
   /** Called once it has been scrolled to, so the next visit opens at the top again. */
   onScrolled?: () => void;
+  /**
+   * Set for a team's Settings (see Specs/teams.md), opened by its team admins (or the site admin, who
+   * isn't in it: `siteAdmin`, so nothing about its notes but their number). Only the notebook's own
+   * settings show: nothing kept on this device, nothing of the person's own (reminders, Alexa, their account...).
+   */
+  team?: { id: number; displayName: string; siteAdmin: boolean };
 }
 
 /** The settings sections the page can open at. */
@@ -306,11 +315,14 @@ export function SettingsPage({
   onLogout,
   me,
   onMeChanged,
-  pendingCount,
+  countPending,
   notice,
   scrollTo,
   onScrolled,
+  team,
 }: Props) {
+  /** Who the note counts are about. */
+  const owner = team ? { has: "The team has", its: "of its" } : { has: "You have", its: "of your" };
   const categoriesRef = useRef<HTMLElement>(null);
   const tabsRef = useRef<HTMLElement>(null);
   const systemRef = useRef<HTMLElement>(null);
@@ -337,7 +349,8 @@ export function SettingsPage({
     onScrolled?.();
     // Only when the page opens.
   }, []);
-  const [confirmingLogout, setConfirmingLogout] = useState(false);
+  /** Asking before logging out: how many changes would be lost. */
+  const [confirmingLogout, setConfirmingLogout] = useState<number>();
   const [confirming, setConfirming] = useState<{ action: BulkAction; message: string; label: string }>();
   /** A failed reorder, shown under that section's list. */
   const [orderError, setOrderError] = useState<{ section: "categories" | "tabs"; text: string }>();
@@ -483,7 +496,7 @@ export function SettingsPage({
   return (
     <main className="settings-page" ref={pageRef}>
       <div className="settings-heading">
-        <h1>Settings</h1>
+        <h1>{team ? `Settings for ${team.displayName}` : "Settings"}</h1>
         {/* Jump links: each scrolls the page so that its section is at the top. */}
         <nav className="settings-jump" aria-label="Jump to section">
           {(
@@ -492,7 +505,10 @@ export function SettingsPage({
               ["Tabs", tabsRef],
               ["System", systemRef],
             ] as const
-          ).map(([label, ref]) => (
+          )
+            // A team's Settings have no System section.
+            .filter(([label]) => !team || label !== "System")
+            .map(([label, ref]) => (
             <button key={label} type="button" onClick={() => jumpTo(ref.current)}>
               {label}
             </button>
@@ -517,12 +533,12 @@ export function SettingsPage({
               {/* The limit only shows once they're near it. */}
               {stats.noteCount >= stats.noteLimit * NOTE_LIMIT_SHOWN_FROM ? (
                 <>
-                  You have <strong>{stats.noteCount}</strong> of your{" "}
+                  {owner.has} <strong>{stats.noteCount}</strong> {owner.its}{" "}
                   <strong>{plural(stats.noteLimit, "note")}</strong>
                 </>
               ) : (
                 <>
-                  You have <strong>{plural(stats.noteCount, "note")}</strong>
+                  {owner.has} <strong>{plural(stats.noteCount, "note")}</strong>
                 </>
               )}
               , taking up <strong>{formatBytes(stats.noteBytes)}</strong>, plus <strong>{formatBytes(stats.historyBytes)}</strong> for
@@ -531,12 +547,12 @@ export function SettingsPage({
               {stats.stylusNoteCount >= stats.stylusNoteLimit * NOTE_LIMIT_SHOWN_FROM && (
                 <>
                   {" "}
-                  You have <strong>{stats.stylusNoteCount}</strong> of your <strong>{plural(stats.stylusNoteLimit, "stylus note")}</strong>.
+                  {owner.has} <strong>{stats.stylusNoteCount}</strong> {owner.its} <strong>{plural(stats.stylusNoteLimit, "stylus note")}</strong>.
                 </>
               )}
             </>
           ) : (
-            "You have … notes, taking up …"
+            `${owner.has} … notes, taking up …`
           )}
         </p>
       )}
@@ -547,103 +563,105 @@ export function SettingsPage({
       )}
 
       {/* Stylus mode, Columns, Tab counts, Conversation and Zoom side by side; all are remembered on this device only. */}
-      <section className="device-settings">
-        <div>
-          <label className="switch">
-            <input
-              type="checkbox"
-              role="switch"
-              checked={stylusMode}
-              onChange={(event) => onStylusModeChange(event.target.checked)}
-            />
-            <span className="switch-track" aria-hidden="true" />
-            <span className="switch-label">Stylus mode</span>
-          </label>
-          <p>Write new notes with a stylus instead of typing them.</p>
-        </div>
-        <div className="columns-cell">
-          <div className="columns-setting" role="radiogroup" aria-labelledby="columns-label">
-            <span id="columns-label" className="switch-label">
-              Columns
-            </span>
-            {COLUMN_CHOICES.map((choice) => (
+      {!team && (
+        <section className="device-settings">
+          <div>
+            <label className="switch">
+              <input
+                type="checkbox"
+                role="switch"
+                checked={stylusMode}
+                onChange={(event) => onStylusModeChange(event.target.checked)}
+              />
+              <span className="switch-track" aria-hidden="true" />
+              <span className="switch-label">Stylus mode</span>
+            </label>
+            <p>Write new notes with a stylus instead of typing them.</p>
+          </div>
+          <div className="columns-cell">
+            <div className="columns-setting" role="radiogroup" aria-labelledby="columns-label">
+              <span id="columns-label" className="switch-label">
+                Columns
+              </span>
+              {COLUMN_CHOICES.map((choice) => (
+                <button
+                  key={choice.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={columns === choice.value}
+                  className={columns === choice.value ? "column-choice chosen" : "column-choice"}
+                  onClick={() => onColumnsChange(choice.value)}
+                >
+                  {choice.label}
+                </button>
+              ))}
+            </div>
+            <p>One column, or as many as fit at that width.</p>
+          </div>
+          <div>
+            <label className="switch">
+              <input type="checkbox" role="switch" checked={tabCounts} onChange={(event) => onTabCountsChange(event.target.checked)} />
+              <span className="switch-track" aria-hidden="true" />
+              <span className="switch-label">Tab counts</span>
+            </label>
+            <p>Show each tab's number of notes beside its name.</p>
+          </div>
+          <div className="columns-cell">
+            <div className="columns-setting" role="radiogroup" aria-labelledby="conversation-placement-label">
+              <span id="conversation-placement-label" className="switch-label">
+                Conversation
+              </span>
+              {CONVERSATION_PLACEMENTS.map((choice) => (
+                <button
+                  key={choice.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={conversationPlacement === choice.value}
+                  className={conversationPlacement === choice.value ? "column-choice chosen" : "column-choice"}
+                  onClick={() => onConversationPlacementChange(choice.value)}
+                >
+                  {choice.label}
+                </button>
+              ))}
+            </div>
+            <p>Open Conversation from the tabs' "…" menu, or from a tab of its own in the top or left tab strip.</p>
+          </div>
+          <div className="columns-cell">
+            <div className="zoom-setting" role="group" aria-labelledby="zoom-label">
+              <span id="zoom-label" className="switch-label">
+                Zoom
+              </span>
               <button
-                key={choice.value}
                 type="button"
-                role="radio"
-                aria-checked={columns === choice.value}
-                className={columns === choice.value ? "column-choice chosen" : "column-choice"}
-                onClick={() => onColumnsChange(choice.value)}
+                className="column-choice"
+                aria-label="Zoom out"
+                disabled={zoom <= ZOOM_MIN}
+                onClick={() => setZoom(zoom - ZOOM_STEP)}
               >
-                {choice.label}
+                −
               </button>
-            ))}
-          </div>
-          <p>One column, or as many as fit at that width.</p>
-        </div>
-        <div>
-          <label className="switch">
-            <input type="checkbox" role="switch" checked={tabCounts} onChange={(event) => onTabCountsChange(event.target.checked)} />
-            <span className="switch-track" aria-hidden="true" />
-            <span className="switch-label">Tab counts</span>
-          </label>
-          <p>Show each tab's number of notes beside its name.</p>
-        </div>
-        <div className="columns-cell">
-          <div className="columns-setting" role="radiogroup" aria-labelledby="conversation-placement-label">
-            <span id="conversation-placement-label" className="switch-label">
-              Conversation
-            </span>
-            {CONVERSATION_PLACEMENTS.map((choice) => (
+              <span className="zoom-value">{zoom}%</span>
               <button
-                key={choice.value}
                 type="button"
-                role="radio"
-                aria-checked={conversationPlacement === choice.value}
-                className={conversationPlacement === choice.value ? "column-choice chosen" : "column-choice"}
-                onClick={() => onConversationPlacementChange(choice.value)}
+                className="column-choice"
+                aria-label="Zoom in"
+                disabled={zoom >= ZOOM_MAX}
+                onClick={() => setZoom(zoom + ZOOM_STEP)}
               >
-                {choice.label}
+                +
               </button>
-            ))}
+              <button type="button" className="column-choice" disabled={zoom === ZOOM_DEFAULT} onClick={() => setZoom(ZOOM_DEFAULT)}>
+                Reset
+              </button>
+            </div>
+            <p>The size of the text. You can also pinch the notes page to change it.</p>
           </div>
-          <p>Open Conversation from the tabs' "…" menu, or from a tab of its own in the top or left tab strip.</p>
-        </div>
-        <div className="columns-cell">
-          <div className="zoom-setting" role="group" aria-labelledby="zoom-label">
-            <span id="zoom-label" className="switch-label">
-              Zoom
-            </span>
-            <button
-              type="button"
-              className="column-choice"
-              aria-label="Zoom out"
-              disabled={zoom <= ZOOM_MIN}
-              onClick={() => setZoom(zoom - ZOOM_STEP)}
-            >
-              −
-            </button>
-            <span className="zoom-value">{zoom}%</span>
-            <button
-              type="button"
-              className="column-choice"
-              aria-label="Zoom in"
-              disabled={zoom >= ZOOM_MAX}
-              onClick={() => setZoom(zoom + ZOOM_STEP)}
-            >
-              +
-            </button>
-            <button type="button" className="column-choice" disabled={zoom === ZOOM_DEFAULT} onClick={() => setZoom(ZOOM_DEFAULT)}>
-              Reset
-            </button>
-          </div>
-          <p>The size of the text. You can also pinch the notes page to change it.</p>
-        </div>
-        <p className="device-note">These settings are remembered on this device only.</p>
-      </section>
+          <p className="device-note">These settings are remembered on this device only.</p>
+        </section>
+      )}
 
       {/* Only in stylus mode, which is when there's writing to do. */}
-      {stylusMode && (
+      {stylusMode && !team && (
         <section>
           <h2 id="pen-label">Pen</h2>
           <div className="pen-widths" role="radiogroup" aria-labelledby="pen-label">
@@ -667,68 +685,76 @@ export function SettingsPage({
         </section>
       )}
 
-      <section>
-        <h2>History</h2>
-        <p>See your last 500 changes from the past 30 days, and go back to how things were after any of them.</p>
-        <a className="button" href={pathFor({ name: "history" })} onClick={(event) => go(event, { name: "history" })}>
-          History
-        </a>
-      </section>
+      {/* Nothing of a team's notes for the site admin, who isn't in it. */}
+      {!team?.siteAdmin && (
+        <>
+          <section>
+            <h2>History</h2>
+            <p>See your last 500 changes from the past 30 days, and go back to how things were after any of them.</p>
+            <a className="button" href={pathFor({ name: "history" })} onClick={(event) => go(event, { name: "history" })}>
+              History
+            </a>
+          </section>
 
-      <section>
-        <h2>Backup</h2>
-        <p>Download a file with all your notes, categories, tags and tabs.</p>
-        {/* A plain link: the session cookie is sent with it, and the server names the file. */}
-        <a className="button" href="/api/notes/download" download>
-          Download backup
-        </a>
-      </section>
+          <section>
+            <h2>Backup</h2>
+            <p>Download a file with all your notes, categories, tags and tabs.</p>
+            {/* A plain link: the session cookie is sent with it, and the server names the file. A team's names the team (it can't send a header). */}
+            <a className="button" href={team ? `/api/notes/download?account=${team.id}` : "/api/notes/download"} download>
+              Download backup
+            </a>
+          </section>
+        </>
+      )}
 
       <section>
         <h2>Lifetime</h2>
         <p>Every note is New, Active, Archived or in the Bin.</p>
-        <div className="lifetime-buttons">
-          <button
-            type="button"
-            className="button"
-            disabled={busy}
-            onClick={() => void run("reset-new", doneMessages["reset-new"])}
-          >
-            Reset New ({newCount})
-          </button>
-          <button
-            type="button"
-            className="button"
-            disabled={busy}
-            onClick={() =>
-              confirmFirst(
-                "archived-to-bin",
-                archivedCount,
-                "There are no archived notes.",
-                `Move ${plural(archivedCount, "archived note")} to the bin?`,
-                "Move to bin",
-              )
-            }
-          >
-            Archived to Bin ({archivedCount})
-          </button>
-          <button
-            type="button"
-            className="button"
-            disabled={busy}
-            onClick={() =>
-              confirmFirst(
-                "empty-bin",
-                binCount,
-                "The bin is empty.",
-                `Permanently delete ${plural(binCount, "note")} in the bin?`,
-                "Delete",
-              )
-            }
-          >
-            Empty Bin ({binCount})
-          </button>
-        </div>
+        {/* The site admin can change a team's settings, but not its notes. */}
+        {!team?.siteAdmin && (
+          <div className="lifetime-buttons">
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() => void run("reset-new", doneMessages["reset-new"])}
+            >
+              Reset New ({newCount})
+            </button>
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() =>
+                confirmFirst(
+                  "archived-to-bin",
+                  archivedCount,
+                  "There are no archived notes.",
+                  `Move ${plural(archivedCount, "archived note")} to the bin?`,
+                  "Move to bin",
+                )
+              }
+            >
+              Archived to Bin ({archivedCount})
+            </button>
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() =>
+                confirmFirst(
+                  "empty-bin",
+                  binCount,
+                  "The bin is empty.",
+                  `Permanently delete ${plural(binCount, "note")} in the bin?`,
+                  "Delete",
+                )
+              }
+            >
+              Empty Bin ({binCount})
+            </button>
+          </div>
+        )}
         {result && (
           <p className={result.error ? "save-error" : "lifetime-result"} role="status">
             {result.text}
@@ -990,56 +1016,69 @@ export function SettingsPage({
         )}
       </section>
 
-      <AppVersion sectionRef={systemRef} />
+      {/* The rest is about the person and this device, not a notebook: not in a team's Settings. */}
+      {!team && (
+        <>
+          <AppVersion sectionRef={systemRef} />
 
-      <Reminders />
+          <Reminders />
 
-      <TextMessages notes={notes} tabs={tabs.filter(isFilterTab)} onSessionExpired={onSessionExpired} />
+          <TextMessages notes={notes} tabs={tabs.filter(isFilterTab)} onSessionExpired={onSessionExpired} />
 
-      <Alexa notes={notes} tabs={tabs.filter(isFilterTab)} onSessionExpired={onSessionExpired} />
+          <Alexa notes={notes} tabs={tabs.filter(isFilterTab)} onSessionExpired={onSessionExpired} />
 
-      <GoogleCalendarSection notes={notes} onSessionExpired={onSessionExpired} />
+          <GoogleCalendarSection notes={notes} onSessionExpired={onSessionExpired} />
 
-      {me.admin && (
-        <section>
-          <h2>Users</h2>
-          <p>Add people, reset their passwords, and turn accounts off and on.</p>
-          <a className="button" href={pathFor({ name: "users" })} onClick={(event) => go(event, { name: "users" })}>
-            Manage users
-          </a>
-        </section>
+          {me.admin && (
+            <section>
+              <h2>Users</h2>
+              <p>Add people, reset their passwords, and turn accounts off and on.</p>
+              <a className="button" href={pathFor({ name: "users" })} onClick={(event) => go(event, { name: "users" })}>
+                Manage users
+              </a>
+            </section>
+          )}
+
+          {me.admin && <ServerLogSection onNavigate={onNavigate} onSessionExpired={onSessionExpired} />}
+
+          <section>
+            <h2>Account</h2>
+            <p>
+              Logged in as {me.displayName} ({me.loginName})
+            </p>
+            <div className="lifetime-buttons">
+              <button type="button" className="button" onClick={() => onNavigate({ name: "account" })}>
+                Change name, initials or email
+              </button>
+              <button type="button" className="button" onClick={() => onNavigate({ name: "password" })}>
+                Change password
+              </button>
+              <button
+                type="button"
+                className="button"
+                onClick={() =>
+                  void countPending()
+                    .catch(() => 0)
+                    .then((count) => (count > 0 ? setConfirmingLogout(count) : onLogout()))
+                }
+              >
+                Log out
+              </button>
+            </div>
+            {confirmingLogout !== undefined && (
+              <ConfirmDialog
+                message={`${confirmingLogout} ${confirmingLogout === 1 ? "change hasn't" : "changes haven't"} been saved to the server yet. Log out anyway and lose them?`}
+                confirmLabel="Log out"
+                onConfirm={() => {
+                  setConfirmingLogout(undefined);
+                  onLogout();
+                }}
+                onCancel={() => setConfirmingLogout(undefined)}
+              />
+            )}
+          </section>
+        </>
       )}
-
-      {me.admin && <ServerLogSection onNavigate={onNavigate} onSessionExpired={onSessionExpired} />}
-
-      <section>
-        <h2>Account</h2>
-        <p>
-          Logged in as {me.displayName} ({me.loginName})
-        </p>
-        <div className="lifetime-buttons">
-          <button type="button" className="button" onClick={() => onNavigate({ name: "account" })}>
-            Change name, initials or email
-          </button>
-          <button type="button" className="button" onClick={() => onNavigate({ name: "password" })}>
-            Change password
-          </button>
-          <button type="button" className="button" onClick={() => (pendingCount > 0 ? setConfirmingLogout(true) : onLogout())}>
-            Log out
-          </button>
-        </div>
-        {confirmingLogout && (
-          <ConfirmDialog
-            message={`${pendingCount} ${pendingCount === 1 ? "change hasn't" : "changes haven't"} been saved to the server yet. Log out anyway and lose them?`}
-            confirmLabel="Log out"
-            onConfirm={() => {
-              setConfirmingLogout(false);
-              onLogout();
-            }}
-            onCancel={() => setConfirmingLogout(false)}
-          />
-        )}
-      </section>
       {/* Room for the jump links to bring the last sections to the top (see jumpTo). */}
       <div ref={spacerRef} aria-hidden />
     </main>

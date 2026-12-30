@@ -270,6 +270,7 @@ test("during an edit with no title, or one that can't be saved, the other contro
   await accountButton(page).click();
   await expect(page.getByRole("menuitem", { name: "Settings" })).toHaveAttribute("aria-disabled", "true");
   await expect(page.getByRole("menuitem", { name: "Settings" })).toHaveAttribute("title", "Finish or cancel the edit first");
+  await expect(page.getByRole("menuitem", { name: "Teams…" })).toHaveAttribute("aria-disabled", "true");
   await accountButton(page).click();
   await expect(page.getByRole("menuitem", { name: "Settings" })).toHaveCount(0);
   await expect(noteRow(page, "Garden ideas").getByRole("button", { name: "Finish or cancel the current edit first" }).first()).toBeDisabled();

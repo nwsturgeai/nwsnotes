@@ -2,21 +2,30 @@ import { useEffect, useRef, useState } from "react";
 import { OFFLINE_HINT } from "./Header";
 
 export interface AccountMenuProps {
-  /** The person's initials, shown on the button. */
+  /** The initials of the account shown (the person's, or the team's), on the button. */
   initials: string;
+  /** The teams the person is in, alphabetically (see Specs/teams.md). */
+  teams: readonly { id: number; displayName: string }[];
+  /** The team whose notes are shown, if it's a team's. */
+  team?: number;
+  /** Shows a team's notes (its id), or the person's own (undefined). Blocked when Settings is. */
+  onSwitch: (team: number | undefined) => void;
   /** Offline: the button can't be used (nothing in its menu works offline). */
   offline: boolean;
   /** Why Settings can't be opened just now, if it can't (a note being edited that can't be saved yet). */
   settingsBlocked?: string;
   onSettings: () => void;
+  /** Opens the Teams page (see Specs/teams.md). Blocked when Settings is. */
+  onTeams: () => void;
 }
 
 /**
  * The account button at the top right of the notes page (see Specs/users.md): a rounded rectangle with
- * the person's initials, opening a menu that has only "Settings" for now. In the header strip, or side by
- * side at the right of the last column's header.
+ * the initials of the account shown, opening a menu with "Personal" (in a team), "Settings" and "Teams…",
+ * then the person's teams, to switch to (see Specs/teams.md). In the header strip, or side by side at the
+ * right of the last column's header.
  */
-export function AccountMenu({ initials, offline, settingsBlocked, onSettings }: AccountMenuProps) {
+export function AccountMenu({ initials, teams, team, onSwitch, offline, settingsBlocked, onSettings, onTeams }: AccountMenuProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   /** Where the open menu sits, on the window (below the button, lined up with its right edge). */
@@ -70,6 +79,24 @@ export function AccountMenu({ initials, offline, settingsBlocked, onSettings }: 
       </button>
       {position && (
         <div className="tag-dropdown-list account-menu-list" role="menu" aria-label="Account menu" style={{ top: position.top, right: position.right }}>
+          {team !== undefined && (
+            <button
+              type="button"
+              role="menuitem"
+              className="tag-option"
+              // Like Settings, it saves an edit that can be saved first.
+              data-saves-edit
+              aria-disabled={settingsBlocked !== undefined || undefined}
+              title={settingsBlocked}
+              onClick={() => {
+                if (settingsBlocked !== undefined) return;
+                setPosition(undefined);
+                onSwitch(undefined);
+              }}
+            >
+              Personal
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"
@@ -86,6 +113,46 @@ export function AccountMenu({ initials, offline, settingsBlocked, onSettings }: 
           >
             Settings
           </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="tag-option"
+            // Like Settings, it saves an edit that can be saved first.
+            data-saves-edit
+            aria-disabled={settingsBlocked !== undefined || undefined}
+            title={settingsBlocked}
+            onClick={() => {
+              if (settingsBlocked !== undefined) return;
+              setPosition(undefined);
+              onTeams();
+            }}
+          >
+            Teams…
+          </button>
+          {teams.length > 0 && <div className="account-menu-divider" role="separator" />}
+          {teams.map((other) => (
+            <button
+              key={other.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={other.id === team}
+              className="tag-option account-menu-team"
+              data-saves-edit
+              aria-disabled={settingsBlocked !== undefined || undefined}
+              title={settingsBlocked}
+              onClick={() => {
+                if (settingsBlocked !== undefined) return;
+                setPosition(undefined);
+                if (other.id !== team) onSwitch(other.id);
+              }}
+            >
+              {/* The team shown is ticked. */}
+              <span className="account-menu-tick" aria-hidden="true">
+                {other.id === team ? "✓" : ""}
+              </span>
+              {other.displayName}
+            </button>
+          ))}
         </div>
       )}
     </div>

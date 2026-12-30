@@ -2061,7 +2061,9 @@ function LongFormEditorBody({
   const statusLine = readOnlyNow ? (
     <ReadOnlyLine readOnly={readOnlyNow} />
   ) : (
-    locked && <UpdatedLine taking={lock.status === "taking"} connected={lock.connected} since={updatedAt} updates={updateCount} />
+    locked && (
+      <UpdatedLine taking={lock.status === "taking"} connected={lock.connected} since={updatedAt} updates={updateCount} holderName={lock.holderName} />
+    )
   );
 
 
@@ -2598,7 +2600,7 @@ function LongFormEditorBody({
             aria-label="Cancel"
             // A note already on the server (positive id) can't be deleted offline.
             disabled={busy || locked || (offline && noteId !== undefined && noteId > 0)}
-            title={locked ? "Being edited in another window" : offline && noteId !== undefined && noteId > 0 ? "Not available offline" : "Cancel"}
+            title={locked ? (lock.holderName ? `${lock.holderName} is editing this note` : "Being edited in another window") : offline && noteId !== undefined && noteId > 0 ? "Not available offline" : "Cancel"}
             onClick={onCancelClick}
           >
             <FontAwesomeIcon icon={faX} />
@@ -2630,8 +2632,8 @@ function LongFormEditorBody({
               !lock.connected
                 ? "Can't reach the server, so this window can't take over"
                 : lock.status === "taking"
-                  ? "Waiting for the other window to save… tap to take over now"
-                  : "Being edited in another window: tap to edit here"
+                  ? `Waiting for ${lock.holderName ?? "the other window"} to save… tap to take over now`
+                  : `${lock.holderName ? `${lock.holderName} is editing this note` : "Being edited in another window"}: tap to edit here`
             }
             disabled={!lock.connected}
             onClick={() => {
@@ -3022,15 +3024,32 @@ export function agoText(ms: number): string {
 /**
  * A sign of life in an editor locked by another window: that it's following that window's saves, and how long
  * ago the last one came. Shorter, then just a dot, as the row gets narrower (see .lf-live in styles.css).
+ * `holderName`: the window is someone else's (a team's note), who is named.
  */
-function UpdatedLine({ taking, connected, since, updates }: { taking: boolean; connected: boolean; since: number; updates: number }) {
+function UpdatedLine({
+  taking,
+  connected,
+  since,
+  updates,
+  holderName,
+}: {
+  taking: boolean;
+  connected: boolean;
+  since: number;
+  updates: number;
+  holderName?: string;
+}) {
   const [, redraw] = useState(0);
   useEffect(() => {
     const id = window.setInterval(() => redraw((n) => n + 1), 5000);
     return () => window.clearInterval(id);
   }, []);
   const ago = agoText(Date.now() - since);
-  const full = taking ? "Waiting for the other window to save…" : connected ? `Editing in another window · updated ${ago}` : `Not connected · updated ${ago}`;
+  const full = taking
+    ? `Waiting for ${holderName ?? "the other window"} to save…`
+    : connected
+      ? `${holderName ? `${holderName} is editing this note` : "Editing in another window"} · updated ${ago}`
+      : `Not connected · updated ${ago}`;
   const medium = taking ? full : connected ? `Updated ${ago}` : "Not connected";
   return (
     <span className={connected || taking ? "lf-live" : "lf-live offline"} title={full}>

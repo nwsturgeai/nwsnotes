@@ -118,7 +118,8 @@ export class Notebooks {
     } catch (error) {
       console.warn("Daily database check failed:", error instanceof Error ? error.message : error);
     }
-    for (const user of this.users.list()) {
+    // Teams too (see Specs/teams.md): their notebooks are kept the same way as people's.
+    for (const user of this.users.accounts()) {
       try {
         const store = await this.for(user.id);
         await store.writeDailyBackup(this.backupDir(user.id), BACKUPS_KEPT);
@@ -155,7 +156,7 @@ export class Notebooks {
     // After the Bins are cleared out: a user's own tags on other users' notes that no longer exist anywhere go.
     try {
       const noteIds = new Set((await this.db.query<{ id: number }>("SELECT id FROM nwsnotes.notes")).map((row) => Number(row.id)));
-      for (const user of this.users.list()) {
+      for (const user of this.users.accounts()) {
         const gone = await (await this.for(user.id)).pruneSharedNoteTags((id) => noteIds.has(id));
         if (gone > 0) console.log(`Dropped user ${user.id}'s own tags on ${gone} shared note(s) that no longer exist.`);
       }

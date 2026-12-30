@@ -21,7 +21,7 @@ import {
   type WhiteboardNote,
   type WhiteboardPlaceRequest,
 } from "@nwsnotes/shared";
-import { ApiError, api, setPageUser } from "./api";
+import { ApiError, api, asAccount, setPageTeam, setPageUser } from "./api";
 import { idbAvailable, idbDelete, idbGet, idbSet } from "./offlineStore";
 
 /*
@@ -42,8 +42,9 @@ import { idbAvailable, idbDelete, idbGet, idbSet } from "./offlineStore";
  * A change that alters a note's tags carries the time it was made (tagsChangedDateTime), so the
  * server records when the tags changed rather than when the change reached it.
  *
- * The offline copy and the outbox are kept under the logged-in user's id, so two people using the same
- * device never see each other's notes. Logging out clears that user's.
+ * The offline copy and the outbox are kept under the account's id (the logged-in person's own, or the team's
+ * whose notes the page shows: see Specs/teams.md), so two people using the same device never see each other's
+ * notes, and a team's notes never mix with a person's. Logging out clears every account's opened on the device.
  *
  * Tabs in one browser share the outbox. Each tab re-reads it before deciding whether a change can go
  * straight to the server, so a change never overtakes one another tab queued earlier, and tells the
@@ -104,8 +105,17 @@ const emptyPending = (): Pending => ({ outbox: [], latest: {}, idMap: {}, places
 const placeKey = (tabId: number, noteId: number) => `${tabId}:${noteId}`;
 
 let pending: Pending = emptyPending();
-/** Whose copy and outbox these are; undefined until the app knows who is logged in. */
+/**
+ * Whose copy and outbox these are: the account's (the person's own id, or the team's); undefined until the
+ * app knows who is logged in.
+ */
 let userId: number | undefined;
+/** Who is logged in (the same as `userId` unless the page shows a team). */
+let personId: number | undefined;
+/** The accounts whose copies this device keeps (the person's and the teams they opened here), to clear them all on logging out. */
+const OPENED_KEY = "nwsnotes.opened";
+/** The account last viewed on this device (a team's id; missing for the person's own), for opening the app on it. */
+const LAST_ACCOUNT_KEY = "nwsnotes.account";
 const pendingKey = (id: number) => `pending:${id}`;
 const dataKey = (id: number) => `data:${id}`;
 /** The data the app is showing (kept by the app), to build offline versions of notes from. */
@@ -222,6 +232,7 @@ async function reloadPending() {
 
 // ---- Other tabs ------------------------------------------------------------
 
+/** `userId`: the account whose outbox changed, or the person who logged out. */
 type TabMessage = { type: "pending-changed" | "logged-out"; userId: number };
 
 const channel = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel("nwsnotes-offline");
@@ -237,7 +248,12 @@ function tellOtherTabs(message: TabMessage) {
 if (channel) {
   channel.onmessage = (event: MessageEvent<Partial<TabMessage>>) => {
     const message = event.data;
-    if (userId === undefined || message.userId !== userId) return;
+    // Another account's outbox changed (another tab showing it queued something): this tab may send it too.
+    if (message.type === "pending-changed" && message.userId !== userId) {
+      othersMayWait = true;
+      return;
+    }
+    if (message.type === "logged-out" ? message.userId !== personId || personId === undefined : userId === undefined || message.userId !== userId) return;
     if (message.type === "logged-out") {
       forgetUser();
       handlers.onLoggedOut?.();
@@ -260,20 +276,41 @@ async function changePending(change: (p: Pending) => void): Promise<void> {
   await withLock("nwsnotes-outbox", async () => {
     await reloadPending();
     change(pending);
-    // Notes no change refers to any more drop out of `latest`; the reloaded data is right for them.
-    const referenced = new Set(pending.outbox.flatMap((entry) => (notAboutNote(entry) ? [] : [resolve(entry.kind === "add" ? entry.tempId : entry.noteId)])));
-    for (const id of Object.keys(pending.latest).map(Number)) if (!referenced.has(id)) delete pending.latest[id];
-    // Likewise whiteboard changes no entry still sends.
-    const placing = new Set(pending.outbox.flatMap((entry) => (entry.kind === "whiteboard" ? [placeKey(entry.tabId, resolve(entry.noteId))] : [])));
-    for (const key of Object.keys(pending.places ?? {})) if (!placing.has(key)) delete pending.places![key];
-    const labelling = new Set(pending.outbox.flatMap((entry) => (entry.kind === "label" ? [entry.labelId] : [])));
-    for (const key of Object.keys(pending.labels ?? {})) if (!labelling.has(key)) delete pending.labels![key];
-    const drawing = new Set(pending.outbox.flatMap((entry) => (entry.kind === "rect" ? [entry.rectId] : [])));
-    for (const key of Object.keys(pending.rects ?? {})) if (!drawing.has(key)) delete pending.rects![key];
+    tidy(pending);
     stored(await idbSet(pendingKey(id), pending));
   });
   tellOtherTabs({ type: "pending-changed", userId: id });
   publish();
+}
+
+/**
+ * Changes the waiting changes of another account opened on this device (one this page doesn't show: see
+ * `flushOthers`) and stores them, one tab at a time. Returns them as they now are.
+ */
+async function changeOther(id: number, change: (p: Pending) => void): Promise<Pending> {
+  let result = emptyPending();
+  await withLock("nwsnotes-outbox", async () => {
+    result = (await idbGet<Pending>(pendingKey(id))) ?? emptyPending();
+    change(result);
+    tidy(result);
+    stored(await idbSet(pendingKey(id), result));
+  });
+  tellOtherTabs({ type: "pending-changed", userId: id });
+  return result;
+}
+
+/** After a change to the waiting changes: what no entry refers to any more is dropped. */
+function tidy(p: Pending) {
+  // Notes no change refers to any more drop out of `latest`; the reloaded data is right for them.
+  const referenced = new Set(p.outbox.flatMap((entry) => (notAboutNote(entry) ? [] : [resolve(entry.kind === "add" ? entry.tempId : entry.noteId, p)])));
+  for (const id of Object.keys(p.latest).map(Number)) if (!referenced.has(id)) delete p.latest[id];
+  // Likewise whiteboard changes no entry still sends.
+  const placing = new Set(p.outbox.flatMap((entry) => (entry.kind === "whiteboard" ? [placeKey(entry.tabId, resolve(entry.noteId, p))] : [])));
+  for (const key of Object.keys(p.places ?? {})) if (!placing.has(key)) delete p.places![key];
+  const labelling = new Set(p.outbox.flatMap((entry) => (entry.kind === "label" ? [entry.labelId] : [])));
+  for (const key of Object.keys(p.labels ?? {})) if (!labelling.has(key)) delete p.labels![key];
+  const drawing = new Set(p.outbox.flatMap((entry) => (entry.kind === "rect" ? [entry.rectId] : [])));
+  for (const key of Object.keys(p.rects ?? {})) if (!drawing.has(key)) delete p.rects![key];
 }
 
 /** Whether a save on this device worked: a failure is shown (see `storageFailed`) until one works again. */
@@ -293,15 +330,25 @@ function keepStorage() {
   }
 }
 
-/** Who is logged in (when the app starts, or after logging in): loads their waiting changes. */
-export async function setOfflineUser(me: Me): Promise<void> {
-  if (userId !== me.id) {
+/**
+ * Who is logged in, and which account the page shows (`team`, or the person's own): loads that account's
+ * waiting changes (when the app starts, after logging in, or on switching to a team or back). Any changes
+ * still being sent for the account shown before are sent first.
+ */
+export async function setOfflineUser(me: Me, team?: number): Promise<void> {
+  const account = team ?? me.id;
+  if (userId !== account) {
+    while (flushing) await flushed;
     window.clearTimeout(saveTimer);
-    userId = me.id;
+    userId = account;
     pending = emptyPending();
     data = undefined;
   }
+  personId = me.id;
   setPageUser(me.id);
+  setPageTeam(team);
+  remember(OPENED_KEY, [...new Set([...openedAccounts(), account])]);
+  remember(LAST_ACCOUNT_KEY, team);
   keepStorage();
   try {
     localStorage.setItem(USER_KEY, JSON.stringify(me));
@@ -310,6 +357,46 @@ export async function setOfflineUser(me: Me): Promise<void> {
   }
   await reloadPending();
   publish();
+}
+
+/** Keeps a value in local storage (or removes it, for undefined). */
+function remember(key: string, value: unknown) {
+  try {
+    if (value === undefined) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Without local storage, the app just opens on the person's own notes, and logging out clears only the account shown.
+  }
+}
+
+function recalled<T>(key: string): T | undefined {
+  try {
+    const text = localStorage.getItem(key);
+    return text ? (JSON.parse(text) as T) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function openedAccounts(): number[] {
+  const opened = recalled<unknown>(OPENED_KEY);
+  return Array.isArray(opened) ? opened.filter((id): id is number => typeof id === "number") : [];
+}
+
+/** The team last viewed on this device, if it was a team (not the person's own notes), for opening the app on it. */
+export function lastTeam(): number | undefined {
+  const team = recalled<unknown>(LAST_ACCOUNT_KEY);
+  return typeof team === "number" ? team : undefined;
+}
+
+/** A team the person isn't in any more: its copy and waiting changes go from this device. */
+export async function forgetTeam(team: number): Promise<void> {
+  if (lastTeam() === team) remember(LAST_ACCOUNT_KEY, undefined);
+  remember(OPENED_KEY, openedAccounts().filter((id) => id !== team));
+  await withLock("nwsnotes-outbox", async () => {
+    await idbDelete(pendingKey(team));
+    await idbDelete(dataKey(team));
+  });
 }
 
 /** The user last logged in on this device, for opening the app offline. */
@@ -328,28 +415,32 @@ function forgetUser() {
   window.clearInterval(probeTimer);
   probeTimer = undefined;
   userId = undefined;
+  personId = undefined;
   setPageUser(undefined);
+  setPageTeam(undefined);
   pending = emptyPending();
   data = undefined;
   publish({ offline: false });
 }
 
-/** Logging out: this user's offline copy and waiting changes are removed from this device, and their other tabs log out too. */
+/**
+ * Logging out: the offline copy and waiting changes of every account opened here (the person's own and their
+ * teams') are removed from this device, and their other tabs log out too.
+ */
 export async function clearOfflineUser(): Promise<void> {
-  const id = userId;
+  const person = personId;
+  const accounts = new Set([...openedAccounts(), ...(userId === undefined ? [] : [userId]), ...(person === undefined ? [] : [person])]);
   forgetUser();
-  try {
-    localStorage.removeItem(USER_KEY);
-  } catch {
-    // Nothing to remove.
-  }
-  if (id !== undefined) {
-    await withLock("nwsnotes-outbox", async () => {
+  remember(USER_KEY, undefined);
+  remember(OPENED_KEY, undefined);
+  remember(LAST_ACCOUNT_KEY, undefined);
+  await withLock("nwsnotes-outbox", async () => {
+    for (const id of accounts) {
       await idbDelete(pendingKey(id));
       await idbDelete(dataKey(id));
-    });
-    tellOtherTabs({ type: "logged-out", userId: id });
-  }
+    }
+  });
+  if (person !== undefined) tellOtherTabs({ type: "logged-out", userId: person });
 }
 
 let saveTimer: number | undefined;
@@ -427,8 +518,12 @@ export function withPending(server: NotesData): NotesData {
 // ---- Ids and local notes ---------------------------------------------------
 
 /** A note's id now: a temporary id whose add has been sent becomes the real one. */
-function resolve(id: number): number {
-  return pending.idMap[id] ?? id;
+function resolve(id: number, p: Pending = pending): number {
+  return resolveIn(id, p);
+}
+
+function resolveIn(id: number, p: Pending): number {
+  return p.idMap[id] ?? id;
 }
 
 /** The parts of a note an add or edit sets: title, details and due date, with or without its reminder (left out: none). */
@@ -505,7 +600,11 @@ const mergeable = (entry: OutboxEntry) => !entry.sending;
 
 /** An edit with its parent's temporary id (a long note created offline) replaced by the real one once known. */
 function withParentResolved(body: NewNoteRequest): NewNoteRequest {
-  return typeof body.parentId === "number" ? { ...body, parentId: resolve(body.parentId) } : body;
+  return withParentResolvedIn(body, pending);
+}
+
+function withParentResolvedIn(body: NewNoteRequest, p: Pending): NewNoteRequest {
+  return typeof body.parentId === "number" ? { ...body, parentId: resolveIn(body.parentId, p) } : body;
 }
 
 export async function addNote(body: NewNoteRequest): Promise<Note> {
@@ -794,7 +893,8 @@ export function markOnline() {
     probeTimer = undefined;
     publish({ offline: false });
   }
-  if (pending.outbox.length > 0) void flush();
+  // Every account opened here, not only the one shown (see flushOthers).
+  if (pending.outbox.length > 0 || othersMayWait) void flush();
 }
 
 /** While offline, checks whether the server can be reached again. */
@@ -891,6 +991,16 @@ document.addEventListener("visibilitychange", () => {
 // ---- Syncing ---------------------------------------------------------------
 
 let flushing = false;
+/** Resolves when the outbox being sent now is done (see `flushing`). */
+let flushed: Promise<void> = Promise.resolve();
+
+/** A short description of another account's note a change was for (from what's waiting, as its notes aren't loaded here). */
+function describeIn(entry: OutboxEntry, p: Pending): string {
+  if (notAboutNote(entry)) return describe(entry);
+  const note = p.latest[resolveIn(entry.kind === "add" ? entry.tempId : entry.noteId, p)];
+  const title = note?.titleText ?? ("body" in entry ? entry.body.titleText : undefined);
+  return title ? `"${withoutMarkers(title)}"` : "a note";
+}
 
 /** A short description of the note a change was for, for "changes lost" notices. */
 function describe(entry: OutboxEntry): string {
@@ -900,7 +1010,9 @@ function describe(entry: OutboxEntry): string {
   return note?.titleText ? `"${withoutMarkers(note.titleText)}"` : "a handwritten note";
 }
 
-async function send(entry: OutboxEntry): Promise<Note | undefined> {
+async function send(entry: OutboxEntry, p: Pending): Promise<Note | undefined> {
+  const resolve = (id: number) => resolveIn(id, p);
+  const withParentResolved = (body: NewNoteRequest) => withParentResolvedIn(body, p);
   switch (entry.kind) {
     case "add": {
       const { body } = entry;
@@ -950,8 +1062,27 @@ async function send(entry: OutboxEntry): Promise<Note | undefined> {
   }
 }
 
+/** Whose outbox `sendOutbox` sends: the account this page shows, or another one opened on this device. */
+interface OutboxOwner {
+  /** The waiting changes as they are now (another tab may have changed them). */
+  read(): Promise<Pending>;
+  change(change: (p: Pending) => void): Promise<void>;
+  /** Another account's (not the one shown): its id, sent as X-Account, and its name for notices ("Home"). */
+  other?: { account: number; name: string };
+}
+
+/** What sending the outboxes did, for the notice afterwards. `stopped`: the server couldn't be reached, or the session ended. */
+interface SyncResult {
+  saved: number;
+  lost: string[];
+  copies: OfflineCopy[];
+  stopped: boolean;
+}
+
 /**
- * Sends the outbox in order, one entry at a time, then tells the app (which reloads everything).
+ * Sends the outbox in order, one entry at a time, then tells the app (which reloads everything). Then
+ * the outboxes of the other accounts opened on this device (see Specs/teams.md), so changes made in a team
+ * offline are sent even if the app is now showing another account.
  * A network or server failure stops it, to try again later; an entry the server rejects is dropped
  * and named in the notice; an expired session keeps everything for after the login. Only one tab
  * on a device sends at a time.
@@ -959,92 +1090,151 @@ async function send(entry: OutboxEntry): Promise<Note | undefined> {
 export async function flush(): Promise<void> {
   if (flushing || state.offline) return;
   flushing = true;
-  let saved = 0;
-  const lost: string[] = [];
-  const copies: OfflineCopy[] = [];
+  let done = () => {};
+  flushed = new Promise((resolve) => (done = resolve));
+  const result: SyncResult = { saved: 0, lost: [], copies: [], stopped: false };
   try {
     await withLock("nwsnotes-sync", async () => {
-      for (;;) {
-        await reloadPending();
-        const entry = pending.outbox[0];
-        if (!entry || state.offline) break;
-        // Marked, so changes made meanwhile aren't merged into what's already on its way.
-        await changePending((p) => {
-          const first = p.outbox.find((e) => e.seq === entry.seq);
-          if (first) first.sending = true;
-        });
-
-        let outcome: "sent" | "dropped" | "stop" = "sent";
-        let added: Note | undefined;
-        try {
-          added = await send(entry);
-        } catch (error) {
-          if (error instanceof ApiError && error.isNetworkError) {
-            goOffline();
-            outcome = "stop";
-          } else if (error instanceof ApiError && error.isUnauthorized) {
-            handlers.onSessionExpired?.();
-            outcome = "stop";
-          } else if (entry.kind === "update" && entry.longForm && error instanceof ApiError && (error.isNoteChanged || error.status === 404)) {
-            // A long note that changed (or went) while this was waiting: what was written isn't thrown away, nor does it replace that.
-            const copy = await saveAsCopy(entry, error.status === 404);
-            if (copy === "stop") outcome = "stop";
-            else if (copy === "failed") {
-              lost.push(describe(entry));
-              outcome = "dropped";
-            } else {
-              copies.push(copy);
-              for (const listener of [...copiedListeners]) listener(resolve(entry.noteId));
-            }
-          } else if (error instanceof ApiError && error.status !== undefined && error.status < 500) {
-            lost.push(describe(entry));
-            outcome = "dropped";
-          } else {
-            outcome = "stop";
-          }
-        }
-
-        if (outcome === "stop") {
-          await changePending((p) => {
-            const first = p.outbox.find((e) => e.seq === entry.seq);
-            if (first) delete first.sending;
-          });
-          break;
-        }
-        await changePending((p) => {
-          p.outbox = p.outbox.filter((e) => e.seq !== entry.seq);
-          if (entry.kind !== "add") return;
-          if (outcome === "dropped") {
-            // A note the server wouldn't create: its later changes can't be sent either.
-            p.outbox = p.outbox.filter((e) => notAboutNote(e) || (e.kind === "add" ? e.tempId : e.noteId) !== entry.tempId);
-            delete p.latest[entry.tempId];
-            return;
-          }
-          // The note now has its real id: everything waiting moves over to it.
-          const realId = added!.id;
-          p.idMap[entry.tempId] = realId;
-          const local = p.latest[entry.tempId];
-          delete p.latest[entry.tempId];
-          if (local) p.latest[realId] = { ...local, id: realId };
-          for (const [key, note] of Object.entries(p.latest)) {
-            if (note?.parentId === entry.tempId) p.latest[Number(key)] = { ...note, parentId: realId };
-          }
-          // Its waiting whiteboard changes too.
-          for (const [key, row] of Object.entries(p.places ?? {})) {
-            const [tabId, noteId] = key.split(":").map(Number) as [number, number];
-            if (noteId !== entry.tempId) continue;
-            delete p.places![key];
-            p.places![placeKey(tabId, realId)] = row && { ...row, noteId: realId };
-          }
-        });
-        if (outcome === "sent") saved++;
-        if (entry.kind === "add" && added) handlers.onRemapped?.(entry.tempId, added);
-      }
+      await sendOutbox(
+        {
+          read: async () => {
+            await reloadPending();
+            return pending;
+          },
+          change: changePending,
+        },
+        result,
+      );
+      if (!result.stopped && !state.offline) await flushOthers(result);
     });
   } finally {
     flushing = false;
+    done();
   }
-  if (saved > 0 || lost.length > 0 || copies.length > 0) handlers.onSynced?.(saved, lost, copies);
+  if (result.saved > 0 || result.lost.length > 0 || result.copies.length > 0) handlers.onSynced?.(result.saved, result.lost, result.copies);
+}
+
+/**
+ * Whether the other accounts opened on this device may have changes waiting: until they've been looked at
+ * once, and again whenever another tab says it queued some.
+ */
+let othersMayWait = true;
+
+/** Sends the outboxes of the other accounts opened on this device, one account after another. */
+async function flushOthers(result: SyncResult): Promise<void> {
+  const teams = savedUser()?.teams ?? [];
+  for (const id of openedAccounts()) {
+    if (id === userId || result.stopped || state.offline) continue;
+    const waiting = await idbGet<Pending>(pendingKey(id));
+    if (!waiting || waiting.outbox.length === 0) continue;
+    const name = id === personId ? "your Personal notes" : (teams.find((team) => team.id === id)?.displayName ?? "a team");
+    await sendOutbox(
+      {
+        read: async () => (await idbGet<Pending>(pendingKey(id))) ?? emptyPending(),
+        change: async (change) => {
+          await changeOther(id, change);
+        },
+        other: { account: id, name },
+      },
+      result,
+    );
+  }
+  if (!result.stopped && !state.offline) othersMayWait = false;
+}
+
+/** Sends one account's outbox (see `flush`), adding what happened to `result`. */
+async function sendOutbox(owner: OutboxOwner, result: SyncResult): Promise<void> {
+  /** Starts a change as the owner's account (the page's, unless it's another's). */
+  const as = <T>(call: () => Promise<T>): Promise<T> => (owner.other ? asAccount(owner.other.account, call) : call());
+  for (;;) {
+    const p = await owner.read();
+    const entry = p.outbox[0];
+    if (!entry || state.offline) break;
+    /** The change's note, for the notice: another account's says which. */
+    const named = () => (owner.other ? `${describeIn(entry, p)} (in ${owner.other.name})` : describe(entry));
+    // Marked, so changes made meanwhile aren't merged into what's already on its way.
+    await owner.change((q) => {
+      const first = q.outbox.find((e) => e.seq === entry.seq);
+      if (first) first.sending = true;
+    });
+
+    let outcome: "sent" | "dropped" | "stop" = "sent";
+    let added: Note | undefined;
+    try {
+      added = await as(() => send(entry, p));
+    } catch (error) {
+      if (error instanceof ApiError && error.isNetworkError) {
+        goOffline();
+        outcome = "stop";
+      } else if (error instanceof ApiError && error.isUnauthorized) {
+        handlers.onSessionExpired?.();
+        outcome = "stop";
+      } else if (entry.kind === "update" && entry.longForm && error instanceof ApiError && (error.isNoteChanged || error.status === 404)) {
+        // A long note that changed (or went) while this was waiting: what was written isn't thrown away, nor does it replace that.
+        const copy = await saveAsCopy(entry, error.status === 404, p, as);
+        if (copy === "stop") outcome = "stop";
+        else if (copy === "failed") {
+          result.lost.push(named());
+          outcome = "dropped";
+        } else {
+          result.copies.push(copy);
+          if (!owner.other) for (const listener of [...copiedListeners]) listener(resolve(entry.noteId));
+        }
+      } else if (error instanceof ApiError && error.status !== undefined && error.status < 500) {
+        result.lost.push(named());
+        outcome = "dropped";
+      } else {
+        outcome = "stop";
+      }
+    }
+
+    if (outcome === "stop") {
+      result.stopped = true;
+      await owner.change((q) => {
+        const first = q.outbox.find((e) => e.seq === entry.seq);
+        if (first) delete first.sending;
+      });
+      break;
+    }
+    await owner.change((q) => {
+      q.outbox = q.outbox.filter((e) => e.seq !== entry.seq);
+      if (entry.kind !== "add") return;
+      if (outcome === "dropped") {
+        // A note the server wouldn't create: its later changes can't be sent either.
+        q.outbox = q.outbox.filter((e) => notAboutNote(e) || (e.kind === "add" ? e.tempId : e.noteId) !== entry.tempId);
+        delete q.latest[entry.tempId];
+        return;
+      }
+      // The note now has its real id: everything waiting moves over to it.
+      const realId = added!.id;
+      q.idMap[entry.tempId] = realId;
+      const local = q.latest[entry.tempId];
+      delete q.latest[entry.tempId];
+      if (local) q.latest[realId] = { ...local, id: realId };
+      for (const [key, note] of Object.entries(q.latest)) {
+        if (note?.parentId === entry.tempId) q.latest[Number(key)] = { ...note, parentId: realId };
+      }
+      // Its waiting whiteboard changes too.
+      for (const [key, row] of Object.entries(q.places ?? {})) {
+        const [tabId, noteId] = key.split(":").map(Number) as [number, number];
+        if (noteId !== entry.tempId) continue;
+        delete q.places![key];
+        q.places![placeKey(tabId, realId)] = row && { ...row, noteId: realId };
+      }
+    });
+    if (outcome === "sent") result.saved++;
+    if (!owner.other && entry.kind === "add" && added) handlers.onRemapped?.(entry.tempId, added);
+  }
+}
+
+/** Counts the changes waiting to be sent for every account opened on this device (for logging out's question). */
+export async function allPendingCount(): Promise<number> {
+  let total = pending.outbox.length;
+  for (const id of openedAccounts()) {
+    if (id === userId) continue;
+    total += (await idbGet<Pending>(pendingKey(id)))?.outbox.length ?? 0;
+  }
+  return total;
 }
 
 /**
@@ -1052,7 +1242,12 @@ export async function flush(): Promise<void> {
  * saves what was written as a new long note titled "<title> (offline copy)", with the same details, tags and
  * parent but no due date (a reminder shouldn't go off twice). The note itself is left as the server has it.
  */
-async function saveAsCopy(entry: OutboxEntry & { kind: "update" }, deleted: boolean): Promise<OfflineCopy | "stop" | "failed"> {
+async function saveAsCopy(
+  entry: OutboxEntry & { kind: "update" },
+  deleted: boolean,
+  p: Pending,
+  as: <T>(call: () => Promise<T>) => Promise<T>,
+): Promise<OfflineCopy | "stop" | "failed"> {
   const title = entry.body.titleText ?? "";
   const copyTitle = offlineCopyTitle(title);
   const body: Record<string, unknown> = { ...entry.body, titleText: copyTitle, clientId: crypto.randomUUID() };
@@ -1060,7 +1255,7 @@ async function saveAsCopy(entry: OutboxEntry & { kind: "update" }, deleted: bool
   for (const key of ["dueDateTime", "noReminder", "returnWhenDue", "waitNow", "baseModifiedDateTime"]) delete body[key];
   if (typeof entry.body.parentId !== "number") delete body.parentId;
   try {
-    await api.addNote(withParentResolved(body as unknown as NewNoteRequest));
+    await as(() => api.addNote(withParentResolvedIn(body as unknown as NewNoteRequest, p)));
     return { title, copyTitle, deleted };
   } catch (error) {
     if (error instanceof ApiError && error.isNetworkError) {

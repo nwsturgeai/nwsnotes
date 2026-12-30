@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { ALL_TAB_NAME, initialsOf, isMenuTab, tabBarEntries, noteMatchesFilters, noteMatchesTab, propertyContextOf, type Category, type Me, type Note, type NotesData, type Tab, type WhiteboardLabel, type WhiteboardNote, type WhiteboardRect } from "@nwsnotes/shared";
-import { ApiError, api } from "./api";
+import { ApiError, api, setPageTeam } from "./api";
 import { useUpdateReady } from "./appUpdate";
 import { CategoryEditPage } from "./CategoryEditPage";
 import { ConversationPage, type ConversationLine, type ConversationNote } from "./ConversationPage";
@@ -10,9 +10,12 @@ import { useLiveUpdates } from "./live";
 import { LoginPage } from "./LoginPage";
 import { NotesPage, type LayoutControl, type NotesSearch } from "./NotesPage";
 import {
+  allPendingCount,
   clearOfflineUser,
+  forgetTeam,
   goOffline,
   isOffline,
+  lastTeam,
   markOnline,
   offlineApi,
   probe,
@@ -25,11 +28,12 @@ import {
   withPending,
 } from "./offline";
 import { registerReminders, turnOffReminders } from "./reminders";
-import { usePage, type EntryLayout, type Page } from "./route";
+import { exactPathFor, isTeamPage, lastTabOf, pageFromAddress, pathFor, rememberLastTab, setShownTeam, usePage, type EntryLayout, type Page } from "./route";
 import { HistoryPage } from "./HistoryPage";
 import { PasswordPage } from "./PasswordPage";
 import { AccountPage } from "./AccountPage";
 import { UsersPage } from "./UsersPage";
+import { TeamsPage } from "./TeamsPage";
 import { ServerLogPage } from "./ServerLogPage";
 import { SettingsPage, type SettingsSection } from "./SettingsPage";
 import { takeShare } from "./shareTarget";
@@ -47,7 +51,53 @@ type State =
   | { screen: "loading" }
   | { screen: "login" }
   | { screen: "notes"; data: NotesData; me: Me }
+  /** The address names a team the person isn't in (see Specs/teams.md). */
+  | { screen: "notMember"; me: Me }
   | { screen: "error"; error: unknown; when: Date };
+
+/** A message to show once the app has opened afresh (it's kept for the reload, in this browser tab only). */
+const NOTICE_KEY = "nwsnotes.notice";
+/** Set once the app has opened in this browser tab, so later visits to "/" in it (Personal, Back) stay there. */
+const TAB_OPENED_KEY = "nwsnotes.tabOpened";
+
+/**
+ * The account the app shows, decided once when it opens (switching account opens the app afresh: see
+ * `navigate`): the team the address names, if it's a notebook's page, else the one last viewed on this
+ * device. Opening plain "/" in a new browser tab (e.g. from the home screen icon) goes to the last account
+ * viewed, on its last tab; within a tab, "/" is the person's own notes (choosing Personal, or Back to them).
+ * `remembered`: it came from what this device last viewed, not from the address, so if the person is no
+ * longer in that team, the app just opens on their Personal notes.
+ */
+/** The name of the page in the address (before the app has read it). */
+function currentPageName(): Page["name"] {
+  return pageFromAddress(window.location.pathname, window.location.search).name;
+}
+
+/** A team's Settings pages, which the site admin may open for any team (see Specs/teams.md). */
+function isSettingsPage(name: Page["name"]): boolean {
+  return name === "settings" || name === "category" || name === "tab";
+}
+
+function openingAccount(): { team: number | undefined; remembered: boolean } {
+  const page = pageFromAddress(window.location.pathname, window.location.search);
+  const last = lastTeam();
+  let newTab = true;
+  try {
+    newTab = !sessionStorage.getItem(TAB_OPENED_KEY);
+    sessionStorage.setItem(TAB_OPENED_KEY, "1");
+  } catch {
+    // Without session storage, every visit counts as a new tab's.
+  }
+  let opened: { team: number | undefined; remembered: boolean };
+  if (!isTeamPage(page.name)) opened = { team: last, remembered: true };
+  else if (newTab && page.team === undefined && window.location.pathname === "/" && !window.location.search && last !== undefined) {
+    window.history.replaceState(window.history.state, "", pathFor({ name: "notes", team: last, tab: lastTabOf(last) }));
+    opened = { team: last, remembered: true };
+  } else opened = { team: page.team, remembered: false };
+  setShownTeam(opened.team);
+  setPageTeam(opened.team);
+  return opened;
+}
 
 /** The longest logging out waits for this device's reminders to be turned off. */
 const LOGOUT_REMINDERS_WAIT_MS = 3000;
@@ -57,6 +107,26 @@ const NO_TAGS: TagSelection = {};
 
 export function App() {
   const [state, setState] = useState<State>({ screen: "loading" });
+  // Before the page is read from the address, which this may change.
+  const [opening] = useState(openingAccount);
+  /** The team whose notes the app shows, or undefined for the person's own. */
+  const team = opening.team;
+  /** The team shown, as the person is in it (undefined for the site admin's view of a team they're not in). */
+  const myTeam = state.screen === "notes" && team !== undefined ? state.me.teams?.find((other) => other.id === team) : undefined;
+  /** The site admin is looking at the Settings of a team they're not in: nothing of its notes shows. */
+  const outsider = state.screen === "notes" && team !== undefined && !myTeam;
+  /** The team's name, kept for saying so if the person is taken out of it. */
+  const teamName = useRef<string>(undefined);
+  if (myTeam) teamName.current = myTeam.displayName;
+  /** For the outsider (the site admin), the team's name, from the list of every team. */
+  const [outsiderTeamName, setOutsiderTeamName] = useState<string>();
+  useEffect(() => {
+    if (!outsider || team === undefined) return;
+    api
+      .teams(true)
+      .then((teams) => setOutsiderTeamName(teams.find((other) => other.id === team)?.displayName))
+      .catch(() => undefined);
+  }, [outsider, team]);
   /** Back and Forward do nothing while a note is being edited or notes selected (set below, once that's known). */
   const historyBlocked = useRef<boolean>(false);
   /** History entries to pass over (set by the notes page: long notes its Cancel deleted). */
@@ -78,6 +148,10 @@ export function App() {
    */
   const lastNotes = useRef<Page & { name: "notes" }>({ name: "notes" });
   if (page.name === "notes") lastNotes.current = page;
+  // Each account's tab, for switching back to it.
+  useEffect(() => {
+    if (page.name === "notes" && state.screen === "notes" && !outsider) rememberLastTab(team, page.tab);
+  }, [page, state.screen, outsider, team]);
   const selectedTabId = lastNotes.current.tab;
   /** The new-note tag dropdowns' selections, for the tab they were made on; kept until the page is reloaded or the tab changes. */
   const [tagState, setTagState] = useState<{ tabId: number | undefined; selection: TagSelection }>({ tabId: undefined, selection: {} });
@@ -136,7 +210,15 @@ export function App() {
     let me: Me | undefined;
     try {
       me = await api.me();
-      await setOfflineUser(me);
+      // A team they're not in (the site admin may open any team's Settings, though not its notes).
+      if (team !== undefined && !me.teams?.some((other) => other.id === team) && !(me.admin && isSettingsPage(currentPageName()))) {
+        // Whatever this device kept of it goes (and so the app doesn't open on it again).
+        await forgetTeam(team);
+        if (opening.remembered) window.location.replace("/");
+        else setState({ screen: "notMember", me });
+        return;
+      }
+      await setOfflineUser(me, team);
       const data = await notesRequest;
       setState({ screen: "notes", data: withPending(data), me });
       markOnline();
@@ -146,11 +228,16 @@ export function App() {
         setState({ screen: "login" });
         return;
       }
+      // The team has gone from under them (taken out between the two requests).
+      if (team !== undefined && me && error instanceof ApiError && error.isNotFound) {
+        setState({ screen: "notMember", me });
+        return;
+      }
       // Offline: the copy saved on this device for whoever was last logged in here.
       const user = me ?? savedUser();
       let saved: NotesData | undefined;
       if (user && error instanceof ApiError && error.isNetworkError) {
-        await setOfflineUser(user);
+        await setOfflineUser(user, team);
         saved = await savedData();
       }
       if (user && saved) {
@@ -160,7 +247,26 @@ export function App() {
         setState({ screen: "error", error, when: new Date() });
       }
     }
-  }, []);
+    // Only when the app opens: switching account opens it afresh.
+  }, [team, opening.remembered]);
+
+  /**
+   * Taken out of the team shown (or it can't be found any more): its copy goes from this device, and the
+   * app opens afresh on the person's Personal notes, saying why.
+   */
+  const leftTeam = useCallback(
+    async (name: string | undefined) => {
+      if (team === undefined) return;
+      await forgetTeam(team);
+      try {
+        sessionStorage.setItem(NOTICE_KEY, `You're no longer in ${name ?? "that team"}, so you're back in your Personal notes.`);
+      } catch {
+        // Then it just switches.
+      }
+      window.location.replace(exactPathFor({ name: "notes", tab: lastTabOf(undefined) }));
+    },
+    [team],
+  );
 
   /**
    * Reloads notes and categories in the background: no "Loading...", and a failure only shows a notice.
@@ -181,6 +287,10 @@ export function App() {
       const data = await api.getNotes();
       const me = await meRequest;
       if (thisRefresh !== latestRefresh.current) return;
+      if (team !== undefined && me && !me.admin && !me.teams?.some((other) => other.id === team)) {
+        await leftTeam(teamName.current);
+        return;
+      }
       setRefreshError(undefined);
       setState((prev) => (prev.screen === "notes" ? { ...prev, data: withPending(data), me: me ?? prev.me } : prev));
       markOnline();
@@ -188,6 +298,8 @@ export function App() {
       if (thisRefresh !== latestRefresh.current) return;
       if (error instanceof ApiError && error.isUnauthorized) {
         setState({ screen: "login" });
+      } else if (team !== undefined && error instanceof ApiError && error.isNotFound) {
+        await leftTeam(teamName.current);
       } else if (error instanceof ApiError && error.isNetworkError) {
         // Not an error to report: the offline icon shows it, and the app checks for the server.
         goOffline();
@@ -197,7 +309,7 @@ export function App() {
     } finally {
       if (thisRefresh === latestRefresh.current) refreshInProgress.current = false;
     }
-  }, []);
+  }, [team, leftTeam]);
 
   // What's shown is saved on this device, for opening the app offline.
   useEffect(() => {
@@ -269,7 +381,29 @@ export function App() {
     void loadNotes();
   }, [loadNotes]);
 
-  useLiveUpdates(state.screen === "notes", refreshNotes);
+  // A message left by the app before it opened afresh (e.g. on being taken out of a team).
+  useEffect(() => {
+    try {
+      const text = sessionStorage.getItem(NOTICE_KEY);
+      if (!text) return;
+      sessionStorage.removeItem(NOTICE_KEY);
+      setSyncNotice({ text, key: Date.now() });
+    } catch {
+      // Nothing to show.
+    }
+  }, []);
+
+  /** How many times the server has said something may have changed: the Teams page reloads its list each time. */
+  const [liveChanges, setLiveChanges] = useState(0);
+  useLiveUpdates(
+    state.screen === "notes",
+    () => {
+      setLiveChanges((count) => count + 1);
+      return refreshNotes();
+    },
+    // The site admin's view of a team they're not in gets no live updates (it has no notes to update).
+    myTeam ? team : undefined,
+  );
 
   /** Applies a change this page just saved. */
   const applySaved = useCallback(
@@ -447,7 +581,7 @@ export function App() {
   const allOnLeft = state.screen === "notes" && state.data.allTabPlacement === "left";
   const notes = state.screen === "notes" ? state.data.notes : undefined;
   /** How many hours back the "Created recently" and "Modified recently" filters look. */
-  const recentHours = state.screen === "notes" ? state.me.recentHours : undefined;
+  const recentHours = state.screen === "notes" ? (myTeam ? myTeam.recentHours : state.me.recentHours) : undefined;
   /**
    * With the Tab counts setting on: each tab's number of notes, by its own filters only (the filter row
    * and search don't change them). Bin notes count only where a tab's own filters include Bin.
@@ -675,6 +809,22 @@ export function App() {
     if (page.name !== "settings" && page.name !== "password" && page.name !== "account") setSettingsNotice(undefined);
   }, [page.name]);
 
+  /** Shows a team's notes, on the tab it was last on here, or the person's own (undefined). The app opens afresh on it. */
+  const switchAccount = useCallback(
+    (to: number | undefined) => navigate({ name: "notes", tab: lastTabOf(to) }, { account: to ?? "personal" }),
+    [navigate],
+  );
+  /** The account button's initials, teams and switching (see Specs/teams.md). */
+  const accountMenu =
+    state.screen === "notes"
+      ? {
+          initials: myTeam ? myTeam.initials : initialsOf(state.me),
+          teams: state.me.teams ?? [],
+          team: myTeam?.id,
+          onSwitch: switchAccount,
+        }
+      : undefined;
+
   switch (state.screen) {
     case "loading":
       return <p className="loading">Loading...</p>;
@@ -682,6 +832,8 @@ export function App() {
       return <LoginPage onLoggedIn={loadNotes} />;
     case "error":
       return <ErrorPage error={state.error} when={state.when} onRetry={loadNotes} />;
+    case "notMember":
+      return <NotMemberPage />;
     case "notes":
       return (
         <div className="app">
@@ -713,7 +865,7 @@ export function App() {
             refreshError={refreshError}
             onRetryRefresh={() => void refreshNotes()}
             offline={offlineState.offline}
-            initials={initialsOf(state.me)}
+            account={accountMenu!}
             pendingCount={offlineState.pendingCount}
             showUpdateNotice={updateReady && !notesUnsaved}
             accountsWaiting={state.me.admin ? state.me.accountsWaiting : undefined}
@@ -750,8 +902,10 @@ export function App() {
           ) : offlineState.offline && page.name !== "notes" ? (
             // Settings (and category and tab editing) need the server.
             <main className="settings-page">
-              <h1>Settings</h1>
-              <p>Settings aren't available offline. They'll be back once there's a connection.</p>
+              <h1>{page.name === "teams" ? "Teams" : "Settings"}</h1>
+              <p>
+                {page.name === "teams" ? "Teams aren't" : "Settings aren't"} available offline. They'll be back once there's a connection.
+              </p>
               <a
                 href="/"
                 className="button"
@@ -761,6 +915,22 @@ export function App() {
                 }}
               >
                 ← Notes
+              </a>
+            </main>
+          ) : team !== undefined && (outsider || myTeam?.role === "member") && (outsider ? !isSettingsPage(page.name) : page.name !== "notes" && isTeamPage(page.name)) ? (
+            // A member can't open the team's Settings or History, and the site admin, not in the team, sees only its Settings.
+            <main className="settings-page">
+              <h1>{outsider ? "Not in this team" : "Team admins only"}</h1>
+              <p>{outsider ? "You're not a member of this team, so you can't see its notes." : "Only the team's admins can open its settings."}</p>
+              <a
+                href="/"
+                className="button"
+                onClick={(event) => {
+                  event.preventDefault();
+                  navigate({ name: "notes", tab: lastTabOf(undefined) }, { account: "personal" });
+                }}
+              >
+                Go to your Personal notes
               </a>
             </main>
           ) : page.name === "settings" ? (
@@ -783,9 +953,29 @@ export function App() {
               onTabsReordered={(tabs) => applySaved((data) => ({ ...data, tabs }))}
               onSessionExpired={sessionExpired}
               onLogout={logout}
-              me={state.me}
-              onMeChanged={(me) => setState((prev) => (prev.screen === "notes" ? { ...prev, me: { ...prev.me, ...me } } : prev))}
-              pendingCount={offlineState.pendingCount}
+              me={myTeam ? { ...state.me, binDays: myTeam.binDays, newDays: myTeam.newDays, recentHours: myTeam.recentHours } : state.me}
+              onMeChanged={(me) =>
+                team === undefined
+                  ? setState((prev) => (prev.screen === "notes" ? { ...prev, me: { ...prev.me, ...me } } : prev))
+                  : // A team's setting changed: the answer is the team's (see TeamSummary), not the person.
+                    setState((prev) =>
+                      prev.screen === "notes"
+                        ? {
+                            ...prev,
+                            me: {
+                              ...prev.me,
+                              teams: prev.me.teams?.map((other) =>
+                                other.id === team
+                                  ? { ...other, binDays: me.binDays ?? other.binDays, newDays: me.newDays ?? other.newDays, recentHours: me.recentHours ?? other.recentHours }
+                                  : other,
+                              ),
+                            },
+                          }
+                        : prev,
+                    )
+              }
+              team={team === undefined ? undefined : { id: team, displayName: myTeam?.displayName ?? outsiderTeamName ?? "the team", siteAdmin: outsider }}
+              countPending={allPendingCount}
               notice={settingsNotice}
               scrollTo={settingsSection}
               onScrolled={() => setSettingsSection(undefined)}
@@ -822,6 +1012,14 @@ export function App() {
               me={state.me}
               onMeChanged={(me) => setState((prev) => (prev.screen === "notes" ? { ...prev, me: { ...prev.me, ...me } } : prev))}
               onClose={() => navigate({ name: "settings" })} onSessionExpired={sessionExpired} />
+          ) : page.name === "teams" ? (
+            <TeamsPage
+              me={state.me}
+              liveChanges={liveChanges}
+              onOpen={switchAccount}
+              onSettings={(id) => navigate({ name: "settings", team: id })}
+              onSessionExpired={sessionExpired}
+            />
           ) : page.name === "serverLog" && state.me.admin ? (
             <ServerLogPage onClose={() => navigate({ name: "settings" })} onSessionExpired={sessionExpired} />
           ) : page.name === "history" ? (
@@ -908,10 +1106,12 @@ export function App() {
                         else selectTab(id, true);
                       },
                       account: {
-                        initials: initialsOf(state.me),
+                        ...accountMenu!,
                         offline: offlineState.offline,
                         settingsBlocked: tabsBlocked ? BLOCKED_HINT : undefined,
-                        onSettings: () => navigate({ name: "settings" }),
+                        // Always the person's own Settings: a team's are opened from the Teams page.
+                        onSettings: () => navigate({ name: "settings" }, { account: "personal" }),
+                        onTeams: () => navigate({ name: "teams" }),
                       },
                       onShowThird: sideCount === 2 && fitCount >= 3 ? () => setThirdColumn(true) : undefined,
                       cornerRef: setSideCorner,
@@ -962,4 +1162,18 @@ export function App() {
         </div>
       );
   }
+}
+
+/** The address names a team the person isn't in (or no longer in): see Specs/teams.md. */
+function NotMemberPage() {
+  return (
+    <main className="settings-page">
+      <h1>Not in this team</h1>
+      <p>You're not a member of this team.</p>
+      {/* A plain link: the app opens afresh on the person's own notes. */}
+      <a href="/" className="button">
+        Go to your Personal notes
+      </a>
+    </main>
+  );
 }
