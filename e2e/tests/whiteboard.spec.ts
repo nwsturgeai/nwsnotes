@@ -309,8 +309,9 @@ test("the layout, labels and rectangles are in the backup (version 7), and resto
 
 test("other open pages are told when a note is placed or benched", async ({ page }) => {
   await openNotes(page);
+  // The page asks for only what changed (Specs/offline-and-updates.md, "Only what changed"): the whiteboard rows come whole.
   const reload = () =>
-    page.waitForResponse((response) => new URL(response.url()).pathname === "/api/notes" && response.request().method() === "GET", { timeout: 10_000 });
+    page.waitForResponse((response) => new URL(response.url()).pathname === "/api/notes/changes" && response.request().method() === "GET", { timeout: 10_000 });
 
   let reloaded = reload();
   expect((await place(page.request, HOME, GARDEN_IDEAS, { x: 1, y: 1, z: 1 })).ok()).toBe(true);

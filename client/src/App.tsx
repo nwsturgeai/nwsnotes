@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
-import { ALL_TAB_NAME, initialsOf, isMenuTab, tabBarEntries, noteMatchesFilters, noteMatchesTab, propertyContextOf, type Category, type Me, type Note, type NotesData, type Tab, type WhiteboardLabel, type WhiteboardNote, type WhiteboardRect } from "@nwsnotes/shared";
-import { ApiError, api, setPageTeam } from "./api";
+import { ALL_TAB_NAME, withNotesChanges, initialsOf, isMenuTab, tabBarEntries, noteMatchesFilters, noteMatchesTab, propertyContextOf, type Category, type Me, type Note, type NotesChanges, type NotesData, type Tab, type WhiteboardLabel, type WhiteboardNote, type WhiteboardRect } from "@nwsnotes/shared";
+import { ApiError, api, cursorOf, setPageTeam } from "./api";
 import { useUpdateReady } from "./appUpdate";
 import { CategoryEditPage } from "./CategoryEditPage";
 import { ConversationPage, type ConversationLine, type ConversationNote } from "./ConversationPage";
@@ -26,6 +26,8 @@ import {
   setOfflineUser,
   useOfflineState,
   withPending,
+  canApplyChanges,
+  loadedInFull,
 } from "./offline";
 import { registerReminders, turnOffReminders } from "./reminders";
 import { exactPathFor, isTeamPage, lastTabOf, pageFromAddress, pathFor, rememberLastTab, setShownTeam, usePage, type EntryLayout, type Page } from "./route";
@@ -105,6 +107,21 @@ const LOGOUT_REMINDERS_WAIT_MS = 3000;
 /** No new-note tags chosen (one object, so it stays the same between renders). */
 const NO_TAGS: TagSelection = {};
 
+/**
+ * What changed in the notes since `cursor`, or undefined when everything must be loaded again: the server can't tell
+ * (it restarted, say), or it answered with an error that isn't about reaching it, the login or the team, which the
+ * full reload then deals with as it always has.
+ */
+async function noteChangesSince(cursor: string): Promise<Extract<NotesChanges, { cursor: string }> | undefined> {
+  try {
+    const changes = await api.getNoteChanges(cursor);
+    return changes.full ? undefined : changes;
+  } catch (error) {
+    if (error instanceof ApiError && (error.isNetworkError || error.isUnauthorized || error.isNotFound)) throw error;
+    return undefined;
+  }
+}
+
 export function App() {
   const [state, setState] = useState<State>({ screen: "loading" });
   // Before the page is read from the address, which this may change.
@@ -183,6 +200,11 @@ export function App() {
   /** Numbers each background reload, so only the newest one's result is used. */
   const latestRefresh = useRef(0);
   const refreshInProgress = useRef(false);
+  /**
+   * Where the notes shown are up to on the server, so a reload can ask for only what changed since (see
+   * Specs/offline-and-updates.md, "Only what changed"). None when they came from this device's offline copy.
+   */
+  const notesCursor = useRef<string | undefined>(undefined);
 
   const offlineState = useOfflineState();
   /** The Conversation page's lines: kept while moving around the app, until the page is reloaded. */
@@ -220,6 +242,8 @@ export function App() {
       }
       await setOfflineUser(me, team);
       const data = await notesRequest;
+      notesCursor.current = cursorOf(data);
+      loadedInFull();
       setState({ screen: "notes", data: withPending(data), me });
       markOnline();
       registerReminders();
@@ -241,6 +265,7 @@ export function App() {
         saved = await savedData();
       }
       if (user && saved) {
+        notesCursor.current = undefined;
         goOffline();
         setState({ screen: "notes", data: withPending(saved), me: user });
       } else {
@@ -284,7 +309,10 @@ export function App() {
     try {
       // Who is logged in too, as an admin's count of account requests waiting may have changed.
       const meRequest = api.me().catch(() => undefined);
-      const data = await api.getNotes();
+      // Only what changed since the notes shown, when the server can tell; otherwise everything.
+      const since = canApplyChanges() ? notesCursor.current : undefined;
+      const changes = since === undefined ? undefined : await noteChangesSince(since);
+      const data = changes ? undefined : await api.getNotes();
       const me = await meRequest;
       if (thisRefresh !== latestRefresh.current) return;
       if (team !== undefined && me && !me.admin && !me.teams?.some((other) => other.id === team)) {
@@ -292,7 +320,15 @@ export function App() {
         return;
       }
       setRefreshError(undefined);
-      setState((prev) => (prev.screen === "notes" ? { ...prev, data: withPending(data), me: me ?? prev.me } : prev));
+      if (data) {
+        notesCursor.current = cursorOf(data);
+        loadedInFull();
+        setState((prev) => (prev.screen === "notes" ? { ...prev, data: withPending(data), me: me ?? prev.me } : prev));
+      } else if (changes && notesCursor.current === since) {
+        // (Not if the notes were loaded afresh meanwhile: these changes are from before.)
+        notesCursor.current = changes.cursor;
+        setState((prev) => (prev.screen === "notes" ? { ...prev, data: withPending(withNotesChanges(prev.data, changes)), me: me ?? prev.me } : prev));
+      }
       markOnline();
     } catch (error) {
       if (thisRefresh !== latestRefresh.current) return;

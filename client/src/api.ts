@@ -1,6 +1,7 @@
 import {
   ACCOUNT_HEADER,
   CHANGES_HEADER,
+  NOTES_CURSOR_HEADER,
   CHANGE_SOURCE_HEADER,
   CONNECTION_ID_HEADER,
   NOTE_CHANGED_STATUS,
@@ -38,6 +39,7 @@ import {
   type UserUpdateRequest,
   type NewNoteRequest,
   type Note,
+  type NotesChanges,
   type NotesData,
   type Tab,
   type NoteOrderRequest,
@@ -126,6 +128,14 @@ export function changesMadeBy(result: unknown): MadeChange[] | undefined {
   return typeof result === "object" && result !== null ? madeChanges.get(result) : undefined;
 }
 
+/** Where each GET /api/notes reply (by its parsed body) is up to: see cursorOf. */
+const cursors = new WeakMap<object, string>();
+
+/** Where data from GET /api/notes is up to, for asking for only what changed since (api.getNoteChanges). */
+export function cursorOf(data: NotesData): string | undefined {
+  return cursors.get(data);
+}
+
 /** Who this page now shows (undefined: nobody, e.g. after logging out). Set by `offline.ts`, which keeps each user's copy apart. */
 export function setPageUser(id: number | undefined) {
   pageUserId = id;
@@ -156,7 +166,7 @@ async function request<T>(method: string, url: string, body?: unknown, extraHead
   const headers: Record<string, string> = { ...pageHeaders(), ...extraHeaders };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   // Loading every note can take a while on a slow connection, so only changes, pings and single notes time out.
-  const timesOut = method !== "GET" || url === PING_URL || NOTE_URL.test(url);
+  const timesOut = method !== "GET" || url === PING_URL || NOTE_URL.test(url) || url.startsWith(`${NOTE_CHANGES_URL}?`);
   const controller = new AbortController();
   const timer = timesOut ? window.setTimeout(() => controller.abort(), NOTE_URL.test(url) ? NOTE_TIMEOUT_MS : CHANGE_TIMEOUT_MS) : undefined;
   let response: Response;
@@ -195,6 +205,8 @@ async function request<T>(method: string, url: string, body?: unknown, extraHead
   } catch (error) {
     throw new ApiError("The server sent a response that isn't valid JSON.", method, url, response.status, response.statusText, text, error);
   }
+  const cursor = response.headers.get(NOTES_CURSOR_HEADER);
+  if (cursor && typeof parsed === "object" && parsed !== null) cursors.set(parsed, cursor);
   const made = response.headers.get(CHANGES_HEADER);
   if (made && typeof parsed === "object" && parsed !== null) {
     try {
@@ -253,6 +265,8 @@ const changeHeaders = (): Record<string, string> => ({
 });
 
 const PING_URL = "/api/notes/ping";
+/** What changed in the notes: small, so it times out like a change. */
+const NOTE_CHANGES_URL = "/api/notes/changes";
 /** One note (GET /api/notes/:id): opening a long note waits for it, so it times out (see CHANGE_TIMEOUT_MS). */
 const NOTE_URL = /^\/api\/notes\/\d+$/;
 
@@ -262,6 +276,8 @@ const NOTE_URL = /^\/api\/notes\/\d+$/;
  */
 export const api = {
   getNotes: () => request<NotesData>("GET", "/api/notes"),
+  /** Only what changed since `cursor` (see cursorOf), or `{ full: true }` if everything must be loaded again. */
+  getNoteChanges: (cursor: string) => request<NotesChanges>("GET", `${NOTE_CHANGES_URL}?since=${encodeURIComponent(cursor)}`),
   /** Whether the server can be reached (and the session is still valid), without loading every note. */
   ping: () => request<{ ok: true }>("GET", PING_URL),
   /** One note, as the server has it now (a long note is always opened from this). */

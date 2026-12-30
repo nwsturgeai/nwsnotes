@@ -139,6 +139,7 @@ const listeners = new Set<() => void>();
 let probeTimer: number | undefined;
 
 function publish(change?: Partial<OfflineState>) {
+  if (hasWaiting()) waitedSinceFullLoad = true;
   state = {
     ...state,
     ...change,
@@ -146,6 +147,28 @@ function publish(change?: Partial<OfflineState>) {
     pendingIds: new Set(Object.keys(pending.latest).map(Number)),
   };
   for (const listener of listeners) listener();
+}
+
+/** Whether there are changes waiting to be sent (or not yet tidied away once sent). */
+function hasWaiting(): boolean {
+  return pending.outbox.length > 0 || Object.keys(pending.latest).length > 0;
+}
+
+/** Whether this tab has seen changes waiting since `loadedInFull` (see `canApplyChanges`). */
+let waitedSinceFullLoad = false;
+
+/** Everything was just loaded from the server (GET /api/notes), with the changes waiting laid over it. */
+export function loadedInFull() {
+  waitedSinceFullLoad = hasWaiting();
+}
+
+/**
+ * Whether what's shown can be brought up to date with only what changed on the server (GET /api/notes/changes).
+ * Not once changes have waited here since everything was last loaded: the server may have refused one (an edit to a
+ * note deleted meanwhile, say), which changes nothing there, so only loading everything again takes it off the page.
+ */
+export function canApplyChanges(): boolean {
+  return !waitedSinceFullLoad;
 }
 
 /** The offline state, for components (re-renders when it changes). */

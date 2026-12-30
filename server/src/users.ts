@@ -184,6 +184,8 @@ export class Users {
   /** Account requests waiting for an admin, by id. */
   private requests = new Map<number, StoredRequest>();
   private ready = false;
+  /** Called when a person's or team's name changes, or people are removed (their names show on what they share). */
+  onNamesChanged?: () => void;
   /** Changes run one at a time, so two can't both take the same id or login name. */
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -781,6 +783,7 @@ export class Users {
       await this.db.query("DELETE FROM nwsnotes.account_requests");
       this.requests.clear();
       for (const id of others) this.users.delete(id);
+      this.onNamesChanged?.();
       others.push(...this.teams.keys());
       this.teams.clear();
       await this.db.query("DELETE FROM nwsnotes.team_members");
@@ -834,12 +837,16 @@ export class Users {
   private async saveAccount(account: Account): Promise<void> {
     if (!isTeam(account)) return this.save(account);
     await this.db.query("UPDATE nwsnotes.users SET data = $2 WHERE id = $1", [account.id, JSON.stringify(teamDataOf(account))]);
+    const before = this.teams.get(account.id);
     this.teams.set(account.id, account);
+    if (before?.displayName !== account.displayName) this.onNamesChanged?.();
   }
 
   private async save(user: User): Promise<void> {
     await this.db.query("UPDATE nwsnotes.users SET login_name = $2, data = $3 WHERE id = $1", [user.id, user.loginName, JSON.stringify(dataOf(user))]);
+    const before = this.users.get(user.id);
     this.users.set(user.id, user);
+    if (before?.displayName !== user.displayName) this.onNamesChanged?.();
   }
 
   private enqueue<T>(change: () => Promise<T>): Promise<T> {

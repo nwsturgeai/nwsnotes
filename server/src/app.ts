@@ -9,12 +9,14 @@ import {
   CHANGES_HEADER,
   CHANGE_SOURCE_HEADER,
   CONNECTION_ID_HEADER,
+  NOTES_CURSOR_HEADER,
   IMAGE_MAX_BYTES,
   imageIdsOf,
   validateDueDate,
   validateNoteDetails,
   validateNoteTitle,
   type LoginRequest,
+  type NotesChanges,
   type NotesData,
   type UndoReply,
 } from "@nwsnotes/shared";
@@ -523,13 +525,27 @@ export function createApp(
   const notesRouter = express.Router();
   notesRouter.use(requireSession(users, config.sessionSecret), withNotebook, (req, res, next) => {
     // The site admin, not in a team, may load its categories and tabs (for its Settings), but nothing about its notes.
-    if (req.method === "GET" && req.path === "/") next();
+    // (So may it ask what changed, which always says to load everything again.)
+    if (req.method === "GET" && (req.path === "/" || req.path === "/changes")) next();
     else forNotes(req, res, next);
   });
 
   notesRouter.get("/", async (_req, res) => {
+    // Read first, so a change saved while the data is put together is sent again rather than missed.
+    const cursor = notebooks.changes.cursor();
     const data = await sharing.dataFor(accountOf(res).id);
+    res.set(NOTES_CURSOR_HEADER, cursor);
     res.json(accessOf(res) === "siteAdmin" ? withoutNotes(data) : data);
+  });
+
+  // Only what changed since a cursor from GET /api/notes (or an earlier answer), or `{ full: true }` when that can't be
+  // told (see Specs/offline-and-updates.md, "Only what changed").
+  notesRouter.get("/changes", async (req, res) => {
+    const since = req.query.since;
+    if (typeof since !== "string" || since === "") throw new RequestError(400, '"since" must be a cursor from GET /api/notes.');
+    res.set("Cache-Control", "no-store");
+    const changes: NotesChanges = accessOf(res) === "siteAdmin" ? { full: true } : await sharing.changesFor(accountOf(res).id, since);
+    res.json(changes);
   });
 
   // A small request the app sends while offline, to find out when the server can be reached again

@@ -1,6 +1,7 @@
 import {
   allows,
   awayNoteTagsProblem,
+  byCreation,
   bulkTagsProblem,
   filtersWithoutTags,
   higherPermission,
@@ -25,6 +26,7 @@ import {
   type Note,
   type NoteCreator,
   type NoteDetails,
+  type NotesChanges,
   type NotesData,
   type NoteTitle,
   type SharePermission,
@@ -34,6 +36,7 @@ import {
   type Tag,
   type TagShare,
 } from "@nwsnotes/shared";
+import type { NotebookPart } from "./changeFeed.js";
 import { actingUser } from "./context.js";
 import type { Db } from "./db.js";
 import { changeOwners, movesIn, noteBefore } from "./persist.js";
@@ -84,18 +87,6 @@ interface SharedNotebook {
 }
 
 /** The tags shared with someone, as one category: their "Shared with me". */
-/** Notes oldest first by creation time (own and shared mixed), so unordered notes show newest last. Ties keep their order. */
-function byCreation<T extends { createdDateTime: string }>(notes: T[]): T[] {
-  const time = (note: T) => {
-    const ms = Date.parse(note.createdDateTime);
-    return Number.isNaN(ms) ? 0 : ms;
-  };
-  return notes
-    .map((note, index) => ({ note, index, ms: time(note) }))
-    .sort((a, b) => a.ms - b.ms || a.index - b.index)
-    .map((entry) => entry.note);
-}
-
 function sharedCategoryOf(tags: Tag[]): Category {
   return { id: SHARED_CATEGORY_ID, name: SHARED_CATEGORY_NAME, multiSelect: true, shared: true, tags };
 }
@@ -142,6 +133,14 @@ export class Sharing {
       store.awayCheck = (before, after, categories) => this.awayCheck(store.userId, before, after, categories);
     });
     notebooks.returnAwayBinNotes = (ownerId, days) => this.returnAwayBinNotes(ownerId, days);
+  }
+
+  /**
+   * Who sees which tags changed (or a recipient's order or colours of them): every page loads everything again on its
+   * next update, rather than only what changed in the notebooks (see changeFeed.ts).
+   */
+  private sharesChanged(): void {
+    this.notebooks.changes.barrier();
   }
 
   private get users() {
@@ -303,22 +302,91 @@ export class Sharing {
         return view ? [view] : [];
       }),
     );
-    const userCategories = await this.withSharedOut(userId, own.categories.filter((c) => !c.system));
-    // The user's notes away from their creators' notebooks say whose they are, and which tags are shared with them.
-    const ownNotes = own.notes.map((note) => {
-      const creator = this.creatorOf(userId, note, own.categories);
-      return creator ? { ...note, creator } : note;
-    });
+    const ownNotes = own.notes.map((note) => this.presentOwn(userId, note, own.categories));
     const notes = byCreation([...ownNotes, ...sharedNotes]);
     // Whiteboard rows of notes the user can no longer see (no longer shared, or deleted by their owner) are left out.
     const visible = new Set(notes.map((note) => note.id));
     return {
       ...own,
       notes,
-      categories: [...userCategories, ...(category ? [category] : []), LIFETIME_CATEGORY],
+      categories: await this.categoriesView(userId, own.categories, category),
       tabs: withoutLostShares(own.tabs, category),
       whiteboards: own.whiteboards.filter((row) => visible.has(row.noteId)),
     };
+  }
+
+  /**
+   * GET /api/notes/changes: what changed in the user's view (as `dataFor` makes it) since `since`, a cursor from
+   * GET /api/notes or an earlier answer, from the changes saved to their notebook and those shared with them (see
+   * changeFeed.ts). Each changed note is sent as `dataFor` has it, or as gone if the user can't see it now; each other
+   * part that changed is sent whole.
+   */
+  async changesFor(userId: number, since: string): Promise<NotesChanges> {
+    // First, so a change saved while this is worked out is sent again next time rather than missed.
+    const cursor = this.notebooks.changes.cursor();
+    const own = (await this.notebooks.for(userId)).getAll();
+    const { notebooks, category } = await this.sharedWith(userId);
+    const found = this.notebooks.changes.changesSince(since, new Set([userId, ...notebooks.map((shared) => shared.owner.id)]));
+    if (found === "full") return { full: true };
+    // Which notes someone sees, and how, depends on the tags that exist (a shared tag deleted hides its notes; who
+    // made a note away from home lists their tags): when any categories changed, everything is loaded again.
+    if ([...found.parts.values()].some((parts) => parts.has("categories"))) return { full: true };
+
+    // Each changed note as the user sees it now, if they can.
+    const ownById = new Map(own.notes.map((note) => [note.id, note]));
+    const onWhiteboards = new Set(own.whiteboards.map((row) => row.noteId));
+    const sharedById = new Map<number, Note>();
+    for (const shared of notebooks) {
+      for (const note of shared.store.getAll().notes) {
+        if (!found.noteIds.has(note.id) && !onWhiteboards.has(note.id)) continue;
+        const view = this.present(note, shared);
+        if (view) sharedById.set(note.id, view);
+      }
+    }
+    const viewOf = (id: number): Note | undefined => {
+      const mine = ownById.get(id);
+      return mine ? this.presentOwn(userId, mine, own.categories) : sharedById.get(id);
+    };
+    const notes: Note[] = [];
+    const removedNoteIds: number[] = [];
+    for (const id of found.noteIds) {
+      const view = viewOf(id);
+      if (view) notes.push(view);
+      else removedNoteIds.push(id);
+    }
+
+    // The other parts of the user's own notebook that changed, whole (other notebooks' don't show). Every part is
+    // listed, so a part added to notebooks later can't be left out by mistake.
+    const ownParts = found.parts.get(userId) ?? new Set<NotebookPart>();
+    const changes: NotesChanges = { cursor, notes, removedNoteIds };
+    const whiteboards = () => own.whiteboards.filter((row) => viewOf(row.noteId) !== undefined);
+    const send: Record<NotebookPart, () => void> = {
+      categories: () => undefined, // Loaded again in full, above.
+      sharedNoteTags: () => undefined, // Their notes are among the changed notes.
+      tabs: () => (changes.tabs = withoutLostShares(own.tabs, category)),
+      allTabPlacement: () => (changes.allTabPlacement = own.allTabPlacement),
+      allTabHierarchy: () => (changes.allTabHierarchy = own.allTabHierarchy),
+      noteOrder: () => (changes.noteOrder = own.noteOrder),
+      whiteboards: () => (changes.whiteboards = whiteboards()),
+      whiteboardLabels: () => (changes.whiteboardLabels = own.whiteboardLabels),
+      whiteboardRects: () => (changes.whiteboardRects = own.whiteboardRects),
+    };
+    for (const part of ownParts) send[part]();
+    // A note coming into view, or going, takes its whiteboard rows with it.
+    if ([...found.noteIds].some((id) => onWhiteboards.has(id))) changes.whiteboards = whiteboards();
+    return changes;
+  }
+
+  /** One of the user's own notes as GET /api/notes has it: a note away from its creator's notebook says whose it is, and which tags are shared with them. */
+  private presentOwn(userId: number, note: Note, categories: readonly Category[]): Note {
+    const creator = this.creatorOf(userId, note, categories);
+    return creator ? { ...note, creator } : note;
+  }
+
+  /** The user's categories as GET /api/notes has them: their own (shared tags marked), "Shared with me", then Lifetime. */
+  private async categoriesView(userId: number, categories: Category[], shared: Category | undefined): Promise<Category[]> {
+    const userCategories = await this.withSharedOut(userId, categories.filter((c) => !c.system));
+    return [...userCategories, ...(shared ? [shared] : []), LIFETIME_CATEGORY];
   }
 
   /** The ids of other users' notes the user can see (with `longFormOnly`, only the long ones not in the Bin). */
@@ -1105,6 +1173,7 @@ export class Sharing {
       if (tag.hue === undefined) delete row.hue;
       else row.hue = tag.hue;
     }
+    this.sharesChanged();
     return (await this.sharedWith(userId)).category;
   }
 
@@ -1206,6 +1275,7 @@ export class Sharing {
       ...updated,
       ...added,
     ];
+    this.sharesChanged();
     // A waiting share changes nothing the recipient sees.
     const changed = [...removed, ...updated, ...added].filter((row) => !row.pending).map((row) => row.recipientId);
     return { shares: await this.sharesOfTag(owner.id, tagId), changed: [...new Set(changed)], toAsk };
@@ -1239,6 +1309,7 @@ export class Sharing {
     });
     if (accept) for (const row of waiting) row.pending = false;
     else this.rows = this.rows.filter((row) => !waiting.includes(row));
+    this.sharesChanged();
     return waiting.length;
   }
 
@@ -1253,6 +1324,7 @@ export class Sharing {
     if (!tag || !owner) throw new RequestError(404, `There is no tag with id ${tagId} shared with you.`);
     await this.db.query("DELETE FROM nwsnotes.shares WHERE tag_id = $1 AND recipient_id = $2", [tagId, userId]);
     this.rows = this.rows.filter((row) => !(row.tagId === tagId && row.recipientId === userId));
+    this.sharesChanged();
     return { owner, tagName: tag.name };
   }
 
@@ -1274,6 +1346,7 @@ export class Sharing {
       for (const row of gone) await query("DELETE FROM nwsnotes.shares WHERE tag_id = $1 AND recipient_id = $2", [row.tagId, row.recipientId]);
     });
     this.rows = this.rows.filter((row) => !gone.includes(row));
+    if (gone.length > 0) this.sharesChanged();
     return [...new Set(gone.map((row) => row.recipientId))];
   }
 
@@ -1297,5 +1370,6 @@ export class Sharing {
     await this.db.query("DELETE FROM nwsnotes.shares");
     this.rows = [];
     this.loaded = Promise.resolve();
+    this.sharesChanged();
   }
 }

@@ -493,6 +493,10 @@ export class NoteStore {
   awayCheck?: (before: Note, after: Note, categories: readonly Category[]) => Promise<void>;
   /** The creator whose notebook a note is away from (undefined if it's in its creator's). Set by Sharing. */
   homeOf?: (note: Note) => number | undefined;
+  /** Called with how the notebook was and is, as each change is saved (the change log: see changeFeed.ts). */
+  onCommitted?: (before: Snapshot, after: Snapshot) => void;
+  /** Called when the notebook, already in use, is loaded again or replaced wholesale (the tests' reload and reset). */
+  onReset?: () => void;
 
   constructor(
     private readonly db: Db,
@@ -501,6 +505,8 @@ export class NoteStore {
 
   /** Loads the notebook from the database (setting it up the first time). */
   async load(): Promise<void> {
+    // Loaded again while in use: what pages were sent may differ from what's loaded now.
+    if (this.ready) this.onReset?.();
     const loaded = await loadSnapshot(this.db, this.userId);
     if (loaded) {
       // Data from before the order was shared: the order made from the tabs' own is saved (not in the history).
@@ -2112,6 +2118,7 @@ export class NoteStore {
         await restoreImages(query, this.userId, parsed.images);
       });
       this.apply(EMPTY);
+      this.onReset?.();
       this.lastLongFormUpdate = undefined;
       await this.save(this.nextSaveTime(), seed, { record: { summary: "Imported the test data" } });
       // Every other notebook has just been removed, so new ids start again straight after the seed's.
@@ -2186,6 +2193,7 @@ export class NoteStore {
   private commitSave(plan: SavePlan, now: Date, changeId: number | undefined): void {
     const { options, baseSummary, actingId } = plan;
     this.apply(plan.after);
+    this.onCommitted?.(plan.before, plan.after);
     // The request learns which change it made, for the notes page's Undo (with its summary, without "by <name>").
     const acting = actingUser.getStore();
     if (changeId !== undefined && baseSummary !== undefined && acting?.madeChanges && !acting.madeChanges.some((made) => made.id === changeId)) {
