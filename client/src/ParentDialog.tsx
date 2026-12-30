@@ -87,6 +87,13 @@ interface Props {
   forTab?: { already: ReadonlySet<number> };
   /** The chosen parent, or undefined for none. */
   onSet: (parentId: number | undefined) => void;
+  /**
+   * For a regular note being added or edited: "Set & Save" sets the parent and saves the note straight
+   * away (as Add or Update). Without it, there's no "Set & Save".
+   */
+  onSetAndSave?: (parentId: number | undefined) => void;
+  /** Whether the note has a title yet, so "Set & Save" can be used. */
+  canSave?: boolean;
   onCancel: () => void;
 }
 
@@ -94,7 +101,21 @@ interface Props {
  * The app's own pop-up for setting, changing or removing a note's parent: every long note that isn't
  * in the Bin, as a tree (each one's long child notes indented under it), with at most one ticked.
  */
-export function ParentDialog({ notes, categories, noteOrder, parentId, childId, childIds, owner, within, forTab, onSet, onCancel }: Props) {
+export function ParentDialog({
+  notes,
+  categories,
+  noteOrder,
+  parentId,
+  childId,
+  childIds,
+  owner,
+  within,
+  forTab,
+  onSet,
+  onSetAndSave,
+  canSave = false,
+  onCancel,
+}: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const [chosen, setChosen] = useState(parentId);
   /**
@@ -315,6 +336,23 @@ export function ParentDialog({ notes, categories, noteOrder, parentId, childId, 
         >
           {forTab ? "Add" : "Set Parent"}
         </button>
+        {onSetAndSave && (
+          <button
+            type="button"
+            className="button"
+            disabled={(within !== undefined && chosen === undefined) || !canSave}
+            title={
+              within !== undefined && chosen === undefined
+                ? "This tab shows only notes inside its parent notes: choose one"
+                : canSave
+                  ? "Set the parent note and save the note"
+                  : "Give the note a title first"
+            }
+            onClick={() => onSetAndSave(chosen)}
+          >
+            Set &amp; Save
+          </button>
+        )}
         <button type="button" className="button" onClick={onCancel}>
           Cancel
         </button>
