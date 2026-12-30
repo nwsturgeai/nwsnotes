@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
+import compression from "compression";
 import express, { type NextFunction, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
@@ -185,6 +186,9 @@ export function createApp(
   // Images pasted into long notes are shown from the browser's own copies (blob: addresses) too.
   app.use(helmet({ contentSecurityPolicy: { directives: { "img-src": ["'self'", "data:", "blob:"] } } }));
   app.use(redirectToSiteHost(config));
+  // Compresses responses (brotli or gzip, whichever the browser accepts): GET /api/notes is mostly JSON
+  // text and shrinks many times over. Images are already compressed, so they're sent as they are.
+  app.use(compression());
   // --- Adding notes by Alexa (only when it's set up) ------------------------
   // Before the JSON parser: Alexa's signature is of the body exactly as it arrived.
 

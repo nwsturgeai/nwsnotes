@@ -10,6 +10,10 @@
 - Certificate: Let's Encrypt via `certbot` (webroot mode), one certificate (named `nwsnotes`) for `nwsnotes.com` plus whichever of `www.nwsnotes.com` and `nwsnotes.duckdns.org` point at the VM, renewing automatically. On renewal a hook copies the certificate to `/etc/nwsnotes/certs` and restarts the app.
 - Firewall (ufw) allows only ports 22, 80 and 443.
 
+### Compression
+- Node compresses its responses itself (there's nothing in front of it to do so): brotli or gzip, whichever the browser accepts, using Express's `compression` middleware. Brotli uses a fast setting (quality 4), as each response is compressed as it's sent.
+- Small responses (under 1 KB) and files that are already compressed, such as JPEG images, are sent as they are.
+
 ### Deployment
 - On push to `main`, GitHub Actions builds the client and server, copies the build to the VM over SSH and reloads the app in pm2.
 - GitHub secrets needed: `VM_HOST` and `VM_SSH_KEY` (a private key allowed to log in as the `nwsnotes` user).
