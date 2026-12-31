@@ -45,11 +45,15 @@ import { chooseColumnTab, columnTabs, sideBySideColumnCount, useAppWidth, useSid
 import type { TabEntry } from "./Header";
 import { TabEditPage } from "./TabEditPage";
 import { TemplateEditPage, TemplatesPage } from "./TemplatesPage";
+import { TemplatesContext } from "./templatesContext";
 import { mayNavigate } from "./unsavedWork";
 import type { TagSelection } from "./TagPickers";
 import { forgetTemporaryFilters, startTemporaryFilters } from "./extraFilters";
 import { LONG_FORM_FILTER_ID } from "./parents";
 import { isTemporaryTabId, newTemporaryTabId, temporaryTabAsTab, type TemporaryTab } from "./temporaryTabs";
+
+/** The same empty list each time, so the editor isn't told the templates changed when there are none. */
+const NO_TEMPLATES: readonly Template[] = [];
 
 type State =
   | { screen: "loading" }
@@ -891,6 +895,7 @@ export function App() {
       return <NotMemberPage />;
     case "notes":
       return (
+        <TemplatesContext.Provider value={state.data.templates ?? NO_TEMPLATES}>
         <div className="app">
           <Header
             page={page}
@@ -1229,6 +1234,7 @@ export function App() {
             />
           )}
         </div>
+        </TemplatesContext.Provider>
       );
   }
 }

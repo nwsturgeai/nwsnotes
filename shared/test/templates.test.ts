@@ -5,11 +5,16 @@ import {
   TEMPLATES_MAX,
   readTemplate,
   sortedTemplates,
+  isTemplatePickLine,
+  lineRangeAt,
   templateBlocks,
+  templateInsertText,
   templateLineCount,
+  templateMenuLine,
   templateRepairEdit,
   templateSafeEdit,
   templateTextLengths,
+  templateTriggerAt,
   tidyTemplateBody,
   validateTemplate,
   type Template,
@@ -279,5 +284,41 @@ describe("templateRepairEdit", () => {
     const caret = after.indexOf("Tyres");
     const repair = templateRepairEdit(NOTE, after, caret)!;
     expect(after.slice(0, repair.from) + repair.insert + after.slice(repair.to)).toBe(NOTE);
+  });
+});
+
+describe("inserting a template", () => {
+  it("opens the menu only for a line that is exactly <Template , with the cursor at its end", () => {
+    expect(templateTriggerAt("<Template ", 10)).toBe(0);
+    expect(templateTriggerAt("Intro\n<TEMPLATE \nOutro", 16)).toBe(6);
+    expect(templateTriggerAt("Intro\n<template ", 16)).toBe(6);
+    expect(templateTriggerAt("x<Template ", 11)).toBeUndefined();
+    expect(templateTriggerAt(" <Template ", 11)).toBeUndefined();
+    expect(templateTriggerAt("<Template x", 11)).toBeUndefined();
+    expect(templateTriggerAt("<Template \nmore", 10)).toBe(0);
+    expect(templateTriggerAt("<Template more", 10)).toBeUndefined();
+    expect(templateTriggerAt("Template ", 9)).toBeUndefined();
+  });
+
+  it("doesn't open the menu inside a template", () => {
+    const text = "<Template A>\na~\n<Template \n<End Template>";
+    expect(templateTriggerAt(text, text.indexOf("<Template \n") + 10)).toBeUndefined();
+  });
+
+  it("checks the menu's line is still one it can fill in", () => {
+    expect(templateMenuLine("Intro\n<Template \nOutro", 6)).toEqual({ from: 6, to: 16 });
+    expect(templateMenuLine("Intro\n<template PICK>", 6)).toEqual({ from: 6, to: 21 });
+    expect(templateMenuLine("Intro\n<Template x", 6)).toBeUndefined();
+    expect(templateMenuLine("Intro\n<Template ", 3)).toBeUndefined();
+    expect(isTemplatePickLine("<TEMPLATE Pick>")).toBe(true);
+    expect(isTemplatePickLine("<Template pick> ")).toBe(false);
+  });
+
+  it("builds the inserted text, with ~ at the end of each body line", () => {
+    expect(templateInsertText({ name: "Car check", body: "[ ] Oil\n\nTyres\n" })).toBe("<Template Car check>\n[ ] Oil~\n~\nTyres~\n<End Template>\n");
+    // What's inserted is one whole block.
+    const inserted = templateInsertText({ name: "A", body: "x\ny" });
+    expect(templateBlocks(inserted)).toHaveLength(1);
+    expect(lineRangeAt("ab\ncd\nef", 4)).toEqual({ from: 3, to: 5 });
   });
 });
