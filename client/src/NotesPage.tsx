@@ -38,8 +38,12 @@ import {
   LIFETIME_ACTIVE,
   LIFETIME_ARCHIVED,
   LIFETIME_BIN,
+  LIFETIME_CATEGORY_ID,
   LIFETIME_NEW,
   LIFETIME_WAITING,
+  findSimilarNotes,
+  isFilterTab,
+  wholeWordsTyped,
   noteMatchesFilters,
   noteMatchesProperties,
   noteMatchesTab,
@@ -102,6 +106,7 @@ import {
 } from "./parents";
 import { ParentDialog, ParentPill } from "./ParentDialog";
 import { isTemporaryTabId } from "./temporaryTabs";
+import { SimilarNotesPanel, useSimilarNotesChoices, type SimilarNoteRow } from "./SimilarNotesPanel";
 import type { ExtraPill } from "./TagPills";
 import { LongFormEditor, type TagsPanel } from "./LongFormEditor";
 import { PinnedNote } from "./PinnedNote";
@@ -834,6 +839,56 @@ export function NotesPage({
     now,
     recentHours,
   });
+
+  // Similar notes while typing (see Specs/similar-notes.md), on a tab that has it turned on.
+  const similarTab = selectedTab && !isTemporaryTabId(selectedTab.id) && selectedTab.similarNotes ? selectedTab : undefined;
+  const [similarChoices, setSimilarChoices] = useSimilarNotesChoices();
+  /** Hidden with its X: until the next note (the title box is emptied, by adding the note or clearing it). */
+  const [similarHidden, setSimilarHidden] = useState(false);
+  const noTitleTyped = title.trim() === "";
+  useEffect(() => {
+    if (noTitleTyped) setSimilarHidden(false);
+  }, [noTitleTyped]);
+  const similarOn = similarTab !== undefined && !similarHidden && !editingNote && !bulkActive && !showCanvas && !tagsMode;
+  // Only the whole words typed are checked, so nothing changes while a word is still being typed.
+  const similarTyped = similarOn ? wholeWordsTyped(title) : undefined;
+  const similarRows = useMemo((): SimilarNoteRow[] => {
+    if (!similarTab || similarTyped === undefined) return [];
+    /** Whether the tab shows the note (going by the tab itself, not the filter row). Bin notes only if it ticks Bin. */
+    const shownOn = (note: Note, tab: Tab) =>
+      noteMatchesTab(note, tab, propertyContext) &&
+      (lifetimeOf(note) !== LIFETIME_BIN || tab.categories.some((filter) => filter.categoryId === LIFETIME_CATEGORY_ID && filter.tagIds.includes(LIFETIME_BIN)));
+    // The user's own typed regular notes: not handwritten, long or shared with them.
+    const ownNotes = notes.filter((note) => !note.shared);
+    const candidates = ownNotes.filter(
+      (note) =>
+        note.titleText !== undefined &&
+        !isLongForm(note) &&
+        (similarChoices.archived || lifetimeOf(note) === LIFETIME_NEW || lifetimeOf(note) === LIFETIME_ACTIVE) &&
+        (similarChoices.allTabs || shownOn(note, similarTab)),
+    );
+    return findSimilarNotes(similarTyped, candidates, (note) => shownOn(note, similarTab)).map((found) => {
+      const { note } = found;
+      const otherTabs = tabs.filter((tab) => isFilterTab(tab) && tab.id !== similarTab.id && shownOn(note, tab)).map((tab) => tab.name);
+      return { ...found, otherTabs, intoTab: intoTabOf(note, found.inCurrentTab) };
+    });
+
+    /** "Edit into this tab": the tags a drag onto the tab would give the note, and the tab's parent note if it needs one. */
+    function intoTabOf(note: Note, inCurrentTab: boolean): SimilarNoteRow["intoTab"] {
+      const tab = similarTab!;
+      if (inCurrentTab) return { ok: false, reason: `It's on ${tab.name} already` };
+      if (lifetimeOf(note) === LIFETIME_BIN) return { ok: false, reason: "It's in the Bin, which tabs don't show" };
+      const move = tagsForTabMove(note, categories, tab, undefined);
+      if (!move.ok) return { ok: false, reason: move.error };
+      const moved = { ...note, tagIds: move.tagIds };
+      const edited = { ...moved, parentId: parentForTabMove(moved, tab, ownNotes) ?? moved.parentId };
+      // Editing a note keeps its Lifetime.
+      if (lifetimeOf(edited) !== lifetimeOf(note)) return { ok: false, reason: `${tab.name} needs a different Lifetime, which editing can't change` };
+      if (!shownOn(edited, tab)) return { ok: false, reason: `Editing its tags can't put it in ${tab.name}` };
+      return { ok: true, note: edited };
+    }
+  }, [similarTab, similarTyped, similarChoices, notes, tabs, categories, propertyContext]);
+
   /** Ticks or unticks a long note in the filter (ticking it ticks the notes under it too). */
   function tickLongForm(noteId: number, tick: boolean) {
     setExtraSelection({ ...extraSelection, [LONG_FORM_FILTER_ID]: toggleLongFormTick(notes, longFormTicks, noteId, tick) });
@@ -1602,6 +1657,23 @@ export function NotesPage({
     input?.focus();
     input?.setSelectionRange(input.value.length, input.value.length);
   });
+
+  /**
+   * Similar notes' "Edit into this tab": edits the note (dropping what was typed) with the tags, and the parent, that
+   * put it in the current tab already chosen, so updating it without changing them moves it here.
+   */
+  function startEditIntoTab(row: SimilarNoteRow & { intoTab: { ok: true } }) {
+    startEdit(row.note);
+    setEditSelection(selectionFor(row.intoTab.note, userCategories));
+    setEditParent(row.intoTab.note.parentId);
+  }
+
+  /** After using the similar notes' X or ticks: the cursor goes back to the end of what's being typed. */
+  function backToTyping() {
+    const input = inputRef.current;
+    input?.focus();
+    input?.setSelectionRange(input.value.length, input.value.length);
+  }
 
   /** Back to adding notes, with an empty title box or canvas. */
   function finishEdit() {
@@ -3092,6 +3164,29 @@ export function NotesPage({
       )}
 
       <AreaDivider area={area} overEditor={oneTabEditor !== undefined} />
+
+      {similarRows.length > 0 && similarTab && (
+        // Just above the add area, over the bottom of the list.
+        <div className="similar-notes-anchor">
+          <SimilarNotesPanel
+            rows={similarRows}
+            categories={categories}
+            tabName={similarTab.name}
+            choices={similarChoices}
+            onChoicesChange={(choices) => {
+              setSimilarChoices(choices);
+              backToTyping();
+            }}
+            onEdit={startEdit}
+            onEditIntoTab={startEditIntoTab}
+            onHide={() => {
+              setSimilarHidden(true);
+              backToTyping();
+            }}
+            disabled={saving}
+          />
+        </div>
+      )}
 
       <div
         ref={setAreaElement}
