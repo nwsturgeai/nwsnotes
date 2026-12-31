@@ -5,7 +5,11 @@ import {
   TEMPLATES_MAX,
   readTemplate,
   sortedTemplates,
+  templateBlocks,
   templateLineCount,
+  templateRepairEdit,
+  templateSafeEdit,
+  templateTextLengths,
   tidyTemplateBody,
   validateTemplate,
   type Template,
@@ -146,5 +150,134 @@ describe("template helpers", () => {
     expect(readTemplate({ id: "3", name: "A", body: "x" })).toBeUndefined();
     expect(readTemplate({ id: 3, name: "A" })).toBeUndefined();
     expect(readTemplate(null)).toBeUndefined();
+  });
+});
+
+const NOTE = ["Intro", "<Template Car check>", "[ ] Oil~", "Tyres~ all fine", "my own line", "<End Template>", "Outro"].join("\n");
+/** Where `piece` starts in NOTE (its first occurrence), plus `plus`. */
+const at = (piece: string, plus = 0) => NOTE.indexOf(piece) + plus;
+const edit = (from: number, to: number, insert = "") => ({ from, to, insert });
+const allowed = (from: number, to: number, insert = "") => {
+  const change = edit(from, to, insert);
+  return templateSafeEdit(NOTE, change) === change;
+};
+
+describe("templateBlocks and templateTextLengths", () => {
+  it("finds a block from its marker lines, in any capitals", () => {
+    expect(templateBlocks(NOTE)).toEqual([{ name: "Car check", from: at("<Template"), to: at("<End Template>", 14), startLine: 1, endLine: 5 }]);
+    expect(templateBlocks("<template a>\nx~\n<END TEMPLATE>")).toHaveLength(1);
+  });
+
+  it("counts template text: marker lines whole, other lines up to their first ~", () => {
+    expect(templateTextLengths(NOTE)).toEqual([0, 20, 8, 6, 0, 14, 0]);
+  });
+
+  it("ignores unfinished blocks, a <Template pick> line, and lines that aren't exactly a marker", () => {
+    expect(templateBlocks("<Template A>\nx~\n<Template B>\ny~\n<End Template>").map((block) => block.name)).toEqual(["B"]);
+    expect(templateBlocks("<Template A>\nx~")).toEqual([]);
+    expect(templateBlocks("<Template pick>\nx~\n<End Template>")).toEqual([]);
+    expect(templateBlocks(" <Template A>\nx~\n<End Template>")).toEqual([]);
+    expect(templateBlocks("<Template A-B>\nx~\n<End Template>")).toEqual([]);
+    expect(templateBlocks("<Template A>\nx~\n<End Template> ")).toEqual([]);
+    expect(templateTextLengths("No templates here")).toBeUndefined();
+  });
+
+  it("finds several blocks", () => {
+    const text = "<Template A>\na~\n<End Template>\n<Template B>\nb~\n<End Template>";
+    expect(templateBlocks(text).map((block) => [block.name, block.startLine, block.endLine])).toEqual([["A", 0, 2], ["B", 3, 5]]);
+  });
+});
+
+describe("templateSafeEdit", () => {
+  it("leaves details without blocks alone", () => {
+    const change = edit(0, 3, "x~");
+    expect(templateSafeEdit("abc", change)).toBe(change);
+  });
+
+  it("refuses typing or deleting inside template text", () => {
+    expect(allowed(at("Oil"), at("Oil"), "x")).toBe(false);
+    expect(allowed(at("Oil", 1), at("Oil", 2))).toBe(false);
+    expect(allowed(at("Car"), at("Car"), "x")).toBe(false);
+    // Backspace just after a "~".
+    expect(allowed(at("Oil~"), at("Oil~", 4))).toBe(false);
+    // A selection reaching into template text.
+    expect(allowed(at("fine"), at("my own", 2))).toBe(true);
+    expect(allowed(at("Intro", 2), at("<Template", 3))).toBe(false);
+  });
+
+  it("refuses typing at the start of template text, but allows Enter there", () => {
+    expect(allowed(at("[ ] Oil"), at("[ ] Oil"), "x")).toBe(false);
+    expect(allowed(at("[ ] Oil"), at("[ ] Oil"), "\n")).toBe(true);
+    expect(allowed(at("<Template"), at("<Template"), "\n")).toBe(true);
+    expect(allowed(at("<End"), at("<End"), "\n")).toBe(true);
+    expect(allowed(at("<End"), at("<End"), "x")).toBe(false);
+  });
+
+  it("allows typing after a ~ and on the person's own lines, and Enter at the end of a marker line only", () => {
+    expect(allowed(at("Oil~", 4), at("Oil~", 4), " done")).toBe(true);
+    expect(allowed(at("all fine", 3), at("all fine", 4))).toBe(true);
+    expect(allowed(at("my own"), at("my own"), "really ")).toBe(true);
+    expect(allowed(at("check>", 6), at("check>", 6), "\n")).toBe(true);
+    expect(allowed(at("check>", 6), at("check>", 6), "x")).toBe(false);
+    expect(allowed(at("<End Template>", 14), at("<End Template>", 14), "\n")).toBe(true);
+    expect(allowed(at("<End Template>", 14), at("<End Template>", 14), "x")).toBe(false);
+  });
+
+  it("refuses joining a template line or marker line onto the line before, or a line onto a marker line", () => {
+    // Backspace at the start of a template line, and Delete at the end of the line before.
+    expect(allowed(at("Tyres") - 1, at("Tyres"))).toBe(false);
+    expect(allowed(at("<Template") - 1, at("<Template"))).toBe(false);
+    expect(allowed(at("<End") - 1, at("<End"))).toBe(false);
+    // Backspace at the start of the line after a marker line.
+    expect(allowed(at("Outro") - 1, at("Outro"))).toBe(false);
+    expect(allowed(at("[ ] Oil") - 1, at("[ ] Oil"))).toBe(false);
+    // Joining the person's own line onto a template line is fine.
+    expect(allowed(at("my own") - 1, at("my own"))).toBe(true);
+    // An empty line before a template line can go: nothing is joined.
+    const text = "<Template A>\nx\n\ny~\n<End Template>";
+    const change = edit(text.indexOf("y") - 1, text.indexOf("y"));
+    expect(templateSafeEdit(text, change)).toBe(change);
+  });
+
+  it("takes ~ out of what's put in inside a block, and refuses a typed ~ there", () => {
+    expect(templateSafeEdit(NOTE, edit(at("my own"), at("my own"), "~"))).toBeNull();
+    expect(templateSafeEdit(NOTE, edit(at("my own"), at("my own"), "a~b"))).toEqual(edit(at("my own"), at("my own"), "ab"));
+    expect(allowed(at("Intro"), at("Intro"), "~")).toBe(true);
+    expect(allowed(at("Outro", 5), at("Outro", 5), "~")).toBe(true);
+  });
+
+  it("allows deleting whole blocks, with anything else selected that isn't template text", () => {
+    expect(allowed(at("<Template"), at("<End Template>", 14))).toBe(true);
+    expect(allowed(at("Intro", 2), at("Outro", 2))).toBe(true);
+    expect(allowed(at("<Template"), at("<End Template>", 15))).toBe(true);
+    // Not part of one, and not by typing over it.
+    expect(allowed(at("<Template"), at("<End Template>", 13))).toBe(false);
+    expect(allowed(at("<Template"), at("<End Template>", 14), "x")).toBe(false);
+  });
+
+  it("allows deleting a block and the line break after it when another block follows", () => {
+    const text = "<Template A>\na~\n<End Template>\n<Template B>\nb~\n<End Template>";
+    const change = edit(0, text.indexOf("<Template B>"));
+    expect(templateSafeEdit(text, change)).toBe(change);
+  });
+});
+
+describe("templateRepairEdit", () => {
+  it("does nothing after an allowed change", () => {
+    const after = NOTE.replace("all fine", "all fine!");
+    expect(templateRepairEdit(NOTE, after, after.indexOf("!") + 1)).toBeUndefined();
+  });
+
+  it("puts template text back after a change that altered it", () => {
+    const after = NOTE.replace("Oil~", "Oily~");
+    const repair = templateRepairEdit(NOTE, after, after.indexOf("y") + 1)!;
+    expect(after.slice(0, repair.from) + repair.insert + after.slice(repair.to)).toBe(NOTE);
+  });
+
+  it("puts back a word deleted across a line start", () => {
+    const after = NOTE.replace("\nTyres~", "Tyres~");
+    const caret = after.indexOf("Tyres");
+    const repair = templateRepairEdit(NOTE, after, caret)!;
+    expect(after.slice(0, repair.from) + repair.insert + after.slice(repair.to)).toBe(NOTE);
   });
 });

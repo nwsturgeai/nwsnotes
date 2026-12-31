@@ -79,7 +79,7 @@ A template is a named snippet of text that can be inserted into the typed detail
   - Leaving with unsaved changes by the header's links ("← Templates", and the account menu) asks first: "Leave without saving your changes to this template?" (or "…this new template?"), with OK and Cancel. Closing or reloading the browser tab gets the browser's own warning (`useAskBeforeNavigating` in `unsavedWork.ts`). **Cancel** leaves without asking.
 
 ### Finding blocks (`shared/`)
-- One function, `templateBlocks(text)`, returns each block's range and, for each line in it, the range of its template text. The display layer, the editing checks, Print and Conversation all use it.
+- `templateBlocks(text)` returns each block: its name, its range, and its marker lines. `templateTextLengths(text)` gives, for each line, how many characters at its start are template text. The display layer, the editing checks, Print and Conversation all use them.
 - **Marker lines:** "<Template Name>" is a line that's exactly "<Template " + a name of 1–20 letters, numbers and spaces + ">", in any capitals, with nothing before or after. "<End Template>" is a line that's exactly that, in any capitals.
 - A block runs from a "<Template Name>" line to the next "<End Template>" line. Another "<Template Name>" line before it ends the first (unfinished) block, which isn't a block.
 - **A line between them** has template text if it contains a "~": from its start up to and including its first "~". A line without a "~" is entirely my own.
@@ -87,20 +87,22 @@ A template is a named snippet of text that can be inserted into the typed detail
 - It works through the text once. If the text has no "<template" in any capitals, it returns nothing straight away, so notes without templates cost nothing.
 
 ### Showing template text
-- In the display layer under the text box, template text has dark blue text (`#1a3a8a`) on a light blue background (`#e6efff`). Highlights keep their own background, with dark blue text. Like the other formatting, the colours don't change any letter's width, so the cursor still lines up.
+- In the display layer under the text box, template text has dark blue text (`#1a3a8a`) on a light blue background (`#e6efff`). Highlights keep their own background, with dark blue text. Formatting markers in template text are a paler blue, as they're dimmed elsewhere. Like the other formatting, the colours don't change any letter's width, so the cursor still lines up.
 - Print uses the same colours.
 
 ### Keeping template text locked
 - **Like pasted images:** the text box's `beforeinput` checks each change (`templateSafeEdit` in `shared/`, unit tested) and cancels any change that would alter template text. Changes it allows are made as usual, so Undo works as before.
 - **What's refused:**
   - Typing, deleting, pasting or cutting where the change would touch template text: a cursor inside template text (between its first character and its "~"), or a selection that covers part of it.
-  - Backspace at the start of a template line or a marker line, and Delete at the end of the line before one, as these would join two lines.
+  - Backspace at the start of a template line or a marker line, and Delete at the end of the line before one, as these would join two lines. Likewise Backspace at the start of the line after a marker line.
   - Backspace just after a "~" (it would delete the "~").
   - Typing anything other than Enter at the end of "<Template Name>" or "<End Template>", as text there would break the block.
+  - Tab inside template text, or at its start.
   - Typing or pasting "~" anywhere inside a block (pasted text has its "~" characters taken out), so text I type there never becomes template text.
   - A selection covering whole blocks plus other text can be deleted or cut: the whole blocks go with it.
 - **What's allowed:** Enter (and only Enter) at the very start of a template line, at the end of the "<Template Name>" line, and at the end of any line between the markers. Anything after the "~" on a line, and on my own lines, as usual.
-- **Phone keyboards:** while a phone's keyboard is composing a word, a change can't always be cancelled cleanly. If a composed change altered template text, it's undone straight after (`templateRepairEdit`), putting back the template text from before the change. Only ordinary typing is protected: changes made some other way (Alexa or a text message adding to the details, a change from another device, History) aren't checked, and if they break a block, it simply stops being a block.
+- **Word and line deletions** (Ctrl+Backspace, say): `beforeinput` doesn't say exactly what they'll take, so they're checked against an estimate first, and the result is checked again once made.
+- **Phone keyboards and other unforeseen changes:** while a phone's keyboard is composing a word, a change can't always be cancelled cleanly, so it's checked when the keyboard finishes the word. Any change to the text box that wasn't checked exactly beforehand (a composed word, text dragged in) is checked afterwards, and if it altered template text it's undone straight away (`templateRepairEdit`), putting back the text from before. Undo and Redo aren't checked, as they only bring back earlier text. Only ordinary typing is protected: changes made some other way (Alexa or a text message adding to the details, a change from another device, History) aren't checked, and if they break a block, it simply stops being a block.
 - **Cursor:** clicking or tapping in template text puts the cursor there as usual (so text can be selected and copied); only changes are refused.
 
 ### The insert menu
@@ -115,8 +117,8 @@ A template is a named snippet of text that can be inserted into the typed detail
 - "Read details" reads a "<Template Name>" line as "Template Name" and "<End Template>" as "End Template", and takes "~" out of template lines. It's done in the same place as the formatting markers are taken out.
 
 ### Tests
-- **Unit tests** (`shared/test/templates.test.ts`): `templateProblems` (every rule), `templateBlocks` (blocks, unfinished blocks, capitals, lines with and without "~", "<Template pick>"), `templateSafeEdit` (each refused and allowed change above, whole-block deletion, "~" taken out of pastes), and the Conversation reading.
-- **e2e** (`templates.spec.ts`): creating, editing and deleting templates, with the limits and messages; the Settings button and pages; inserting from the menu, closing it to "<Template pick>" and choosing from "pick"; the inserted text and the cursor after it; template text drawn in blue; typing into it refused; typing after "~" and Enter allowed; deleting a whole block; Undo of an insert; no menu in a shared note, a locked note or with no templates; History going back over a template change; a template surviving a reload and a backup.
+- **Unit tests** (`shared/test/templates.test.ts`): `templateProblems` (every rule), `templateBlocks` and `templateTextLengths` (blocks, unfinished blocks, capitals, lines with and without "~", "<Template pick>"), `templateSafeEdit` (each refused and allowed change above, whole-block deletion, "~" taken out of pastes), `templateRepairEdit`, and the Conversation reading.
+- **e2e** (`templates.spec.ts` for the pages, `template-text.spec.ts` for template text in a note): creating, editing and deleting templates, with the limits and messages; the Settings button and pages; inserting from the menu, closing it to "<Template pick>" and choosing from "pick"; the inserted text and the cursor after it; template text drawn in blue; typing into it refused; typing after "~" and Enter allowed; deleting a whole block; Undo of an insert; no menu in a shared note, a locked note or with no templates; History going back over a template change; a template surviving a reload and a backup.
 
 ## Updating notes from an edited template (later, not now)
 
