@@ -72,9 +72,10 @@ describe("findSimilarNotes", () => {
   });
 
   it("says which words are in common and whether it's on the current tab", () => {
-    const [found] = findSimilarNotes("Kitchen tap ", [notes[0]], () => true);
-    expect([...found.words]).toEqual(["kitchen", "tap"]);
-    expect(found.inCurrentTab).toBe(true);
+    const found = findSimilarNotes("Kitchen tap ", [notes[0]!], () => true);
+    expect(found).toHaveLength(1);
+    expect([...found[0]!.words]).toEqual(["kitchen", "tap"]);
+    expect(found[0]!.inCurrentTab).toBe(true);
   });
 });
 
