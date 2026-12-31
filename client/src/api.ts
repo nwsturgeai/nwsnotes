@@ -13,6 +13,7 @@ import {
   type BulkTagsRequest,
   type Category,
   type CategoryRequest,
+  type LifetimeStatesRequest,
   type HistoryPage,
   type MadeChange,
   type UndoReply,
@@ -322,6 +323,8 @@ export const api = {
   addCategory: (body: CategoryRequest) => request<Category>("POST", "/api/categories", body, changeHeaders()),
   updateCategory: (id: number, body: CategoryRequest) =>
     request<Category>("PUT", `/api/categories/${id}`, body, changeHeaders()),
+  /** The notebook's custom Active states, every one in order (Personal notebooks only); returns the Lifetime category. */
+  setLifetimeStates: (body: LifetimeStatesRequest) => request<Category>("PUT", "/api/categories/lifetime-states", body, changeHeaders()),
   deleteCategory: (id: number) => request<{ ok: true }>("DELETE", `/api/categories/${id}`, undefined, changeHeaders()),
   /** The user categories' order (every id, once each); returns all categories, Lifetime last. */
   tagShares: (tagId: number) => request<TagShare[]>("GET", `/api/tags/${tagId}/shares`),

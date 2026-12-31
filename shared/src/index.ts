@@ -301,12 +301,124 @@ export const LIFETIME_CHANGES: Record<LifetimeChange, number> = {
   Bin: LIFETIME_BIN,
 };
 
+/**
+ * The ids reserved for a Personal notebook's own custom Active states (see Specs/lifetime.md, "Custom Active states"):
+ * Lifetime tags that behave exactly like Active. At most LIFETIME_STATES_MAX, each with one of these ids.
+ */
+export const LIFETIME_CUSTOM_IDS: readonly number[] = [-6, -7, -8, -9, -10];
+export const LIFETIME_STATES_MAX = LIFETIME_CUSTOM_IDS.length;
+
+/** Body of PUT /api/lifetime-states: every custom Active state, in order. A state without an id is new. */
+export interface LifetimeStatesRequest {
+  states: { id?: number; name: string; hue?: number }[];
+}
+
+/** Whether `id` is one of the ids reserved for custom Active states (whether or not the notebook has that state). */
+export function isCustomLifetime(id: number): boolean {
+  return LIFETIME_CUSTOM_IDS.includes(id);
+}
+
+/** Every Lifetime tag id: the built-in ones and the reserved custom ones. */
 export function isLifetimeTag(id: number): boolean {
-  return LIFETIME_CATEGORY.tags.some((tag) => tag.id === id);
+  return isCustomLifetime(id) || LIFETIME_CATEGORY.tags.some((tag) => tag.id === id);
+}
+
+/** Whether a Lifetime behaves as Active: Active itself, or a custom Active state. */
+export function isActiveLifetime(id: number): boolean {
+  return id === LIFETIME_ACTIVE || isCustomLifetime(id);
+}
+
+/** Whether a Lifetime is live (not Archived or Bin): New, Active (or a custom Active state) or Waiting. */
+export function isLiveLifetime(id: number): boolean {
+  return id === LIFETIME_NEW || id === LIFETIME_WAITING || isActiveLifetime(id);
+}
+
+/** A Lifetime as another notebook or person sees it: a custom Active state is only its notebook's own, so it's Active. */
+export function portableLifetime(id: number): number {
+  return isCustomLifetime(id) ? LIFETIME_ACTIVE : id;
+}
+
+/** Tag ids with a custom Active state replaced by Active (for a note going to, or seen from, another notebook). */
+export function withPortableLifetime(tagIds: readonly number[]): number[] {
+  return tagIds.some(isCustomLifetime) ? tagIds.map(portableLifetime) : [...tagIds];
+}
+
+/** The Lifetime category with a notebook's custom Active states: New, Active, the custom states, Waiting, Archived, Bin. */
+export function lifetimeCategoryWith(states: readonly Tag[]): Category {
+  if (states.length === 0) return LIFETIME_CATEGORY;
+  const [newTag, active, ...rest] = LIFETIME_CATEGORY.tags;
+  return { ...LIFETIME_CATEGORY, tags: [newTag!, active!, ...states, ...rest] };
+}
+
+/** A notebook's custom Active states, from its Lifetime category in `categories` (none if it has none). */
+export function lifetimeStatesOf(categories: readonly Category[]): Tag[] {
+  return categories.find((category) => category.id === LIFETIME_CATEGORY_ID)?.tags.filter((tag) => isCustomLifetime(tag.id)) ?? [];
+}
+
+/**
+ * Whether Lifetime `lifetime` is one of a filter's Lifetime tags `ids`. Active stands for every kind of Active, so a
+ * note in a custom Active state matches a filter that ticks (or crosses) Active, as well as one naming its own state.
+ */
+export function lifetimeIn(ids: readonly number[], lifetime: number): boolean {
+  return ids.includes(lifetime) || (isCustomLifetime(lifetime) && ids.includes(LIFETIME_ACTIVE));
+}
+
+/** Whether a note with Lifetime `current` can be given a custom Active state (or Active) by editing: only New, Active or a custom state. */
+export function takesLifetimeChoice(current: number): boolean {
+  return current === LIFETIME_NEW || isActiveLifetime(current);
+}
+
+/** Why `raw` can't be chosen as a note's Lifetime by editing (undefined if it can): it must be Active or one of `states`. */
+export function lifetimeChoiceProblem(raw: unknown, states: readonly Tag[]): string | undefined {
+  if (raw === LIFETIME_ACTIVE || states.some((state) => state.id === raw)) return undefined;
+  return `"lifetime" must be Active (${LIFETIME_ACTIVE}) or one of your custom Active states.`;
+}
+
+/**
+ * Checks a new list of custom Active states against the notebook's current ones. New states get the lowest free
+ * reserved ids. Names are trimmed, and can't clash with each other or with the built-in Lifetime tags.
+ */
+export function validateLifetimeStates(raw: unknown, existing: readonly Tag[]): Check<Tag[]> {
+  const input = (typeof raw === "object" && raw !== null ? (raw as { states?: unknown }).states : undefined) as unknown;
+  if (!Array.isArray(input)) return { ok: false, error: '"states" must be a list of states.' };
+  if (input.length > LIFETIME_STATES_MAX) {
+    return { ok: false, error: `You can have at most ${LIFETIME_STATES_MAX} custom Active states.` };
+  }
+  const kept: { id?: number; name: string; hue?: number }[] = [];
+  for (const rawState of input as unknown[]) {
+    const state = (typeof rawState === "object" && rawState !== null ? rawState : {}) as { id?: unknown; name?: unknown; hue?: unknown };
+    if (state.hue !== undefined && state.hue !== null && !(Number.isInteger(state.hue) && (state.hue as number) >= 0 && (state.hue as number) < 360)) {
+      return { ok: false, error: "A state's colour must be a hue from 0 to 359." };
+    }
+    const hue = typeof state.hue === "number" ? { hue: state.hue } : {};
+    if (state.id !== undefined) {
+      const current = existing.find((tag) => tag.id === state.id);
+      if (!current) return { ok: false, error: `State ${String(state.id)} doesn't exist. It may have been deleted on another page.` };
+      if (kept.some((other) => other.id === current.id)) return { ok: false, error: `The state "${current.name}" appears twice.` };
+      const name = validateName(state.name, `The new name for "${current.name}"`);
+      if (!name.ok) return name;
+      kept.push({ id: current.id, name: name.value, ...hue });
+    } else {
+      const name = validateName(state.name, "A state's name");
+      if (!name.ok) return name;
+      kept.push({ name: name.value, ...hue });
+    }
+  }
+  for (const [index, state] of kept.entries()) {
+    const builtIn = LIFETIME_CATEGORY.tags.find((tag) => sameName(tag.name, state.name));
+    if (builtIn) return { ok: false, error: `"${builtIn.name}" is a built-in Lifetime; choose another name.` };
+    if (sameName(state.name, LIFETIME_NAME)) return { ok: false, error: `A state can't be called "${LIFETIME_NAME}".` };
+    if (kept.slice(0, index).some((earlier) => sameName(earlier.name, state.name))) {
+      return { ok: false, error: `There is more than one state called "${state.name}".` };
+    }
+  }
+  const used = new Set(kept.flatMap((state) => (state.id === undefined ? [] : [state.id])));
+  const free = LIFETIME_CUSTOM_IDS.filter((id) => !used.has(id));
+  return { ok: true, value: kept.map((state) => ({ ...state, id: state.id ?? free.shift()! })) };
 }
 
 /** A note's Lifetime tag id. Every note has exactly one; Active is assumed if it's missing. */
-export function lifetimeOf(note: Note): number {
+export function lifetimeOf(note: Pick<Note, "tagIds">): number {
   return note.tagIds.find(isLifetimeTag) ?? LIFETIME_ACTIVE;
 }
 
@@ -495,6 +607,11 @@ export interface BulkTagsRequest {
   addTagIds: number[];
   removeTagIds: number[];
   parentId?: number | null;
+  /**
+   * Active or one of the notebook's custom Active states: given to each of the notebook's own selected notes that
+   * is New, Active or in a custom Active state (others keep their Lifetime). Left out, every Lifetime stays.
+   */
+  lifetime?: number;
 }
 
 /** Notes in the shared order: those in `noteOrder` first (in that order), then the rest as given (creation order). */
@@ -891,6 +1008,11 @@ export type NewNoteRequest = NoteTitle & {
    * after a refusal), the edit replaces whatever is there.
    */
   baseModifiedDateTime?: string;
+  /**
+   * PUT only, for the notebook's own note that is New, Active or in a custom Active state: Active, or one of the
+   * notebook's custom Active states (the editor's Lifetime dropdown). Left out, the note keeps its Lifetime.
+   */
+  lifetime?: number;
 } & (NoteDetails | { detailsText?: never; detailsImage?: never; detailsMorePages?: never });
 
 /** Body of PUT /api/notes/:id/lifetime. tagsChangedDateTime: when it was changed offline (used if valid and not in the future). */
@@ -941,7 +1063,7 @@ export function tagsForTabMove(note: Note, categories: Category[], to: Tab, from
     const category = categories.find((c) => c.id === filter.categoryId);
     // Its crossed tags come off (a crossed Lifetime is replaced: every note has one).
     const crossed = filter.notTagIds ?? [];
-    if (category?.id === LIFETIME_CATEGORY_ID && crossed.includes(lifetimeOf({ ...note, tagIds })) && filter.tagIds.length === 0) {
+    if (category?.id === LIFETIME_CATEGORY_ID && lifetimeIn(crossed, lifetimeOf({ ...note, tagIds })) && filter.tagIds.length === 0) {
       const replacement = [LIFETIME_ACTIVE, LIFETIME_WAITING, LIFETIME_ARCHIVED].find((id) => !crossed.includes(id));
       if (replacement === undefined) return { ok: false, error: `"${to.name}" doesn't show notes that can be moved into it.` };
       tagIds = [...tagIds.filter((id) => !isLifetimeTag(id)), replacement];
@@ -955,12 +1077,19 @@ export function tagsForTabMove(note: Note, categories: Category[], to: Tab, from
       return { ok: false, error: `"${to.name}" shows tags shared with you, so your own notes can't be moved into it.` };
     }
     const options = filter.tagIds.filter((id) => category.tags.some((tag) => tag.id === id));
-    if (options.some((id) => tagIds.includes(id))) continue;
-    const pick = options.find((id) => id !== LIFETIME_NEW);
+    const lifetimeFilter = category.id === LIFETIME_CATEGORY_ID;
+    if (lifetimeFilter ? lifetimeIn(options, lifetimeOf({ ...note, tagIds })) : options.some((id) => tagIds.includes(id))) continue;
+    // Moving never makes a note New, or puts it in a custom Active state (only editing does).
+    const pick = options.find((id) => id !== LIFETIME_NEW && !isCustomLifetime(id));
     if (pick === undefined) {
+      const custom = options.length > 0 && options.every(isCustomLifetime);
       return {
         ok: false,
-        error: options.length > 0 ? `Notes can't be made New, so they can't be moved to "${to.name}".` : `"${to.name}" has no tags to give the note.`,
+        error: custom
+          ? `Notes are only put in a custom Active state by editing them, so they can't be moved to "${to.name}".`
+          : options.length > 0
+            ? `Notes can't be made New, so they can't be moved to "${to.name}".`
+            : `"${to.name}" has no tags to give the note.`,
       };
     }
     if (!category.multiSelect) tagIds = tagIds.filter((id) => !category.tags.some((tag) => tag.id === id));
@@ -1930,7 +2059,7 @@ export function noteMatchesFilters(note: Note, filters: TabFilter[], includeBin 
     return false;
   }
   return filters.every((filter) => {
-    const has = (id: number) => (filter.categoryId === LIFETIME_CATEGORY_ID ? id === lifetime : note.tagIds.includes(id));
+    const has = (id: number) => (filter.categoryId === LIFETIME_CATEGORY_ID ? lifetimeIn([id], lifetime) : note.tagIds.includes(id));
     return (filter.tagIds.length === 0 || filter.tagIds.some(has)) && !(filter.notTagIds ?? []).some(has);
   });
 }

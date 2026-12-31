@@ -36,6 +36,10 @@ import {
   longNoteSize,
   lifetimeOf,
   LIFETIME_ACTIVE,
+  isActiveLifetime,
+  isLifetimeTag,
+  lifetimeStatesOf,
+  takesLifetimeChoice,
   LIFETIME_ARCHIVED,
   LIFETIME_BIN,
   LIFETIME_CATEGORY_ID,
@@ -500,7 +504,7 @@ export function NotesPage({
     if (noteId !== undefined && !note) return undefined;
     if (note?.shared && !allows(note.shared.permission, "edit")) return undefined;
     const lifetime = note ? lifetimeOf(note) : LIFETIME_NEW;
-    const waiting = lifetime === LIFETIME_NEW || lifetime === LIFETIME_ACTIVE;
+    const waiting = lifetime === LIFETIME_NEW || isActiveLifetime(lifetime);
     const archive = waiting || lifetime === LIFETIME_WAITING;
     if (!archive) return undefined;
     return {
@@ -759,6 +763,31 @@ export function NotesPage({
   }, [offline, voice.finish]);
   /** Categories with a dropdown in the new-note area: not the built-in Lifetime one. */
   const userCategories = useMemo(() => categories.filter((category) => !category.system), [categories]);
+  /**
+   * The notebook's custom Active states (see Specs/lifetime.md, "Custom Active states"): with any, editing a note and
+   * multi-select offer a Lifetime line. A team's notebook has none.
+   */
+  const lifetimeStates = useMemo(() => lifetimeStatesOf(categories), [categories]);
+  const lifetimeCategory = categories.find((category) => category.id === LIFETIME_CATEGORY_ID);
+  /**
+   * The Lifetime line when editing `note`: Active and the custom states (and New, for a New note), only for the
+   * notebook's own saved notes that are New, Active or in a custom state. Undefined when it isn't offered.
+   */
+  const editLifetimeCategory = (note: Note): Category | undefined => {
+    if (lifetimeStates.length === 0 || !lifetimeCategory || note.shared || note.id < 0 || !takesLifetimeChoice(lifetimeOf(note))) return undefined;
+    const isNew = lifetimeOf(note) === LIFETIME_NEW;
+    return { ...lifetimeCategory, tags: lifetimeCategory.tags.filter((tag) => isActiveLifetime(tag.id) || (isNew && tag.id === LIFETIME_NEW)) };
+  };
+  /** The categories the editor shows for `note`: the user's own, then the Lifetime line if it's offered. */
+  const editCategoriesFor = (note: Note): Category[] => {
+    const lifetime = editLifetimeCategory(note);
+    return lifetime ? [...userCategories, lifetime] : userCategories;
+  };
+  /** Multi-select's Lifetime line: Active and the custom states (none without custom states). */
+  const bulkLifetimeCategory: Category | undefined =
+    lifetimeStates.length > 0 && lifetimeCategory
+      ? { ...lifetimeCategory, tags: lifetimeCategory.tags.filter((tag) => isActiveLifetime(tag.id)) }
+      : undefined;
 
   /**
    * While the canvas is showing, finger and palm taps on the new-note controls (Add/Update, Cancel,
@@ -1635,7 +1664,7 @@ export function NotesPage({
     setTitle(note.titleText ?? "");
     setDueDate(dueOf(note));
     setEditParent(note.parentId);
-    setEditSelection(selectionFor(note, userCategories));
+    setEditSelection(selectionFor(note, editCategoriesFor(note)));
     setSaveError(undefined);
     // A handwritten note's writing is loaded into the canvas, so it starts with ink.
     setPadInked(note.titleImage !== undefined);
@@ -1706,7 +1735,7 @@ export function NotesPage({
       (editingNote.titleImage !== undefined ? editInkChanged.current : title !== (editingNote.titleText ?? "")) ||
       !sameDue(dueDate, dueOf(editingNote)) ||
       editParent !== editingNote.parentId ||
-      sortedSelection(editSelection) !== sortedSelection(selectionFor(editingNote, userCategories))
+      sortedSelection(editSelection) !== sortedSelection(selectionFor(editingNote, editCategoriesFor(editingNote)))
     );
   });
 
@@ -1905,6 +1934,19 @@ export function NotesPage({
   }
 
   /**
+   * The Lifetime the editor's Lifetime line gives `note`, if it changes it: the custom state or Active chosen, or Active
+   * when its choice is cleared. Undefined when the line isn't offered, or the note keeps its Lifetime.
+   */
+  function chosenLifetime(note: Note, selection: TagSelection): number | undefined {
+    if (!editLifetimeCategory(note)) return undefined;
+    const chosen = selection[LIFETIME_CATEGORY_ID] ?? [];
+    const current = lifetimeOf(note);
+    if (chosen.includes(current)) return undefined;
+    const target = chosen.find((id) => id !== LIFETIME_NEW) ?? LIFETIME_ACTIVE;
+    return target === current ? undefined : target;
+  }
+
+  /**
    * Saves the note being edited, as Update does, and goes back to adding notes. Returns whether it was
    * saved: if not, the edit stays open with the error shown.
    */
@@ -1922,9 +1964,10 @@ export function NotesPage({
     setSaveError(undefined);
     try {
       const tagIds = selectedTagIds(userCategories, selection);
+      const lifetime = chosenLifetime(editingNote, selection);
       const updated = await offlineApi.updateNote(
         editingNote.id,
-        { ...noteTitle, tagIds, ...dueRequest(dueDate), parentId: editParent ?? null },
+        { ...noteTitle, tagIds, ...dueRequest(dueDate), parentId: editParent ?? null, ...(lifetime !== undefined && { lifetime }) },
         editBase.current,
       );
       offerUndo(updated);
@@ -2381,7 +2424,10 @@ export function NotesPage({
   /** Accept: clicked pills that ended chosen are added to every selected note, the others removed. */
   async function acceptBulk() {
     if (!bulk || saving) return;
-    const changes = [...bulk.changes];
+    const changes = [...bulk.changes].filter(([id]) => !isLifetimeTag(id));
+    // The Lifetime line: the state chosen, or Active once its choice is cleared.
+    const lifetimeChanges = [...bulk.changes].filter(([id]) => isLifetimeTag(id));
+    const lifetime = lifetimeChanges.length === 0 ? undefined : (lifetimeChanges.find(([, chosen]) => chosen)?.[0] ?? LIFETIME_ACTIVE);
     setSaving(true);
     setSaveError(undefined);
     try {
@@ -2390,6 +2436,7 @@ export function NotesPage({
         addTagIds: changes.filter(([, chosen]) => chosen).map(([id]) => id),
         removeTagIds: changes.filter(([, chosen]) => !chosen).map(([id]) => id),
         ...(bulk.parent !== undefined && { parentId: bulk.parent }),
+        ...(lifetime !== undefined && { lifetime }),
       });
       offerUndo(updated);
       for (const note of updated) onNoteUpdated(note);
@@ -2495,7 +2542,7 @@ export function NotesPage({
       {bulk ? (
         <BulkTagPicker
           // Tags shared with you can't be added to your own notes.
-          categories={userCategories.filter((category) => !category.shared)}
+          categories={[...userCategories.filter((category) => !category.shared), ...(bulkLifetimeCategory ? [bulkLifetimeCategory] : [])]}
           notes={notes.filter((note) => bulk.noteIds.includes(note.id))}
           changes={bulk.changes}
           onChange={(changes) => setBulk({ ...bulk, changes })}
@@ -2507,7 +2554,7 @@ export function NotesPage({
         <MixedTagPicker
           collapsed={collapsedCategories}
           onCollapsedChange={setCollapsedCategories}
-          categories={userCategories}
+          categories={editCategoriesFor(editingNote)}
           selection={editSelection}
           onChange={setEditSelection}
           // Double-clicking a pill sets that tag and saves the note, as Update does.

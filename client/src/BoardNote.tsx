@@ -11,7 +11,7 @@ import { createPortal } from "react-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCalendar, faEyeSlash } from "@fortawesome/free-regular-svg-icons";
 import { faBoxArchive, faEllipsis, faHourglass, faPen, faRotateLeft, faTrashCan, type IconDefinition } from "@fortawesome/free-solid-svg-icons";
-import { allows, isLongForm, lifetimeOf, LIFETIME_ACTIVE, LIFETIME_ARCHIVED, LIFETIME_BIN, LIFETIME_NEW, LIFETIME_WAITING, type Note } from "@nwsnotes/shared";
+import { allows, isLongForm, lifetimeOf, isActiveLifetime, LIFETIME_ARCHIVED, LIFETIME_BIN, LIFETIME_NEW, LIFETIME_WAITING, type Note } from "@nwsnotes/shared";
 import { noteBackground, noteHue } from "./colours";
 import { FormattedText } from "./FormattedText";
 import { HandwrittenTitle } from "./NoteParts";
@@ -106,7 +106,7 @@ export function BoardNote({ note, list, ctx, board }: { note: Note; list: NoteLi
         hint,
         action: () => (isLongForm(note) ? ctx.openLongForm(note, {}) : ctx.startEdit(note)),
       },
-      lifetime === LIFETIME_NEW || lifetime === LIFETIME_ACTIVE
+      lifetime === LIFETIME_NEW || isActiveLifetime(lifetime)
         ? { label: "Waiting", icon: faHourglass, disabled: busy, hint, action: () => void ctx.changeLifetime(note, "Waiting") }
         : { label: "Reinstate", icon: faRotateLeft, disabled: busy, hint, action: () => void ctx.changeLifetime(note, "Active") },
     ];
