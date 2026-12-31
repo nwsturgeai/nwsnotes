@@ -1,5 +1,6 @@
 import { nameClashesWithSpokenName, spokenNameError } from "./sms";
 import { MAX_IMAGES_PER_NOTE, imageIdsOf, withImageFillers, withoutImageFillers } from "./images";
+import type { Template } from "./templates";
 import { noteMatchesProperties, noteUnderParents, PROPERTIES_CATEGORY, type PropertyContext } from "./properties";
 
 export * from "./sms";
@@ -14,6 +15,7 @@ export * from "./filterRow";
 export * from "./voice";
 export * from "./images";
 export * from "./whiteboard";
+export * from "./templates";
 export * from "./shareTarget";
 
 /** A single note, as stored on the server and sent to the website. */
@@ -766,6 +768,8 @@ export interface NotesData {
   whiteboardLabels: WhiteboardLabel[];
   /** The rectangles on whiteboard tabs, sorted by tab, then id (so older first). */
   whiteboardRects: WhiteboardRect[];
+  /** The notebook's templates (see Specs/templates.md). Missing from data saved on a device before templates existed. */
+  templates?: Template[];
 }
 
 /**

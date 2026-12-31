@@ -292,9 +292,9 @@ test.describe("tabs", () => {
   });
 });
 
-test("the settings sections are in order: Help first, Backup after History, App version before Reminders; Pen only in stylus mode", async ({ page }) => {
+test("the settings sections are in order: Help first, Backup after History, Templates before App version, App version before Reminders; Pen only in stylus mode", async ({ page }) => {
   const headings = page.locator(".settings-page h2");
-  const rest = ["History", "Backup", "Lifetime", "Filters", "Categories", "Tabs", "App version", "Reminders", "Text messages", "Alexa", "Google Calendar", "Users", "Server errors", "Account"];
+  const rest = ["History", "Backup", "Lifetime", "Filters", "Categories", "Tabs", "Templates", "App version", "Reminders", "Text messages", "Alexa", "Google Calendar", "Users", "Server errors", "Account"];
   await expect(page.getByRole("heading", { name: "Pen" })).toHaveCount(0);
   await expect(headings).toHaveText(["Help", ...rest]);
 

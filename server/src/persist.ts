@@ -1,4 +1,4 @@
-import { mergeNoteOrders, WHITEBOARD_RECT_FILLS, type WhiteboardRectFill, type Category, type HistoryChange, type Note, type SharedNoteTags, type Tab, type TabPlacement, type WhiteboardLabel, type WhiteboardNote, type WhiteboardRect } from "@nwsnotes/shared";
+import { mergeNoteOrders, readTemplate, WHITEBOARD_RECT_FILLS, type Template, type WhiteboardRectFill, type Category, type HistoryChange, type Note, type SharedNoteTags, type Tab, type TabPlacement, type WhiteboardLabel, type WhiteboardNote, type WhiteboardRect } from "@nwsnotes/shared";
 import type { Db, Query } from "./db.js";
 
 /*
@@ -30,6 +30,8 @@ export interface Snapshot {
   whiteboardRects: WhiteboardRect[];
   /** The user's own tags on other users' notes shared with them, by note id (in the History). */
   sharedNoteTags: SharedNoteTags[];
+  /** The notebook's templates, in the order they were made (in the History). */
+  templates: Template[];
 }
 
 /**
@@ -38,7 +40,7 @@ export interface Snapshot {
  * "noteMove": marks a change that moved this note into or out of the notebook (see Specs/sharing.md, "Moving your own
  * notes into a shared tag"). Its copy is always empty: going back never moves a note between notebooks.
  */
-export type Kind = "note" | "category" | "tab" | "setting" | "sharedNoteTags" | "noteMove";
+export type Kind = "note" | "category" | "tab" | "template" | "setting" | "sharedNoteTags" | "noteMove";
 
 /** The settings kept in `meta` that the history covers, with their item ids. */
 const ALL_TAB_PLACEMENT_ID = 1;
@@ -66,7 +68,7 @@ export function readOrder(value: unknown): number[] {
 }
 
 /** An item as stored in the history: a note's JSON, a category's or tab's position and JSON, a setting, or the user's own tags on a shared note. */
-export type Copy = Note | { position: number; data: Category | Tab } | { value: unknown } | SharedNoteTags;
+export type Copy = Note | { position: number; data: Category | Tab | Template } | { value: unknown } | SharedNoteTags;
 
 /** One history entry, as the API sends it. */
 export type ChangeSummary = HistoryChange;
@@ -92,6 +94,10 @@ const TABLES = [
      user_id integer NOT NULL, id integer NOT NULL, position integer NOT NULL, data jsonb NOT NULL, PRIMARY KEY (user_id, id)
    )`,
   "CREATE TABLE IF NOT EXISTS nwsnotes.meta (user_id integer NOT NULL, name text NOT NULL, value jsonb NOT NULL, PRIMARY KEY (user_id, name))",
+  // Templates (Specs/templates.md), stored like tabs.
+  `CREATE TABLE IF NOT EXISTS nwsnotes.templates (
+     user_id integer NOT NULL, id integer NOT NULL, position integer NOT NULL, data jsonb NOT NULL, PRIMARY KEY (user_id, id)
+   )`,
   `CREATE TABLE IF NOT EXISTS nwsnotes.changes (
      id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
      user_id integer NOT NULL,
@@ -365,6 +371,7 @@ export async function loadSnapshot(db: Db, userId: number): Promise<{ snapshot: 
   const notes = await db.query<{ data: Note }>("SELECT data FROM nwsnotes.notes WHERE user_id = $1 ORDER BY id", [userId]);
   const categories = await db.query<{ data: Category }>("SELECT data FROM nwsnotes.categories WHERE user_id = $1 ORDER BY position, id", [userId]);
   const tabs = await db.query<{ data: Tab }>("SELECT data FROM nwsnotes.tabs WHERE user_id = $1 ORDER BY position, id", [userId]);
+  const templates = await db.query<{ data: unknown }>("SELECT data FROM nwsnotes.templates WHERE user_id = $1 ORDER BY position, id", [userId]);
   const whiteboards = await db.query<{ tab_id: number; note_id: number; x: number; y: number; z: number }>(
     "SELECT tab_id, note_id, x, y, z FROM nwsnotes.whiteboard_notes WHERE user_id = $1 ORDER BY tab_id, z, note_id",
     [userId],
@@ -417,6 +424,7 @@ export async function loadSnapshot(db: Db, userId: number): Promise<{ snapshot: 
       const tags = readSharedNoteTags({ noteId: Number(row.note_id), ...row.data });
       return tags ? [tags] : [];
     }),
+    templates: templates.flatMap((row) => readTemplate(row.data) ?? []),
   };
   if (order) return { snapshot };
   // From before the order was shared: make it from the tabs' own orders (the higher tab wins).
@@ -430,7 +438,7 @@ export async function loadSnapshot(db: Db, userId: number): Promise<{ snapshot: 
 
 /** Deletes one user's whole notebook, history included (their change items go with their changes). */
 export async function emptyNotebook(query: Query, userId: number): Promise<void> {
-  for (const table of ["changes", "notes", "categories", "tabs", "meta", "whiteboard_notes", "whiteboard_labels", "whiteboard_rects", "shared_note_tags", "images"]) {
+  for (const table of ["changes", "notes", "categories", "tabs", "templates", "meta", "whiteboard_notes", "whiteboard_labels", "whiteboard_rects", "shared_note_tags", "images"]) {
     await query(`DELETE FROM nwsnotes.${table} WHERE user_id = $1`, [userId]);
   }
 }
@@ -578,6 +586,7 @@ export function changeWriter(
     notes: diff("note", before.notes, after.notes, false),
     categories: diff("category", before.categories, after.categories, true),
     tabs: diff("tab", before.tabs, after.tabs, true),
+    templates: diff("template", before.templates, after.templates, true),
   };
   const ownTags = sharedNoteTagsDiff(before.sharedNoteTags, after.sharedNoteTags);
   const befores = [
@@ -788,8 +797,9 @@ export async function revertedSnapshot(
 
   const notes = new Map(current.notes.map((note) => [note.id, note]));
   const positioned = {
-    category: new Map(current.categories.map((item, position) => [item.id, { position, data: item as Category | Tab }])),
-    tab: new Map(current.tabs.map((item, position) => [item.id, { position, data: item as Category | Tab }])),
+    category: new Map(current.categories.map((item, position) => [item.id, { position, data: item as Category | Tab | Template }])),
+    tab: new Map(current.tabs.map((item, position) => [item.id, { position, data: item as Category | Tab | Template }])),
+    template: new Map(current.templates.map((item, position) => [item.id, { position, data: item as Category | Tab | Template }])),
   };
   let allTabPlacement = current.allTabPlacement;
   let allTabHierarchy = current.allTabHierarchy;
@@ -814,10 +824,10 @@ export async function revertedSnapshot(
     } else {
       const table = positioned[item.kind];
       if (item.before === null) table.delete(id);
-      else table.set(id, item.before as { position: number; data: Category | Tab });
+      else table.set(id, item.before as { position: number; data: Category | Tab | Template });
     }
   }
-  const ordered = (table: Map<number, { position: number; data: Category | Tab }>) =>
+  const ordered = (table: Map<number, { position: number; data: Category | Tab | Template }>) =>
     [...table.values()].sort((a, b) => a.position - b.position).map((entry) => entry.data);
   return {
     time: new Date(target.time).toISOString(),
@@ -838,6 +848,7 @@ export async function revertedSnapshot(
       whiteboardLabels: current.whiteboardLabels,
       whiteboardRects: current.whiteboardRects,
       sharedNoteTags: [...ownTags.values()].sort((a, b) => a.noteId - b.noteId),
+      templates: (ordered(positioned.template) as Template[]).flatMap((template) => readTemplate(template) ?? []),
     },
   };
 }

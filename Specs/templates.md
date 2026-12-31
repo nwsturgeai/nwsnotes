@@ -57,7 +57,7 @@ A template is a named snippet of text that can be inserted into the typed detail
 - **Line breaks** in a body are stored as "\n" ("\r\n" pasted in is turned into "\n"). Blank lines and spaces at the end are taken off before saving and before the limits are checked.
 - **The checks** (name, body, limits) are one function in `shared/`, `templateProblems`, used by both the page and the server. The server refuses a broken rule with 400 and a clear message, which the page shows.
 - **In memory and in `GET /api/notes`,** as `templates: [...]`, like categories and tabs. Live updates tell other pages when templates change, as for categories and tabs.
-- **History:** creating, editing and deleting a template are changes (kind `template` in `change_items`), with summaries such as "Created template 'Weekly review'", "Edited template 'Weekly review'" and "Deleted template 'Weekly review'". "Go back to here" brings templates back like other items.
+- **History:** creating, editing and deleting a template are changes (kind `template` in `change_items`), with summaries such as 'Added template "Weekly review"', 'Changed template "Weekly review"' and 'Deleted template "Weekly review"'. Saving a template without changing its text isn't a change. "Go back to here" brings templates back like other items.
 - **Backups:** the save-file format goes up one version, adding `templates`. Older files load with no templates. `--restore` restores them.
 
 ### API
@@ -65,17 +65,18 @@ A template is a named snippet of text that can be inserted into the typed detail
 - `PUT /api/templates/:id` with `{ body }` returns the updated template. The name can't be changed: a `name` that differs is refused.
 - `DELETE /api/templates/:id`.
 - Each needs the login session and sends `X-Connection-Id`, as other changes do.
-- Offline, the Manage Templates page is greyed out, as History is (until offline use is decided).
+- Only a team's team admins can change its templates (403 for members), as for its categories and tabs. The site admin, who isn't in a team, doesn't see its templates (its Settings have no Templates section, and `GET /api/notes` sends them `templates: []`).
+- Offline, the Manage Templates pages show the templates saved on the device, and saving says it couldn't reach the server, as saving a tab does (until offline use is decided).
 
 ### The Manage Templates page
-- **Settings:** a "Templates" heading just above "App version", with a **Templates** button opening `/settings/templates`.
-- **List page** (`/settings/templates`, "← Settings" goes back): "New template" at the top, then each template's name. Clicking a name opens it. With none yet, a line says "No templates yet." At 20, "New template" is disabled, with "You can have up to 20 templates."
+- **Settings:** a "Templates" section just above "App version", saying "Text you can insert into the details of any long note.", with a **Templates** button opening `/settings/templates`. It's in a team's Settings too (the team's templates), where "App version" isn't.
+- **List page** (`/settings/templates`, "← Settings" goes back): "New template" at the top, then each template's name with its number of lines. Clicking a name opens it. With none yet, a line says "No templates yet." At 20, "New template" is disabled, with "You can have up to 20 templates."
 - **Template page** (`/settings/templates/<id>`, or `/settings/templates/new`; "← Templates" goes back):
   - A name box for a new template. For an existing one, the name is shown but can't be changed.
-  - A body box: a plain text box in the app's usual font, without formatting shown.
+  - A body box labelled "Text": a plain text box in the app's usual font, without formatting shown.
   - Counts under the body box: "<n> of 50 lines · <n> of 10,000 characters".
   - **Save**, **Cancel** and (for an existing template) **Delete**. Delete asks first: "Delete the template 'Weekly review'? Notes that already have it keep their copy." with "Delete" and "Cancel".
-  - Leaving with unsaved changes asks first, as other pages with unsaved work do (`unsavedWork.ts`).
+  - Leaving with unsaved changes by the header's links ("← Templates", and the account menu) asks first: "Leave without saving your changes to this template?" (or "…this new template?"), with OK and Cancel. Closing or reloading the browser tab gets the browser's own warning (`useAskBeforeNavigating` in `unsavedWork.ts`). **Cancel** leaves without asking.
 
 ### Finding blocks (`shared/`)
 - One function, `templateBlocks(text)`, returns each block's range and, for each line in it, the range of its template text. The display layer, the editing checks, Print and Conversation all use it.

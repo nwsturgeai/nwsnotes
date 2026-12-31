@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
-import { ALL_TAB_NAME, withNotesChanges, initialsOf, isMenuTab, tabBarEntries, noteMatchesFilters, noteMatchesTab, propertyContextOf, type Category, type Me, type Note, type NotesChanges, type NotesData, type Tab, type WhiteboardLabel, type WhiteboardNote, type WhiteboardRect } from "@nwsnotes/shared";
+import { ALL_TAB_NAME, withNotesChanges, initialsOf, isMenuTab, tabBarEntries, noteMatchesFilters, noteMatchesTab, propertyContextOf, type Category, type Me, type Note, type NotesChanges, type NotesData, type Tab, type Template, type WhiteboardLabel, type WhiteboardNote, type WhiteboardRect } from "@nwsnotes/shared";
 import { ApiError, api, cursorOf, setPageTeam } from "./api";
 import { useUpdateReady } from "./appUpdate";
 import { CategoryEditPage } from "./CategoryEditPage";
@@ -44,6 +44,8 @@ import { applyZoom, useColumns, useConversationPlacement, useStylusMode, useTabC
 import { chooseColumnTab, columnTabs, sideBySideColumnCount, useAppWidth, useSideBySideSetting, type ColumnTab } from "./sideBySideSetting";
 import type { TabEntry } from "./Header";
 import { TabEditPage } from "./TabEditPage";
+import { TemplateEditPage, TemplatesPage } from "./TemplatesPage";
+import { mayNavigate } from "./unsavedWork";
 import type { TagSelection } from "./TagPickers";
 import { forgetTemporaryFilters, startTemporaryFilters } from "./extraFilters";
 import { LONG_FORM_FILTER_ID } from "./parents";
@@ -516,6 +518,23 @@ export function App() {
     [applySaved],
   );
 
+  const saveTemplate = useCallback(
+    (template: Template) =>
+      applySaved((data) => {
+        const templates = data.templates ?? [];
+        return {
+          ...data,
+          templates: templates.some((t) => t.id === template.id) ? templates.map((t) => (t.id === template.id ? template : t)) : [...templates, template],
+        };
+      }),
+    [applySaved],
+  );
+
+  const deleteTemplate = useCallback(
+    (id: number) => applySaved((data) => ({ ...data, templates: (data.templates ?? []).filter((t) => t.id !== id) })),
+    [applySaved],
+  );
+
   const deleteTab = useCallback(
     // Deleting a menu puts its tabs back in the tab bars, as the server does.
     (id: number) =>
@@ -897,7 +916,10 @@ export function App() {
             conversationPlacement={conversationPlacement}
             sideSlots={{ corner: sideCorner, icons: sideIcons }}
             notesPage={lastNotes.current}
-            onNavigate={navigate}
+            // A page with unsaved work (a template being edited) asks first.
+            onNavigate={(target, options) => {
+              if (mayNavigate()) navigate(target, options);
+            }}
             refreshError={refreshError}
             onRetryRefresh={() => void refreshNotes()}
             offline={offlineState.offline}
@@ -1080,6 +1102,17 @@ export function App() {
                 setSettingsSection("categories");
                 navigate({ name: "settings" });
               }}
+              onSessionExpired={sessionExpired}
+            />
+          ) : page.name === "templates" ? (
+            <TemplatesPage templates={state.data.templates ?? []} onNavigate={navigate} />
+          ) : page.name === "template" ? (
+            <TemplateEditPage
+              id={page.id}
+              templates={state.data.templates ?? []}
+              onSaved={saveTemplate}
+              onDeleted={deleteTemplate}
+              onClose={() => navigate({ name: "templates" })}
               onSessionExpired={sessionExpired}
             />
           ) : page.name === "tab" ? (

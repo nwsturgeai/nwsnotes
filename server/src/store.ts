@@ -33,6 +33,8 @@ import {
   isMenuTab,
   validateTab,
   validateTagIds,
+  validateTemplate,
+  readTemplate,
   isWhiteboardLabelId,
   isWhiteboardRectId,
   validateWhiteboardLabel,
@@ -50,6 +52,7 @@ import {
   type SharedNoteTags,
   type Tab,
   type TabPlacement,
+  type Template,
   type WhiteboardLabel,
   type WhiteboardRect,
   type WhiteboardNote,
@@ -96,10 +99,11 @@ export const DAILY_BACKUP_PATTERN = /^notes-\d{4}-\d{2}-\d{2}\.json$/;
 
 /**
  * Contents of each save-file. Version 3 added `whiteboards`, version 4 `whiteboardLabels`, version 5 `images`,
- * version 6 `whiteboardRects`, and version 7 `sharedNoteTags`; older files are read the same way, without them.
+ * version 6 `whiteboardRects`, version 7 `sharedNoteTags`, and version 8 `templates`; older files are read the same way,
+ * without them.
  */
 interface SaveFile {
-  version: 2 | 3 | 4 | 5 | 6 | 7;
+  version: 2 | 3 | 4 | 5 | 6 | 7 | 8;
   savedDateTime: string;
   notes: Note[];
   /** User categories only; the built-in Lifetime category isn't stored. */
@@ -127,6 +131,8 @@ interface SaveFile {
   images?: Record<string, string>;
   /** The user's own tags on other users' notes shared with them. Missing before version 7 (then none). */
   sharedNoteTags?: SharedNoteTags[];
+  /** The notebook's templates. Missing before version 8 (then none). */
+  templates?: Template[];
 }
 
 /** The data the store keeps and saves. */
@@ -328,7 +334,7 @@ function parseSaveFile(name: string, text: string): ParsedSaveFile {
   }
   if (content.version === 1) {
     return {
-      version: 7,
+      version: 8,
       savedDateTime: content.savedDateTime,
       notes: content.notes.map((note) => ({ ...note, tagIds: [] })),
       categories: [],
@@ -341,9 +347,10 @@ function parseSaveFile(name: string, text: string): ParsedSaveFile {
       whiteboardRects: [],
       images: {},
       sharedNoteTags: [],
+      templates: [],
     };
   }
-  if (![2, 3, 4, 5, 6, 7].includes(content.version) || !Array.isArray(content.categories)) {
+  if (![2, 3, 4, 5, 6, 7, 8].includes(content.version) || !Array.isArray(content.categories)) {
     throw new Error(`Save-file ${name} has an unknown format (version ${String((content as { version?: unknown }).version)}).`);
   }
   // Files saved before tabs existed have no "tabs" list.
@@ -364,6 +371,7 @@ function parseSaveFile(name: string, text: string): ParsedSaveFile {
     whiteboardLabels: readWhiteboardLabels(content.whiteboardLabels),
     whiteboardRects: readWhiteboardRects(content.whiteboardRects),
     sharedNoteTags: readSharedNoteTagsList(content.sharedNoteTags),
+    templates: Array.isArray(content.templates) ? content.templates.flatMap((template) => readTemplate(template) ?? []) : [],
     // Checked as they're restored (see restoreImages).
     images: typeof content.images === "object" && content.images !== null ? content.images : {},
   };
@@ -388,6 +396,7 @@ function snapshotOf(content: ParsedSaveFile): Snapshot {
     whiteboardLabels: content.whiteboardLabels,
     whiteboardRects: content.whiteboardRects,
     sharedNoteTags: content.sharedNoteTags,
+    templates: content.templates,
   };
 }
 
@@ -404,6 +413,7 @@ const EMPTY: Snapshot = {
   whiteboardLabels: [],
   whiteboardRects: [],
   sharedNoteTags: [],
+  templates: [],
 };
 
 /** Every tag id in the categories. */
@@ -474,6 +484,8 @@ export class NoteStore {
   private whiteboardRects: WhiteboardRect[] = [];
   /** The user's own tags on other users' notes shared with them. */
   private sharedNoteTags: SharedNoteTags[] = [];
+  /** The notebook's templates, in the order they were made (see Specs/templates.md). */
+  private templates: Template[] = [];
   private lastSaveMs = 0;
   /** False until the data has been loaded from the database; until then the API answers 503. */
   private ready = false;
@@ -539,6 +551,7 @@ export class NoteStore {
       whiteboardLabels: this.whiteboardLabels,
       whiteboardRects: this.whiteboardRects,
       sharedNoteTags: this.sharedNoteTags,
+      templates: this.templates,
     };
   }
 
@@ -553,6 +566,7 @@ export class NoteStore {
     this.whiteboardLabels = snapshot.whiteboardLabels;
     this.whiteboardRects = snapshot.whiteboardRects;
     this.sharedNoteTags = snapshot.sharedNoteTags;
+    this.templates = snapshot.templates;
   }
 
   getAll(): NotesData {
@@ -567,6 +581,7 @@ export class NoteStore {
       whiteboards: this.whiteboards,
       whiteboardLabels: this.whiteboardLabels,
       whiteboardRects: this.whiteboardRects,
+      templates: this.templates,
     };
   }
 
@@ -575,13 +590,13 @@ export class NoteStore {
     return [...this.categories, LIFETIME_CATEGORY];
   }
 
-  /** Everything, in the save-file format (version 7), images included: for "Download backup" and the daily backup files. */
+  /** Everything, in the save-file format (version 8), images included: for "Download backup" and the daily backup files. */
   async backup(now = new Date()): Promise<{ name: string; content: string }> {
     if (!this.ready) throw databaseUnreachable();
     const notes = this.notes;
     const images = await imagesForBackup(this.db, this.userId, [...new Set(notes.flatMap((note) => imageIdsOf(note.detailsText)))]);
     const content: SaveFile = {
-      version: 7,
+      version: 8,
       savedDateTime: now.toISOString(),
       notes: this.notes,
       categories: this.categories,
@@ -594,6 +609,7 @@ export class NoteStore {
       whiteboardRects: this.whiteboardRects,
       images,
       sharedNoteTags: this.sharedNoteTags,
+      templates: this.templates,
     };
     return { name: fileNameFor(now), content: JSON.stringify(content, null, 2) };
   }
@@ -2052,6 +2068,44 @@ export class NoteStore {
         });
       await this.save(this.nextSaveTime(), { tabs }, {
         record: { summary: isMenuTab(existing) ? `Deleted menu "${existing.name}"` : `Deleted tab "${existing.name}"` },
+      });
+    });
+  }
+
+  /** Checks and adds a new template (see Specs/templates.md), then saves. */
+  addTemplate(raw: unknown): Promise<Template> {
+    return this.enqueue(async () => {
+      const check = validateTemplate(raw, this.templates);
+      if (!check.ok) throw new RequestError(400, check.error);
+      const template: Template = { id: this.templates.reduce((max, t) => Math.max(max, t.id), 0) + 1, ...check.template };
+      await this.save(this.nextSaveTime(), { templates: [...this.templates, template] }, { record: { summary: `Added template "${template.name}"` } });
+      return template;
+    });
+  }
+
+  /** Checks and replaces a template's body (its name can't change), then saves. */
+  updateTemplate(id: number, raw: unknown): Promise<Template> {
+    return this.enqueue(async () => {
+      const existing = this.templates.find((t) => t.id === id);
+      if (!existing) throw new RequestError(404, `There is no template with id ${id}.`);
+      const check = validateTemplate(raw, this.templates, existing);
+      if (!check.ok) throw new RequestError(400, check.error);
+      const template: Template = { id, ...check.template };
+      if (template.body === existing.body) return existing;
+      await this.save(this.nextSaveTime(), { templates: this.templates.map((t) => (t.id === id ? template : t)) }, {
+        record: { summary: `Changed template "${template.name}"` },
+      });
+      return template;
+    });
+  }
+
+  /** Deletes a template, then saves. Notes that have its text keep it (it was a copy). */
+  deleteTemplate(id: number): Promise<void> {
+    return this.enqueue(async () => {
+      const existing = this.templates.find((t) => t.id === id);
+      if (!existing) throw new RequestError(404, `There is no template with id ${id}.`);
+      await this.save(this.nextSaveTime(), { templates: this.templates.filter((t) => t.id !== id) }, {
+        record: { summary: `Deleted template "${existing.name}"` },
       });
     });
   }

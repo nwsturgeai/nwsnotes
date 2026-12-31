@@ -158,9 +158,11 @@ export function Header({
   const back: { page: Page; label: string } | undefined =
     page.name === "settings" || page.name === "conversation" || page.name === "teams"
       ? { page: notesPage ?? { name: "notes", tab: selectedTabId }, label: "← Notes" }
-      : page.name === "category" || page.name === "tab" || page.name === "history" || page.name === "password" || page.name === "account" || page.name === "users" || page.name === "serverLog"
+      : page.name === "category" || page.name === "tab" || page.name === "templates" || page.name === "history" || page.name === "password" || page.name === "account" || page.name === "users" || page.name === "serverLog"
         ? { page: { name: "settings" }, label: "← Settings" }
-        : undefined;
+        : page.name === "template"
+          ? { page: { name: "templates" }, label: "← Templates" }
+          : undefined;
 
   /** The icons that only show a state or need attention (the account button is added after them in the header strip). */
   const statusIcons = (
