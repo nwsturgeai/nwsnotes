@@ -55,6 +55,18 @@ You can paste an image, such as a screenshot, into a long note's typed details w
 - Every image is saved as a JPEG, with anything see-through made white. Hidden details in photos, such as where they were taken, aren't kept.
 - **Offline**, you'll see an image once the note has been opened on that device while online.
 
+## Templates
+
+A **template** is text you use again and again, such as a checklist, that you can put into the typed details of any long note. Make your templates in **Settings**, under **Templates** (see [Settings](settings.md)).
+
+- **Putting one in:** on an empty line, type `<Template ` (with the space after it). A list of your templates opens under the line. Click or tap one, or choose with the Up and Down keys and press Enter. Its text goes in, between a line `<Template` and its name, and a line `<End Template>`, with the cursor on the line below. Ctrl+Z takes it out again.
+- **Choosing later:** press Escape, or click or tap anywhere else, and the line becomes `<Template pick>`. Tap **pick** to open the list again.
+- **Template text is blue,** on a light blue background, and it can't be changed by typing. Each of its lines ends with a `~`: you can type your own words after the `~`, and press Enter at the end of a line (or at the start of one) to add lines of your own between them. Your own text is in the usual colours. Tickboxes in template text can still be ticked.
+- **Removing one:** select the whole template, from `<Template` to `<End Template>`, and delete it.
+- **It's a copy:** changing or deleting a template later doesn't change notes it's already in.
+- The list doesn't open in a note someone has shared with you, while the details can't be changed, inside another template, or if you have no templates yet.
+- **Conversation** reads a template's first and last lines as "Template" and its name and "End Template", and leaves out the `~`.
+
 ## Printing it
 
 To print a long note, tap **…** at the bottom of the long editor and choose **Print** (or press Ctrl+P, Cmd+P on a Mac, while you're in the editor). Only the title and details are printed, without the buttons, tags or other notes around them, and without the notes that belong to it. Typed details print in full, however long, with their formatting and images. Handwritten details print every page with writing on it, one under another.

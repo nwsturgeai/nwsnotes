@@ -269,3 +269,58 @@ export function templateRepairEdit(before: string, after: string, caret: number)
   if (templateSafeEdit(before, change) === change) return undefined;
   return { from: prefix, to: prefix + change.insert.length, insert: before.slice(change.from, change.to) };
 }
+
+// ---- Inserting a template (see "Inserting a template" in Specs/templates.md) ----
+
+/** The line left when the insert menu closes without a choice: "pick" in it opens the menu again. */
+export const TEMPLATE_PICK_LINE = "<Template pick>";
+const TRIGGER_LINE = /^<template $/i;
+const PICK_LINE = /^<template pick>$/i;
+
+/** Whether a line is a "<Template pick>" line (in any capitals). */
+export function isTemplatePickLine(line: string): boolean {
+  return PICK_LINE.test(line);
+}
+
+/** The range of the line `at` is on: from its start to its end (before its line break). */
+export function lineRangeAt(text: string, at: number): { from: number; to: number } {
+  const from = text.lastIndexOf("\n", at - 1) + 1;
+  const end = text.indexOf("\n", at);
+  return { from, to: end === -1 ? text.length : end };
+}
+
+/** Whether `at` is inside a template block (after the start of its first line, up to the end of its last). */
+function insideBlock(text: string, at: number): boolean {
+  return templateBlocks(text).some((block) => block.from < at && at <= block.to);
+}
+
+/**
+ * Where the insert menu should open after typing, with the cursor at `caret`: the start of the cursor's line, when
+ * that line is exactly "<Template " (in any capitals) with the cursor at its end, and it isn't inside a template.
+ */
+export function templateTriggerAt(text: string, caret: number): number | undefined {
+  const line = lineRangeAt(text, caret);
+  if (caret !== line.to || !TRIGGER_LINE.test(text.slice(line.from, line.to))) return undefined;
+  return insideBlock(text, line.from) ? undefined : line.from;
+}
+
+/**
+ * Whether a line the insert menu was opened for (starting at `from`) is still one it can fill in: "<Template " as
+ * typed, or a "<Template pick>" line, outside any template. Returns the line's range, or undefined.
+ */
+export function templateMenuLine(text: string, from: number): { from: number; to: number } | undefined {
+  if (from > text.length || (from > 0 && text[from - 1] !== "\n")) return undefined;
+  const line = lineRangeAt(text, from);
+  const shown = text.slice(line.from, line.to);
+  if (!TRIGGER_LINE.test(shown) && !PICK_LINE.test(shown)) return undefined;
+  return insideBlock(text, line.from) ? undefined : line;
+}
+
+/**
+ * The text a chosen template puts in place of its line: "<Template Name>", the body's lines each with "~" at its end,
+ * "<End Template>", and a line break so the cursor goes on the line below.
+ */
+export function templateInsertText(template: Pick<Template, "name" | "body">): string {
+  const lines = tidyTemplateBody(template.body).split("\n").map((line) => `${line}~`);
+  return `<Template ${template.name}>\n${lines.join("\n")}\n<End Template>\n`;
+}

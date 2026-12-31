@@ -36,6 +36,7 @@ import { emailTabTarget, matchSpokenTab, normaliseSpoken } from "./sms";
 import { spokenDueForSpeech } from "./alexa";
 import { readSpokenDue } from "./spokenDue";
 import { imageLineOf } from "./images";
+import { templateBlocks } from "./templates";
 
 /** Who said a line of the conversation: me (recognised speech), or nwsnotes (spoken back). */
 export type ConversationSpeaker = "me" | "nwsnotes";
@@ -1057,7 +1058,18 @@ interface DetailsLine {
 function detailsLines(note: Note): DetailsLine[] {
   const lines: DetailsLine[] = [];
   let blank = false;
-  for (const raw of (note.detailsText ?? "").split("\n")) {
+  const detailsText = note.detailsText ?? "";
+  // In an inserted template, its marker lines are said as "Template {name}" and "End Template", and the "~" ending
+  // each line's template text isn't said (see Specs/templates.md).
+  const blocks = templateBlocks(detailsText);
+  const spokenLines = detailsText.split("\n").map((raw, index) => {
+    const block = blocks.find((each) => each.startLine <= index && index <= each.endLine);
+    if (!block) return raw;
+    if (index === block.startLine) return `Template ${block.name}`;
+    if (index === block.endLine) return "End Template";
+    return raw.replace("~", "");
+  });
+  for (const raw of spokenLines) {
     // A pasted image is said as "Image".
     if (imageLineOf(raw)) {
       lines.push({ text: "Image", sectionEnd: false, ...(blank && lines.length > 0 && { gapBefore: true as const }) });

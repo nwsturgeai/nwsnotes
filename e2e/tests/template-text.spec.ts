@@ -1,5 +1,5 @@
-import type { Page } from "@playwright/test";
-import { editorMenuItem, expect, openNotes, test } from "./fixtures";
+import type { APIRequestContext, Browser, Page } from "@playwright/test";
+import { accountButton, editorMenuItem, expect, logIn, openNotes, shareTag, test } from "./fixtures";
 
 /** Template text in a long note's details (see "Template text in a note" in Specs/templates.md). */
 
@@ -199,4 +199,204 @@ test("a phone keyboard's word typed into template text is taken back once it's f
   await cdp.send("Input.imeSetComposition", { text: "ok", selectionStart: 2, selectionEnd: 2 });
   await cdp.send("Input.insertText", { text: "ok" });
   await expect(details(page)).toHaveValue(NOTE.replace("Oil~", "Oil~ok"));
+});
+
+// ---- Inserting a template ----
+
+const menu = (page: Page) => editor(page).getByRole("listbox", { name: "Templates" });
+
+async function addTemplate(request: APIRequestContext, name: string, body: string) {
+  const response = await request.post("/api/templates", { data: { name, body } });
+  expect(response.status(), await response.text()).toBe(201);
+}
+
+/** Puts the cursor at the end of the details. */
+async function toEnd(page: Page) {
+  const length = (await details(page).inputValue()).length;
+  await select(page, length);
+}
+
+test.describe("inserting", () => {
+  test.beforeEach(async ({ page }) => {
+    await addTemplate(page.request, "Weekly review", "Wins\n[ ] Plan next week");
+    await addTemplate(page.request, "Car check", "Oil\nTyres");
+  });
+
+  test('typing "<Template " lists the templates; choosing one puts it in, and one Undo takes it out', async ({ page }) => {
+    await openNote(page, "Intro\n");
+    await toEnd(page);
+    await page.keyboard.type("<template ");
+    await expect(menu(page)).toBeVisible();
+    await expect(menu(page).getByRole("option")).toHaveText(["Car check", "Weekly review"]);
+    await menu(page).getByRole("option", { name: "Weekly review" }).click();
+    await expect(menu(page)).toBeHidden();
+    const inserted = "Intro\n<Template Weekly review>\nWins~\n[ ] Plan next week~\n<End Template>\n";
+    await expect(details(page)).toHaveValue(inserted);
+    // The cursor is on the line below "<End Template>", and the template text is blue and locked.
+    await expect(details(page)).toBeFocused();
+    expect(await details(page).evaluate((box: HTMLTextAreaElement) => box.selectionStart)).toBe(inserted.length);
+    await expect(display(page).locator(".fmt-template").first()).toHaveText("<Template Weekly review>");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(details(page)).toHaveValue("Intro\n<template ");
+    await expect(menu(page)).toBeHidden();
+  });
+
+  test("Up, Down and Enter choose from the list", async ({ page }) => {
+    await openNote(page, "");
+    await select(page, 0);
+    await page.keyboard.type("<Template ");
+    await expect(menu(page).getByRole("option", { name: "Car check" })).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("ArrowDown");
+    await expect(menu(page).getByRole("option", { name: "Weekly review" })).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("Enter");
+    await expect(details(page)).toHaveValue("<Template Car check>\nOil~\nTyres~\n<End Template>\n");
+  });
+
+  test('Escape or clicking away leaves "<Template pick>", and "pick" opens the list again', async ({ page }) => {
+    await openNote(page, "Intro\n");
+    await toEnd(page);
+    await page.keyboard.type("<Template ");
+    await expect(menu(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu(page)).toBeHidden();
+    await expect(details(page)).toHaveValue("Intro\n<Template pick>");
+    // The editor is still open: Escape only closed the list.
+    await expect(editor(page)).toBeVisible();
+    await expect(display(page).locator(".fmt-pick")).toHaveText("pick");
+
+    await editor(page).locator(".fmt-pick-target").click();
+    await expect(menu(page)).toBeVisible();
+    // Clicking away closes it again, leaving the line as it was.
+    await page.mouse.click(1, 1);
+    await expect(menu(page)).toBeHidden();
+    await expect(details(page)).toHaveValue("Intro\n<Template pick>");
+
+    await editor(page).locator(".fmt-pick-target").click();
+    await menu(page).getByRole("option", { name: "Car check" }).click();
+    await expect(details(page)).toHaveValue("Intro\n<Template Car check>\nOil~\nTyres~\n<End Template>\n");
+    await expect(editor(page).locator(".fmt-pick-target")).toHaveCount(0);
+  });
+
+  test("clicking in the text box closes the list as pick, and other typing does too", async ({ page }) => {
+    await openNote(page, "Intro\n");
+    await toEnd(page);
+    await page.keyboard.type("<Template ");
+    await details(page).click({ position: { x: 5, y: 5 } });
+    await expect(menu(page)).toBeHidden();
+    await expect(details(page)).toHaveValue("Intro\n<Template pick>");
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("<Template x");
+    await expect(menu(page)).toBeHidden();
+    await expect(details(page)).toHaveValue("Intro\n<Template pick>\n<Template pick>");
+  });
+
+  test("Backspace takes back the space without leaving pick", async ({ page }) => {
+    await openNote(page, "");
+    await select(page, 0);
+    await page.keyboard.type("<Template ");
+    await expect(menu(page)).toBeVisible();
+    await page.keyboard.press("Backspace");
+    await expect(menu(page)).toBeHidden();
+    await expect(details(page)).toHaveValue("<Template");
+  });
+
+  test("the list opens only for a line that is just \"<Template \", typed", async ({ page }) => {
+    await openNote(page, "Intro\n");
+    await toEnd(page);
+    // Something before it on the line, or spaces.
+    await page.keyboard.type("Note <Template ");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("  <Template ");
+    await page.keyboard.press("Enter");
+    // Text after it on the line.
+    await page.keyboard.type("Later");
+    await page.keyboard.press("Home");
+    await page.keyboard.type("<Template ");
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    // Pasted rather than typed.
+    await page.keyboard.insertText("<Template ");
+    await expect(menu(page)).toHaveCount(0);
+    await expect(details(page)).toHaveValue("Intro\nNote <Template \n  <Template \n<Template Later\n<Template ");
+  });
+
+  test("on a phone, the list opens once the keyboard has finished the word", async ({ page }) => {
+    await openNote(page, "");
+    await select(page, 0);
+    await page.keyboard.type("<");
+    // A keyboard composing "Template " and finishing it, driven through Chromium's DevTools protocol.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.imeSetComposition", { text: "Template", selectionStart: 8, selectionEnd: 8 });
+    await expect(menu(page)).toHaveCount(0);
+    await cdp.send("Input.imeSetComposition", { text: "Template ", selectionStart: 9, selectionEnd: 9 });
+    await cdp.send("Input.insertText", { text: "Template " });
+    await expect(details(page)).toHaveValue("<Template ");
+    await expect(menu(page)).toBeVisible();
+  });
+
+  test("not inside a template", async ({ page }) => {
+    await openNote(page, NOTE);
+    await select(page, await offsetOf(page, "my own line", 11));
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("<Template ");
+    await expect(menu(page)).toHaveCount(0);
+  });
+});
+
+test("with no templates, typing \"<Template \" does nothing", async ({ page }) => {
+  await openNote(page, "");
+  await select(page, 0);
+  await page.keyboard.type("<Template ");
+  await expect(menu(page)).toHaveCount(0);
+  await expect(details(page)).toHaveValue("<Template ");
+});
+
+/** The admin adds a user, who logs in on a new device: their notes page. */
+async function newUserPage(admin: APIRequestContext, browser: Browser, displayName: string, loginName: string): Promise<Page> {
+  const made = await admin.post("/api/users", { data: { displayName, loginName } });
+  expect(made.status()).toBe(201);
+  const { password } = (await made.json()) as { password: string };
+  const use = test.info().project.use;
+  const context = await browser.newContext({
+    baseURL: use.baseURL,
+    viewport: use.viewport,
+    hasTouch: use.hasTouch,
+    isMobile: use.isMobile,
+    userAgent: use.userAgent,
+    timezoneId: use.timezoneId,
+    locale: use.locale,
+    serviceWorkers: "block",
+    storageState: { cookies: [], origins: [] },
+  });
+  const page = await context.newPage();
+  await page.goto("/");
+  await logIn(page, loginName, password);
+  await expect(accountButton(page)).toBeVisible();
+  return page;
+}
+
+test("templates can't be put into a note shared with you, but the owner's blocks show blue and locked", async ({ page, browser }) => {
+  const sam = await newUserPage(page.request, browser, "Sam Smith", "sam@example.com");
+  await addTemplate(sam.request, "Sams template", "Hello");
+  // "Buy milk" (note 2) has Shopping (tag 4): it becomes a long note with a template in it, shared with Sam to edit.
+  const all = (await (await page.request.get("/api/notes")).json()) as { notes: { id: number; tagIds: number[] }[] };
+  const tagIds = all.notes.find((note) => note.id === 2)!.tagIds;
+  const saved = await page.request.put("/api/notes/2", { data: { titleText: "Buy milk", tagIds, detailsText: NOTE } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await shareTag(page.request, 4, [{ loginName: "sam@example.com", permission: "edit" }]);
+
+  await openNotes(sam, "/?note=2");
+  await expect(details(sam)).toHaveValue(NOTE);
+  await expect(details(sam)).toBeEditable();
+  await expect(display(sam).locator(".fmt-template").first()).toHaveText("<Template Car check>");
+  await select(sam, NOTE.length);
+  await sam.keyboard.press("Enter");
+  await sam.keyboard.type("<Template ");
+  await expect(menu(sam)).toHaveCount(0);
+  await expect(details(sam)).toHaveValue(`${NOTE}\n<Template `);
+  await sam.context().close();
 });

@@ -180,7 +180,7 @@ test.describe("with the page loaded", () => {
   });
 
   test("the empty details box lists the formatting, and until the title is accepted says to accept it", async ({ page }) => {
-    const formatting = "\n\nFormatting:\n*text* for bold\n_text_ for underline\n/text/ for italic\n-text- for strikethrough\n#text# for a yellow highlight\n@text@ for a red highlight\n$text$ for a green highlight\n[ ] or [] at the start of a line for a tickbox\n--- or === on a line by itself for a separator";
+    const formatting = "\n\nFormatting:\n*text* for bold\n_text_ for underline\n/text/ for italic\n-text- for strikethrough\n#text# for a yellow highlight\n@text@ for a red highlight\n$text$ for a green highlight\n[ ] or [] at the start of a line for a tickbox\n--- or === on a line by itself for a separator\n\nAlso:\nCtrl+V to paste an image\n<Template at the start of a line to insert a template";
     await page.getByRole("button", { name: "Show all tags" }).click();
     await addArea(page).getByRole("button", { name: "Create long note" }).click();
     const details = editor(page).getByRole("textbox", { name: "Details" });

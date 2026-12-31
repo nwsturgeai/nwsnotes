@@ -106,19 +106,22 @@ A template is a named snippet of text that can be inserted into the typed detail
 - **Cursor:** clicking or tapping in template text puts the cursor there as usual (so text can be selected and copied); only changes are refused.
 
 ### The insert menu
-- **When it opens:** in `beforeinput`/`input`, when a typed space completes "<Template " (any capitals) on a line with nothing else on it (no spaces before it either), the note isn't shared with me, the details can be changed, and I have at least one template. On a phone, it waits until the keyboard has finished composing the word, as the tickbox spacing does.
-- **Where:** a small menu just below the line, lined up with its start, using the display layer to find the line's position. It lists the names. It stays inside the editor and scrolls if the names don't fit.
-- **Keyboard:** Up and Down move through the names, Enter chooses, Escape closes. Typing goes on in the text box, which closes the menu as "click away" does.
-- **Choosing:** the line and the inserted lines are one edit of the text box (`execCommand`), so one Undo takes it all back, leaving "<Template ".
-- **Closing:** changes the line to "<Template pick>" as one edit, with the cursor after it. Clicking "pick" (an invisible link above the text box, as for web addresses) opens the menu again, if the details can be changed. Choosing a name then replaces the "<Template pick>" line.
-- **Android back button:** while the menu is open, Back closes it (the page history gets an entry while it's open, as dialogs do) rather than leaving the page.
+- **When it opens:** after typing a single space (or, on a phone, once the keyboard finishes a word ending in a space), when the cursor's line is now exactly "<Template " (any capitals) with the cursor at its end (`templateTriggerAt` in `shared/`). Not inside a template block. Also only when the note isn't shared with me, the details can be changed, and I have at least one template. Pasted text, even "<Template ", doesn't open it.
+- **Where:** a small list just below the line, lined up with its start (found from an empty marker that DetailsTargets puts at the start of that line). If there isn't room below, it goes above the line. It stays inside the text area and scrolls if the names don't fit. Names are in alphabetical order. The templates reach the editor through a React context (`templatesContext.ts`).
+- **Keyboard:** the text box keeps the focus. Up and Down move through the names, Enter chooses, and Escape closes the list (not the editor).
+  - Backspace closes the list and takes back the space, leaving "<Template" as typed.
+  - Shortcuts with Ctrl or Cmd (Undo, say) close the list and do what they usually do.
+  - Any other key closes the list as clicking away does. A letter, Tab or Delete isn't typed; a key that moves the cursor still moves it.
+- **Choosing:** the line and the inserted lines are one edit of the text box (`execCommand`), so one Undo takes it all back, leaving "<Template ". If the details would be too long, nothing is inserted and the usual "at most … characters" message shows.
+- **Closing:** changes the line to "<Template pick>" as one edit. Clicking "pick" (an invisible link above the text box, as for web addresses) opens the list again, if a template could be inserted there. Choosing a name then replaces the "<Template pick>" line.
+- **Android back button:** while a note is being edited, Back already stays on the page. While the list is open, Back closes it as clicking away does.
 
 ### Conversation
 - "Read details" reads a "<Template Name>" line as "Template Name" and "<End Template>" as "End Template", and takes "~" out of template lines. It's done in the same place as the formatting markers are taken out.
 
 ### Tests
 - **Unit tests** (`shared/test/templates.test.ts`): `templateProblems` (every rule), `templateBlocks` and `templateTextLengths` (blocks, unfinished blocks, capitals, lines with and without "~", "<Template pick>"), `templateSafeEdit` (each refused and allowed change above, whole-block deletion, "~" taken out of pastes), `templateRepairEdit`, and the Conversation reading.
-- **e2e** (`templates.spec.ts` for the pages, `template-text.spec.ts` for template text in a note): creating, editing and deleting templates, with the limits and messages; the Settings button and pages; inserting from the menu, closing it to "<Template pick>" and choosing from "pick"; the inserted text and the cursor after it; template text drawn in blue; typing into it refused; typing after "~" and Enter allowed; deleting a whole block; Undo of an insert; no menu in a shared note, a locked note or with no templates; History going back over a template change; a template surviving a reload and a backup.
+- **e2e** (`templates.spec.ts` for the pages, `template-text.spec.ts` for template text in a note): creating, editing and deleting templates, with the limits and messages; the Settings button and pages; inserting from the menu (by clicking and with the keyboard, and on a phone), closing it to "<Template pick>" and choosing from "pick"; the inserted text and the cursor after it; template text drawn in blue; typing into it refused; typing after "~" and Enter allowed; deleting a whole block; Undo of an insert; no menu in a note shared with me, inside a template, or with no templates; History going back over a template change; a template surviving a reload and a backup.
 
 ## Updating notes from an edited template (later, not now)
 

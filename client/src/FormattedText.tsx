@@ -1,5 +1,5 @@
 import { Fragment, type CSSProperties, type ReactNode } from "react";
-import { IMAGE_FILLER, formatLine, imageLineOf, linkParts, separatorOf, templateTextLengths, tickboxOf, type FormattedRun, type ImageLine } from "@nwsnotes/shared";
+import { IMAGE_FILLER, formatLine, imageLineOf, isTemplatePickLine, linkParts, separatorOf, templateTextLengths, tickboxOf, type FormattedRun, type ImageLine } from "@nwsnotes/shared";
 import { useImageUrl } from "./images";
 
 /**
@@ -60,6 +60,17 @@ export function FormattedText({
     <>
       {lines.map((line, index) => {
         const template = templateLengths?.[index] ?? 0;
+        // In the text box, the "pick" of a "<Template pick>" line looks like a link (DetailsTargets makes it one).
+        if (details && links && isTemplatePickLine(line)) {
+          return (
+            <Fragment key={index}>
+              {index > 0 && "\n"}
+              {line.slice(0, 10)}
+              <span className="fmt-pick">{line.slice(10, 14)}</span>
+              {line.slice(14)}
+            </Fragment>
+          );
+        }
         // Template text on a line ends with "~", except on a block's marker lines.
         if (template > 0 && template === line.length && !line.endsWith("~")) {
           // A "<Template Name>" or "<End Template>" line: all template text, as typed.
@@ -205,48 +216,84 @@ function runClass(run: FormattedRun): string | undefined {
  * text is plain and invisible (plain letters are the same widths as the formatted ones), so each tickbox and
  * link lands exactly over the one drawn underneath. Only they take clicks; everything else reaches the text
  * box. Without `onToggle` (the details can't be changed), the tickboxes are just text, but links still open.
+ * With `onPick`, the "pick" of each "<Template pick>" line opens the template menu for that line. `anchorLine`
+ * puts an empty marker (`data-template-anchor`) at the start of that line, for placing the template menu under it.
  */
-export function DetailsTargets({ text, onToggle }: { text: string; onToggle?: (lineIndex: number) => void }) {
+export function DetailsTargets({
+  text,
+  onToggle,
+  onPick,
+  anchorLine,
+}: {
+  text: string;
+  onToggle?: (lineIndex: number) => void;
+  onPick?: (lineIndex: number) => void;
+  anchorLine?: number;
+}) {
   const templateLengths = templateTextLengths(text);
   return (
     <>
-      {text.split("\n").map((line, index): ReactNode => {
-        const template = templateLengths?.[index] ?? 0;
-        // A marker line is drawn as typed, without links.
-        if (template > 0 && template === line.length && !line.endsWith("~")) return <Fragment key={index}>{index > 0 && "\n"}{line}</Fragment>;
-        const tickbox = tickboxOf(line);
-        const boxEnd = tickbox ? tickbox.indent.length + tickbox.box.length : 0;
-        const rest = line.slice(boxEnd);
-        // Split as FormattedText splits it, so links are found in the same runs.
-        const gap = tickbox?.ticked ? /^[ \t]*/.exec(rest)![0] : "";
-        return (
-          <Fragment key={index}>
-            {index > 0 && "\n"}
-            {tickbox && (
-              <>
-                {tickbox.indent}
-                {onToggle ? (
-                  <span
-                    className="fmt-tickbox-target"
-                    title={tickbox.ticked ? "Untick" : "Tick"}
-                    // Keep the text box focused (or not), so a tap on a phone doesn't bring up the keyboard.
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => onToggle(index)}
-                  >
-                    {tickbox.box}
-                  </span>
-                ) : (
-                  tickbox.box
-                )}
-              </>
-            )}
-            {gap}
-            {linkTargets(rest.slice(gap.length), boxEnd + gap.length, template)}
-          </Fragment>
-        );
-      })}
+      {text.split("\n").map((line, index): ReactNode => (
+        <Fragment key={index}>
+          {index > 0 && "\n"}
+          {index === anchorLine && <span data-template-anchor="" />}
+          {targetLine(line, index)}
+        </Fragment>
+      ))}
     </>
   );
+
+  function targetLine(line: string, index: number): ReactNode {
+    if (onPick && isTemplatePickLine(line)) {
+      return (
+        <>
+          {line.slice(0, 10)}
+          <span
+            className="fmt-pick-target"
+            title="Choose a template"
+            // Keep the text box focused (or not), as the tickboxes do.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => onPick(index)}
+          >
+            {line.slice(10, 14)}
+          </span>
+          {line.slice(14)}
+        </>
+      );
+    }
+    const template = templateLengths?.[index] ?? 0;
+    // A marker line is drawn as typed, without links.
+    if (template > 0 && template === line.length && !line.endsWith("~")) return line;
+    const tickbox = tickboxOf(line);
+    const boxEnd = tickbox ? tickbox.indent.length + tickbox.box.length : 0;
+    const rest = line.slice(boxEnd);
+    // Split as FormattedText splits it, so links are found in the same runs.
+    const gap = tickbox?.ticked ? /^[ \t]*/.exec(rest)![0] : "";
+    return (
+      <>
+        {tickbox && (
+          <>
+            {tickbox.indent}
+            {onToggle ? (
+              <span
+                className="fmt-tickbox-target"
+                title={tickbox.ticked ? "Untick" : "Tick"}
+                // Keep the text box focused (or not), so a tap on a phone doesn't bring up the keyboard.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => onToggle(index)}
+              >
+                {tickbox.box}
+              </span>
+            ) : (
+              tickbox.box
+            )}
+          </>
+        )}
+        {gap}
+        {linkTargets(rest.slice(gap.length), boxEnd + gap.length, template)}
+      </>
+    );
+  }
 }
 
 /**
