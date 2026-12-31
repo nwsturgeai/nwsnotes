@@ -160,6 +160,14 @@ test("the states' rules, through the API", async ({ page }) => {
   expect((await noteOf(admin, BUY_MILK)).tagIds.at(-1)).toBe(-6);
   expect((await lifetimeTags(admin)).map((tag) => tag.name)).toEqual(["New", "Active", "Urgent", "Someday", "Waiting", "Archived", "Bin"]);
 
+  // They're in the backup (version 9).
+  const backup = (await (await admin.get("/api/notes/download")).json()) as { version: number; lifetimeStates: { id: number; name: string }[] };
+  expect(backup.version).toBe(9);
+  expect(backup.lifetimeStates.map((state) => [state.id, state.name])).toEqual([
+    [-6, "Urgent"],
+    [-7, "Someday"],
+  ]);
+
   // Teams have none.
   const team = await admin.post("/api/teams", { data: { displayName: "Home team", initials: "HT" } });
   expect(team.ok(), await team.text()).toBe(true);
