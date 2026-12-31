@@ -71,6 +71,10 @@ To list each child note straight under its parent, indented, with its own childr
 
 With it on, a note with notes inside it has a small triangle left of its title. Tap it to hide the notes inside it (all the way down), and again to show them. In the **Long** filter, a note whose notes are hidden has a grey tick; tapping that shows them again too. Like your other filter choices, this is remembered for each tab on this device.
 
+## Similar notes while typing
+
+To be shown notes like the one you're typing while you add notes on a tab, open **Settings**, tap the tab under **Tabs**, switch **Similar notes while typing** on and save. It's off until you do, and each tab has its own setting ("All" doesn't have it). See [Writing and editing notes](writing-notes.md) for how it works.
+
 ## Whiteboard tabs
 
 A tab can show its notes laid out freely on a board instead of in a list. Open **Settings**, tap the tab under **Tabs**, set **Layout** to **Whiteboard** and save. "All" is always a list.

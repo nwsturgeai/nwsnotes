@@ -2312,6 +2312,132 @@ body:has(.note-list li.dragging) {
   z-index: 21;
 }
 
+/*
+ * Similar notes while typing (Specs/similar-notes.md): a zero-height strip like the divider's, with the panel drawn
+ * upwards from it over the bottom of the list, as wide as the add area's form and centred like it.
+ */
+.similar-notes-anchor {
+  position: relative;
+  z-index: 22;
+  flex: none;
+  height: 0;
+}
+
+.similar-notes {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: min(48rem, calc(100% - 8px));
+  max-height: 60vh;
+  overflow-y: auto;
+  background: #fff;
+  border: 2px solid var(--accent);
+  border-bottom: none;
+  border-radius: 10px 10px 0 0;
+  box-shadow: 0 -6px 18px rgb(0 0 0 / 0.18);
+}
+
+.similar-notes-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 2px 4px 2px 8px;
+  background: #e7f0ec;
+  color: var(--accent);
+}
+
+.similar-notes-count {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 600;
+}
+
+.similar-notes-head label {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  color: var(--text, #222);
+  white-space: nowrap;
+}
+
+.similar-notes ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.similar-notes li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 4px 3px 8px;
+  border-top: 1px solid rgb(0 0 0 / 0.2);
+}
+
+.similar-notes li.waiting {
+  background: #c0c0c0;
+}
+
+.similar-notes li.archived {
+  background: #606060;
+}
+
+.similar-notes li.binned {
+  background: #b00000;
+}
+
+/* Archived and Bin rows are dark: unlike the list, their text is white here, as the panel is there to be read. */
+.similar-notes li.dark,
+.similar-notes li.dark .note-button {
+  color: #fff;
+}
+
+.similar-note-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.similar-note-title mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: #ffe066;
+  color: inherit;
+}
+
+.similar-notes li.dark .similar-note-title mark {
+  background: #c9a400;
+}
+
+.similar-note-lifetime {
+  margin-left: 0.4rem;
+  padding: 0 0.45rem;
+  border-radius: 0.6rem;
+  background: rgb(0 0 0 / 0.3);
+  color: #fff;
+  font-size: 0.75rem;
+}
+
+.similar-note-meta {
+  display: inline-flex;
+  gap: 0.5rem;
+  margin-left: 0.5rem;
+  font-size: 0.75rem;
+  opacity: 0.8;
+}
+
+.similar-notes-foot {
+  margin: 0;
+  padding: 3px 8px;
+  border-top: 1px solid rgb(0 0 0 / 0.15);
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
 /* Dragged up or down to change the add/edit area's height: a thin band along the divider. */
 .area-resize {
   position: absolute;
