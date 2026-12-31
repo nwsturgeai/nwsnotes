@@ -208,8 +208,11 @@ interface Props {
    * The "…" menu's "View complete hierarchy": the editor is finished (as Finish does; a pinned note's is just
    * left), then a temporary tab lists the note and everything under it, in hierarchy. `hint` is why it can't be
    * chosen just now (a new note before its title is accepted, or a note in the Bin). See Specs/tabs.md, "Temporary tabs".
+   * `beside`, where there's room for another column: a second option, `beside.label` ("View complete hierarchy
+   * alongside" in one tab, "… in adjacent column" side by side), which leaves this editor open and shows the
+   * temporary tab in a column next to it.
    */
-  hierarchy?: { hint?: string; onView: () => void };
+  hierarchy?: { hint?: string; onView: () => void; beside?: { label: string; onView: () => void } };
   /**
    * The "…" menu's "Set Waiting and Finish" (`waiting`: a New or Active note) and "Archive and Finish" (`archive`:
    * New, Active or Waiting): the editor is finished (as Finish does), then the note's Lifetime changes. `hint` is
@@ -3061,6 +3064,25 @@ function LongFormEditorBody({
                     <FontAwesomeIcon icon={faSitemap} />
                   </span>
                   View complete hierarchy
+                </button>
+              )}
+              {/* The same, in a column next to this editor, which stays open. */}
+              {hierarchy?.beside && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="tag-option"
+                  disabled={busy || hierarchy.hint !== undefined}
+                  title={hierarchy.hint}
+                  onClick={menuAction(() => {
+                    setMoreMenu(undefined);
+                    hierarchy.beside?.onView();
+                  })}
+                >
+                  <span className="lf-more-icon" aria-hidden>
+                    <FontAwesomeIcon icon={faSitemap} />
+                  </span>
+                  {hierarchy.beside.label}
                 </button>
               )}
               {/* Only its owner sets the note's due date. With one set, it's shown under the option. */}

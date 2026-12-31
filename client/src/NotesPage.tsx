@@ -258,6 +258,12 @@ interface Props {
    * everything under it, in hierarchy (see temporaryTabs.ts). Side by side, in `column` (the editor's).
    */
   onViewHierarchy: (note: Note, column: number | undefined) => void;
+  /**
+   * A long note's "View complete hierarchy alongside" (one tab, `column` undefined: side by side comes on, the
+   * editor in the first column and the temporary tab in the second) or "… in adjacent column" (side by side: the
+   * temporary tab goes in `column`, next to the editor's). The editor stays open.
+   */
+  onViewHierarchyBeside: (note: Note, column: number | undefined) => void;
 }
 
 /** What the long editors do when Back or Forward goes over "Open tab alongside" (see useLongFormEditors). */
@@ -366,6 +372,7 @@ export function NotesPage({
   alongside,
   layoutControl,
   onViewHierarchy,
+  onViewHierarchyBeside,
 }: Props) {
   const listRef = useRef<HTMLDivElement>(null);
   /**
@@ -477,11 +484,46 @@ export function NotesPage({
    * accepted), with `view` doing it. Only for a note with child notes (not counting those in the Bin), so not
    * for a new note; greyed out with a hint for one in the Bin.
    */
-  function hierarchyFor(noteId: number | undefined, view: (note: Note) => void) {
+  function hierarchyFor(noteId: number | undefined, view: (note: Note) => void, place: number | "one-tab") {
     const note = noteId === undefined ? undefined : notes.find((other) => other.id === noteId);
     if (!note || childNotes(notes, note.id).length === 0) return undefined;
     const hint = lifetimeOf(note) === LIFETIME_BIN ? "Not for a note in the Bin" : undefined;
-    return { hint, onView: () => hint === undefined && view(note) };
+    const beside = hierarchyBeside(place);
+    return {
+      hint,
+      onView: () => hint === undefined && view(note),
+      beside: beside && { label: beside.label, onView: () => hint === undefined && beside.view(note) },
+    };
+  }
+
+  /**
+   * The "…" menu's second "View complete hierarchy" option, for an editor in `place`, where there's room for
+   * another column: in one tab, "… alongside" (as "Open tab alongside" does, with the temporary tab as the
+   * chosen tab); side by side, "… in adjacent column": the column to the right of the editor's, or to its left
+   * for the last column, whose own editor (if it has one) is finished first. The editor stays open.
+   */
+  function hierarchyBeside(place: number | "one-tab"): { label: string; view: (note: Note) => void } | undefined {
+    if (place === "one-tab") {
+      if (!alongside || sideBySide) return undefined;
+      return {
+        label: "View complete hierarchy alongside",
+        view: (note) => {
+          carryAlongside();
+          onViewHierarchyBeside(note, undefined);
+        },
+      };
+    }
+    if (!sideBySide) return undefined;
+    const target = place + 1 < sideBySide.columns.length ? place + 1 : place - 1;
+    if (target < 0) return undefined;
+    return {
+      label: "View complete hierarchy in adjacent column",
+      view: (note) => {
+        const other = editors.find((editor) => editor.side && editor.column === target);
+        if (other) finishThen(other.key, () => onViewHierarchyBeside(note, target));
+        else onViewHierarchyBeside(note, target);
+      },
+    };
   }
 
   /**
@@ -2582,7 +2624,11 @@ export function NotesPage({
         // Side by side: the "…" menu's "Expand this note across all columns". The other editors are finished (as
         // Expand does), then side by side goes off and this editor goes to one tab as it is.
         // Finished first (as Finish does): if it can't be (a refused save), it stays open.
-        hierarchy={hierarchyFor(editor.id, (note) => finishThen(editor.key, () => onViewHierarchy(note, inColumn ? editor.column : undefined)))}
+        hierarchy={hierarchyFor(
+          editor.id,
+          (note) => finishThen(editor.key, () => onViewHierarchy(note, inColumn ? editor.column : undefined)),
+          inColumn ? editor.column : "one-tab",
+        )}
         lifetime={lifetimeFor(editor.id, editor.key)}
         expand={
           inColumn && sideBySide
@@ -3084,7 +3130,7 @@ export function NotesPage({
             // In a column: Expand that column (its tab is this pinned note's, so the editor goes to one tab as it is).
             expand={place === "one-tab" || !sideBySide ? undefined : { onExpand: () => void finishAllThen(() => sideBySide.onExpand(place)) }}
             // Its editor saves as it goes, and leaving its tab closes it: the temporary tab just takes its place.
-            hierarchy={hierarchyFor(noteId, (note) => onViewHierarchy(note, place === "one-tab" ? undefined : place))}
+            hierarchy={hierarchyFor(noteId, (note) => onViewHierarchy(note, place === "one-tab" ? undefined : place), place)}
           />,
           pinnedHost(noteId),
           String(noteId),

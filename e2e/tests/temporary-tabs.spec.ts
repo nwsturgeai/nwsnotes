@@ -31,7 +31,7 @@ async function openEditor(page: Page, title: string | RegExp) {
 
 /** The "…" menu's "View complete hierarchy" in `inEditor` (the one-tab editor by default). */
 async function viewHierarchy(page: Page, inEditor: Locator = editor(page)) {
-  await (await editorMenuItem(inEditor, "View complete hierarchy")).click();
+  await (await editorMenuItem(inEditor, /^View complete hierarchy$/)).click();
 }
 
 /** The left edge of a listed note's title, which is further right the deeper it is in the hierarchy. */
@@ -116,13 +116,13 @@ test("a temporary tab goes when another tab is chosen, and View complete hierarc
   // A new long note has no child notes, so no option.
   await page.getByRole("button", { name: "Show all tags" }).click();
   await addArea(page).getByRole("button", { name: "Create long note" }).click();
-  await expect((await editorMenu(editor(page))).getByRole("menuitem", { name: "View complete hierarchy" })).toHaveCount(0);
+  await expect((await editorMenu(editor(page))).getByRole("menuitem", { name: "View complete hierarchy", exact: true })).toHaveCount(0);
 });
 
 test("View complete hierarchy is only in the menu of a long note with child notes, not counting any in the Bin", async ({ page }) => {
   const garden = await addNote(page.request, "Garden plans", { long: true });
   await openNotes(page);
-  const hierarchyItem = async () => (await editorMenu(editor(page))).getByRole("menuitem", { name: "View complete hierarchy" });
+  const hierarchyItem = async () => (await editorMenu(editor(page))).getByRole("menuitem", { name: "View complete hierarchy", exact: true });
   const finish = async () => {
     await page.keyboard.press("Escape");
     await editor(page).getByRole("button", { name: "Finish" }).click();
@@ -195,4 +195,73 @@ test("side by side, View complete hierarchy opens the temporary tab in the edito
   await expect(columnTab(0)).toHaveAccessibleName(/^Tab: All\b/);
   await columnTab(1).click();
   await expect(page.getByRole("menu", { name: "Tabs" }).getByRole("menuitemradio", { name: /^Hierarchy: / })).toHaveCount(0);
+});
+
+/** The side-by-side column at `index` (from 0), its tab button, and the long editor over it. */
+const column = (page: Page, index: number) => page.getByRole("region", { name: new RegExp(`^Column ${index + 1}: `) });
+const columnTab = (page: Page, index: number) => column(page, index).getByRole("button", { name: /^Tab: / });
+const columnEditor = (page: Page, index: number) => page.locator(`[role="dialog"][aria-label="Long note"][data-column="${index}"]`);
+
+test("View complete hierarchy alongside: side by side comes on, the editor open in the first column and the temporary tab in the second", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await addTree(page);
+  await openNotes(page);
+  await openEditor(page, /^Holiday plans/);
+  await editor(page).getByRole("textbox", { name: "Details" }).fill("Somewhere warm");
+  // Not side by side, so not "in adjacent column".
+  await expect(await editorMenuItem(editor(page), "View complete hierarchy in adjacent column")).toHaveCount(0);
+  await (await editorMenuItem(editor(page), "View complete hierarchy alongside")).click();
+
+  await expect(page.locator(".side-column")).toHaveCount(2);
+  // The editor is still open, as it was, in the first column.
+  await expect(columnEditor(page, 0).getByRole("textbox", { name: "Long note title" })).toHaveValue("Holiday plans");
+  await expect(columnEditor(page, 0).getByRole("textbox", { name: "Details" })).toHaveValue("Somewhere warm");
+  await expect(columnTab(page, 0)).toHaveAccessibleName(/^Tab: All\b/);
+  await expect(columnTab(page, 1)).toHaveAccessibleName(/^Tab: Hierarchy: Holiday plans\b/);
+  await expect(column(page, 1).locator("li[data-note-id]")).toHaveCount(4);
+
+  // Back: one tab again, the editor with it, and the temporary tab has gone.
+  await page.goBack();
+  await expect(page.locator(".side-column")).toHaveCount(0);
+  await expect(editor(page).getByRole("textbox", { name: "Long note title" })).toHaveValue("Holiday plans");
+  await expect(temporaryTabs(page)).toHaveCount(0);
+
+  // Forward: side by side again, with "All" where the temporary tab was.
+  await page.goForward();
+  await expect(page.locator(".side-column")).toHaveCount(2);
+  await expect(columnEditor(page, 0)).toBeVisible();
+  await expect(columnTab(page, 1)).toHaveAccessibleName(/^Tab: All\b/);
+});
+
+test("side by side, View complete hierarchy in adjacent column opens the temporary tab next to the editor, which stays open", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await addTree(page);
+  await openNotes(page);
+  await tabStrip(page).locator(".tab-more-button").click();
+  await page.getByRole("menuitem", { name: "Side by side" }).click();
+  await expect(page.locator(".side-column")).toHaveCount(2);
+  await expect(columnTab(page, 0)).toHaveAccessibleName(/^Tab: All\b/);
+  const otherTab = await columnTab(page, 1).getAttribute("aria-label");
+
+  // In the first column: the temporary tab goes in the second.
+  await column(page, 0).locator("li[data-note-id]").filter({ hasText: /^Holiday plans/ }).getByRole("button", { name: "Edit note" }).click();
+  await expect(columnEditor(page, 0)).toBeVisible();
+  await expect(await editorMenuItem(columnEditor(page, 0), "View complete hierarchy alongside")).toHaveCount(0);
+  await (await editorMenuItem(columnEditor(page, 0), "View complete hierarchy in adjacent column")).click();
+  await expect(columnTab(page, 1)).toHaveAccessibleName(/^Tab: Hierarchy: Holiday plans\b/);
+  await expect(column(page, 1).locator("li[data-note-id]")).toHaveCount(4);
+  await expect(columnEditor(page, 0).getByRole("textbox", { name: "Long note title" })).toHaveValue("Holiday plans");
+  await expect(columnTab(page, 0)).toHaveAccessibleName(/^Tab: All\b/);
+  expect(otherTab).not.toMatch(/Hierarchy/);
+
+  // From a long note in the last column (opened on the temporary tab): the column to its left, in place of "All".
+  await column(page, 1).locator("li[data-note-id]").filter({ hasText: /^Flight options/ }).getByRole("button", { name: "Edit note" }).click();
+  await expect(columnEditor(page, 1)).toBeVisible();
+  await (await editorMenuItem(columnEditor(page, 1), "View complete hierarchy in adjacent column")).click();
+  // The first column's editor was finished first, and the column now lists Flight options and what's under it.
+  await expect(columnEditor(page, 0)).toHaveCount(0);
+  await expect(columnTab(page, 0)).toHaveAccessibleName(/^Tab: Hierarchy: Flight options\b/);
+  await expect(column(page, 0).locator("li[data-note-id]")).toHaveCount(2);
+  await expect(columnEditor(page, 1).getByRole("textbox", { name: "Long note title" })).toHaveValue("Flight options");
+  await expect(columnTab(page, 1)).toHaveAccessibleName(/^Tab: Hierarchy: Holiday plans\b/);
 });
