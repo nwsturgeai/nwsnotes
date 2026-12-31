@@ -17,6 +17,7 @@ export * from "./images";
 export * from "./whiteboard";
 export * from "./templates";
 export * from "./shareTarget";
+export * from "./similarNotes";
 
 /** A single note, as stored on the server and sent to the website. */
 export interface Note {
@@ -520,6 +521,11 @@ export interface Tab {
   /** Show in hierarchy: child notes are listed under their parents, indented. Only true is stored; missing: off. */
   hierarchy?: boolean;
   /**
+   * Similar notes while typing (see `findSimilarNotes`): while a new regular note is typed on this tab, notes like it
+   * from the whole notebook are shown above the add area. Only true is stored; missing: off.
+   */
+  similarNotes?: boolean;
+  /**
    * "whiteboard": the tab shows its notes placed anywhere on a board (see `WhiteboardNote`) instead of in a
    * list. Missing: a list. Its `hierarchy` and `sortCategoryId` are kept, but only apply as a list.
    */
@@ -656,6 +662,8 @@ export interface TabRequest {
   parents?: number[];
   /** Show in hierarchy (child notes listed under their parents); missing or false means off. */
   hierarchy?: boolean;
+  /** Similar notes while typing; missing or false means off. */
+  similarNotes?: boolean;
   /** "whiteboard" for a whiteboard tab; missing or "list" means a list. */
   layout?: TabLayout;
   /**
@@ -2246,6 +2254,9 @@ export function validateTab(
   if (input.hierarchy !== undefined && input.hierarchy !== null && typeof input.hierarchy !== "boolean") {
     return { ok: false, error: '"hierarchy" must be true or false.' };
   }
+  if (input.similarNotes !== undefined && input.similarNotes !== null && typeof input.similarNotes !== "boolean") {
+    return { ok: false, error: '"similarNotes" must be true or false.' };
+  }
   if (input.layout !== undefined && input.layout !== null && input.layout !== "list" && input.layout !== "whiteboard") {
     return { ok: false, error: '"layout" must be "list" or "whiteboard".' };
   }
@@ -2263,6 +2274,7 @@ export function validateTab(
       ...(properties.length > 0 && { properties }),
       ...(parents.length > 0 && { parents: parents as number[] }),
       ...(input.hierarchy === true && { hierarchy: true }),
+      ...(input.similarNotes === true && { similarNotes: true }),
       ...(input.layout === "whiteboard" && { layout: "whiteboard" }),
       ...(menuId.menuId !== undefined && { menuId: menuId.menuId }),
     },
