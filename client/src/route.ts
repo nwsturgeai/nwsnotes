@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 export type Page = PageOf & { team?: number };
 
 /** The pages that can show a team's notebook, rather than only the person's own. */
-const TEAM_PAGES: ReadonlySet<string> = new Set(["notes", "settings", "history", "conversation", "category", "tab"]);
+const TEAM_PAGES: ReadonlySet<string> = new Set(["notes", "settings", "history", "conversation", "category", "tab", "templates", "template"]);
 
 /**
  * The team whose notebook the app shows (set by the app), so a page that doesn't say (a Settings link, or
@@ -86,7 +86,11 @@ type PageOf =
    * Adding (id "new"), pinning a long note as a new tab (id "new-note") or editing a tab; "all" is the
    * built-in tab, whose only setting is where it shows.
    */
-  | { name: "tab"; id: number | "new" | "new-note" | "new-menu" | "all" };
+  | { name: "tab"; id: number | "new" | "new-note" | "new-menu" | "all" }
+  /** The Manage Templates page: the list of templates (see Specs/templates.md). */
+  | { name: "templates" }
+  /** Adding (id "new") or editing a template. */
+  | { name: "template"; id: number | "new" };
 
 /**
  * A page's address, for links: a notebook's page that doesn't name its team is in the account the app
@@ -130,6 +134,10 @@ function personalPathFor(page: Page): string {
       return `/settings/categories/${page.id}`;
     case "tab":
       return `/settings/tabs/${page.id}`;
+    case "templates":
+      return "/settings/templates";
+    case "template":
+      return `/settings/templates/${page.id}`;
   }
 }
 
@@ -155,6 +163,9 @@ function personalPageFromAddress(pathname: string, search: string): Page {
   if (pathname === "/teams") return { name: "teams" };
   if (pathname === "/settings/server-errors") return { name: "serverLog" };
   if (pathname === "/settings/tabs/all") return { name: "tab", id: "all" };
+  if (pathname === "/settings/templates") return { name: "templates" };
+  const template = /^\/settings\/templates\/(new|\d+)$/.exec(pathname);
+  if (template) return { name: "template", id: template[1] === "new" ? "new" : Number(template[1]) };
   // Category -2 is "Shared with me" (its tags' order and colours).
   const match = /^\/settings\/(categories|tabs)\/(new-note|new-menu|new|-?\d+)$/.exec(pathname);
   if (match) {

@@ -90,9 +90,9 @@ function forTeamAdmins(_req: Request, res: Response, next: NextFunction): void {
   next();
 }
 
-/** The data as the site admin sees a team they're not in: its categories, tabs and settings, but none of its notes or what's written on its boards. */
+/** The data as the site admin sees a team they're not in: its categories, tabs and settings, but none of its notes, its templates or what's written on its boards. */
 function withoutNotes(data: NotesData): NotesData {
-  return { ...data, notes: [], noteOrder: [], whiteboards: [], whiteboardLabels: [] };
+  return { ...data, notes: [], noteOrder: [], whiteboards: [], whiteboardLabels: [], templates: [] };
 }
 
 /** The main website + API app. */
@@ -991,6 +991,36 @@ export function createApp(
   });
 
   app.use("/api/tabs", tabsRouter);
+
+  // --- Templates (Specs/templates.md) -------------------------------------------
+
+  const templatesRouter = express.Router();
+  // Managing templates is Settings: only a team's team admins.
+  templatesRouter.use(requireSession(users, config.sessionSecret), withNotebook, forTeamAdmins);
+
+  templatesRouter.post("/", async (req, res) => {
+    const template = await notebookOf(res).addTemplate(req.body);
+    notifyChanged(req, res);
+    res.status(201).json(template);
+  });
+
+  templatesRouter.put("/:id", async (req: Request<{ id: string }>, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) throw new RequestError(404, `There is no template with id ${req.params.id}.`);
+    const template = await notebookOf(res).updateTemplate(id, req.body);
+    notifyChanged(req, res);
+    res.json(template);
+  });
+
+  templatesRouter.delete("/:id", async (req: Request<{ id: string }>, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) throw new RequestError(404, `There is no template with id ${req.params.id}.`);
+    await notebookOf(res).deleteTemplate(id);
+    notifyChanged(req, res);
+    res.json({ ok: true });
+  });
+
+  app.use("/api/templates", templatesRouter);
 
   // --- Reminders (Web Push) ---------------------------------------------------
 

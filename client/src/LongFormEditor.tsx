@@ -68,6 +68,8 @@ import {
   type ImageBlock,
   imageRepairEdit,
   imageSafeEdit,
+  templateRepairEdit,
+  templateSafeEdit,
   savedOffsetOf,
   withImageFillers,
   suggestedLongNoteTitle,
@@ -948,7 +950,11 @@ function LongFormEditorBody({
 
   function onDetailsInput(box: HTMLTextAreaElement, input: InputEvent | undefined) {
     changeDetails(box.value);
-    if (editing.current) return;
+    if (editing.current) {
+      templateChecked.current = false;
+      return;
+    }
+    checkTemplatesAfterInput(box, input);
     // A change that broke an image (one made in a way onDetailsBeforeInput couldn't foresee): put right straight after.
     if (!input?.isComposing && box.value.includes(IMAGE_FILLER) && input?.inputType !== "historyUndo" && input?.inputType !== "historyRedo") {
       queueMicrotask(repairImages);
@@ -995,8 +1001,8 @@ function LongFormEditorBody({
     if (whole.from === selectionStart && whole.to === selectionEnd && !piece.includes(TICKED_IN_TEXT_BOX) && !piece.includes(IMAGE_FILLER)) return;
     event.preventDefault();
     event.clipboardData.setData("text/plain", savedSlice(value, whole.from, whole.to));
-    // Deleted as an edit of the text box, so Undo puts it back.
-    if (cut && !box.disabled && !box.readOnly) replaceInBox(whole);
+    // Deleted as an edit of the text box, so Undo puts it back; template text stays (it's only copied).
+    if (cut && !box.disabled && !box.readOnly && templateSafeEdit(value, whole) === whole) replaceInBox(whole);
   }
 
   /** Part of the text box's text ([from, to)) as it's saved. */
@@ -1064,6 +1070,7 @@ function LongFormEditorBody({
    * instead so it doesn't (see imageSafeEdit and imageDeleteEdit). Others go ahead as usual.
    */
   function onDetailsBeforeInput(event: InputEvent) {
+    if (templateBeforeInput(event)) return;
     const box = detailsRef.current;
     if (!box || event.isComposing || editing.current || !box.value.includes(IMAGE_FILLER) && !box.value.includes("[image:")) return;
     const text = box.value;
@@ -1097,6 +1104,86 @@ function LongFormEditorBody({
     if (edit) replaceInBox(edit);
   }
 
+  // ---- Template text (see "Keeping template text locked" in Specs/templates.md) ----
+
+  /** The text box's text as it was after the last change that kept template text as it was, for putting it back. */
+  const templateGood = useRef(detailsText);
+  /** Set when onDetailsBeforeInput has checked the coming change exactly, so it needn't be checked again afterwards. */
+  const templateChecked = useRef(false);
+  /** Set while a change that altered template text is waiting to be put right. */
+  const templateRepairPending = useRef(false);
+  useLayoutEffect(() => {
+    if (!composing.current && !templateRepairPending.current) templateGood.current = detailsText;
+  }, [detailsText]);
+
+  /**
+   * Before typing, Enter, Backspace or Delete changes the text box: a change to template text is refused, and "~" typed
+   * or pasted inside a template is left out (see templateSafeEdit). Returns whether it dealt with the change.
+   */
+  function templateBeforeInput(event: InputEvent): boolean {
+    const box = detailsRef.current;
+    if (!box || event.isComposing || editing.current) return false;
+    const text = box.value;
+    if (!/<template/i.test(text)) return false;
+    const { selectionStart: start, selectionEnd: end } = box;
+    const type = event.inputType;
+    let change: TextEdit | undefined;
+    let exact = true;
+    if (type === "insertText" || type === "insertReplacementText") {
+      const insert = event.data ?? event.dataTransfer?.getData("text/plain");
+      exact = event.data !== null;
+      change = { from: start, to: end, insert: insert ?? "" };
+    } else if (type === "insertLineBreak" || type === "insertParagraph") {
+      change = { from: start, to: end, insert: "\n" };
+    } else if (type.startsWith("delete")) {
+      if (start !== end) change = { from: start, to: end, insert: "" };
+      else if (type === "deleteContentBackward") change = start > 0 ? { from: start - 1, to: start, insert: "" } : undefined;
+      else if (type === "deleteContentForward") change = start < text.length ? { from: start, to: start + 1, insert: "" } : undefined;
+      else {
+        // A word or line deleted: about how much it will be, checked again afterwards (see checkTemplatesAfterInput).
+        exact = false;
+        change = roughDeletion(text, start, type);
+      }
+    }
+    if (!change) return false;
+    const safe = templateSafeEdit(text, change);
+    if (safe === change) {
+      templateChecked.current = exact;
+      return false;
+    }
+    templateChecked.current = false;
+    event.preventDefault();
+    if (safe) replaceInBox(safe);
+    return true;
+  }
+
+  /** After a change the text box made: if it altered template text in a way that couldn't be foreseen, it's put back. */
+  function checkTemplatesAfterInput(box: HTMLTextAreaElement, input: InputEvent | undefined) {
+    const checked = templateChecked.current;
+    templateChecked.current = false;
+    // A phone's keyboard working on a word is checked once it has finished (see onDetailsCompositionEnd).
+    if (input?.isComposing || composing.current || checked) return;
+    if (input?.inputType === "historyUndo" || input?.inputType === "historyRedo") return;
+    if (!templateRepairEdit(templateGood.current, box.value, box.selectionStart)) return;
+    templateRepairPending.current = true;
+    queueMicrotask(repairTemplates);
+  }
+
+  /** Puts back template text altered by a change that couldn't be stopped (a phone keyboard's, say). */
+  function repairTemplates() {
+    templateRepairPending.current = false;
+    const box = detailsRef.current;
+    if (!box || composing.current) return;
+    const repair = templateRepairEdit(templateGood.current, box.value, box.selectionStart);
+    if (repair) {
+      const restored = box.value.slice(0, repair.from) + repair.insert + box.value.slice(repair.to);
+      replaceInBox(repair);
+      templateGood.current = restored;
+    } else {
+      templateGood.current = box.value;
+    }
+  }
+
   // React has no "beforeinput" with its inputType, so the text box's own event is listened to.
   const beforeInputRef = useRef(onDetailsBeforeInput);
   beforeInputRef.current = onDetailsBeforeInput;
@@ -1128,9 +1215,14 @@ function LongFormEditorBody({
       const insert = withImageFillers(plain.replace(/\r\n?/g, "\n"));
       const text = box.value;
       const usual = { from: box.selectionStart, to: box.selectionEnd, insert };
-      const edit = imageSafeEdit(text, usual);
-      if (edit === usual && insert === plain) return;
+      // Not into template text, and without "~" inside a template (see templateSafeEdit).
+      const edit = templateSafeEdit(text, imageSafeEdit(text, usual));
+      if (edit === usual && insert === plain) {
+        templateChecked.current = true;
+        return;
+      }
       event.preventDefault();
+      if (!edit) return;
       const next = detailsFromTextBox(text.slice(0, edit.from) + edit.insert + text.slice(edit.to));
       if (imageIdsOf(next).length > MAX_IMAGES_PER_NOTE) {
         setError(`A note can have at most ${MAX_IMAGES_PER_NOTE} images, so that wasn't pasted.`);
@@ -1264,7 +1356,10 @@ function LongFormEditorBody({
   }
 
   function onDetailsCompositionEnd() {
+    // What the keyboard did to template text while it was working on a word is put back now.
+    templateRepairPending.current = true;
     composing.current = false;
+    queueMicrotask(repairTemplates);
     queueMicrotask(repairImages);
     const lineStart = spaceAfterComposing.current;
     spaceAfterComposing.current = undefined;
@@ -2210,8 +2305,10 @@ function LongFormEditorBody({
                 // Tab types a tab character (replacing any selection) instead of moving the focus; Shift+Tab still moves it.
                 if (event.key !== "Tab" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing) return;
                 event.preventDefault();
-                const { selectionStart, selectionEnd } = event.currentTarget;
-                editDetails({ from: selectionStart, to: selectionEnd, insert: "\t" });
+                const { selectionStart, selectionEnd, value } = event.currentTarget;
+                const tab = { from: selectionStart, to: selectionEnd, insert: "\t" };
+                // Not inside template text.
+                if (templateSafeEdit(value, tab) === tab) editDetails(tab);
               }}
               onSelect={updateHasSelection}
               onCopy={(event) => onDetailsCopy(event, false)}
@@ -3150,4 +3247,30 @@ function ScribbleIcon({ colour = "currentColor" }: { colour?: string }) {
       />
     </svg>
   );
+}
+
+/**
+ * About what a word or line deletion (Ctrl+Backspace, say) at `caret` will take out, for checking it against template
+ * text before it's made. It's checked again once made, so this needn't be exact.
+ */
+function roughDeletion(text: string, caret: number, type: string): TextEdit | undefined {
+  const backward = type.endsWith("Backward");
+  if (type.includes("Line")) {
+    if (backward) {
+      const lineStart = text.lastIndexOf("\n", caret - 1) + 1;
+      return caret > lineStart ? { from: lineStart, to: caret, insert: "" } : caret > 0 ? { from: caret - 1, to: caret, insert: "" } : undefined;
+    }
+    const lineEnd = text.indexOf("\n", caret) === -1 ? text.length : text.indexOf("\n", caret);
+    return lineEnd > caret ? { from: caret, to: lineEnd, insert: "" } : caret < text.length ? { from: caret, to: caret + 1, insert: "" } : undefined;
+  }
+  if (!type.includes("Word")) return undefined;
+  let at = caret;
+  if (backward) {
+    while (at > 0 && /\s/.test(text[at - 1]!)) at--;
+    while (at > 0 && /\S/.test(text[at - 1]!)) at--;
+    return at < caret ? { from: at, to: caret, insert: "" } : undefined;
+  }
+  while (at < text.length && /\s/.test(text[at]!)) at++;
+  while (at < text.length && /\S/.test(text[at]!)) at++;
+  return at > caret ? { from: caret, to: at, insert: "" } : undefined;
 }

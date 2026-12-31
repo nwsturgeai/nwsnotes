@@ -370,6 +370,7 @@ export class Sharing {
       whiteboards: () => (changes.whiteboards = whiteboards()),
       whiteboardLabels: () => (changes.whiteboardLabels = own.whiteboardLabels),
       whiteboardRects: () => (changes.whiteboardRects = own.whiteboardRects),
+      templates: () => (changes.templates = own.templates),
     };
     for (const part of ownParts) send[part]();
     // A note coming into view, or going, takes its whiteboard rows with it.

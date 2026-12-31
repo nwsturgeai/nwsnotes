@@ -1016,6 +1016,17 @@ export function SettingsPage({
         )}
       </section>
 
+      {/* A notebook's templates: not for the site admin, who isn't in the team. */}
+      {!team?.siteAdmin && (
+        <section>
+          <h2>Templates</h2>
+          <p>Text you can insert into the details of any long note.</p>
+          <a className="button" href={pathFor({ name: "templates" })} onClick={(event) => go(event, { name: "templates" })}>
+            Templates
+          </a>
+        </section>
+      )}
+
       {/* The rest is about the person and this device, not a notebook: not in a team's Settings. */}
       {!team && (
         <>
