@@ -36,7 +36,6 @@ import {
   longNoteSize,
   lifetimeOf,
   LIFETIME_ACTIVE,
-  LIFETIME_CATEGORY_ID,
   isActiveLifetime,
   isLifetimeTag,
   lifetimeStatesOf,
