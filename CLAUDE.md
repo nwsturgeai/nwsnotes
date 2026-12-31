@@ -9,3 +9,6 @@
 - After opening a pull request, always watch it straight away (subscribe to its activity) without asking.
 - When the test run on GitHub fails, find the cause, fix it, and push the fix to the pull request's branch. Keep doing this until the checks pass.
 - Fix the code or the test properly. Never skip or disable a test to make the run pass.
+
+## Answers
+- Whenever an answer lists options, questions, decisions or points to choose between, label every item so it can be referred to: number the main points (1, 2, 3) and letter the sub-points under each (a, b, c). Never use unlabelled bullets for such lists.
