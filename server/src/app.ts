@@ -617,7 +617,7 @@ export function createApp(
   notesRouter.put(
     "/:id",
     async (
-      req: Request<{ id: string }, object, { tagIds?: unknown; tagsChangedDateTime?: unknown; baseModifiedDateTime?: unknown; parentId?: unknown } | undefined>,
+      req: Request<{ id: string }, object, { tagIds?: unknown; tagsChangedDateTime?: unknown; baseModifiedDateTime?: unknown; parentId?: unknown; lifetime?: unknown } | undefined>,
       res,
     ) => {
     const id = Number(req.params.id);
@@ -646,6 +646,7 @@ export function createApp(
       tagsChangedDateTime: req.body?.tagsChangedDateTime,
       baseModifiedDateTime: req.body?.baseModifiedDateTime,
       parentId: parentId as number | null | undefined,
+      lifetime: req.body?.lifetime,
     });
     notifyChanged(req, res);
     res.json(note);
@@ -764,6 +765,17 @@ export function createApp(
     notifyChanged(req, res);
     // Shared tags keep their sharing icons.
     res.json(await sharing.withSharedOut(accountOf(res).id, categories));
+  });
+
+  // A Personal notebook's custom Active states (see Specs/lifetime.md): every one, in order. Returns the Lifetime category.
+  categoriesRouter.put("/lifetime-states", async (req, res) => {
+    if (isTeam(accountOf(res))) {
+      res.status(403).json({ error: "Custom Active states are only for Personal notebooks." });
+      return;
+    }
+    const lifetime = await notebookOf(res).setLifetimeStates(req.body);
+    notifyChanged(req, res);
+    res.json(lifetime);
   });
 
   categoriesRouter.put("/:id", async (req: Request<{ id: string }>, res) => {

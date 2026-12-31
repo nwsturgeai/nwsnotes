@@ -23,7 +23,7 @@ import {
   allows,
   isLongForm,
   lifetimeOf,
-  LIFETIME_ACTIVE,
+  isActiveLifetime,
   LIFETIME_ARCHIVED,
   LIFETIME_BIN,
   LIFETIME_NEW,
@@ -319,7 +319,7 @@ export function NoteItem({ note, list, ctx }: { note: Note; list: NoteListView; 
           />
         )}
         {/* New and Active notes can be put on hold; anything else can be reinstated to Active. */}
-        {lifetime === LIFETIME_NEW || lifetime === LIFETIME_ACTIVE ? (
+        {lifetime === LIFETIME_NEW || isActiveLifetime(lifetime) ? (
           <IconButton
             icon={faHourglass}
             label={hint ?? "Waiting"}

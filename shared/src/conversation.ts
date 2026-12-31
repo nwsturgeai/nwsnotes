@@ -13,6 +13,7 @@ import {
   LIFETIME_CATEGORY_ID,
   LIFETIME_NEW,
   LIFETIME_WAITING,
+  isLifetimeTag,
   lifetimeOf,
   linkParts,
   noteMatchesTab,
@@ -1285,7 +1286,7 @@ function lifetimeChange(data: ConversationData, tab: Tab | undefined, current: N
   if (refused) return { reply: refused, place };
   const id = { Waiting: LIFETIME_WAITING, Archived: LIFETIME_ARCHIVED, Active: LIFETIME_ACTIVE }[to];
   if (lifetimeOf(current) === id) return { reply: `The current note is already ${to}.`, place };
-  const tagIds = [...current.tagIds.filter((tagId) => lifetimeName(tagId) === undefined), id];
+  const tagIds = [...current.tagIds.filter((tagId) => !isLifetimeTag(tagId)), id];
   const after = afterChange(data, tab, current, { ...current, tagIds }, place);
   return { reply: `The current note is now ${to}.${after.more}`, place: after.place, change: { kind: "lifetime", noteId: current.id, to } };
 }

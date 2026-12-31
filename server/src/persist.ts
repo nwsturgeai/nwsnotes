@@ -1,4 +1,4 @@
-import { mergeNoteOrders, readTemplate, WHITEBOARD_RECT_FILLS, type Template, type WhiteboardRectFill, type Category, type HistoryChange, type Note, type SharedNoteTags, type Tab, type TabPlacement, type WhiteboardLabel, type WhiteboardNote, type WhiteboardRect } from "@nwsnotes/shared";
+import { isCustomLifetime, mergeNoteOrders, readTemplate, WHITEBOARD_RECT_FILLS, type Template, type WhiteboardRectFill, type Category, type HistoryChange, type Note, type SharedNoteTags, type Tab, type Tag, type TabPlacement, type WhiteboardLabel, type WhiteboardNote, type WhiteboardRect } from "@nwsnotes/shared";
 import type { Db, Query } from "./db.js";
 
 /*
@@ -20,6 +20,8 @@ export interface Snapshot {
   allTabPlacement: TabPlacement;
   /** Whether the built-in "All" tab shows child notes under their parents. */
   allTabHierarchy: boolean;
+  /** The notebook's custom Active states (see Specs/lifetime.md), in order. Kept in `meta`, in the History. */
+  lifetimeStates: Tag[];
   /** The shared order of the notes (every tab's, "All" included). */
   noteOrder: number[];
   /** The notes placed on whiteboard tabs. Saved with the rest, but not in the History. */
@@ -46,6 +48,17 @@ export type Kind = "note" | "category" | "tab" | "template" | "setting" | "share
 const ALL_TAB_PLACEMENT_ID = 1;
 export const NOTE_ORDER_ID = 2;
 const ALL_TAB_HIERARCHY_ID = 3;
+const LIFETIME_STATES_ID = 4;
+
+/** Custom Active states as stored (or in the History): each with a reserved id, a name and maybe a colour. Anything else is dropped. */
+export function readLifetimeStates(raw: unknown): Tag[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item) => {
+    const state = (typeof item === "object" && item !== null ? item : {}) as { id?: unknown; name?: unknown; hue?: unknown };
+    if (typeof state.id !== "number" || !isCustomLifetime(state.id) || typeof state.name !== "string") return [];
+    return [{ id: state.id, name: state.name, ...(typeof state.hue === "number" && { hue: state.hue }) }];
+  });
+}
 
 /** Tabs once kept their own note order (`noteOrder`); it's no longer part of a tab. */
 export function withoutNoteOrder(tab: Tab): Tab {
@@ -367,6 +380,7 @@ export async function loadSnapshot(db: Db, userId: number): Promise<{ snapshot: 
   if (setUp.length === 0) return undefined;
   const [placement] = await metaValue("allTabPlacement");
   const [hierarchy] = await metaValue("allTabHierarchy");
+  const [states] = await metaValue("lifetimeStates");
   const [order] = await metaValue("noteOrder");
   const notes = await db.query<{ data: Note }>("SELECT data FROM nwsnotes.notes WHERE user_id = $1 ORDER BY id", [userId]);
   const categories = await db.query<{ data: Category }>("SELECT data FROM nwsnotes.categories WHERE user_id = $1 ORDER BY position, id", [userId]);
@@ -394,6 +408,7 @@ export async function loadSnapshot(db: Db, userId: number): Promise<{ snapshot: 
     tabs: tabs.map((row) => withoutNoteOrder(row.data)),
     allTabPlacement: placement?.value === "left" ? "left" : "top",
     allTabHierarchy: hierarchy?.value === true,
+    lifetimeStates: readLifetimeStates(states?.value),
     noteOrder: readOrder(order?.value),
     whiteboards: whiteboards.map((row) => ({
       tabId: Number(row.tab_id),
@@ -598,6 +613,8 @@ export function changeWriter(
   if (placementChanged) befores.push({ kind: "setting", id: ALL_TAB_PLACEMENT_ID, before: { value: before.allTabPlacement } });
   const hierarchyChanged = before.allTabHierarchy !== after.allTabHierarchy;
   if (hierarchyChanged) befores.push({ kind: "setting", id: ALL_TAB_HIERARCHY_ID, before: { value: before.allTabHierarchy } });
+  const statesChanged = JSON.stringify(before.lifetimeStates) !== JSON.stringify(after.lifetimeStates);
+  if (statesChanged) befores.push({ kind: "setting", id: LIFETIME_STATES_ID, before: { value: before.lifetimeStates } });
   // Written whenever it differs, or isn't stored yet (`stored` from loadSnapshot has an empty one).
   const orderChanged = JSON.stringify(before.noteOrder) !== JSON.stringify(after.noteOrder);
   if (orderChanged) befores.push({ kind: "setting", id: NOTE_ORDER_ID, before: { value: before.noteOrder } });
@@ -711,6 +728,13 @@ export function changeWriter(
         [JSON.stringify(after.allTabHierarchy), userId],
       );
     }
+    if (statesChanged) {
+      await query(
+        `INSERT INTO nwsnotes.meta (user_id, name, value) VALUES ($2, 'lifetimeStates', $1::jsonb)
+         ON CONFLICT (user_id, name) DO UPDATE SET value = excluded.value`,
+        [JSON.stringify(after.lifetimeStates), userId],
+      );
+    }
 
     if (orderChanged) {
       await query(
@@ -803,6 +827,7 @@ export async function revertedSnapshot(
   };
   let allTabPlacement = current.allTabPlacement;
   let allTabHierarchy = current.allTabHierarchy;
+  let lifetimeStates = current.lifetimeStates;
   let noteOrder = current.noteOrder;
   const ownTags = new Map(current.sharedNoteTags.map((row) => [row.noteId, row]));
   // A note moved into or out of the notebook since is left as it is: going back never moves a note between notebooks.
@@ -817,6 +842,7 @@ export async function revertedSnapshot(
     } else if (item.kind === "setting") {
       if (id === ALL_TAB_PLACEMENT_ID) allTabPlacement = (item.before as { value: unknown } | null)?.value === "left" ? "left" : "top";
       else if (id === ALL_TAB_HIERARCHY_ID) allTabHierarchy = (item.before as { value: unknown } | null)?.value === true;
+      else if (id === LIFETIME_STATES_ID) lifetimeStates = readLifetimeStates((item.before as { value: unknown } | null)?.value);
       else if (id === NOTE_ORDER_ID) noteOrder = readOrder((item.before as { value: unknown } | null)?.value);
     } else if (item.kind === "note") {
       if (item.before === null) notes.delete(id);
@@ -840,6 +866,7 @@ export async function revertedSnapshot(
       tabs: (ordered(positioned.tab) as Tab[]).map(withoutNoteOrder),
       allTabPlacement,
       allTabHierarchy,
+      lifetimeStates,
       // Notes that have gone (going back to before they were added) are left out, apart from moved ones (the notebook's
       // order also covers notes shared with the user, which a note moved out of it is).
       noteOrder: noteOrder.filter((id) => notes.has(id) || moved.has(id)),

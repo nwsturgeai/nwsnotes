@@ -44,6 +44,8 @@ import {
   type SmsStatus,
   type Tab,
   type TabPlacement,
+  LIFETIME_CATEGORY_ID,
+  LIFETIME_STATES_MAX,
 } from "@nwsnotes/shared";
 import { ApiError, api } from "./api";
 import { buildTime, checkForUpdate, reloadToUpdate, updatesAvailable, useUpdateReady } from "./appUpdate";
@@ -709,7 +711,19 @@ export function SettingsPage({
 
       <section>
         <h2>Lifetime</h2>
-        <p>Every note is New, Active, Archived or in the Bin.</p>
+        <p>Every note is New, Active, Waiting, Archived or in the Bin.</p>
+        {team === undefined && (
+          <p>
+            You can also have up to {LIFETIME_STATES_MAX} custom Active states, which behave like Active:{" "}
+            <a
+              href={pathFor({ name: "category", id: LIFETIME_CATEGORY_ID })}
+              onClick={(event) => go(event, { name: "category", id: LIFETIME_CATEGORY_ID })}
+            >
+              custom Active states
+            </a>
+            .
+          </p>
+        )}
         {/* The site admin can change a team's settings, but not its notes. */}
         {!team?.siteAdmin && (
           <div className="lifetime-buttons">
@@ -855,9 +869,9 @@ export function SettingsPage({
                   ) : (
                     <DragGrip label={`Drag ${category.name}`} handlers={categoryGrip(category.id)} />
                   )}
-                  {/* The built-in categories can't be moved. Lifetime can't be edited (it's always last), so it isn't a link;
-                      "Shared with me" is, for the order and colours of its tags. */}
-                  {category.system ? (
+                  {/* The built-in categories can't be moved. Lifetime is a link in a Personal notebook, for its custom Active
+                      states (a team's can't be edited, so it isn't); "Shared with me" is, for the order and colours of its tags. */}
+                  {category.system && (team !== undefined || category.id !== LIFETIME_CATEGORY_ID) ? (
                     <span className="tab-entry">{details}</span>
                   ) : (
                     <a href={pathFor(page)} onClick={(event) => go(event, page)}>

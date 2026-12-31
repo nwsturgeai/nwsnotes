@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
-import { ALL_TAB_NAME, withNotesChanges, initialsOf, isMenuTab, tabBarEntries, noteMatchesFilters, noteMatchesTab, propertyContextOf, type Category, type Me, type Note, type NotesChanges, type NotesData, type Tab, type Template, type WhiteboardLabel, type WhiteboardNote, type WhiteboardRect } from "@nwsnotes/shared";
+import { ALL_TAB_NAME, LIFETIME_CATEGORY_ID, withNotesChanges, initialsOf, isMenuTab, tabBarEntries, noteMatchesFilters, noteMatchesTab, propertyContextOf, type Category, type Me, type Note, type NotesChanges, type NotesData, type Tab, type Template, type WhiteboardLabel, type WhiteboardNote, type WhiteboardRect } from "@nwsnotes/shared";
 import { ApiError, api, cursorOf, setPageTeam } from "./api";
 import { useUpdateReady } from "./appUpdate";
 import { CategoryEditPage } from "./CategoryEditPage";
+import { LifetimeStatesPage } from "./LifetimeStatesPage";
 import { ConversationPage, type ConversationLine, type ConversationNote } from "./ConversationPage";
 import { ErrorPage } from "./ErrorPage";
 import { BLOCKED_HINT, barEntry, Header } from "./Header";
@@ -1087,6 +1088,22 @@ export function App() {
             <ServerLogPage onClose={() => navigate({ name: "settings" })} onSessionExpired={sessionExpired} />
           ) : page.name === "history" ? (
             <HistoryPage onReverted={() => void refreshNotes()} onSessionExpired={sessionExpired} />
+          ) : page.name === "category" && page.id === LIFETIME_CATEGORY_ID && team === undefined ? (
+            // Lifetime's page: a Personal notebook's custom Active states.
+            <LifetimeStatesPage
+              categories={state.data.categories}
+              notes={state.data.notes}
+              onSaved={(lifetime) => {
+                saveCategory(lifetime);
+                // A deleted state's notes became Active, and it left the tabs' filters, on the server; reload to match.
+                void refreshNotes();
+              }}
+              onClose={() => {
+                setSettingsSection("categories");
+                navigate({ name: "settings" });
+              }}
+              onSessionExpired={sessionExpired}
+            />
           ) : page.name === "category" ? (
             <CategoryEditPage
               id={page.id}
