@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { addArea, addAreaPills, expect, expectTitles, noteRow, openNotes, seed, selectTab, test } from "./fixtures";
 
 /*
@@ -38,6 +38,13 @@ const data = {
 const panel = (page: Page) => page.getByRole("region", { name: "Similar notes" });
 const panelTitles = (page: Page) => panel(page).locator("li .similar-note-title");
 const titleBox = (page: Page) => page.getByRole("textbox", { name: "New note" });
+
+/** The box has the focus, with the cursor at the end of its text, ready to carry on typing. */
+async function expectCursorAtEnd(box: Locator) {
+  await expect(box).toBeFocused();
+  const { start, end, length } = await box.evaluate((input: HTMLInputElement) => ({ start: input.selectionStart, end: input.selectionEnd, length: input.value.length }));
+  expect({ start, end }).toEqual({ start: length, end: length });
+}
 
 test.beforeEach(async ({ page }) => {
   expect((await page.request.post("/api/test/reset", { data })).ok()).toBe(true);
@@ -114,6 +121,7 @@ test("Edit this note instead drops what was typed and edits the note as it is", 
   await expect(panel(page)).toHaveCount(0);
   const editBox = page.getByRole("textbox", { name: "Note title" });
   await expect(editBox).toHaveValue("Fix the dripping kitchen tap");
+  await expectCursorAtEnd(editBox);
   await expect(addAreaPills(page, "Area").getByRole("button", { pressed: true })).toHaveText(["Home"]);
   await editBox.fill("Fix the dripping kitchen tap - washer bought");
   await page.getByRole("button", { name: "Update" }).click();
@@ -128,6 +136,7 @@ test("Edit into this tab sets the tags that move the note here when it's updated
   const into = panel(page).getByRole("listitem").first().getByRole("button", { name: "Edit this note instead, moving it into Work" });
   await into.click();
   await expect(page.getByRole("textbox", { name: "Note title" })).toHaveValue("Fix the dripping kitchen tap");
+  await expectCursorAtEnd(page.getByRole("textbox", { name: "Note title" }));
   await expect(addAreaPills(page, "Area").getByRole("button", { pressed: true })).toHaveText(["Work"]);
   await page.getByRole("button", { name: "Update" }).click();
   await expect(noteRow(page, "Fix the dripping kitchen tap")).toBeVisible();

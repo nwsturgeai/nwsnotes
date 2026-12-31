@@ -48,11 +48,11 @@ Handwritten notes are left out.
 - **Hide** hides it until the next note: until the title box is empty again (the note was added or the box cleared).
 
 ### The two buttons on each match
-- **Edit this note instead** (`fa-pen`): drops what was typed and edits the note in the add area, exactly as its own Edit button does.
+- **Edit this note instead** (`fa-pen`): drops what was typed and edits the note in the add area, exactly as its own Edit button does. Either button leaves the title box focused with the cursor at the end of the note's title, ready to type.
 - **Edit this note instead, moving it into [tab]** (`fa-file-import`): the same, but the tag choices (and parent) are already changed so that the note is on the current tab once updated. Nothing is saved until Update; Cancel leaves the note as it was.
   - The tags are the ones dragging it onto the tab would give (`tagsForTabMove`, from "All", so no tags are taken off for leaving another tab): for each of the tab's categories it keeps a tag it has, or gets the tab's first tag (replacing its tag in a single-select category); the tab's crossed tags come off. If the tab has parent notes and the note isn't under one, its parent becomes the first (`parentForTabMove`).
   - The button is greyed out, with the reason as its label, when that can't be done by editing: the note is on the tab already; it's in the Bin; the tab needs a different Lifetime (editing never changes a note's Lifetime); the tab can't take the note (as for dragging, e.g. its tags are shared with the user); or the note still wouldn't match the tab (e.g. its Properties).
 
 ### Tests
 - `shared/test/similarNotes.test.ts`: when checking starts, the words compared, two words in common, the order (other tabs first), at most 3, handwritten notes left out, and the highlighted parts of a title. `validation.test.ts`: the tab setting.
-- `e2e/tests/similar-notes.spec.ts` (desktop): the switch (off by default, saved), no panel on a tab without it, starting after the second whole word, other tabs first, the tickboxes (ticked by default, remembered), both edit buttons (the second moving the note into the tab on Update), the second greyed out for a note on the tab, and Hide until the next note.
+- `e2e/tests/similar-notes.spec.ts` (desktop): the switch (off by default, saved), no panel on a tab without it, starting after the second whole word, other tabs first, the tickboxes (ticked by default, remembered), both edit buttons (each leaving the cursor at the end of the title; the second moving the note into the tab on Update), the second greyed out for a note on the tab, and Hide until the next note.
