@@ -24,7 +24,7 @@ These are kept separately on each of your devices, so your phone and tablet can 
 - **Text messages:** link your phone, to add notes by text, even by voice from the car. See [Texting notes in, from the car](text-messages.md).
 - **Alexa:** link an Echo, to add notes by saying them. See [Adding notes by Alexa](alexa.md).
 - **Google Calendar:** connect your Google account, so notes with a due date show in Google Calendar and events you add there become notes. See [Google Calendar](google-calendar.md).
-- **Backup:** **Download backup** saves a copy of all your notes, Categories and tabs to a file.
+- **Backup:** **Download backup** saves a copy of all your notes, Categories, tabs and templates to a file.
 
 ## Your account
 
@@ -37,6 +37,17 @@ These are kept separately on each of your devices, so your phone and tablet can 
 - **Log out.**
 
 Each person's notes are completely separate: nobody else can see yours, unless you [share a Tag](sharing.md) with them. Notes in a [team](teams.md) belong to the team, not to you.
+
+## Templates
+
+**Templates** opens **Manage Templates**, the list of your templates: text you can put into the details of any long note (see [Long notes](long-form.md)).
+
+- **New template:** give it a name and its text, then **Save**. A name is up to 20 letters, numbers and spaces, and can't be the same as another template's (whatever its capitals), or "pick".
+- **The text** can have up to 50 lines and 10,000 characters, and blank lines. It can't have a `~`, `<Template` or `<End Template>` in it.
+- **Editing:** tap a template to change its text. Its name can't be changed: to rename one, make a new template and delete the old one.
+- **Deleting:** **Delete** asks first. Notes that already have the template keep their copy.
+- You can have up to 20 templates. A team has its own, which only its admins can change.
+- Changes to templates are in [History](history.md), so you can go back.
 
 ## App version
 

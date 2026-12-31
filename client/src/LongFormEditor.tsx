@@ -300,6 +300,10 @@ const FORMATTING_HELP = [
   "$text$ for a green highlight",
   "[ ] or [] at the start of a line for a tickbox",
   "--- or === on a line by itself for a separator",
+  "",
+  "Also:",
+  "Ctrl+V to paste an image",
+  "<Template at the start of a line to insert a template",
 ].join("\n");
 const DETAILS_PLACEHOLDER = `Details\n${FORMATTING_HELP}`;
 /** While the text box is locked, it says what to do first. */
