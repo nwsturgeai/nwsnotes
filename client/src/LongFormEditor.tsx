@@ -2,7 +2,6 @@ import { forgetUndoFor, offerUndo } from "./undo";
 import {
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type ClipboardEvent,
@@ -51,7 +50,6 @@ import {
   type Category,
   type Note,
   type NoteDetails,
-  type Template,
   type TextEdit,
   detailsForTextBox,
   detailsFromTextBox,
@@ -66,13 +64,7 @@ import {
   type ImageBlock,
   imageRepairEdit,
   imageSafeEdit,
-  sortedTemplates,
-  templateInsertText,
-  templateMenuLine,
-  templateRepairEdit,
   templateSafeEdit,
-  templateTriggerAt,
-  TEMPLATE_PICK_LINE,
   savedOffsetOf,
   withImageFillers,
   suggestedLongNoteTitle,
@@ -104,7 +96,9 @@ import { MixedTagPicker, SHARED_CATEGORY_LOCK, selectedTagIds, type TagSelection
 import { useWarnBeforeLeaving } from "./unsavedWork";
 import { useAppStatus } from "./appStatusContext";
 import { useNotebook } from "./notebookContext";
-import { useTemplates } from "./templatesContext";
+import { TemplateMenu } from "./TemplateMenu";
+import { useTemplateLock } from "./useTemplateLock";
+import { useTemplateMenu } from "./useTemplateMenu";
 
 /** Details and tag changes are sent at most this often (and once this long after the first change). */
 const SAVE_DELAY_MS = 30_000;
@@ -867,12 +861,12 @@ function LongFormEditorBody({
   function onDetailsInput(box: HTMLTextAreaElement, input: InputEvent | undefined) {
     changeDetails(box.value);
     if (editing.current) {
-      templateChecked.current = false;
+      templateLock.templateChecked.current = false;
       return;
     }
-    checkTemplatesAfterInput(box, input);
+    templateLock.checkAfterInput(box, input);
     // A typed space can open the template menu (on a phone, once the keyboard has finished the word).
-    if (input?.inputType === "insertText" && input.data === " " && !input.isComposing && !composing.current) openTemplateMenuIfTyped(box);
+    if (input?.inputType === "insertText" && input.data === " " && !input.isComposing && !composing.current) templateMenu.openIfTyped(box);
     // A change that broke an image (one made in a way onDetailsBeforeInput couldn't foresee): put right straight after.
     if (!input?.isComposing && box.value.includes(IMAGE_FILLER) && input?.inputType !== "historyUndo" && input?.inputType !== "historyRedo") {
       queueMicrotask(repairImages);
@@ -988,7 +982,7 @@ function LongFormEditorBody({
    * instead so it doesn't (see imageSafeEdit and imageDeleteEdit). Others go ahead as usual.
    */
   function onDetailsBeforeInput(event: InputEvent) {
-    if (templateBeforeInput(event)) return;
+    if (templateLock.beforeInput(event)) return;
     const box = detailsRef.current;
     if (!box || event.isComposing || editing.current || !box.value.includes(IMAGE_FILLER) && !box.value.includes("[image:")) return;
     const text = box.value;
@@ -1022,232 +1016,16 @@ function LongFormEditorBody({
     if (edit) replaceInBox(edit);
   }
 
-  // ---- Template text (see "Keeping template text locked" in Specs/templates.md) ----
-
-  /** The text box's text as it was after the last change that kept template text as it was, for putting it back. */
-  const templateGood = useRef(detailsText);
-  /** Set when onDetailsBeforeInput has checked the coming change exactly, so it needn't be checked again afterwards. */
-  const templateChecked = useRef(false);
-  /** Set while a change that altered template text is waiting to be put right. */
-  const templateRepairPending = useRef(false);
-  useLayoutEffect(() => {
-    if (!composing.current && !templateRepairPending.current) templateGood.current = detailsText;
-  }, [detailsText]);
-
-  /**
-   * Before typing, Enter, Backspace or Delete changes the text box: a change to template text is refused, and "~" typed
-   * or pasted inside a template is left out (see templateSafeEdit). Returns whether it dealt with the change.
-   */
-  function templateBeforeInput(event: InputEvent): boolean {
-    const box = detailsRef.current;
-    if (!box || event.isComposing || editing.current) return false;
-    const text = box.value;
-    if (!/<template/i.test(text)) return false;
-    const { selectionStart: start, selectionEnd: end } = box;
-    const type = event.inputType;
-    let change: TextEdit | undefined;
-    let exact = true;
-    if (type === "insertText" || type === "insertReplacementText") {
-      const insert = event.data ?? event.dataTransfer?.getData("text/plain");
-      exact = event.data !== null;
-      change = { from: start, to: end, insert: insert ?? "" };
-    } else if (type === "insertLineBreak" || type === "insertParagraph") {
-      change = { from: start, to: end, insert: "\n" };
-    } else if (type.startsWith("delete")) {
-      if (start !== end) change = { from: start, to: end, insert: "" };
-      else if (type === "deleteContentBackward") change = start > 0 ? { from: start - 1, to: start, insert: "" } : undefined;
-      else if (type === "deleteContentForward") change = start < text.length ? { from: start, to: start + 1, insert: "" } : undefined;
-      else {
-        // A word or line deleted: about how much it will be, checked again afterwards (see checkTemplatesAfterInput).
-        exact = false;
-        change = roughDeletion(text, start, type);
-      }
-    }
-    if (!change) return false;
-    const safe = templateSafeEdit(text, change);
-    if (safe === change) {
-      templateChecked.current = exact;
-      return false;
-    }
-    templateChecked.current = false;
-    event.preventDefault();
-    if (safe) replaceInBox(safe);
-    return true;
-  }
-
-  /** After a change the text box made: if it altered template text in a way that couldn't be foreseen, it's put back. */
-  function checkTemplatesAfterInput(box: HTMLTextAreaElement, input: InputEvent | undefined) {
-    const checked = templateChecked.current;
-    templateChecked.current = false;
-    // A phone's keyboard working on a word is checked once it has finished (see onDetailsCompositionEnd).
-    if (input?.isComposing || composing.current || checked) return;
-    if (input?.inputType === "historyUndo" || input?.inputType === "historyRedo") return;
-    if (!templateRepairEdit(templateGood.current, box.value, box.selectionStart)) return;
-    templateRepairPending.current = true;
-    queueMicrotask(repairTemplates);
-  }
-
-  /** Puts back template text altered by a change that couldn't be stopped (a phone keyboard's, say). */
-  function repairTemplates() {
-    templateRepairPending.current = false;
-    const box = detailsRef.current;
-    if (!box || composing.current) return;
-    const repair = templateRepairEdit(templateGood.current, box.value, box.selectionStart);
-    if (repair) {
-      const restored = box.value.slice(0, repair.from) + repair.insert + box.value.slice(repair.to);
-      replaceInBox(repair);
-      templateGood.current = restored;
-    } else {
-      templateGood.current = box.value;
-    }
-  }
-
-  // ---- The template menu (see "Inserting a template" in Specs/templates.md) ----
-
-  const templates = useTemplates();
-  const sortedTemplateList = useMemo(() => sortedTemplates([...templates]), [templates]);
-  /** The insert menu, while it's open: the start of the line it fills in, and the name picked out with Up and Down. */
-  const [templateMenu, setTemplateMenu] = useState<{ lineStart: number; active: number }>();
-  const templateMenuRef = useRef<HTMLDivElement>(null);
-  /** Where the menu goes, in the text area: under its line, or above it when there's no room below. */
-  const [templateMenuPlace, setTemplateMenuPlace] = useState<{ left: number; top?: number; bottom?: number; maxHeight: number }>();
-  /** Templates can be put in: not in a note shared with this person, nor while the details can't be changed. */
-  const canInsertTemplate = kind === "text" && detailsEditable && !(stylusMode && detailsLocked) && !note?.shared && sortedTemplateList.length > 0;
-
-  /** After typing: the menu opens if the cursor's line is now just "<Template ". */
-  function openTemplateMenuIfTyped(box: HTMLTextAreaElement) {
-    if (!canInsertTemplate || box.readOnly || box.selectionStart !== box.selectionEnd) return;
-    const lineStart = templateTriggerAt(box.value, box.selectionStart);
-    if (lineStart !== undefined) setTemplateMenu({ lineStart, active: 0 });
-  }
-
-  /** "pick" on a "<Template pick>" line: the menu opens again for that line. */
-  function openTemplateMenuAtLine(lineIndex: number) {
-    const box = detailsRef.current;
-    if (!box || !canInsertTemplate || box.readOnly) return;
-    const text = box.value;
-    const lineStart = text.split("\n").slice(0, lineIndex).reduce((at, line) => at + line.length + 1, 0);
-    const line = templateMenuLine(text, lineStart);
-    if (!line) return;
-    box.focus({ preventScroll: true });
-    box.setSelectionRange(line.to, line.to);
-    setTemplateMenu({ lineStart, active: 0 });
-  }
-
-  /** A name chosen: its template goes in place of the line, as one change of the text box (one Undo takes it back). */
-  function chooseTemplate(template: Template) {
-    const menu = templateMenu;
-    setTemplateMenu(undefined);
-    const box = detailsRef.current;
-    if (!menu || !box) return;
-    const line = templateMenuLine(box.value, menu.lineStart);
-    if (!line) return;
-    if (document.activeElement !== box) box.focus({ preventScroll: true });
-    replaceInBox({ from: line.from, to: line.to, insert: templateInsertText(template) });
-  }
-
-  /** The menu closed without a choice (Escape, clicking away, Back): the line becomes "<Template pick>". */
-  function closeTemplateMenu() {
-    const menu = templateMenu;
-    setTemplateMenu(undefined);
-    const box = detailsRef.current;
-    if (!menu || !box) return;
-    const line = templateMenuLine(box.value, menu.lineStart);
-    if (!line || box.value.slice(line.from, line.to) === TEMPLATE_PICK_LINE) return;
-    replaceInBox({ from: line.from, to: line.to, insert: TEMPLATE_PICK_LINE });
-  }
-  const closeTemplateMenuRef = useRef(closeTemplateMenu);
-  closeTemplateMenuRef.current = closeTemplateMenu;
-
-  /** Up, Down, Enter and Escape work the menu; other typing closes it (see Specs/templates.md). Returns whether it took the key. */
-  function templateMenuKey(event: ReactKeyboardEvent<HTMLTextAreaElement>): boolean {
-    if (!templateMenu || event.nativeEvent.isComposing) return false;
-    const count = sortedTemplateList.length;
-    switch (event.key) {
-      case "ArrowDown":
-      case "ArrowUp": {
-        event.preventDefault();
-        const step = event.key === "ArrowDown" ? 1 : count - 1;
-        setTemplateMenu({ ...templateMenu, active: (templateMenu.active + step) % count });
-        return true;
-      }
-      case "Enter": {
-        event.preventDefault();
-        const template = sortedTemplateList[templateMenu.active];
-        if (template) chooseTemplate(template);
-        return true;
-      }
-      case "Escape":
-        event.preventDefault();
-        event.stopPropagation();
-        closeTemplateMenu();
-        return true;
-      case "Shift":
-      case "Control":
-      case "Alt":
-      case "Meta":
-        return true;
-      case "Backspace":
-        // Taking back the space: the line is left as typed.
-        setTemplateMenu(undefined);
-        return false;
-      default:
-        if (event.ctrlKey || event.metaKey) {
-          setTemplateMenu(undefined);
-          return false;
-        }
-        // Anything else typed closes the menu, leaving "<Template pick>"; what was typed doesn't go in.
-        if (event.key.length === 1 || event.key === "Tab" || event.key === "Delete") event.preventDefault();
-        closeTemplateMenu();
-        return event.key.length === 1 || event.key === "Tab" || event.key === "Delete";
-    }
-  }
-
-  // While the menu is open: a click or tap anywhere else, or Back, closes it.
-  const templateMenuShown = templateMenu !== undefined;
-  useEffect(() => {
-    if (!templateMenuShown) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (!templateMenuRef.current?.contains(event.target as Node)) closeTemplateMenuRef.current();
-    };
-    const onBack = () => closeTemplateMenuRef.current();
-    document.addEventListener("pointerdown", onPointerDown, true);
-    window.addEventListener("popstate", onBack);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown, true);
-      window.removeEventListener("popstate", onBack);
-    };
-  }, [templateMenuShown]);
-
-  // It closes, as it is, once templates can't be put in (the details locked, say).
-  useEffect(() => {
-    if (templateMenu && !canInsertTemplate) setTemplateMenu(undefined);
-  }, [templateMenu, canInsertTemplate]);
-
-  /** Places the menu under its line (found from the marker DetailsTargets puts there), inside the text area. */
-  function placeTemplateMenu() {
-    const anchor = targetsRef.current?.querySelector("[data-template-anchor]");
-    const area = targetsRef.current?.parentElement;
-    if (!anchor || !area) return setTemplateMenuPlace(undefined);
-    const lineRect = anchor.getBoundingClientRect();
-    const areaRect = area.getBoundingClientRect();
-    const lineHeight = Number.parseFloat(getComputedStyle(area).lineHeight) || lineRect.height || 20;
-    const lineTop = lineRect.top - areaRect.top;
-    const below = areaRect.height - (lineTop + lineHeight);
-    const left = Math.max(0, lineRect.left - areaRect.left);
-    // Below the line if a few names fit there, otherwise above it.
-    if (below >= Math.min(160, lineTop)) setTemplateMenuPlace({ left, top: lineTop + lineHeight, maxHeight: Math.max(below - 4, 60) });
-    else setTemplateMenuPlace({ left, bottom: areaRect.height - lineTop, maxHeight: Math.max(lineTop - 4, 60) });
-  }
-  useLayoutEffect(() => {
-    if (templateMenu) placeTemplateMenu();
-    else setTemplateMenuPlace(undefined);
-  }, [templateMenu, detailsText]);
-
-  // The picked-out name stays in view as Up and Down move through a long list.
-  useEffect(() => {
-    templateMenuRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
-  }, [templateMenu?.active]);
+  // Template text and the template menu (see Specs/templates.md).
+  const templateLock = useTemplateLock({ detailsRef, detailsText, composing, editing, replaceInBox });
+  const templateMenu = useTemplateMenu({
+    detailsRef,
+    targetsRef,
+    detailsText,
+    // Not in a note shared with this person, nor while the details can't be changed.
+    canInsert: kind === "text" && detailsEditable && !(stylusMode && detailsLocked) && !note?.shared,
+    replaceInBox,
+  });
 
   // React has no "beforeinput" with its inputType, so the text box's own event is listened to.
   const beforeInputRef = useRef(onDetailsBeforeInput);
@@ -1283,7 +1061,7 @@ function LongFormEditorBody({
       // Not into template text, and without "~" inside a template (see templateSafeEdit).
       const edit = templateSafeEdit(text, imageSafeEdit(text, usual));
       if (edit === usual && insert === plain) {
-        templateChecked.current = true;
+        templateLock.templateChecked.current = true;
         return;
       }
       event.preventDefault();
@@ -1423,12 +1201,11 @@ function LongFormEditorBody({
   function onDetailsCompositionEnd(event: ReactCompositionEvent<HTMLTextAreaElement>) {
     if (event.data.endsWith(" ")) {
       const box = event.currentTarget;
-      queueMicrotask(() => openTemplateMenuIfTyped(box));
+      queueMicrotask(() => templateMenu.openIfTyped(box));
     }
     // What the keyboard did to template text while it was working on a word is put back now.
-    templateRepairPending.current = true;
     composing.current = false;
-    queueMicrotask(repairTemplates);
+    templateLock.repairAfterComposing();
     queueMicrotask(repairImages);
     const lineStart = spaceAfterComposing.current;
     spaceAfterComposing.current = undefined;
@@ -2157,7 +1934,7 @@ function LongFormEditorBody({
               onPaste={onDetailsPaste}
               onClick={onDetailsClick}
               onKeyDown={(event) => {
-                if (templateMenuKey(event)) return;
+                if (templateMenu.onKey(event)) return;
                 // Tab types a tab character (replacing any selection) instead of moving the focus; Shift+Tab still moves it.
                 if (event.key !== "Tab" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing) return;
                 event.preventDefault();
@@ -2172,7 +1949,7 @@ function LongFormEditorBody({
               onScroll={(event) => {
                 if (displayRef.current) displayRef.current.scrollTop = event.currentTarget.scrollTop;
                 if (targetsRef.current) targetsRef.current.scrollTop = event.currentTarget.scrollTop;
-                if (templateMenu) placeTemplateMenu();
+                templateMenu.follow();
               }}
             />
             {/* Above the text box: the tickboxes (while the details can be changed) and links, to click on. */}
@@ -2188,36 +1965,13 @@ function LongFormEditorBody({
                 <DetailsTargets
                   text={detailsText}
                   onToggle={detailsEditable ? toggleTickbox : undefined}
-                  onPick={canInsertTemplate ? openTemplateMenuAtLine : undefined}
-                  anchorLine={templateMenu ? detailsText.slice(0, templateMenu.lineStart).split("\n").length - 1 : undefined}
+                  onPick={templateMenu.canInsertTemplate ? templateMenu.openAtLine : undefined}
+                  anchorLine={templateMenu.open ? detailsText.slice(0, templateMenu.open.lineStart).split("\n").length - 1 : undefined}
                 />
                 {detailsText.endsWith("\n") && " "}
               </div>
             )}
-            {templateMenu && (
-              <div
-                ref={templateMenuRef}
-                className="template-menu"
-                role="listbox"
-                aria-label="Templates"
-                style={templateMenuPlace ?? { visibility: "hidden" }}
-                // The text box keeps the focus (and a phone its keyboard), so choosing is an edit of it.
-                onMouseDown={(event) => event.preventDefault()}
-              >
-                {sortedTemplateList.map((template, index) => (
-                  <div
-                    key={template.id}
-                    role="option"
-                    aria-selected={index === templateMenu.active}
-                    className={index === templateMenu.active ? "template-menu-item active" : "template-menu-item"}
-                    onMouseEnter={() => setTemplateMenu({ ...templateMenu, active: index })}
-                    onClick={() => chooseTemplate(template)}
-                  >
-                    {template.name}
-                  </div>
-                ))}
-              </div>
-            )}
+            <TemplateMenu menu={templateMenu} />
           </div>
         ) : (
           <HandwrittenPages pages={pages} pen={pen} busy={busy} locked={locked} titleDone={titleDone} created={noteId !== undefined} />
@@ -2779,30 +2533,4 @@ function BullseyeArrowIcon() {
       </g>
     </svg>
   );
-}
-
-/**
- * About what a word or line deletion (Ctrl+Backspace, say) at `caret` will take out, for checking it against template
- * text before it's made. It's checked again once made, so this needn't be exact.
- */
-function roughDeletion(text: string, caret: number, type: string): TextEdit | undefined {
-  const backward = type.endsWith("Backward");
-  if (type.includes("Line")) {
-    if (backward) {
-      const lineStart = text.lastIndexOf("\n", caret - 1) + 1;
-      return caret > lineStart ? { from: lineStart, to: caret, insert: "" } : caret > 0 ? { from: caret - 1, to: caret, insert: "" } : undefined;
-    }
-    const lineEnd = text.indexOf("\n", caret) === -1 ? text.length : text.indexOf("\n", caret);
-    return lineEnd > caret ? { from: caret, to: lineEnd, insert: "" } : caret < text.length ? { from: caret, to: caret + 1, insert: "" } : undefined;
-  }
-  if (!type.includes("Word")) return undefined;
-  let at = caret;
-  if (backward) {
-    while (at > 0 && /\s/.test(text[at - 1]!)) at--;
-    while (at > 0 && /\S/.test(text[at - 1]!)) at--;
-    return at < caret ? { from: at, to: caret, insert: "" } : undefined;
-  }
-  while (at < text.length && /\s/.test(text[at]!)) at++;
-  while (at < text.length && /\S/.test(text[at]!)) at++;
-  return at > caret ? { from: caret, to: at, insert: "" } : undefined;
 }
