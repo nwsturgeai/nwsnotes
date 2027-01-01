@@ -959,21 +959,30 @@ export function NotesPage({
       if (!control || !control.closest("[data-saves-edit]")) return;
       event.preventDefault();
       event.stopPropagation();
+      // A long note's Edit button is a link that becomes a plain button while it's greyed out, then a new link:
+      // the one to click is then found again, in the same note's row.
+      const row = control.closest("[data-note-id]");
+      const label = control.getAttribute("aria-label");
+      const controlNow = () =>
+        control.isConnected || !row || !label
+          ? control
+          : [...row.querySelectorAll<HTMLElement>("[data-saves-edit] button, [data-saves-edit] a")].find((other) => other.getAttribute("aria-label") === label);
       void saveEditRef.current().then((saved) => {
         if (!saved) return;
-        // The control is greyed out (aria-disabled) while the edit is being saved, and its click does
+        // The control is greyed out (disabled or aria-disabled) while the edit is being saved, and its click does
         // nothing until the page has redrawn with the edit finished, which can take a few frames (e.g.
         // while the header's Undo button appears): wait for that, then click it.
         const replay = (framesLeft: number) =>
           requestAnimationFrame(() => {
-            if (!control.isConnected) return;
-            if (control.getAttribute("aria-disabled") === "true" && framesLeft > 0) {
-              replay(framesLeft - 1);
+            const target = controlNow();
+            if (!target || target.matches(":disabled, [aria-disabled='true']")) {
+              if (framesLeft > 0) replay(framesLeft - 1);
               return;
             }
+            if (!target.isConnected) return;
             replayingClick.current = true;
             try {
-              control.click();
+              target.click();
             } finally {
               replayingClick.current = false;
             }
