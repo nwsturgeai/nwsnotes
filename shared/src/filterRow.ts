@@ -4,22 +4,10 @@
  * commands both use these, so they agree.
  */
 import { withoutImageLines } from "./images";
-import {
-  descendantIds,
-  isLongForm,
-  noteMatchesFilters,
-  noteMatchesProperties,
-  noteUnderParents,
-  orderNotes,
-  PROPERTIES_CATEGORY_ID,
-  sortByCategory,
-  validProperties,
-  type Category,
-  type Note,
-  type PropertyContext,
-  type Tab,
-  type TabFilter,
-} from "./index";
+import { descendantIds, isLongForm, type Note, orderNotes } from "./notes";
+import { noteMatchesProperties, noteUnderParents, PROPERTIES_CATEGORY_ID, type PropertyContext, validProperties } from "./properties";
+import { noteMatchesFilters, sortByCategory, type Tab, type TabFilter } from "./tabs";
+import type { Category } from "./tags";
 
 /**
  * The filter row's choices for a tab: category id -> the tag ids ticked in its dropdown. Made-up ids

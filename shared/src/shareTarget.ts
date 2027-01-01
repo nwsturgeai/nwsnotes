@@ -1,4 +1,4 @@
-import { DETAILS_TEXT_MAX_LENGTH, TITLE_MAX_LENGTH } from "./index";
+import { DETAILS_TEXT_MAX_LENGTH, TITLE_MAX_LENGTH } from "./notes";
 
 /**
  * Sharing text to the installed Android app (see "Sharing to nwsnotes" in Specs/offline-and-updates.md):
