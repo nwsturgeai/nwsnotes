@@ -2,7 +2,7 @@
  * Similar notes while typing (see Specs/similar-notes.md): while a new regular note is typed on a tab that has
  * it turned on, notes with at least two words in common with it are shown above the add area.
  */
-import type { Note } from "./index";
+import type { Note } from "./notes";
 
 /** At most this many similar notes are shown. */
 export const SIMILAR_NOTES_MAX = 3;

@@ -175,7 +175,7 @@ test("in a single column the list still scrolls up and down, with no pages", asy
 
 test("a note taller than the list: the columns are balanced and scroll up and down instead", async ({ page }) => {
   const long = Array.from({ length: 60 }, (_, i) => `word${i}`).join(" ");
-  await seedMany(page, 60, (n) => (n === 30 ? `A very long note ${long} ${long} ${long}` : `Extra note ${n}`));
+  await seedMany(page, 60, (n) => (n === 30 ? `A very long note ${long} ${long}` : `Extra note ${n}`));
   // Short enough that the long note doesn't fit in a column.
   await openNarrow(page, 380);
   await expect(list(page)).not.toHaveAttribute("data-paged");
