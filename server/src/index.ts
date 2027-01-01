@@ -101,7 +101,7 @@ async function main() {
     push.alertsElsewhere = (userId, noteId) => google.alertsInGoogle(userId, noteId);
   }
   const fakeGoogle = config.production ? undefined : new FakeGoogle();
-  const app = createApp(config, notebooks, live, push, db, sharing, sms, mailer, google, fakeGoogle, alexa, commands);
+  const app = createApp({ config, notebooks, live, push, db, sharing, sms, mailer, google, fakeGoogle, alexa, commands });
 
   if (!config.production) {
     http.createServer(withOriginForm(app)).on("upgrade", live.handleUpgrade).listen(config.httpPort, () => {
