@@ -3,33 +3,12 @@
  * command, and working out the reply to speak and the change to make. Pure functions: the page does the
  * saving and keeps the current tab and note.
  */
-import {
-  separatorOf,
-  ALL_TAB_NAME,
-  isLongForm,
-  LIFETIME_ACTIVE,
-  LIFETIME_ARCHIVED,
-  LIFETIME_BIN,
-  LIFETIME_CATEGORY_ID,
-  LIFETIME_NEW,
-  LIFETIME_WAITING,
-  isLifetimeTag,
-  lifetimeOf,
-  linkParts,
-  noteMatchesTab,
-  orderNotes,
-  SHARED_CATEGORY_ID,
-  sortByCategory,
-  sortGroupOf,
-  TITLE_MAX_LENGTH,
-  withoutMarkers,
-  type Category,
-  type LifetimeChange,
-  type Note,
-  type Tab,
-  type Tag,
-  isMenuTab,
-} from "./index";
+import { isLifetimeTag, LIFETIME_ACTIVE, LIFETIME_ARCHIVED, LIFETIME_BIN, LIFETIME_CATEGORY_ID, LIFETIME_NEW, LIFETIME_WAITING, type LifetimeChange, lifetimeOf } from "./lifetime";
+import { isLongForm, type Note, orderNotes, TITLE_MAX_LENGTH } from "./notes";
+import { SHARED_CATEGORY_ID } from "./sharing";
+import { ALL_TAB_NAME, isMenuTab, noteMatchesTab, sortByCategory, sortGroupOf, type Tab } from "./tabs";
+import type { Category, Tag } from "./tags";
+import { linkParts, separatorOf, withoutMarkers } from "./text";
 import { propertyContextOf } from "./properties";
 import { hierarchyTree } from "./hierarchy";
 import { filterRowCategories, filterRowFiltering, filterRowNotes, FILTER_ROW_NONE_ID, matchesSearch, searchWordsOf, type FilterRowChoices } from "./filterRow";

@@ -1,4 +1,5 @@
-import { isLongForm, type Category, type Note } from "./index";
+import { isLongForm, type Note } from "./notes";
+import type { Category } from "./tags";
 
 /**
  * The "Properties" rules: about a note itself rather than its tags. A tab can use them in its own filter
