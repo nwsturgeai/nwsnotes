@@ -47,52 +47,27 @@ import {
   noteMatchesProperties,
   noteMatchesTab,
   noteUnderParents,
-  orderNotes,
   parentForTabMove,
   propertyContextOf,
-  sortGroupOf,
   tagsForTabMove,
-  tagsForSharedNoteTabMove,
   validateTitle,
   validateTitleImage,
   withoutMarkers,
-  type Category,
   type LifetimeChange,
   type Note,
   type NoteDetails,
   type NoteTitle,
   type Tab,
-  type TabMove,
-  type TabMoveChange,
-  type WhiteboardLabel,
-  type WhiteboardLabelSize,
-  type WhiteboardNote,
-  type WhiteboardRect,
-  labelText,
-  newWhiteboardItemId,
-  WHITEBOARD_RECT_MIN_HEIGHT,
-  WHITEBOARD_RECT_MIN_WIDTH,
-  newNotePlace,
-  topZ,
-  frontZ,
-  backZ,
   NOTE_CHANGED_ELSEWHERE,
   searchWordsOf,
 } from "@nwsnotes/shared";
 import { ApiError, api } from "./api";
 import { useAppStatus } from "./appStatusContext";
 import { useNotebook } from "./notebookContext";
-import { BoardNote, type BoardNoteActions } from "./BoardNote";
-import { estimateNoteSize, Whiteboard, type WhiteboardHandle } from "./Whiteboard";
-import { AddRectButton, AddTextButton, Bench, BenchToggle } from "./WhiteboardBench";
-import { BoardLabel, type BoardLabelActions } from "./BoardLabel";
-import { BoardRect, type BoardRectActions, type RectBox } from "./BoardRect";
-import { WhiteboardDrag, type DragSource, type WhiteboardDragHandle } from "./WhiteboardDrag";
 import { isWaiting, offlineApi } from "./offline";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DueDateDialog, dueOf, dueRequest, dueTitle, sameDue, type Due } from "./DueDateDialog";
 import { useWarnBeforeLeaving } from "./unsavedWork";
-import { autoAcceptingTabMoves, describeTabMoveChange, TabMoveDialog } from "./TabMoveDialog";
 import { flashIgnoredTap } from "./ignoredTap";
 import { useCollapsedCategories, useExtraFilters, useSideCollapsed } from "./extraFilters";
 import {
@@ -112,13 +87,18 @@ import { PinnedNote } from "./PinnedNote";
 import { initialAlongside, type AlongsideChoice } from "./AlongsideDialog";
 import { pathFor, type Page } from "./route";
 import type { AccountMenuProps } from "./AccountMenu";
+import { useColumnReorder } from "./useColumnReorder";
+import { useListReorder } from "./useListReorder";
+import { useNoteOrder } from "./useNoteOrder";
+import { TabMoveQuestion, useTabMoves } from "./useTabMoves";
+import { useWhiteboardTab } from "./useWhiteboardTab";
+import { WhiteboardArea } from "./WhiteboardArea";
 import { LeftTabStrip, LeftTabsToggle, type TabEntry } from "./Header";
 import { useLongPress } from "./longPress";
-import { useNoteDrag } from "./noteDrag";
 import { SideColumn } from "./SideBySide";
-import { columnRows, useColumnDrag } from "./columnDrag";
-import { movingWith, treeDropChoice, treeDropOrder, TreeGap, withParent, type TreeDropChoice } from "./treeDrop";
-import { extendUndo, offerUndo } from "./undo";
+import { columnRows } from "./columnDrag";
+import { TreeGap } from "./treeDrop";
+import { offerUndo } from "./undo";
 import { useLeftTabsHidden } from "./stylusMode";
 import { usePinchZoom } from "./pinchZoom";
 import { MicButton, useVoiceInput } from "./voiceInput";
@@ -263,10 +243,6 @@ export interface SideBySideView {
   iconsRef: (element: HTMLElement | null) => void;
 }
 
-/** About how big a new, empty text label is, for putting its centre in the middle of the view. */
-const NEW_LABEL_SIZE = { width: 160, height: 24 };
-/** Holding Add this long adds the note at the top of the tab. */
-
 export function NotesPage({
   search,
   onSearchChange,
@@ -295,23 +271,13 @@ export function NotesPage({
 }: Props) {
   const {
     notes,
-    noteOrder,
     categories,
     userCategories,
     tabs,
-    whiteboards,
-    whiteboardLabels,
-    whiteboardRects,
     onNoteAdded,
     onNoteUpdated,
-    onNoteOrderChanged,
     onNotesChanged,
     onWhiteboardPlaced,
-    onWhiteboardBenched,
-    onWhiteboardLabelSaved,
-    onWhiteboardLabelDeleted,
-    onWhiteboardRectSaved,
-    onWhiteboardRectDeleted,
   } = useNotebook();
   const { stylusMode, columns, offline, pendingIds, onSessionExpired } = useAppStatus();
   const listRef = useRef<HTMLDivElement>(null);
@@ -326,12 +292,6 @@ export function NotesPage({
     () => (whiteboardTab ? { ...whiteboardTab, hierarchy: undefined, sortCategoryId: undefined } : selectedTab),
     [whiteboardTab, selectedTab],
   );
-  /** The board, for where its view is (a new note goes in the middle of it). */
-  const boardHandle = useRef<WhiteboardHandle>(null);
-  /** Dragging notes on the board, and from the bench onto it. */
-  const boardDrag = useRef<WhiteboardDragHandle>(null);
-  /** The bench is showing (it's a new one for each whiteboard tab). */
-  const [benchShown, setBenchShown] = useState(true);
   const { columnTotal, columnsRef, fitColumns, pages, goToPage, showPageOf, jumpTo } = useListColumns(listRef, columns, sideBySide === undefined && !whiteboardTab);
   const inputRef = useRef<HTMLInputElement>(null);
   const padRef = useRef<StylusPadHandle>(null);
@@ -923,56 +883,13 @@ export function NotesPage({
     onSearchChange({ on: !searchOn, text: "" });
   }
 
-  /** The list as it was when a drag started: live updates don't change what's shown until the drop. */
-  const dragList = useRef<Note[]>(undefined);
-  /** The dragged note's level when it was picked up (with Show in hierarchy, moving it sideways changes that). */
-  const dragDepth = useRef(0);
-  const { drag, gripHandlers } = useNoteDrag(
-    listRef,
-    (noteId, target, shift) => void (hierarchyOn ? dropInOneTabTree(noteId, target, shift) : dropNote(noteId, target)),
-    {
-      // Any tab but "All" (which has no data-drop-tab) and the one showing.
-      selector: '[data-drop-tab]:not([aria-selected="true"])',
-      onDrop: (noteId, zone) => dropNoteOnTab(noteId, Number(zone.dataset.dropTab)),
-    },
-    // On a sorted tab, a note can only be dragged among its own group (drawn as a tree, each parent's notes are anyway).
-    (noteId, target) => (hierarchyOn ? target : withinGroup(noteId, target, dragList.current ?? visibleNotes, sortCategory)),
-    hierarchyOn,
-  );
-  /** Drawn as a tree, the notes inside the dragged one go with it: they're left out of the list meanwhile. */
-  const draggedId = drag?.noteId;
-  const oneTabMoving = useMemo(() => (draggedId !== undefined && hierarchyOn ? movingWith(notes, draggedId) : undefined), [draggedId, hierarchyOn, notes]);
-  /** A whiteboard's placed notes, and its bench: the notes it shows that have no place, in the tab's order. */
-  const tabPlaces = useMemo(
-    () => (whiteboardTab ? whiteboards.filter((place) => place.tabId === whiteboardTab.id) : []),
-    [whiteboards, whiteboardTab],
-  );
-  const benched = useMemo(() => {
-    const placedIds = new Set(tabPlaces.map((place) => place.noteId));
-    return whiteboardTab ? visibleNotes.filter((note) => !placedIds.has(note.id)) : [];
-  }, [tabPlaces, visibleNotes, whiteboardTab]);
-  /** A new text label that hasn't been saved yet (it is once its text has been typed), and the label being edited. */
-  const [draftLabel, setDraftLabel] = useState<WhiteboardLabel>();
-  const [editingLabelId, setEditingLabelId] = useState<string>();
-  /** Drawing a rectangle is on (Add rectangle was pressed). */
-  const [drawingRect, setDrawingRect] = useState(false);
-  // Another tab's board starts with neither, and without drawing.
-  useEffect(() => {
-    setDraftLabel(undefined);
-    setEditingLabelId(undefined);
-    setDrawingRect(false);
-  }, [whiteboardTab?.id]);
-  /** A whiteboard's labels, the one being added included; not filtered (they describe the board, not the notes). */
-  const tabLabels = useMemo(() => {
-    const saved = whiteboardTab ? whiteboardLabels.filter((label) => label.tabId === whiteboardTab.id) : [];
-    return draftLabel && draftLabel.tabId === whiteboardTab?.id ? [...saved, draftLabel] : saved;
-  }, [whiteboardLabels, whiteboardTab, draftLabel]);
-  /** A whiteboard's rectangles; likewise not filtered. */
-  const tabRects = useMemo(() => (whiteboardTab ? whiteboardRects.filter((rect) => rect.tabId === whiteboardTab.id) : []), [whiteboardRects, whiteboardTab]);
-  const listedAtDrag = drag && dragList.current ? dragList.current : visibleNotes;
-  const listedNotes = drag && oneTabMoving ? listedAtDrag.filter((note) => note.id === drag.noteId || !oneTabMoving.has(note.id)) : listedAtDrag;
-  /** Drawn as a tree: where the dragged note would land (shown in the gap). */
-  const oneTabChoice = drag && hierarchyOn ? treeChoiceAt(drag.noteId, listedNotes, visibleDepths, drag.target, dragDepth.current + drag.shift)?.choice : undefined;
+  /** The whiteboard's notes, text labels and rectangles, when the tab is one. */
+  const board = useWhiteboardTab({ whiteboardTab, visibleNotes, setNotice });
+  /** Saving notes' new places, and moving them to other tabs. */
+  const order = useNoteOrder({ visibleNotes, sortCategory, setNotice });
+  const tabMoves = useTabMoves({ moveFromTab, setBusyNoteId, setNotice });
+  /** Dragging notes in the one-tab list, whose notes and rows follow the drag. */
+  const { drag, grip, listedNotes, rows, oneTabChoice } = useListReorder({ listRef, order, tabMoves, visibleNotes, visibleDepths, sortCategory, hierarchyOn });
   /** The one-tab list, as `noteItem` draws its notes. */
   const oneTabList: NoteListView = {
     listed: listedNotes,
@@ -985,396 +902,24 @@ export function NotesPage({
     ...(hierarchyOn && !sideBySide && { collapse: { parents: treeParents, collapsed: hidingChildren, toggle: toggleCollapsed } }),
     drag,
     dragActive: drag !== undefined,
-    grip: (noteId) => ({
-      ...gripHandlers(noteId),
-      onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
-        // What's shown stays as it is until the drop, whatever live updates arrive.
-        if (!drag) {
-          dragList.current = visibleNotes;
-          dragDepth.current = visibleDepths.get(noteId) ?? 0;
-        }
-        gripHandlers(noteId).onPointerDown(event);
-      },
-    }),
+    grip,
   };
 
-  /**
-   * On a tab sorted by `category`: the nearest place to `target` (an index among the `listed` notes other
-   * than this one) that keeps the note among the notes of its own group. `tagIds`: the tags it will
-   * have there, if not its own (dragged into another column). Not sorted: `target` as it is.
-   */
-  function withinGroup(noteId: number, target: number, listed: Note[], category: Category | undefined, tagIds?: number[]): number {
-    const note = notes.find((n) => n.id === noteId) ?? listed.find((n) => n.id === noteId);
-    if (!category || !note) return target;
-    const group = sortGroupOf(note, category, tagIds);
-    const groups = listed.filter((n) => n.id !== noteId).map((n) => sortGroupOf(n, category));
-    const first = groups.findIndex((g) => g >= group);
-    const after = groups.findIndex((g) => g > group);
-    const low = first < 0 ? groups.length : first;
-    const high = after < 0 ? groups.length : after;
-    return Math.min(Math.max(target, low), high);
-  }
-
-  /**
-   * Whether a note is already at the top (or bottom) of the list, or of its group in a sorted list. Drawn as
-   * a tree, of the notes inside the same note (its siblings), which is where the move buttons take it.
-   */
-  function atEndOfGroup(note: Note, end: "top" | "bottom", list: NoteListView): boolean {
-    const index = list.listed.findIndex((n) => n.id === note.id);
-    const depth = list.depths?.get(note.id) ?? 0;
-    const step = end === "top" ? -1 : 1;
-    let next: Note | undefined;
-    for (let i = index + step; i >= 0 && i < list.listed.length; i += step) {
-      const other = list.listed[i]!;
-      const otherDepth = list.depths?.get(other.id) ?? 0;
-      if (otherDepth < depth) break;
-      if (otherDepth === depth) {
-        next = other;
-        break;
-      }
-    }
-    if (!next) return true;
-    return list.sortCategory !== undefined && sortGroupOf(next, list.sortCategory) !== sortGroupOf(note, list.sortCategory);
-  }
-
-  /**
-   * In a list drawn as a tree: where note `noteId`, dragged to `target` among `listed` (the notes as listed
-   * when the drag started, without the notes inside it), would land at the level nearest `wanted`.
-   */
-  function treeChoiceAt(noteId: number, listed: Note[], depths: ReadonlyMap<number, number> | undefined, target: number, wanted: number) {
-    const note = notes.find((n) => n.id === noteId);
-    if (!note) return undefined;
-    const moving = movingWith(notes, noteId);
-    const others = listed.filter((other) => !moving.has(other.id));
-    return { note, others, depths, target, choice: treeDropChoice(note, others, depths, target, wanted, notes) };
-  }
-
-  /** The one-tab list drawn as a tree: a note let go at `target`, moved `shift` levels sideways. */
-  async function dropInOneTabTree(noteId: number, target: number, shift: number) {
-    const found = treeChoiceAt(noteId, dragList.current ?? visibleNotes, visibleDepths, target, dragDepth.current + shift);
-    if (found) await saveTreeDrop(found);
-  }
-
-  /**
-   * Saves a note dropped in a list drawn as a tree: its new place in the shared order and, if it changes,
-   * its new parent, in one change. Shown at once; reverted if it fails. Nothing if neither changes.
-   */
-  async function saveTreeDrop({ note, others, depths, target, choice }: { note: Note; others: Note[]; depths: ReadonlyMap<number, number> | undefined; target: number; choice: TreeDropChoice }) {
-    if (!choice.chosen) {
-      setNotice({ text: choice.refused ?? "The note can't go there.", error: true });
-      return;
-    }
-    const next = treeDropOrder(note, others, depths, target, choice.chosen.depth, notes, noteOrder);
-    const parentChanged = choice.parentId !== note.parentId;
-    if (!parentChanged && next.join() === orderNotes(notes, noteOrder).map((n) => n.id).join()) return;
-    onNoteOrderChanged(next);
-    if (parentChanged) onNoteUpdated(withParent(note, choice.parentId));
-    try {
-      const saved = await api.setNoteOrder({
-        noteOrder: next,
-        ...(parentChanged && { parent: { noteId: note.id, parentId: choice.parentId ?? null } }),
-      });
-      if (saved.note) onNoteUpdated(saved.note);
-      offerUndo(saved);
-    } catch (error) {
-      if (error instanceof ApiError && error.isUnauthorized) {
-        onSessionExpired();
-        return;
-      }
-      setNotice({ text: `The note wasn't moved: ${error instanceof Error ? error.message : String(error)}`, error: true });
-      onNotesChanged();
-    }
-  }
-
-  /** Every note's id in the shared order (unordered notes after, oldest first), without `leaving`. */
-  function fullOrderWithout(leaving: number): number[] {
-    return orderNotes(notes, noteOrder)
-      .map((note) => note.id)
-      .filter((id) => id !== leaving);
-  }
-
-  /**
-   * The shared order with the note moved to `target` among the other notes `listed`: straight after the
-   * listed note above it (or before the first one). Notes not listed keep their places. On a list sorted
-   * by `category`, where the note above is in another group (the note is going to the top of its own),
-   * it goes straight before the note below instead, so it comes first among its group. `tagIds`: the
-   * tags it will have, if not its own.
-   */
-  function orderWith(noteId: number, target: number, listed: Note[], category?: Category, tagIds?: number[]): number[] {
-    const others = listed.filter((note) => note.id !== noteId);
-    const order = fullOrderWithout(noteId);
-    const above = others[target - 1];
-    const below = others[target];
-    const note = notes.find((n) => n.id === noteId);
-    const sameGroup = (other: Note) => !category || !note || sortGroupOf(other, category) === sortGroupOf(note, category, tagIds);
-    const anchor = above && (!below || sameGroup(above)) ? order.indexOf(above.id) + 1 : below ? order.indexOf(below.id) : 0;
-    const at = anchor < 0 ? order.length : anchor;
-    return [...order.slice(0, at), noteId, ...order.slice(at)];
-  }
-
-  /**
-   * Saves the shared order with the note moved to `target` among the other listed notes: straight after
-   * the listed note above it (or before the first one). Notes this tab or its filters don't show keep
-   * their places, and every note is in the saved order. Shown at once; reverted if it fails.
-   */
-  async function dropNote(noteId: number, target: number, listed: Note[] = dragList.current ?? visibleNotes, category = sortCategory) {
-    const next = orderWith(noteId, target, listed, category);
-    onNoteOrderChanged(next);
-    try {
-      offerUndo(await api.setNoteOrder({ noteOrder: next }));
-    } catch (error) {
-      if (error instanceof ApiError && error.isUnauthorized) {
-        onSessionExpired();
-        return;
-      }
-      setNotice({ text: `The new order wasn't saved: ${error instanceof Error ? error.message : String(error)}`, error: true });
-      onNotesChanged();
-    }
-  }
-  /** A note dragged onto another tab, waiting for OK in the dialog: the tag changes it would get. */
-  const [tabMove, setTabMove] = useState<{ note: Note; to: Tab; changes: TabMoveChange[]; parentId: number | undefined }>();
-
-  /**
-   * The parent a note of your own moved to tab `to` must get, to show there (see `parentForTabMove`):
-   * the tab's first parent note in your notebook, unless it's already under one. `parentId`: the parent
-   * the drop itself gives it (with Show in hierarchy), if not its own.
-   */
-  function tabMoveParent(note: Note, to: Tab, parentId = note.parentId): number | undefined {
-    return parentForTabMove({ ...note, parentId }, to, notes.filter((other) => !other.shared));
-  }
-
-  /**
-   * The tags a note dragged onto tab `to` from `from` gets (see `tagsForTabMove`). A note shared with me gets my
-   * own tags only: its owner's tags and its Lifetime can't change (see `tagsForSharedNoteTabMove`).
-   */
-  function tabMoveFor(note: Note, to: Tab, from: Tab | undefined): TabMove {
-    return note.shared ? tagsForSharedNoteTabMove(note, categories, to, from) : tagsForTabMove(note, categories, to, from);
-  }
-
-  /** A line saying a moved note's parent changes, e.g. 'Parent: (none) → Holiday plans'. */
-  function describeParentChange(from: number | undefined, to: number): string {
-    const title = (id: number | undefined) => {
-      const parent = id === undefined ? undefined : notes.find((other) => other.id === id);
-      return parent ? shortTitle(parent, 40) : "(none)";
-    };
-    return `Parent: ${title(from)} → ${title(to)}`;
-  }
-
-  /**
-   * Edit-order mode: a note let go over another tab gets the tags that put it in that tab (and take it
-   * out of this one), after the dialog's OK, or straight away while auto-accepting.
-   */
-  function dropNoteOnTab(noteId: number, tabId: number) {
-    const note = notes.find((n) => n.id === noteId);
-    const to = tabs.find((tab) => tab.id === tabId);
-    if (!note || !to) return;
-    if (to.noteId !== undefined) {
-      setNotice({ text: `"${to.name}" is a pinned note, not a set of tags, so notes can't be moved into it.`, error: true });
-      return;
-    }
-    const move = tabMoveFor(note, to, moveFromTab);
-    if (!move.ok) {
-      setNotice({ text: move.error, error: true });
-      return;
-    }
-    // A note shared with me keeps its parent: only its owner moves it into or out of long notes.
-    const parentId = note.shared ? undefined : tabMoveParent(note, to);
-    if (move.changes.length === 0 && parentId === undefined) {
-      setNotice({ text: "Already in that tab." });
-      return;
-    }
-    if (autoAcceptingTabMoves()) void moveNoteToTab(note, to, move.changes, parentId, true);
-    else setTabMove({ note, to, changes: move.changes, parentId });
-  }
-
-  /** `parentId`: the tab's parent note it goes inside, if it needs one (the server works it out again). */
-  async function moveNoteToTab(note: Note, to: Tab, changes: TabMoveChange[], parentId: number | undefined, auto: boolean) {
-    setBusyNoteId(note.id);
-    try {
-      const moved = await api.moveNoteToTab(note.id, { toTabId: to.id, fromTabId: moveFromTab?.id, baseModifiedDateTime: note.lastModifiedDateTime });
-      offerUndo(moved);
-      onNoteUpdated(moved);
-      // Without the dialog, a notice says what changed.
-      if (auto) {
-        const lines = [
-          ...changes.map((change) => describeTabMoveChange(change, categories)),
-          ...(parentId === undefined ? [] : [describeParentChange(note.parentId, parentId)]),
-        ];
-        setNotice({ text: `Moved to "${to.name}": ${lines.join("; ")}` });
-      }
-    } catch (error) {
-      if (error instanceof ApiError && error.isUnauthorized) {
-        onSessionExpired();
-        return;
-      }
-      const reason = error instanceof ApiError && error.isNoteChanged ? NOTE_CHANGED_ELSEWHERE : error instanceof Error ? error.message : String(error);
-      setNotice({ text: `The note wasn't moved: ${reason}`, error: true });
-    } finally {
-      setBusyNoteId(undefined);
-    }
-  }
-
-  /**
-   * Edit-order mode's buttons: moves a note to the top or the bottom of the listed notes (of its group, on
-   * a sorted tab), and saves the order. `category`: what the list is sorted by, if it is.
-   */
-  function moveToEnd(noteId: number, end: "top" | "bottom", listed: Note[], category: Category | undefined) {
-    // Not a drag, so the order is worked out from the list as it is now.
-    dragList.current = undefined;
-    void dropNote(noteId, withinGroup(noteId, end === "top" ? 0 : listed.length - 1, listed, category), listed, category);
-  }
-
-  // ---- Side by side: dragging notes within a column or into another (Specs/notes.md) ----
-
-  /** Each side-by-side column's scrolling list, by index. */
-  const columnLists = useRef<(HTMLElement | null)[]>([]);
-  /** Each column's notes as they were when a drag started: live updates don't change what's shown until the drop. */
-  const columnsAtDrag = useRef<Note[][]>(undefined);
-  /** Set while a dropped note arrives in its new column (see SideColumn's `holdScroll`); cleared once the columns have drawn it. */
-  const holdColumnScroll = useRef(false);
-  useLayoutEffect(() => {
-    holdColumnScroll.current = false;
+  /** Side by side: dragging notes within a column or into another. */
+  const columnReorder = useColumnReorder({
+    order,
+    tabMoves,
+    sideBySide,
+    columnNotes,
+    columnDepths,
+    columnCollapse,
+    sortCategoryOf,
+    sideCollapsed,
+    toggleSideCollapsed,
+    setBusyNoteId,
+    setNotice,
   });
-  /** The tab in side-by-side column `index` (undefined for "All"). */
-  const columnTab = (index: number) => sideBySide?.columns[index]?.tab;
-  /** Column `index`'s tab as moving a note into or out of it sees it: a temporary tab is "All" (undefined), with no tags to give or take. */
-  const columnMoveTab = (index: number) => {
-    const tab = columnTab(index);
-    return isTemporaryTabId(tab?.id) ? undefined : tab;
-  };
-  /** The dragged note's level in its column when it was picked up (in a tree column, moving it sideways changes that). */
-  const columnDragDepth = useRef(0);
-
-  /** A side-by-side note whose caret was just used: its column, and how far below the column's top it was then. */
-  const columnCollapseAnchor = useRef<{ column: number; noteId: number; top: number }>(undefined);
-  /**
-   * Side by side: hides the notes under this one in column `index` (and every column showing its tab), or
-   * shows them again. The note stays where it is in its column, which doesn't jump to the bottom.
-   */
-  function toggleColumnCollapsed(index: number, noteId: number) {
-    const list = columnLists.current[index];
-    const row = list?.querySelector(`[data-note-id="${noteId}"]`);
-    if (list && row) columnCollapseAnchor.current = { column: index, noteId, top: row.getBoundingClientRect().top - list.getBoundingClientRect().top };
-    // Showing notes again isn't notes added: the Active column stays where it is.
-    holdColumnScroll.current = true;
-    toggleSideCollapsed(columnTab(index)?.id, noteId);
-  }
-  useLayoutEffect(() => {
-    const anchor = columnCollapseAnchor.current;
-    columnCollapseAnchor.current = undefined;
-    const list = anchor && columnLists.current[anchor.column];
-    const row = anchor && list?.querySelector(`[data-note-id="${anchor.noteId}"]`);
-    if (anchor && list && row) list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top - anchor.top;
-  }, [sideCollapsed]);
-
-  /**
-   * Why column `to` can't take a note dragged from column `from`, if it can't: the same rules as dropping
-   * it onto a tab. Into "All", or a tab already showing it, only its place changes, so anything can go.
-   */
-  function columnRefusal(noteId: number, from: number, to: number): string | undefined {
-    const note = notes.find((n) => n.id === noteId);
-    const toTab = columnMoveTab(to);
-    if (!note || !toTab) return undefined;
-    const move = tabMoveFor(note, toTab, columnMoveTab(from));
-    return move.ok ? undefined : move.error;
-  }
-
-  /**
-   * A note let go in column `to` at `target` (among its notes, the dragged one left out): within its own
-   * column it's just a new place. Into another, it also gets the tags that put it in that column's tab
-   * (and take it out of the one it came from), with no dialog, in one save with its new place. In a column
-   * drawn as a tree, moved `shift` levels sideways, it can get a new parent too, in the same save.
-   */
-  async function dropIntoColumn(noteId: number, from: number, to: number, target: number, shift: number) {
-    const listed = columnsAtDrag.current?.[to] ?? columnNotes?.[to] ?? [];
-    columnsAtDrag.current = undefined;
-    const note = notes.find((n) => n.id === noteId);
-    const toTab = columnMoveTab(to);
-    const move = note && toTab && from !== to ? tabMoveFor(note, toTab, columnMoveTab(from)) : undefined;
-    const tree = columnCollapse?.[to]?.on === true ? treeChoiceAt(noteId, listed, columnDepths?.[to], target, columnDragDepth.current + shift) : undefined;
-    // Not a note added: the notes inside it, left out while dragging, coming back don't jump the column to its bottom.
-    holdColumnScroll.current = true;
-    // A tab limited to parent notes puts the note inside the first of them, unless the drop puts it under one.
-    const tabParent =
-      note && toTab && from !== to && !note.shared
-        ? tabMoveParent(note, toTab, tree?.choice.chosen ? tree.choice.parentId : note.parentId)
-        : undefined;
-    if (!note || !toTab || !move?.ok || (move.changes.length === 0 && tabParent === undefined)) {
-      dragList.current = undefined;
-      if (tree) void saveTreeDrop(tree);
-      else void dropNote(noteId, target, listed, sortCategoryOf(columnTab(to)));
-      return;
-    }
-    if (tree && !tree.choice.chosen) {
-      setNotice({ text: tree.choice.refused ?? "The note can't go there.", error: true });
-      return;
-    }
-    const newOrder = tree?.choice.chosen
-      ? treeDropOrder(note, tree.others, tree.depths, target, tree.choice.chosen.depth, notes, noteOrder)
-      : orderWith(noteId, target, listed, sortCategoryOf(columnTab(to)), move.tagIds);
-    const newParentId = tabParent ?? (tree ? tree.choice.parentId : note.parentId);
-    const parentChanged = newParentId !== note.parentId;
-    // Shown at once: the new place, and the new tags (it isn't a note added, so the column doesn't jump to its bottom).
-    holdColumnScroll.current = true;
-    onNoteOrderChanged(newOrder);
-    onNoteUpdated({ ...(parentChanged ? withParent(note, newParentId) : note), tagIds: move.tagIds });
-    setBusyNoteId(note.id);
-    try {
-      const moved = await api.moveNoteToTab(note.id, {
-        toTabId: toTab.id,
-        fromTabId: columnMoveTab(from)?.id,
-        baseModifiedDateTime: note.lastModifiedDateTime,
-        noteOrder: newOrder,
-        ...(parentChanged && { parentId: newParentId ?? null }),
-      });
-      offerUndo(moved);
-      onNoteUpdated(moved);
-      const lines = [
-        ...move.changes.map((change) => describeTabMoveChange(change, categories)),
-        ...(tabParent === undefined ? [] : [describeParentChange(note.parentId, tabParent)]),
-      ];
-      setNotice({ text: `Moved to "${toTab.name}": ${lines.join("; ")}` });
-    } catch (error) {
-      if (error instanceof ApiError && error.isUnauthorized) {
-        onSessionExpired();
-        return;
-      }
-      const reason = error instanceof ApiError && error.isNoteChanged ? NOTE_CHANGED_ELSEWHERE : error instanceof Error ? error.message : String(error);
-      setNotice({ text: `The note wasn't moved: ${reason}`, error: true });
-      // Back to the saved tags and order.
-      onNotesChanged();
-    } finally {
-      setBusyNoteId(undefined);
-    }
-  }
-
-  const { drag: columnDrag, gripHandlers: columnGripHandlers } = useColumnDrag(
-    columnLists,
-    columnRefusal,
-    (noteId, from, to, target, shift) => void dropIntoColumn(noteId, from, to, target, shift),
-    (reason) => {
-      columnsAtDrag.current = undefined;
-      setNotice({ text: reason, error: true });
-    },
-    // A sorted column takes the note only among its group (by the tags it would have there); drawn as a tree, each parent's notes are anyway.
-    (noteId, from, to, target) => {
-      if (columnCollapse?.[to]?.on) return target;
-      const listed = columnsAtDrag.current?.[to] ?? columnNotes?.[to] ?? [];
-      const category = sortCategoryOf(columnTab(to));
-      const note = notes.find((n) => n.id === noteId);
-      const toTab = columnMoveTab(to);
-      const move = note && toTab && from !== to ? tabMoveFor(note, toTab, columnMoveTab(from)) : undefined;
-      return withinGroup(noteId, target, listed, category, move?.ok ? move.tagIds : undefined);
-    },
-    (index) => columnCollapse?.[index]?.on === true,
-  );
-  /** Drawn as a tree, the notes inside the dragged one go with it: they're left out of every tree column meanwhile. */
-  const columnDraggedId = columnDrag?.noteId;
-  const columnMoving = useMemo(() => (columnDraggedId !== undefined ? movingWith(notes, columnDraggedId) : undefined), [columnDraggedId, notes]);
-  // A drag that ends without a drop (Escape, let go outside the columns) leaves the columns showing what's current.
-  useEffect(() => {
-    if (!columnDrag) columnsAtDrag.current = undefined;
-  }, [columnDrag]);
+  const { columnLists, columnsAtDrag, columnDragDepth, holdColumnScroll, columnDrag, columnGripHandlers, columnMoving, columnTab, toggleColumnCollapsed } = columnReorder;
 
   /** What new notes start with and must have: their tags (from the tab and its filters) and their parent. */
   const { constraints, newNoteConstraints, newNoteExcluded, tabTags, tabParentTree, newParent, setNewParentChoice, hasPossibleParents, newNoteOwner } =
@@ -1416,33 +961,6 @@ export function NotesPage({
     }
     scrollToTop.current = false;
   }, [visibleNotes.length, selectedTab?.id, allFilters, noneFilters, properties, longFormTicks, searchWords, sideBySideOn, jumpTo, showPageOf]);
-
-  /**
-   * Puts a just-added note at the top of the tab: straight before the first note the tab lists (or at the
-   * very front if it lists none), shown at once, then the shared order is saved in the background.
-   */
-  function addToTopOfTab(note: Note) {
-    const order = fullOrderWithout(note.id);
-    const listed = visibleNotes.filter((other) => other.id !== note.id);
-    const first = listed[0];
-    // On a sorted tab, before the earliest listed note in the shared order, so it's first in its group.
-    const at = sortCategory && listed.length > 0
-      ? Math.min(order.length, ...listed.map((other) => order.indexOf(other.id)).filter((index) => index >= 0))
-      : first
-        ? Math.max(0, order.indexOf(first.id))
-        : 0;
-    const next = [...order.slice(0, at), note.id, ...order.slice(at)];
-    scrollToTop.current = true;
-    onNoteOrderChanged(next);
-    api.setNoteOrder({ noteOrder: next }).then((saved) => extendUndo(note, saved), (error: unknown) => {
-      if (error instanceof ApiError && error.isUnauthorized) {
-        onSessionExpired();
-        return;
-      }
-      setNotice({ text: `The note was added at the bottom: ${error instanceof Error ? error.message : String(error)}`, error: true });
-      onNotesChanged();
-    });
-  }
 
   /** A long press on Add puts the note at the top: only for new notes, online (on any tab, "All" included). */
   const canAddAtTop = !editingNote && !offline;
@@ -1816,226 +1334,6 @@ export function NotesPage({
     }
   }
 
-  /**
-   * Puts a note just added on a whiteboard tab in the middle of the view, on top; undefined (so it's on the bench) if
-   * that fails. Offline (a note with a temporary id) the place waits in the outbox, behind the note's add.
-   */
-  async function placeNewNote(tab: Tab, note: Note): Promise<WhiteboardNote | undefined> {
-    const view = boardHandle.current?.view();
-    if (!view) return undefined;
-    const onBoard = whiteboards.filter((row) => row.tabId === tab.id);
-    const { x, y } = newNotePlace(view, estimateNoteSize(note), onBoard);
-    try {
-      return await offlineApi.placeOnWhiteboard(tab.id, note.id, { x, y, z: topZ(onBoard) });
-    } catch (error) {
-      if (error instanceof ApiError && error.isUnauthorized) throw error;
-      setNotice({ text: "Note added, but it couldn't be placed on the board, so it's on the bench.", error: true });
-      return undefined;
-    }
-  }
-
-  /**
-   * Places a note on the whiteboard tab's board (or moves it there), shown straight away; if saving fails, it goes
-   * back to where it was (or to the bench) with a notice. Offline, the change waits in the outbox.
-   */
-  async function placeOnBoard(tab: Tab, note: Note, place: { x: number; y: number; z: number }) {
-    const before = whiteboards.find((row) => row.tabId === tab.id && row.noteId === note.id);
-    onWhiteboardPlaced({ tabId: tab.id, noteId: note.id, ...place });
-    try {
-      onWhiteboardPlaced(await offlineApi.placeOnWhiteboard(tab.id, note.id, place));
-    } catch (error) {
-      if (before) onWhiteboardPlaced(before);
-      else onWhiteboardBenched(tab.id, note.id);
-      if (error instanceof ApiError && error.isUnauthorized) {
-        onSessionExpired();
-        return;
-      }
-      setNotice({ text: `The note wasn't moved: ${error instanceof Error ? error.message : String(error)}`, error: true });
-    }
-  }
-
-  /** Hide: puts a note on a whiteboard back on its bench, straight away; if saving fails, it comes back with a notice. */
-  async function benchNote(tab: Tab, note: Note) {
-    const before = whiteboards.find((row) => row.tabId === tab.id && row.noteId === note.id);
-    if (!before) return;
-    onWhiteboardBenched(tab.id, note.id);
-    try {
-      await offlineApi.benchFromWhiteboard(tab.id, note.id);
-    } catch (error) {
-      onWhiteboardPlaced(before);
-      if (error instanceof ApiError && error.isUnauthorized) {
-        onSessionExpired();
-        return;
-      }
-      setNotice({ text: `The note wasn't hidden: ${error instanceof Error ? error.message : String(error)}`, error: true });
-    }
-  }
-
-  /** A note let go over the board: placed where it was let go, in front of the others. */
-  function dropOnBoard(note: Note, _source: DragSource, at: { x: number; y: number }) {
-    if (!whiteboardTab) return;
-    const current = tabPlaces.find((row) => row.noteId === note.id);
-    void placeOnBoard(whiteboardTab, note, { ...at, z: frontZ(tabPlaces, note.id, current?.z) });
-  }
-
-  /** What a note on the board can do there: be picked up by its title, and its menu's Hide and z-order options. */
-  const boardActions: BoardNoteActions | undefined = whiteboardTab && {
-    pressTitle: (note, event) => boardDrag.current?.press(note, "board", event),
-    hide: (note) => void benchNote(whiteboardTab, note),
-    sendToBack: (note) => {
-      const current = tabPlaces.find((row) => row.noteId === note.id);
-      if (current) void placeOnBoard(whiteboardTab, note, { x: current.x, y: current.y, z: backZ(tabPlaces, note.id, current.z) });
-    },
-    bringToFront: (note) => {
-      const current = tabPlaces.find((row) => row.noteId === note.id);
-      if (current) void placeOnBoard(whiteboardTab, note, { x: current.x, y: current.y, z: frontZ(tabPlaces, note.id, current.z) });
-    },
-    atBack: (note) => {
-      const current = tabPlaces.find((row) => row.noteId === note.id);
-      return !current || backZ(tabPlaces, note.id, current.z) === current.z;
-    },
-    atFront: (note) => {
-      const current = tabPlaces.find((row) => row.noteId === note.id);
-      return !current || frontZ(tabPlaces, note.id, current.z) === current.z;
-    },
-  };
-
-  /**
-   * Saves a text label (new or changed), shown straight away; if saving fails it goes back to how it was (or away,
-   * if new) with a notice. Offline, the change waits in the outbox.
-   */
-  async function saveLabel(label: WhiteboardLabel, failed = "The label wasn't saved") {
-    const before = whiteboardLabels.find((other) => other.id === label.id);
-    onWhiteboardLabelSaved(label);
-    try {
-      onWhiteboardLabelSaved(await offlineApi.saveWhiteboardLabel(label.tabId, label.id, { x: label.x, y: label.y, text: label.text, size: label.size }));
-    } catch (error) {
-      if (before) onWhiteboardLabelSaved(before);
-      else onWhiteboardLabelDeleted(label.id);
-      if (error instanceof ApiError && error.isUnauthorized) {
-        onSessionExpired();
-        return;
-      }
-      setNotice({ text: `${failed}: ${error instanceof Error ? error.message : String(error)}`, error: true });
-    }
-  }
-
-  /** Deletes a text label, straight away, with a notice whose Undo puts it back as it was. */
-  async function deleteLabel(label: WhiteboardLabel) {
-    onWhiteboardLabelDeleted(label.id);
-    try {
-      await offlineApi.deleteWhiteboardLabel(label.tabId, label.id);
-    } catch (error) {
-      onWhiteboardLabelSaved(label);
-      if (error instanceof ApiError && error.isUnauthorized) {
-        onSessionExpired();
-        return;
-      }
-      setNotice({ text: `The label wasn't deleted: ${error instanceof Error ? error.message : String(error)}`, error: true });
-      return;
-    }
-    setNotice({ text: "Label deleted", action: { label: "Undo", run: () => void saveLabel(label, "The label wasn't put back") } });
-  }
-
-  /** Add text: a new label in the middle of the view, open for typing. It's saved once it has some text. */
-  function addLabel() {
-    const view = boardHandle.current?.view();
-    if (!whiteboardTab || !view) return;
-    const { x, y } = newNotePlace(view, NEW_LABEL_SIZE, tabLabels);
-    const label: WhiteboardLabel = { tabId: whiteboardTab.id, id: crypto.randomUUID(), x, y, text: "", size: "normal" };
-    setDraftLabel(label);
-    setEditingLabelId(label.id);
-  }
-
-  /** What a label on the board can do: be picked up by its text, edited, resized and deleted. */
-  const labelActions: BoardLabelActions | undefined = whiteboardTab && {
-    press: (label, event) => boardDrag.current?.pressLabel(label, event),
-    startEdit: (label) => setEditingLabelId(label.id),
-    finishEdit: (label, typed) => {
-      setEditingLabelId(undefined);
-      const isNew = draftLabel?.id === label.id;
-      if (isNew) setDraftLabel(undefined);
-      // Cancelled: a new label goes, and a changed one stays as it was.
-      if (typed === undefined) return;
-      const text = labelText(typed);
-      if (text.length === 0) {
-        if (!isNew) void deleteLabel(label);
-      } else if (isNew || text !== label.text) {
-        void saveLabel({ ...label, text });
-      }
-    },
-    setSize: (label, size: WhiteboardLabelSize) => {
-      if (label.size !== size) void saveLabel({ ...label, size });
-    },
-    remove: (label) => void deleteLabel(label),
-  };
-
-  /** A label let go over the board: moved to where it was let go. */
-  function dropLabel(label: WhiteboardLabel, at: { x: number; y: number }) {
-    if (label.x !== at.x || label.y !== at.y) void saveLabel({ ...label, ...at }, "The label wasn't moved");
-  }
-
-  /**
-   * Saves a rectangle (new, moved or resized), shown straight away; if saving fails it goes back to how it was (or
-   * away, if new) with a notice. Offline, the change waits in the outbox.
-   */
-  async function saveRect(rect: WhiteboardRect, failed = "The rectangle wasn't saved") {
-    const before = whiteboardRects.find((other) => other.id === rect.id);
-    onWhiteboardRectSaved(rect);
-    try {
-      onWhiteboardRectSaved(await offlineApi.saveWhiteboardRect(rect.tabId, rect.id, { x: rect.x, y: rect.y, width: rect.width, height: rect.height, ...(rect.fill && { fill: rect.fill }) }));
-    } catch (error) {
-      if (before) onWhiteboardRectSaved(before);
-      else onWhiteboardRectDeleted(rect.id);
-      if (error instanceof ApiError && error.isUnauthorized) {
-        onSessionExpired();
-        return;
-      }
-      setNotice({ text: `${failed}: ${error instanceof Error ? error.message : String(error)}`, error: true });
-    }
-  }
-
-  /** Deletes a rectangle, straight away, with a notice whose Undo puts it back as it was (with its id, so in its place among the others). */
-  async function deleteRect(rect: WhiteboardRect) {
-    onWhiteboardRectDeleted(rect.id);
-    try {
-      await offlineApi.deleteWhiteboardRect(rect.tabId, rect.id);
-    } catch (error) {
-      onWhiteboardRectSaved(rect);
-      if (error instanceof ApiError && error.isUnauthorized) {
-        onSessionExpired();
-        return;
-      }
-      setNotice({ text: `The rectangle wasn't deleted: ${error instanceof Error ? error.message : String(error)}`, error: true });
-      return;
-    }
-    setNotice({ text: "Rectangle deleted", action: { label: "Undo", run: () => void saveRect(rect, "The rectangle wasn't put back") } });
-  }
-
-  /** A rectangle drawn on the board (drawing then turns off): added, if it's at least the smallest size. */
-  function rectDrawn(box: RectBox | undefined) {
-    setDrawingRect(false);
-    if (!whiteboardTab || !box || box.width < WHITEBOARD_RECT_MIN_WIDTH || box.height < WHITEBOARD_RECT_MIN_HEIGHT) return;
-    void saveRect({ tabId: whiteboardTab.id, id: newWhiteboardItemId((bytes) => crypto.getRandomValues(bytes)), ...box });
-  }
-
-  /** What a rectangle on the board can do: be picked up by its outline, resized by a corner, filled, and deleted. */
-  const rectActions: BoardRectActions | undefined = whiteboardTab && {
-    press: (rect, event) => boardDrag.current?.pressRect(rect, event),
-    resize: (rect, box) => void saveRect({ ...rect, ...box }, "The rectangle wasn't resized"),
-    setFill: (rect, fill) => {
-      const { fill: _old, ...rest } = rect;
-      void saveRect(fill ? { ...rest, fill } : rest, "The rectangle's fill wasn't changed");
-    },
-    remove: (rect) => void deleteRect(rect),
-    zoom: () => boardHandle.current?.zoom() ?? 1,
-  };
-
-  /** A rectangle let go over the board: moved to where it was let go. */
-  function dropRect(rect: WhiteboardRect, at: { x: number; y: number }) {
-    if (rect.x !== at.x || rect.y !== at.y) void saveRect({ ...rect, ...at }, "The rectangle wasn't moved");
-  }
-
   async function submit(event: FormEvent) {
     event.preventDefault();
     // On a whiteboard there's no top: a note added at the top is added as usual, in the middle of the view.
@@ -2086,9 +1384,12 @@ export function NotesPage({
         // The due date doesn't carry over to the next note (unlike the tags).
         setDueDate(undefined);
         // A note added offline (a temporary id) can't be ordered yet.
-        if (atTop && note.id > 0) addToTopOfTab(note);
+        if (atTop && note.id > 0) {
+          scrollToTop.current = true;
+          order.addToTopOfTab(note);
+        }
         // A whiteboard puts the note in the middle of its view straight away (offline too).
-        const place = whiteboardTab ? await placeNewNote(whiteboardTab, note) : undefined;
+        const place = whiteboardTab ? await board.placeNewNote(whiteboardTab, note) : undefined;
         onNoteAdded(note);
         if (place) onWhiteboardPlaced(place);
         // Added from a long note's "Add a regular note": back to its tags.
@@ -2256,21 +1557,6 @@ export function NotesPage({
     if (window.matchMedia("(pointer: fine)").matches) requestAnimationFrame(() => inputRef.current?.focus());
   }
 
-  /**
-   * The list's items: the notes, and while dragging a gap where the dragged note would go. The dragged
-   * note itself stays among its original neighbours (so it isn't re-created mid-drag), drawn following
-   * the pointer and taking no room.
-   */
-  const rows: ({ note: Note } | { gap: number })[] = listedNotes.map((note) => ({ note }));
-  if (drag) {
-    const start = listedNotes.findIndex((note) => note.id === drag.noteId);
-    const dragged = rows[start];
-    if (dragged) {
-      rows.splice(start, 1);
-      rows.splice(drag.target, 0, { gap: drag.height });
-      rows.splice(drag.target <= start ? start + 1 : start, 0, dragged);
-    }
-  }
   const editBlocked = blocked || oneTabEditor !== undefined || bulkActive;
   /** The tabs-like controls (filter row, expand/collapse) are held still during an edit or multi-select. */
   const rowBlocked = blocked || bulkActive;
@@ -2307,8 +1593,8 @@ export function NotesPage({
     now,
     pendingIds,
     pillsFor: (note, list) => specialPills(note, list.tabFilters, list.tabProperties, list.tabParents, list.column),
-    atEndOfGroup,
-    moveToEnd,
+    atEndOfGroup: order.atEndOfGroup,
+    moveToEnd: order.moveToEnd,
     openLongForm,
     // A long note's Edit button held down: "Edit in new column" only in one tab, with room for side by side.
     openInNewColumn: alongside && !sideBySide ? (note) => openInNewColumn(note, () => alongside.onOpen(selectedTab?.id)) : undefined,
@@ -2449,7 +1735,7 @@ export function NotesPage({
             /** Drawn as a tree: where the dragged note would land here (shown in the gap). */
             const choice =
               columnDrag && tree && columnDrag.over === index
-                ? treeChoiceAt(columnDrag.noteId, listed, columnDepths?.[index], columnDrag.target, columnDragDepth.current + columnDrag.shift)?.choice
+                ? order.treeChoiceAt(columnDrag.noteId, listed, columnDepths?.[index], columnDrag.target, columnDragDepth.current + columnDrag.shift)?.choice
                 : undefined;
             return (
               <SideColumn
@@ -2590,44 +1876,7 @@ export function NotesPage({
           </FilterRow>
 
           {whiteboardTab ? (
-            <div className="whiteboard-area">
-              <Whiteboard
-                key={whiteboardTab.id}
-                tabId={whiteboardTab.id}
-                notes={visibleNotes}
-                placed={tabPlaces}
-                renderNote={(note) => <BoardNote note={note} list={oneTabList} ctx={noteItemContext} board={boardActions} />}
-                labels={tabLabels}
-                renderLabel={(label) => <BoardLabel label={label} editing={label.id === editingLabelId} actions={labelActions} />}
-                rects={tabRects}
-                renderRect={(rect) => <BoardRect rect={rect} actions={rectActions} />}
-                drawingRect={drawingRect}
-                onDrawEnd={rectDrawn}
-                handle={boardHandle}
-                // The board draws the button bar over its bottom-left corner, with its zoom buttons after these.
-                barStart={
-                  <>
-                    <BenchToggle shown={benchShown} onToggle={() => setBenchShown(!benchShown)} count={benched.length} />
-                    <AddTextButton onAdd={addLabel} disabled={draftLabel !== undefined} />
-                    <AddRectButton drawing={drawingRect} onToggle={() => setDrawingRect(!drawingRect)} />
-                  </>
-                }
-                pinchAllowed={() => boardDrag.current?.pinchAllowed() ?? true}
-              />
-              {/* Over the board's bottom-left corner: the bench (the shown notes with no place yet) above the button bar. */}
-              {benchShown && <Bench notes={benched} categories={noteItemContext.categories} onPress={(note, event) => boardDrag.current?.press(note, "bench", event)} />}
-              {/* The copy of a note being dragged, following the pointer. */}
-              <WhiteboardDrag
-                ref={boardDrag}
-                board={boardHandle}
-                renderNote={(note) => <BoardNote note={note} list={oneTabList} ctx={noteItemContext} />}
-                renderLabel={(label) => <BoardLabel label={label} />}
-                renderRect={(rect) => <BoardRect rect={rect} />}
-                onDrop={dropOnBoard}
-                onDropLabel={dropLabel}
-                onDropRect={dropRect}
-              />
-            </div>
+            <WhiteboardArea board={board} tab={whiteboardTab} notes={visibleNotes} list={oneTabList} ctx={noteItemContext} />
           ) : (
           <div className="note-list-area">
           <div className="note-list" ref={listRef}>
@@ -2688,19 +1937,7 @@ export function NotesPage({
       </div>
       )}
 
-      {tabMove && (
-        <TabMoveDialog
-          tabName={tabMove.to.name}
-          changes={tabMove.changes}
-          {...(tabMove.parentId !== undefined && { parentChange: describeParentChange(tabMove.note.parentId, tabMove.parentId) })}
-          categories={categories}
-          onConfirm={() => {
-            setTabMove(undefined);
-            void moveNoteToTab(tabMove.note, tabMove.to, tabMove.changes, tabMove.parentId, false);
-          }}
-          onCancel={() => setTabMove(undefined)}
-        />
-      )}
+      <TabMoveQuestion tabMoves={tabMoves} />
       {confirmMove && (
         <ConfirmDialog
           message={confirmMove.message}
