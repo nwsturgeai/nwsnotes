@@ -114,6 +114,28 @@ export interface PasswordResetConfirmRequest {
 /** What an emailed link that doesn't work (expired, used, changed, or its account gone or turned off) says. */
 export const PASSWORD_LINK_NOT_WORKING = "This link has expired or has already been used.";
 
+/**
+ * Logging in with an emailed link (see "Logging in with an emailed link" in Specs/users.md): the page the
+ * link opens, asking for one, and what the link, the code and asking can say.
+ */
+export const LOGIN_LINK_PATH = "/login-link";
+
+/** Asking for a login link (POST /api/login-link). */
+export interface LoginLinkRequest {
+  loginName: string;
+}
+
+/** How long a login link and its code work, in minutes. */
+export const LOGIN_LINK_MINUTES = 15;
+
+/** How many digits a login code has. */
+export const LOGIN_CODE_LENGTH = 6;
+
+export const LOGIN_LINKS_UNAVAILABLE = "Login links can't be sent just now. If you have a password, log in with it below.";
+export const LOGIN_CODE_WRONG = "That code isn't right.";
+export const LOGIN_CODE_EXPIRED = "That code has expired. Ask for a new login link.";
+export const LOGIN_CODE_TOO_MANY = "Too many wrong codes. Ask for a new login link.";
+
 /** A user, as the users page (admin only) lists them. */
 export interface UserSummary extends Me {
   disabled: boolean;

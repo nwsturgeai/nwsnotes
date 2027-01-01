@@ -1,6 +1,7 @@
 import type { Request, RequestHandler, Response } from "express";
 import type { AppDependencies } from "../appDependencies.js";
 import type { EmailChanges } from "../emailChange.js";
+import type { LogIn, LoginLinks } from "../loginLinks.js";
 import type { PasswordResets } from "../passwordReset.js";
 import type { SessionCookies } from "../sessionCookies.js";
 import type { ShareInvites } from "../shareInvite.js";
@@ -12,9 +13,12 @@ export interface RouteContext extends AppDependencies {
   users: Users;
   teams: Teams;
   passwordResets: PasswordResets;
+  loginLinks: LoginLinks;
   emailChanges: EmailChanges;
   shareInvites: ShareInvites;
   sessionCookies: SessionCookies;
+  /** Logs this browser in as the user, a new login (by password, or an emailed link or code). */
+  logInAs: LogIn;
   /** Refuses the request unless someone is logged in (see requireSession). */
   loggedIn: RequestHandler;
   /** Finds the account the request is for (after loggedIn). */

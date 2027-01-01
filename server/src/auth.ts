@@ -68,7 +68,7 @@ function sign(value: string, secret: string): string {
 export interface Session {
   userId: number;
   sessionVersion: number;
-  /** When the password was typed (ms since 1970): the absolute limit counts from it. */
+  /** When they last logged in, or changed their password (ms since 1970): the absolute limit counts from it. */
   loginAt: number;
   /** When the cookie runs out (ms since 1970). */
   expires: number;

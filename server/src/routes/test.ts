@@ -29,6 +29,7 @@ export function addTestRoutes(
     alexa,
     commands,
     passwordResets,
+    loginLinks,
     sessionCookies,
     loggedIn,
     withNotebook,
@@ -49,6 +50,7 @@ export function addTestRoutes(
     await google?.resetForTests();
     fakeGoogle?.reset();
     passwordResets.resetForTests();
+    loginLinks.resetForTests();
     serverLog.clear();
     res.json({ ok: true });
   });
@@ -74,6 +76,11 @@ export function addTestRoutes(
   // A forgotten-password link's token, with any expiry (`expires`, ms since 1970), to test one that has expired.
   app.post("/api/test/password-reset-token", (req: Request<object, object, { loginName?: unknown; expires?: unknown } | undefined>, res) => {
     res.json({ token: passwordResets.tokenForTests(req.body?.loginName, req.body?.expires) });
+  });
+  // Makes an account's waiting login link and code `byMs` older (ms), to test one that has run out.
+  app.post("/api/test/login-link-age", (req: Request<object, object, { loginName?: unknown; byMs?: unknown } | undefined>, res) => {
+    loginLinks.ageForTests(req.body?.loginName, req.body?.byMs);
+    res.json({ ok: true });
   });
   // Replaces the logged-in browser's session cookie with one made at `issuedAt` (ms since 1970), for a login
   // at `loginAt` (default: the current cookie's), to test sessions that have gone unused or are near the

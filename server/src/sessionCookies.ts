@@ -34,8 +34,8 @@ export function makeSessionCookies(config: Config) {
   };
 
   /**
-   * Gives this browser a new session for the user, after logging in or changing the password: either way the
-   * password was just typed, so the absolute limit starts again.
+   * Gives this browser a new session for the user, after logging in (by password, or an emailed link or code) or
+   * changing the password: either way they've just shown who they are, so the absolute limit starts again.
    */
   const startSession = (res: Response, user: User) =>
     setSessionCookie(res, createSessionToken(config.sessionSecret, user.id, user.sessionVersion));

@@ -56,6 +56,11 @@
   text-align: center;
 }
 
+.login-card .hint {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
 /* "Forgot your password?", below "Log in" on the login card. */
 .login-card .forgot-password {
   align-self: center;

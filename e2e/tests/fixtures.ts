@@ -16,7 +16,7 @@ export const PASSWORD = "dev";
 export async function logIn(page: Page, loginName: string, password: string) {
   await page.getByLabel("Email").fill(loginName);
   await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Log in" }).click();
+  await page.getByRole("button", { name: "Log in with password" }).click();
 }
 
 /** The link in the latest sharing request emailed to this address (the tests' server keeps emails rather than sending them). */

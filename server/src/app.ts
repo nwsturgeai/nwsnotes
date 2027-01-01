@@ -7,11 +7,12 @@ import helmet from "helmet";
 import { CONNECTION_ID_HEADER } from "@nwsnotes/shared";
 import { ALEXA_TEST_CERTS, ALEXA_TEST_CERT_PATH } from "./fakeAlexa.js";
 import type { AppDependencies } from "./appDependencies.js";
-import { refreshedSessionToken, requireSession, validSession } from "./auth.js";
+import { SESSION_COOKIE, readCookie, refreshedSessionToken, requireSession, validSession } from "./auth.js";
 import type { Config } from "./config.js";
 import { actingUser } from "./context.js";
 import { EmailChanges } from "./emailChange.js";
 import { MissingImagesError } from "./images.js";
+import { LoginLinks } from "./loginLinks.js";
 import { PasswordResets } from "./passwordReset.js";
 import { accountOf, makeAccountMiddleware } from "./requestAccount.js";
 import { addAccountRequestRoutes } from "./routes/accountRequests.js";
@@ -44,6 +45,20 @@ export function createApp(dependencies: AppDependencies) {
   const emailChanges = new EmailChanges(config, users, live, mailer, (req) => passwordResets.siteAddress(req));
   const shareInvites = new ShareInvites(config, users, sharing, live, mailer, (req) => passwordResets.siteAddress(req));
   const sessionCookies = makeSessionCookies(config);
+  const logInAs: RouteContext["logInAs"] = async (req, res, user) => {
+    await users.recordLogin(user.id);
+    // This browser's other tabs were on the old cookie (maybe someone else's): they check who they're logged in as now.
+    live.sessionEnded(readCookie(req, SESSION_COOKIE), req.get(CONNECTION_ID_HEADER));
+    sessionCookies.startSession(res, user);
+  };
+  const loginLinks = new LoginLinks(
+    config,
+    users,
+    mailer,
+    (req) => passwordResets.siteAddress(req),
+    logInAs,
+    sessionCookies.cookieOptions,
+  );
   const loggedIn = requireSession(users, config.sessionSecret);
   const { withAccount, withNotebook } = makeAccountMiddleware(notebooks, users, teams);
   // A team's pages get its live updates only if the person may see its notes (the site admin, not in it, may not).
@@ -78,9 +93,11 @@ export function createApp(dependencies: AppDependencies) {
     users,
     teams,
     passwordResets,
+    loginLinks,
     emailChanges,
     shareInvites,
     sessionCookies,
+    logInAs,
     loggedIn,
     withAccount,
     withNotebook,
@@ -138,9 +155,10 @@ export function createApp(dependencies: AppDependencies) {
 
   addLoginRoutes(app, loginLimiter, context);
 
-  // --- Forgotten passwords (public: an emailed link to choose a new one) ------
+  // --- Emailed links (public: a new password, logging in, and confirming things) ---
 
   app.use("/api/password-reset", passwordResets.router(loginLimiter));
+  app.use("/api/login-link", loginLinks.router(loginLimiter));
   app.use("/api/email-change", emailChanges.router(loginLimiter));
   app.use("/api/share-invite", shareInvites.router(loginLimiter));
 
