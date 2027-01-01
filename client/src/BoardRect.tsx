@@ -148,14 +148,16 @@ export function BoardRect({ rect, actions }: { rect: WhiteboardRect; actions?: B
   }, [selected]);
 
   // Escape while resizing puts it back as it was.
+  const isResizing = live !== undefined;
   useEffect(() => {
-    if (!live) return;
+    if (!isResizing) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") endResize(false);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [live !== undefined]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `endResize` is a fresh function each render; putting the size back only uses refs.
+  }, [isResizing]);
 
   const fillStyle = rect.fill && { background: fillColour(rect.fill) };
   if (!actions) return <div className="board-rect" style={fillStyle || undefined} />;

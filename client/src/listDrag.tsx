@@ -319,6 +319,7 @@ export function useListDrag(
   });
 
   // A drag in progress when the list goes away (e.g. leaving the page) just stops.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Only on leaving; stopping without a drop only uses refs.
   useEffect(() => () => end(false), []);
 
   /** Handlers for a row's grip. */

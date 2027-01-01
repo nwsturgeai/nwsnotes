@@ -388,7 +388,7 @@ export function LongFormEditor(props: Props) {
     return () => {
       gone = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only when a fetch is called for: the note and the callbacks are read from refs, and `pinned` doesn't change while it's open.
   }, [fetching]);
 
   if (opened === "deleted") {
@@ -952,6 +952,7 @@ function LongFormEditorBody({
   // React is still updating the page, which would put the text box's old text back).
   useLayoutEffect(() => {
     if (tickboxesToSpace.current.length > 0) queueMicrotask(spaceTickboxes);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only when the text changes; `spaceTickboxes` is a fresh function each render.
   }, [detailsText]);
 
   // A newer version replaced the typed details: the text box stays scrolled where it was.
@@ -1301,8 +1302,9 @@ function LongFormEditorBody({
   }
 
   // While the menu is open: a click or tap anywhere else, or Back, closes it.
+  const templateMenuShown = templateMenu !== undefined;
   useEffect(() => {
-    if (!templateMenu) return;
+    if (!templateMenuShown) return;
     const onPointerDown = (event: PointerEvent) => {
       if (!templateMenuRef.current?.contains(event.target as Node)) closeTemplateMenuRef.current();
     };
@@ -1313,7 +1315,7 @@ function LongFormEditorBody({
       document.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("popstate", onBack);
     };
-  }, [templateMenu !== undefined]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [templateMenuShown]);
 
   // It closes, as it is, once templates can't be put in (the details locked, say).
   useEffect(() => {
@@ -1338,7 +1340,7 @@ function LongFormEditorBody({
   useLayoutEffect(() => {
     if (templateMenu) placeTemplateMenu();
     else setTemplateMenuPlace(undefined);
-  }, [templateMenu, detailsText]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [templateMenu, detailsText]);
 
   // The picked-out name stays in view as Up and Down move through a long list.
   useEffect(() => {
@@ -1924,7 +1926,7 @@ function LongFormEditorBody({
     if (kind !== "text") return;
     document.addEventListener("selectionchange", updateHasSelection);
     return () => document.removeEventListener("selectionchange", updateHasSelection);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Listens once: `kind` doesn't change while the editor is open, and `updateHasSelection` only uses refs.
   }, []);
   useEffect(updateHasSelection, [detailsText]);
 
@@ -2238,7 +2240,7 @@ function LongFormEditorBody({
       return;
     }
     applyVersion(found);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only when the notes reload or the lock changes; the functions are fresh ones each render.
   }, [notes, locked]);
 
   // Its offline changes clashed with others and were saved as a new note: this editor closes, as after "Discard mine".
@@ -2255,7 +2257,7 @@ function LongFormEditorBody({
       if (kind === "text" && stylusMode) setDetailsLocked(false);
     }
     wasLocked.current = locked;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only as the lock changes, not as the kind of note or stylus mode does.
   }, [locked]);
 
   // The suggested title starts selected, so typing replaces it (Accept title keeps it).

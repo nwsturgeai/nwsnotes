@@ -387,7 +387,7 @@ export function useLongFormEditors({
     const column = editorsRef.current.find((editor) => editor.key === parentKey)?.column;
     const tab = column === undefined ? undefined : sideBySide?.columns[column]?.tab;
     startChildTags({}, constraintsFor(tab?.categories ?? []));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only as the parent or the tab changes: the columns are fresh objects each render, and would reset the tags picked.
   }, [parentKey, selectedTab?.id, sideBySideOn]);
 
   // ---- Side by side: editors whose column goes, and the screen turning (Specs/long-form.md, "Long notes side by side") ----
@@ -416,7 +416,7 @@ export function useLongFormEditors({
     setSelectedEditor((key) => (going.some((editor) => editor.key === key) ? undefined : key));
     if (justTurned()) return;
     for (const editor of going) if (!held[editor.key]) void finishFor(editor.key, undefined, false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only as the number of columns changes, not as editors are held or finished.
   }, [shownColumns]);
 
   /**
@@ -501,7 +501,7 @@ export function useLongFormEditors({
     selectionBeforeLongForm.current = undefined;
     setEditors((all) => all.map((editor) => (editor.key === oneTab.key ? { ...editor, side: true, column } : editor)));
     if (oneTab.id !== undefined) selectEditor(oneTab.key, column);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only as side by side goes on or off; the rest is read as it is at that moment.
   }, [sideBySideOn]);
 
   // Side by side going off: an editor carried back (Back from "Open tab alongside") gets the add area's dropdowns
@@ -516,7 +516,7 @@ export function useLongFormEditors({
       startChildTags({});
     }
     followOpenNote.current?.(openNote);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only as side by side goes on or off; the rest is read as it is at that moment.
   }, [sideBySideOn]);
 
   // In stylus mode, while any editor is open side by side, finger and palm touches outside the Active column are ignored.

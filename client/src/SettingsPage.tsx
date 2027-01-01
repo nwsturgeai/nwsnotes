@@ -349,7 +349,7 @@ export function SettingsPage({
     if (!scrollTo) return;
     (scrollTo === "tabs" ? tabsRef : categoriesRef).current?.scrollIntoView({ block: "start" });
     onScrolled?.();
-    // Only when the page opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only when the page opens.
   }, []);
   /** Asking before logging out: how many changes would be lost. */
   const [confirmingLogout, setConfirmingLogout] = useState<number>();

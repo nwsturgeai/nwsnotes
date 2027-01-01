@@ -704,6 +704,7 @@ export function NotesPage({
    * recognition. Words heard go into the title box; the note is only saved by Add or Update.
    */
   const voice = useVoiceInput(title, setTitle);
+  const { cancel: cancelVoice, finish: finishVoice } = voice;
 
   /**
    * The extra buttons under the core ones (Accept or Add/Update, Cancel, Clear with the canvas), in order of priority. The
@@ -753,14 +754,14 @@ export function NotesPage({
   const micShown = shownExtras.has("mic");
   // Losing the button (the area made too short for it), multi-select or changing tab cancels listening, taking its words out of the box.
   useEffect(() => {
-    if (!micShown) voice.cancel();
-  }, [micShown, voice.cancel]);
-  useEffect(() => voice.cancel(), [selectedTab?.id, voice.cancel]);
+    if (!micShown) cancelVoice();
+  }, [micShown, cancelVoice]);
+  useEffect(() => cancelVoice(), [selectedTab?.id, cancelVoice]);
   // An edit starting or ending sets the box itself; going offline keeps the words heard so far.
-  useEffect(() => voice.finish(), [editingNote?.id, voice.finish]);
+  useEffect(() => finishVoice(), [editingNote?.id, finishVoice]);
   useEffect(() => {
-    if (offline) voice.finish();
-  }, [offline, voice.finish]);
+    if (offline) finishVoice();
+  }, [offline, finishVoice]);
   /** Categories with a dropdown in the new-note area: not the built-in Lifetime one. */
   const userCategories = useMemo(() => categories.filter((category) => !category.system), [categories]);
   /**
@@ -816,7 +817,7 @@ export function NotesPage({
   useEffect(() => {
     if (!sideBySideOn) return;
     onSearchChange({ on: false, text: "" });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only as side by side goes on or off; `onSearchChange` can be a fresh function each render.
   }, [sideBySideOn]);
 
   /** The time due dates are compared with, updated each minute so they turn bold, then red, by themselves
@@ -1049,7 +1050,8 @@ export function NotesPage({
     hierarchyOn,
   );
   /** Drawn as a tree, the notes inside the dragged one go with it: they're left out of the list meanwhile. */
-  const oneTabMoving = useMemo(() => (drag && hierarchyOn ? movingWith(notes, drag.noteId) : undefined), [drag?.noteId, hierarchyOn, notes]);
+  const draggedId = drag?.noteId;
+  const oneTabMoving = useMemo(() => (draggedId !== undefined && hierarchyOn ? movingWith(notes, draggedId) : undefined), [draggedId, hierarchyOn, notes]);
   /** A whiteboard's placed notes, and its bench: the notes it shows that have no place, in the tab's order. */
   const tabPlaces = useMemo(
     () => (whiteboardTab ? whiteboards.filter((place) => place.tabId === whiteboardTab.id) : []),
@@ -1477,7 +1479,8 @@ export function NotesPage({
     (index) => columnCollapse?.[index]?.on === true,
   );
   /** Drawn as a tree, the notes inside the dragged one go with it: they're left out of every tree column meanwhile. */
-  const columnMoving = useMemo(() => (columnDrag ? movingWith(notes, columnDrag.noteId) : undefined), [columnDrag?.noteId, notes]);
+  const columnDraggedId = columnDrag?.noteId;
+  const columnMoving = useMemo(() => (columnDraggedId !== undefined ? movingWith(notes, columnDraggedId) : undefined), [columnDraggedId, notes]);
   // A drag that ends without a drop (Escape, let go outside the columns) leaves the columns showing what's current.
   useEffect(() => {
     if (!columnDrag) columnsAtDrag.current = undefined;
@@ -1533,7 +1536,7 @@ export function NotesPage({
       jumpTo(scrollToTop.current ? "start" : "end");
     }
     scrollToTop.current = false;
-  }, [visibleNotes.length, selectedTab?.id, allFilters, noneFilters, properties, longFormTicks, searchWords, sideBySideOn]);
+  }, [visibleNotes.length, selectedTab?.id, allFilters, noneFilters, properties, longFormTicks, searchWords, sideBySideOn, jumpTo, showPageOf]);
 
   /**
    * Puts a just-added note at the top of the tab: straight before the first note the tab lists (or at the
