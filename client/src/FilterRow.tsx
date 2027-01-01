@@ -1,7 +1,8 @@
 /*
  * The row above the notes page's list (Specs/tabs.md): its dropdowns, reset and search wrap together like
  * words, with the edit-order button top-right. When they wrap onto more than one line, a chevron shrinks
- * the row to its first line, and back: one choice for every tab, remembered on this device.
+ * the row to its first line, and back: one choice for every tab, remembered on this device. Collapsing
+ * brings what narrows the list (chosen dropdowns, reset, search) to the front, so it stays in sight.
  */
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { faChevronDown, faChevronUp, faMagnifyingGlass, faReplyAll } from "@fortawesome/free-solid-svg-icons";
@@ -13,15 +14,32 @@ import { TagPickers, type TagSelection } from "./TagPickers";
 import "./FilterRow.css";
 
 /**
- * `filtering`: the row narrows the list (it's yellow). `children`: what wraps; `end`: the buttons that
- * stay top-right, after the chevron.
+ * While collapsed: the row's items that were narrowing the list when it collapsed (dropdowns with something
+ * chosen, an open search), kept until it expands again, so a dropdown unticked while collapsed stays where
+ * it is. `key`: the tab it was taken on; `dropdowns`: every dropdown then, so a new set of them (another
+ * tab, or back from multi-select) takes it again.
  */
-export function FilterRow({ filtering, end, children }: { filtering: boolean; end: ReactNode; children: ReactNode }) {
+type CollapsedLead = { key: unknown; dropdowns: HTMLElement[]; chosen: Set<HTMLElement>; search: boolean };
+
+function sameItems(a: HTMLElement[], b: HTMLElement[]) {
+  return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+
+/** The reset and search buttons' class names, which the row finds them by. */
+const SEARCH_BUTTON_CLASS = "filter-search-button";
+const RESET_BUTTON_CLASS = "filter-reset-button";
+
+/**
+ * `filtering`: the row narrows the list (it's yellow). `children`: what wraps; `end`: the buttons that
+ * stay top-right, after the chevron. `tabKey`: the tab shown, so collapsing puts its own choices first.
+ */
+export function FilterRow({ filtering, end, tabKey, children }: { filtering: boolean; end: ReactNode; tabKey?: unknown; children: ReactNode }) {
   const [rowCollapsedSetting, setRowCollapsed] = useFilterRowCollapsed();
   const rowMainRef = useRef<HTMLDivElement>(null);
-  /** The height of the row's first line (px) when it wraps onto more, otherwise undefined. */
-  const [firstLineHeight, setFirstLineHeight] = useState<number>();
-  const rowCollapsed = rowCollapsedSetting && firstLineHeight !== undefined;
+  /** The row's height when collapsed (px) when it wraps onto more than one line, otherwise undefined. */
+  const [collapsedHeight, setCollapsedHeight] = useState<number>();
+  const rowCollapsed = rowCollapsedSetting && collapsedHeight !== undefined;
+  const leadRef = useRef<CollapsedLead | undefined>(undefined);
   useLayoutEffect(() => {
     const main = rowMainRef.current;
     if (!main) return;
@@ -31,17 +49,65 @@ export function FilterRow({ filtering, end, children }: { filtering: boolean; en
       const items = [...main.children].flatMap((child) =>
         getComputedStyle(child).display === "contents" ? [...child.children] : [child],
       ) as HTMLElement[];
-      const first = items[0]?.getBoundingClientRect();
-      if (!first) return setFirstLineHeight(undefined);
-      // Items are centred on their line, so one on a later line starts below the bottom of the very first.
-      const rects = items.map((item) => item.getBoundingClientRect());
-      const below = rects.map((rect) => rect.top >= first.bottom);
+      // First in their usual order, to see whether the row wraps (which doesn't depend on the order).
+      for (const item of items) {
+        item.style.order = "";
+        delete item.dataset.compact;
+      }
       const top = main.getBoundingClientRect().top;
-      const lineBottom = Math.max(...rects.filter((_, index) => !below[index]).map((rect) => rect.bottom));
-      const wraps = below.some(Boolean);
-      setFirstLineHeight(wraps ? Math.ceil(lineBottom - top) : undefined);
+      const firstLineBottom = (rects: DOMRect[]) => {
+        // Items are centred on their line, so one on a later line starts below the bottom of the very first.
+        const first = rects.reduce((a, b) => (b.top < a.top ? b : a));
+        return Math.max(...rects.filter((rect) => rect.top < first.bottom).map((rect) => rect.bottom));
+      };
+      let rects = items.map((item) => item.getBoundingClientRect());
+      if (rects.length === 0) {
+        leadRef.current = undefined;
+        return setCollapsedHeight(undefined);
+      }
+      let lineBottom = firstLineBottom(rects);
+      const wraps = rects.some((rect) => rect.top >= lineBottom);
+      if (!wraps || !rowCollapsedSetting) {
+        leadRef.current = undefined;
+        items.forEach((item) => (item.inert = false));
+        return setCollapsedHeight(wraps ? Math.ceil(lineBottom - top) : undefined);
+      }
+
+      // Collapsed: what was narrowing the list when it collapsed comes first, followed by reset and search.
+      let lead = leadRef.current;
+      const dropdowns = items.filter((item) => item.classList.contains("tag-dropdown"));
+      if (!lead || lead.key !== tabKey || !sameItems(lead.dropdowns, dropdowns)) {
+        lead = {
+          key: tabKey,
+          dropdowns,
+          chosen: new Set(dropdowns.filter((item) => item.querySelector(":scope > .tag-dropdown-button:not(.unset)"))),
+          search: items.some((item) => item.classList.contains("filter-search")),
+        };
+        leadRef.current = lead;
+      }
+      const searchBox = items.find((item) => item.classList.contains("filter-search"));
+      const leading = lead.chosen.size > 0 || lead.search;
+      const shown: HTMLElement[] = [];
+      for (const item of items) {
+        const tail = item.classList.contains(RESET_BUTTON_CLASS) || item.classList.contains(SEARCH_BUTTON_CLASS) || item === searchBox;
+        if (lead.chosen.has(item)) item.style.order = "-2";
+        else if (leading && tail) item.style.order = "-1";
+        if (lead.chosen.has(item) || (leading && tail)) shown.push(item);
+      }
+      // The search box joins the line after the search button, rather than taking a line of its own.
+      if (searchBox) {
+        searchBox.dataset.compact = "";
+        shown.push(searchBox);
+      }
+      rects = items.map((item) => item.getBoundingClientRect());
+      lineBottom = firstLineBottom(rects);
+      // As many lines as it takes to show those (normally just the first).
+      const keepBottom = Math.max(lineBottom, ...shown.map((item) => rects[items.indexOf(item)]!.bottom));
+      const visible = rects.map((rect) => rect.top < keepBottom);
+      const bottom = Math.max(...rects.filter((_, index) => visible[index]).map((rect) => rect.bottom));
+      setCollapsedHeight(Math.ceil(bottom - top));
       // While collapsed, what's hidden can't be reached with Tab either.
-      items.forEach((item, index) => (item.inert = rowCollapsedSetting && wraps && below[index]!));
+      items.forEach((item, index) => (item.inert = !visible[index]));
     }
     measure();
     const observer = new ResizeObserver(measure);
@@ -55,13 +121,13 @@ export function FilterRow({ filtering, end, children }: { filtering: boolean; en
         className={rowCollapsed ? "filter-row-main collapsed" : "filter-row-main"}
         data-saves-edit
         ref={rowMainRef}
-        style={rowCollapsed ? { maxHeight: firstLineHeight } : undefined}
+        style={rowCollapsed ? { maxHeight: collapsedHeight } : undefined}
       >
         {children}
       </div>
       <div className="filter-row-end">
         {/* Only while the row takes more than one line (or would, when collapsed). */}
-        {firstLineHeight !== undefined && (
+        {collapsedHeight !== undefined && (
           <IconButton
             icon={rowCollapsed ? faChevronDown : faChevronUp}
             label={rowCollapsed ? "Show all filters" : "Collapse filters to one row"}
@@ -279,6 +345,7 @@ export function FilterControls({
       {(rowFiltering || (searchOn && searchText.trim() !== "")) && (
         <IconButton
           icon={faReplyAll}
+          className={RESET_BUTTON_CLASS}
           label={rowBlocked ? rowHint : "Reset filters"}
           disabled={rowBlocked}
           onClick={() => {
@@ -289,6 +356,7 @@ export function FilterControls({
       )}
       <IconButton
         icon={faMagnifyingGlass}
+        className={SEARCH_BUTTON_CLASS}
         label={rowBlocked ? rowHint : searchOn ? "Close search" : "Search"}
         disabled={rowBlocked}
         pressed={searchOn}
