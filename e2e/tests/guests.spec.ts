@@ -208,3 +208,26 @@ test("the users page lists guests after everyone else, with their teams, and onl
   await form.getByRole("button", { name: "Save" }).click();
   await expect(rows.filter({ hasText: "kim@example.com" })).toContainText("Kim L");
 });
+
+test("a guest whose account request is confirmed gets a person's menu on the page they have open", async ({ page, browser }) => {
+  const home = await createTeam(page.request, "Home", "HM");
+  expect((await page.request.post(`/api/teams/${home}/guest-invites`, { data: { loginName: "kim@example.com" } })).status()).toBe(201);
+  const guest = await joinAs(browser, await inviteLink(page.request, "kim@example.com"), "Kim Lee");
+
+  expect(
+    (await page.request.post("/api/account-requests", { data: { loginName: "kim@example.com", displayName: "Kim Lee", password: "a long password" } })).status(),
+  ).toBe(201);
+  const requests = (await (await page.request.get("/api/users/requests")).json()) as { id: number }[];
+  expect((await page.request.post(`/api/users/requests/${requests[0]!.id}/confirm`)).status()).toBe(201);
+
+  // The live update reloads who they are: Personal and Settings appear, still on the team's notes.
+  await expect
+    .poll(async () => {
+      await accountButton(guest).click();
+      const items = await guest.getByRole("menu", { name: "Account menu" }).getByRole("menuitem").allTextContents();
+      await guest.keyboard.press("Escape");
+      return items;
+    })
+    .toEqual(["Personal", "Settings", "Teams…"]);
+  await expect(accountButton(guest)).toHaveText("HM");
+});

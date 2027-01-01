@@ -495,6 +495,38 @@ export class Teams {
     });
   }
 
+  /**
+   * The site admin confirming an account request (see "A guest becoming a full account" in Specs/teams.md).
+   * A guest asking becomes a full account and a member of every team they were a guest in; and anyone whose
+   * email has working invites waiting becomes a member of those teams. Every invite to the email is removed
+   * (an account can't be invited as a guest). Returns the user, whether they were a guest, and the teams
+   * whose membership changed.
+   */
+  async confirmAccountRequest(requestId: number): Promise<{ user: User; wasGuest: boolean; teamIds: number[] }> {
+    return this.enqueue(async () => {
+      const addedDateTime = new Date().toISOString();
+      let upgraded: number[] = [];
+      let joined: number[] = [];
+      let removed: InviteRow[] = [];
+      const result = await this.users.confirmRequest(requestId, async (query, user, wasGuest) => {
+        upgraded = wasGuest ? this.rows.filter((row) => row.userId === user.id && row.role === "guest").map((row) => row.teamId) : [];
+        if (upgraded.length > 0) await query("UPDATE nwsnotes.team_members SET role = 'member' WHERE user_id = $1 AND role = 'guest'", [user.id]);
+        const lower = user.loginName.toLowerCase();
+        removed = this.invites.filter((invite) => invite.loginName.toLowerCase() === lower);
+        const working = removed.filter((invite) => !this.ranOut(invite) && this.users.teamById(invite.teamId));
+        joined = [...new Set(working.map((invite) => invite.teamId))].filter((teamId) => !this.roleOf(teamId, user.id));
+        for (const teamId of joined) {
+          await query("INSERT INTO nwsnotes.team_members (team_id, user_id, role, added_date_time) VALUES ($1, $2, 'member', $3)", [teamId, user.id, addedDateTime]);
+        }
+        if (removed.length > 0) await query("DELETE FROM nwsnotes.guest_invites WHERE id = ANY($1::int[])", [removed.map((invite) => invite.id)]);
+      });
+      for (const row of this.rows) if (row.userId === result.user.id && row.role === "guest") row.role = "member";
+      for (const teamId of joined) this.rows.push({ teamId, userId: result.user.id, role: "member", addedDateTime });
+      this.invites = this.invites.filter((invite) => !removed.includes(invite));
+      return { ...result, teamIds: [...new Set([...upgraded, ...joined, ...removed.map((invite) => invite.teamId)])] };
+    });
+  }
+
   /** End-to-end tests only: forgets every member and invite (the tables are emptied with the teams, by Users). */
   resetForTests(): void {
     this.rows = [];

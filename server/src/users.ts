@@ -293,7 +293,9 @@ export class Users {
       const loginName = validLoginName(body.loginName);
       const displayName = validDisplayName(body.displayName);
       const password = validNewPassword(body.password, "The password");
-      if (this.byLoginName(loginName) || this.requestByLoginName(loginName)) {
+      // A guest can ask for an account with their guest email (see "A guest becoming a full account" in Specs/teams.md).
+      const existing = this.byLoginName(loginName);
+      if ((existing && !isGuest(existing)) || this.requestByLoginName(loginName)) {
         throw new RequestError(400, "There's already an account, or a request for one, with that email. Try logging in instead.");
       }
       if (this.requests.size >= ACCOUNT_REQUESTS_MAX) {
@@ -309,12 +311,32 @@ export class Users {
     });
   }
 
-  /** An admin confirming a request: it becomes a user, with the password they chose and an empty notebook. */
-  confirmRequest(id: number): Promise<User> {
+  /**
+   * An admin confirming a request: it becomes a user, with the password they chose and an empty notebook.
+   * For a guest's email, the guest becomes that user: the same id (so their History and logins stay theirs),
+   * their name and password from the request. `alsoDo` runs in the same transaction, with the user and
+   * whether they were a guest (Teams makes them a member of their teams).
+   */
+  confirmRequest(id: number, alsoDo?: (query: Query, user: User, wasGuest: boolean) => Promise<void>): Promise<{ user: User; wasGuest: boolean }> {
     return this.enqueue(async () => {
       const request = this.requiredRequest(id);
+      const existing = this.byLoginName(request.loginName);
+      if (existing && isGuest(existing)) {
+        const upgraded: User = { ...existing, displayName: request.displayName, passwordHash: request.passwordHash };
+        delete upgraded.kind;
+        await this.db.transaction(async (query) => {
+          await query("UPDATE nwsnotes.users SET data = $2 WHERE id = $1", [upgraded.id, JSON.stringify(dataOf(upgraded))]);
+          await markSetUp(query, upgraded.id);
+          await query("DELETE FROM nwsnotes.account_requests WHERE id = $1", [id]);
+          await alsoDo?.(query, upgraded, true);
+        });
+        this.requests.delete(id);
+        this.users.set(upgraded.id, upgraded);
+        if (existing.displayName !== upgraded.displayName) this.onNamesChanged?.();
+        return { user: upgraded, wasGuest: true };
+      }
       // Made since? (An admin may have added them by hand.)
-      if (this.byLoginName(request.loginName)) throw new RequestError(400, `There's already a user with the login name "${request.loginName}".`);
+      if (existing) throw new RequestError(400, `There's already a user with the login name "${request.loginName}".`);
       const userId = this.nextId();
       const user: User = {
         id: userId,
@@ -331,10 +353,11 @@ export class Users {
         await query("INSERT INTO nwsnotes.users (id, login_name, data) VALUES ($1, $2, $3)", [userId, user.loginName, JSON.stringify(dataOf(user))]);
         await markSetUp(query, userId);
         await query("DELETE FROM nwsnotes.account_requests WHERE id = $1", [id]);
+        await alsoDo?.(query, user, false);
       });
       this.requests.delete(id);
       this.users.set(userId, user);
-      return user;
+      return { user, wasGuest: false };
     });
   }
 

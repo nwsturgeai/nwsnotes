@@ -376,3 +376,82 @@ test("the site admin edits a guest's name and turns them off; a turned-off guest
   const answer = await guestSide.post("/api/guest-invite/join", { data: { token: await invitedToken(admin, "kim@example.com"), displayName: "Kim" } });
   expect(answer.status()).toBe(403);
 });
+
+/** Asks for an account on the sign-up page's route, and the admin confirms it: the new user's id. */
+async function askAndConfirm(admin: APIRequestContext, baseURL: string, loginName: string, displayName: string, password: string): Promise<number> {
+  const asked = await (await loggedOut(baseURL)).post("/api/account-requests", { data: { loginName, displayName, password } });
+  expect(asked.status(), await asked.text()).toBe(201);
+  const requests = (await (await admin.get("/api/users/requests")).json()) as { id: number; loginName: string }[];
+  const request = requests.find((waiting) => waiting.loginName === loginName)!;
+  const confirmed = await admin.post(`/api/users/requests/${request.id}/confirm`);
+  expect(confirmed.status(), await confirmed.text()).toBe(201);
+  return ((await confirmed.json()) as { user: { id: number } }).user.id;
+}
+
+test("a guest asks for an account: once confirmed, they're the same user, a member of their teams, and still logged in", async ({ page, baseURL }) => {
+  const admin = page.request;
+  const pat = await personSession(admin, baseURL!, "Pat Smith", "pat@example.com");
+  const home = await createTeam(pat.session, "Home", "HM");
+  const club = await createTeam(pat.session, "Book club", "BC");
+  await invite(pat.session, home.id, "kim@example.com");
+  const kim = await joined(baseURL!, await invitedToken(admin, "kim@example.com"), "Kim Lee");
+  expect((await pat.session.post(`/api/teams/${club.id}/members`, { data: { loginName: "kim@example.com", role: "member" } })).status()).toBe(201);
+  expect((await kim.post("/api/notes", { ...inTeam(home.id), data: { titleText: "Fix the gate", tagIds: [] } })).status()).toBe(201);
+  const guestId = ((await (await kim.get("/api/me")).json()) as { id: number }).id;
+
+  // A person's email is still refused on the sign-up page; a guest's isn't.
+  const refused = await (await loggedOut(baseURL!)).post("/api/account-requests", { data: { loginName: "pat@example.com", displayName: "Pat", password: "a long password" } });
+  expect(refused.status()).toBe(400);
+  const userId = await askAndConfirm(admin, baseURL!, "kim@example.com", "Kim Lee-Smith", "a long password");
+  expect(userId).toBe(guestId);
+
+  // Still logged in, now as a person: their own (empty) notes, and a member of both teams.
+  const me = (await (await kim.get("/api/me")).json()) as { displayName: string; guest?: boolean; teams: { displayName: string; role: string }[] };
+  expect(me.guest).toBeUndefined();
+  expect(me.displayName).toBe("Kim Lee-Smith");
+  expect(me.teams.map((team) => [team.displayName, team.role])).toEqual([
+    ["Book club", "member"],
+    ["Home", "member"],
+  ]);
+  const own = await kim.get("/api/notes");
+  expect(own.status(), await own.text()).toBe(200);
+  expect(((await own.json()) as { notes: unknown[] }).notes).toEqual([]);
+  expect((await kim.get("/api/me/stats")).status()).toBe(200);
+
+  // The team admin sees them among the members, not the guests. The History keeps their change, under the name
+  // they had when they made it (as after anyone changes their name).
+  const [, homeTeam] = (await (await pat.session.get("/api/teams")).json()) as ApiTeam[];
+  expect(homeTeam!.members.map((member) => [member.displayName, member.role])).toEqual([
+    ["Pat Smith", "admin"],
+    ["Kim Lee-Smith", "member"],
+  ]);
+  expect(homeTeam!.guests).toEqual([]);
+  const history = (await (await pat.session.get("/api/history", inTeam(home.id))).json()) as { changes: { summary: string }[] };
+  expect(history.changes.map((change) => change.summary)).toContain('Added "Fix the gate" (by Kim Lee)');
+
+  // And they can log in with the password they chose.
+  const login = await (await loggedOut(baseURL!)).post("/api/login", { data: { loginName: "kim@example.com", password: "a long password" } });
+  expect(login.ok()).toBe(true);
+});
+
+test("confirming a request for an email with invites waiting makes the new account a member of those teams", async ({ page, baseURL }) => {
+  const admin = page.request;
+  const pat = await personSession(admin, baseURL!, "Pat Smith", "pat@example.com");
+  const home = await createTeam(pat.session, "Home", "HM");
+  const club = await createTeam(pat.session, "Book club", "BC");
+  await invite(pat.session, home.id, "kim@example.com");
+  await invite(pat.session, club.id, "kim@example.com");
+  const token = await invitedToken(admin, "kim@example.com");
+  // The Book club invite has run out: that team doesn't get them, but the invite goes.
+  const clubInvite = ((await (await pat.session.get("/api/teams")).json()) as ApiTeam[]).find((team) => team.id === club.id)!.guests[0]!.inviteId!;
+  await admin.post("/api/test/guest-invite-age", { data: { inviteId: clubInvite, byMs: 8 * DAY_MS } });
+
+  await askAndConfirm(admin, baseURL!, "kim@example.com", "Kim Lee", "a long password");
+  const teams = (await (await pat.session.get("/api/teams")).json()) as ApiTeam[];
+  expect(teams.map((team) => [team.displayName, team.members.map((member) => member.displayName), team.guests.length])).toEqual([
+    ["Book club", ["Pat Smith"], 0],
+    ["Home", ["Pat Smith", "Kim Lee"], 0],
+  ]);
+  // The invite's link no longer works.
+  expect(await errorOf(await (await loggedOut(baseURL!)).post("/api/guest-invite/check", { data: { token } }))).toBe(NOT_WORKING);
+});
