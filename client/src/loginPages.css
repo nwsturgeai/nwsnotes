@@ -61,6 +61,11 @@
   font-size: 0.9rem;
 }
 
+/* The join page's Terms and Privacy policy links. */
+.join-terms a {
+  color: var(--accent);
+}
+
 /* "Forgot your password?", below "Log in" on the login card. */
 .login-card .forgot-password {
   align-self: center;

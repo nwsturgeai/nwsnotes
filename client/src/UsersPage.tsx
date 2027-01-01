@@ -146,7 +146,8 @@ export function UsersPage({ me, onMeChanged, onClose, onSessionExpired }: Props)
   /** A password to show once. */
   const [shown, setShown] = useState<{ displayName: string; password: string }>();
   /** The user being edited; the note limit as typed in its box. */
-  const [editing, setEditing] = useState<{ id: number; displayName: string; loginName: string; noteLimit: string; smsConfirmations: boolean }>();
+  /** The user being edited. For a guest, only their name (see "Guests" in Specs/teams.md). */
+  const [editing, setEditing] = useState<{ id: number; guest: boolean; displayName: string; loginName: string; noteLimit: string; smsConfirmations: boolean }>();
   const [confirming, setConfirming] = useState<{ user: UserSummary; action: "reset" | "turn-off" }>();
   /** Account requests from the sign-up page, waiting to be confirmed or declined. */
   const [requests, setRequests] = useState<AccountRequest[]>();
@@ -233,6 +234,7 @@ export function UsersPage({ me, onMeChanged, onClose, onSessionExpired }: Props)
   }
 
   // Only the list comes with each user's recent changes, so an edited user keeps theirs.
+  const guestCount = users?.filter((user) => user.guest).length ?? 0;
   const replace = (user: UserSummary) => setUsers((list) => list?.map((u) => (u.id === user.id ? { ...u, ...user } : u)));
 
   function add(event: FormEvent) {
@@ -251,12 +253,17 @@ export function UsersPage({ me, onMeChanged, onClose, onSessionExpired }: Props)
     event.preventDefault();
     if (busy || !editing) return;
     void run(async () => {
-      const user = await api.updateUser(editing.id, {
-        displayName: editing.displayName,
-        loginName: editing.loginName,
-        noteLimit: Number(editing.noteLimit),
-        smsConfirmations: editing.smsConfirmations,
-      });
+      const user = await api.updateUser(
+        editing.id,
+        editing.guest
+          ? { displayName: editing.displayName }
+          : {
+              displayName: editing.displayName,
+              loginName: editing.loginName,
+              noteLimit: Number(editing.noteLimit),
+              smsConfirmations: editing.smsConfirmations,
+            },
+      );
       replace(user);
       if (user.id === me.id) onMeChanged({ id: user.id, loginName: user.loginName, displayName: user.displayName, admin: user.admin });
       setEditing(undefined);
@@ -293,6 +300,7 @@ export function UsersPage({ me, onMeChanged, onClose, onSessionExpired }: Props)
             All users: <strong>{plural(total(users, "noteCount"), "note")}</strong>,{" "}
             <strong>{formatBytes(total(users, "noteBytes") + total(users, "historyBytes"))}</strong> with their History.
           </p>
+          {guestCount > 0 && <p className="note-stats">{plural(guestCount, "guest")}, listed after everyone else.</p>}
           {databaseBytes !== undefined && (
             <p className="note-stats database-size">
               The whole database takes up <strong>{formatBytes(databaseBytes)}</strong> of its 500 MB, including indexes and
@@ -335,9 +343,32 @@ export function UsersPage({ me, onMeChanged, onClose, onSessionExpired }: Props)
       )}
       {users && (
         <ul className="user-list" aria-label="Users">
-          {users.map((user) => (
+          {/* Guests after the people (see "Guests" in Specs/teams.md). */}
+          {[...users.filter((user) => !user.guest), ...users.filter((user) => user.guest)].map((user) => (
             <li key={user.id}>
-              {editing?.id === user.id ? (
+              {editing?.id === user.id && editing.guest ? (
+                <form className="category-form" onSubmit={saveEdit} aria-label={`Edit ${user.displayName}`}>
+                  <label htmlFor={`edit-${user.id}-display-name`}>Display name</label>
+                  <input
+                    id={`edit-${user.id}-display-name`}
+                    type="text"
+                    value={editing.displayName}
+                    maxLength={DISPLAY_NAME_MAX_LENGTH}
+                    autoComplete="off"
+                    disabled={busy}
+                    onChange={(event) => setEditing({ ...editing, displayName: event.target.value })}
+                  />
+                  <p className="hint">A guest logs in with emailed links, so has no password, and can't change their email.</p>
+                  <div className="form-buttons">
+                    <button type="submit" disabled={busy}>
+                      Save
+                    </button>
+                    <button type="button" className="button" disabled={busy} onClick={() => setEditing(undefined)}>
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              ) : editing?.id === user.id ? (
                 <form className="category-form" onSubmit={saveEdit}>
                   <NameFields
                     idPrefix={`edit-${user.id}`}
@@ -394,19 +425,29 @@ export function UsersPage({ me, onMeChanged, onClose, onSessionExpired }: Props)
                   <div className="user-names">
                     <strong>{user.displayName}</strong> <span className="user-login">{user.loginName}</span>
                     {user.admin && <span className="user-label">Admin</span>}
+                    {user.guest && <span className="user-label">Guest</span>}
                     {!isValidLoginName(user.loginName) && <span className="user-label off">Not an email address</span>}
                     {user.disabled && <span className="user-label off">Turned off</span>}
                     {user.smsLinked && <span className="user-label">Phone</span>}
                     {user.smsConfirmations && <span className="user-label">Texts back</span>}
                     {user.alexaLinked && <span className="user-label">Alexa</span>}
                   </div>
-                  <p className="user-details">
-                    Created {when(user.createdDateTime)} · Last logged in {user.lastLoginDateTime ? when(user.lastLoginDateTime) : "Never"} ·{" "}
-                    {recentChangesText(user.recentChanges)} ·{" "}
-                    {user.noteCount} of {plural(user.noteLimit, "note")} · {user.stylusNoteCount} of{" "}
-                    {plural(user.stylusNoteLimit, "stylus note")} · {formatBytes(user.noteBytes)} ·{" "}
-                    {formatBytes(user.historyBytes)} History
-                  </p>
+                  {/* A guest has no notes of their own: their teams instead (see "Guests" in Specs/teams.md). */}
+                  {user.guest ? (
+                    <p className="user-details">
+                      Created {when(user.createdDateTime)} · Last logged in {user.lastLoginDateTime ? when(user.lastLoginDateTime) : "Never"} ·{" "}
+                      {recentChangesText(user.recentChanges)} ·{" "}
+                      {user.guestTeams && user.guestTeams.length > 0 ? `Guest in ${user.guestTeams.join(", ")}` : "Not in any teams"}
+                    </p>
+                  ) : (
+                    <p className="user-details">
+                      Created {when(user.createdDateTime)} · Last logged in {user.lastLoginDateTime ? when(user.lastLoginDateTime) : "Never"} ·{" "}
+                      {recentChangesText(user.recentChanges)} ·{" "}
+                      {user.noteCount} of {plural(user.noteLimit, "note")} · {user.stylusNoteCount} of{" "}
+                      {plural(user.stylusNoteLimit, "stylus note")} · {formatBytes(user.noteBytes)} ·{" "}
+                      {formatBytes(user.historyBytes)} History
+                    </p>
+                  )}
                   <div className="lifetime-buttons">
                     <button
                       type="button"
@@ -415,6 +456,7 @@ export function UsersPage({ me, onMeChanged, onClose, onSessionExpired }: Props)
                       onClick={() =>
                         setEditing({
                           id: user.id,
+                          guest: user.guest === true,
                           displayName: user.displayName,
                           loginName: user.loginName,
                           noteLimit: String(user.noteLimit),
@@ -426,9 +468,12 @@ export function UsersPage({ me, onMeChanged, onClose, onSessionExpired }: Props)
                     </button>
                     {user.id !== me.id && (
                       <>
-                        <button type="button" className="button" disabled={busy} onClick={() => setConfirming({ user, action: "reset" })}>
-                          Reset password
-                        </button>
+                        {/* A guest has no password: they log in with emailed links. */}
+                        {!user.guest && (
+                          <button type="button" className="button" disabled={busy} onClick={() => setConfirming({ user, action: "reset" })}>
+                            Reset password
+                          </button>
+                        )}
                         {user.disabled ? (
                           <button
                             type="button"

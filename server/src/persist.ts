@@ -347,6 +347,8 @@ const USERS_TABLE = [
   "ALTER TABLE nwsnotes.users ALTER COLUMN login_name DROP NOT NULL",
   // Who is in each team, and whether as a team admin.
   "CREATE TABLE IF NOT EXISTS nwsnotes.team_members (team_id integer NOT NULL, user_id integer NOT NULL, role text NOT NULL, added_date_time text NOT NULL, PRIMARY KEY (team_id, user_id))",
+  // Invites to join a team as a guest, until they're used, removed or sent again (see "Guests" in Specs/teams.md).
+  "CREATE TABLE IF NOT EXISTS nwsnotes.guest_invites (id integer PRIMARY KEY, team_id integer NOT NULL, login_name text NOT NULL, data jsonb NOT NULL)",
   // People who asked for an account on the sign-up page, until an admin confirms (they become users) or declines.
   "CREATE TABLE IF NOT EXISTS nwsnotes.account_requests (id integer PRIMARY KEY, login_name text NOT NULL, data jsonb NOT NULL)",
   "CREATE UNIQUE INDEX IF NOT EXISTS account_requests_login_name ON nwsnotes.account_requests (lower(login_name))",

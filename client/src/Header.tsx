@@ -68,7 +68,7 @@ interface Props {
   /** The server can't be reached: an icon says so, and the account button can't be used. */
   offline: boolean;
   /** The account button's initials, teams and switching (Settings and Teams… are done here). */
-  account: Pick<AccountMenuProps, "initials" | "teams" | "team" | "onSwitch">;
+  account: Pick<AccountMenuProps, "initials" | "teams" | "team" | "onSwitch" | "guest">;
   /** Changes waiting to be sent, for the offline icon's tooltip. */
   pendingCount: number;
   /** A new version of the app is ready and nothing unsaved would be lost: offer "Reload". */

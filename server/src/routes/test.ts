@@ -82,6 +82,11 @@ export function addTestRoutes(
     loginLinks.ageForTests(req.body?.loginName, req.body?.byMs);
     res.json({ ok: true });
   });
+  // Makes a guest invite `byMs` older (ms), to test one that has run out, or Resend after its hour.
+  app.post("/api/test/guest-invite-age", async (req: Request<object, object, { inviteId?: unknown; byMs?: unknown } | undefined>, res) => {
+    await teams.ageInviteForTests(req.body?.inviteId, req.body?.byMs);
+    res.json({ ok: true });
+  });
   // Replaces the logged-in browser's session cookie with one made at `issuedAt` (ms since 1970), for a login
   // at `loginAt` (default: the current cookie's), to test sessions that have gone unused or are near the
   // absolute limit. The browser is told to keep it for long enough that the server is what refuses it.

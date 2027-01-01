@@ -179,8 +179,20 @@ export function shareLeftEmail(to: { email: string; name: string }, recipient: {
 }
 
 /** The email telling someone they've been added to a team (see Specs/teams.md), with a link to its notes. */
-export function teamAddedEmail(to: { email: string; name: string }, adderName: string, team: string, role: "admin" | "member", link: string): Email {
-  const as = role === "admin" ? "a team admin" : "a member";
+export function teamAddedEmail(to: { email: string; name: string }, adderName: string, team: string, role: "admin" | "member" | "guest", link: string): Email {
+  const as = role === "admin" ? "a team admin" : role === "guest" ? "a guest" : "a member";
+  if (role === "guest") {
+    const guestBody = emailBody([
+      { text: `Hello ${to.name},`, html: `Hello ${escapeHtml(to.name)},` },
+      {
+        text: `${adderName} has added you to the team ${team} on nwsnotes, as a guest.`,
+        html: `${escapeHtml(adderName)} has added you to the team ${escapeHtml(team)} on nwsnotes, as a guest.`,
+      },
+      { text: `Open its notes here: ${link}`, html: `<a href="${escapeHtml(link)}">Open its notes here</a>.` },
+      { text: "To switch between your teams, use the button at the top right.", html: "To switch between your teams, use the button at the top right." },
+    ]);
+    return { to: to.email, toName: to.name, subject: `You've been added to the ${team} team on nwsnotes`, ...guestBody };
+  }
   const body = emailBody([
     { text: `Hello ${to.name},`, html: `Hello ${escapeHtml(to.name)},` },
     {
@@ -221,4 +233,21 @@ export function teamLeftEmail(to: { email: string; name: string }, leaver: { nam
     },
   ]);
   return { to: to.email, toName: to.name, subject: `${leaver.name} has left the ${team} team`, ...body };
+}
+
+/** The email inviting someone without an account to join a team as a guest (see "Guests" in Specs/teams.md). */
+export function guestInviteEmail(to: string, inviter: { name: string; email: string }, team: string, link: string, days: number): Email {
+  const body = emailBody([
+    { text: "Hello,", html: "Hello," },
+    {
+      text: `${inviter.name} (${inviter.email}) has invited you to join the team ${team} on nwsnotes. A team has its own notes, which everyone in it can see and change.`,
+      html: `${escapeHtml(inviter.name)} (${escapeHtml(inviter.email)}) has invited you to join the team ${escapeHtml(team)} on nwsnotes. A team has its own notes, which everyone in it can see and change.`,
+    },
+    { text: `Join here: ${link}`, html: `<a href="${escapeHtml(link)}">Join ${escapeHtml(team)}</a>` },
+    {
+      text: `You don't need an nwsnotes account. The link works once, for ${days} days. If you weren't expecting this, you can ignore it.`,
+      html: `You don't need an nwsnotes account. The link works once, for ${days} days. If you weren't expecting this, you can ignore it.`,
+    },
+  ]);
+  return { to, subject: `${inviter.name} has invited you to the ${team} team on nwsnotes`, ...body };
 }

@@ -5,7 +5,7 @@ import { accountConfirmedEmail } from "../accountEmail.js";
 import type { RouteContext } from "./context.js";
 
 /** /api/users: managing users and account requests (the admin only). */
-export function usersRoutes({ config, users, live, mailer, loggedIn, notifyAdmins }: RouteContext): Router {
+export function usersRoutes({ config, users, teams, live, mailer, loggedIn, notifyAdmins }: RouteContext): Router {
   const router = express.Router();
   router.use(loggedIn, (_req, res, next) => {
     if (!userOf(res).admin) throw new RequestError(403, "Only the admin can manage users.");
@@ -18,7 +18,9 @@ export function usersRoutes({ config, users, live, mailer, loggedIn, notifyAdmin
     res.set("Cache-Control", "no-store");
     const asked = typeof req.query.changesSince === "string" ? new Date(req.query.changesSince) : undefined;
     const since = asked && !Number.isNaN(asked.getTime()) ? asked : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    res.json(await users.summaries(since));
+    // A guest's teams are shown with them (see "Guests" in Specs/teams.md).
+    const summaries = await users.summaries(since);
+    res.json(await Promise.all(summaries.map(async (summary) => (summary.guest ? { ...summary, guestTeams: (await teams.teamsOf(summary.id)).map((team) => team.displayName) } : summary))));
   });
 
   // The whole database's size, for the users page.

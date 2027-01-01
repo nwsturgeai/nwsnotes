@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   DISPLAY_NAME_MAX_LENGTH,
+  GUEST_INVITE_DAYS,
   LOGIN_NAME_MAX_LENGTH,
   NOTE_LIMIT_MAX,
   TEAM_INITIALS_RULE,
   isValidLoginName,
   validInitials,
   type Me,
+  type TeamGuest,
   type TeamMember,
   type TeamRole,
   type TeamSummary,
@@ -24,9 +26,17 @@ interface Props {
   /** Opens a team's Settings (its team admins, and the site admin). */
   onSettings: (teamId: number) => void;
   onSessionExpired: () => void;
+  /** A guest has just left their last team, and been logged out (the server has ended their sessions). */
+  onLeftLastTeam: (teamName: string) => void;
 }
 
-const ROLE_LABEL: Record<TeamRole, string> = { admin: "Team admin", member: "Member" };
+const ROLE_LABEL: Record<TeamRole, string> = { admin: "Team admin", member: "Member", guest: "Guest" };
+
+/** How long ago an invite was sent: "Invited today", "Invited yesterday", "Invited 3 days ago". */
+function invitedAgo(sentDateTime: string | undefined): string {
+  const days = sentDateTime === undefined ? 0 : Math.floor((Date.now() - Date.parse(sentDateTime)) / (24 * 60 * 60 * 1000));
+  return days <= 0 ? "Invited today" : days === 1 ? "Invited yesterday" : `Invited ${days} days ago`;
+}
 
 /** By name, as the server lists them (so a team added or changed here goes where a reload would put it). */
 const byName = (a: TeamSummary, b: TeamSummary) => a.displayName.localeCompare(b.displayName) || a.id - b.id;
@@ -85,8 +95,13 @@ function checkedTeam(displayName: string, initials: string): { error: string } |
   return { displayName: name, initials: tidy };
 }
 
-/** What may be confirmed in a pop-up: taking someone out of a team, or leaving it. */
-type Confirming = { kind: "remove"; team: TeamSummary; member: TeamMember } | { kind: "leave"; team: TeamSummary };
+/** What may be confirmed in a pop-up: taking someone out of a team (a guest too), leaving it, inviting a guest, or removing an invite. */
+type Confirming =
+  | { kind: "remove"; team: TeamSummary; member: Pick<TeamMember, "userId" | "displayName"> }
+  | { kind: "leave"; team: TeamSummary }
+  /** `onInvited`: empties the team's email box once the invite has gone. */
+  | { kind: "invite"; team: TeamSummary; loginName: string; onInvited: () => void }
+  | { kind: "cancelInvite"; team: TeamSummary; guest: TeamGuest };
 
 /**
  * One team on the Teams page: who is in it, and, for its team admins (and the site admin), changing its
@@ -99,7 +114,9 @@ function TeamItem({
   run,
   onChanged,
   onConfirm,
+  onNotice,
   failure,
+  notice,
   onOpen,
   onSettings,
 }: Pick<Props, "onOpen" | "onSettings"> & {
@@ -110,8 +127,12 @@ function TeamItem({
   run: (teamId: number, action: () => Promise<void>) => Promise<boolean>;
   onChanged: (team: TeamSummary) => void;
   onConfirm: (confirming: Confirming) => void;
+  /** Says what a change did, under this team. */
+  onNotice: (teamId: number, message: string) => void;
   /** The server's answer to the last change to this team, when it failed. */
   failure?: string;
+  /** What the last change to this team did, to say under it (e.g. that an invite was emailed). */
+  notice?: string;
 }) {
   const manages = team.role === "admin" || me.admin;
   /** The name, initials and (the site admin's) note limit being edited. */
@@ -145,12 +166,26 @@ function TeamItem({
       return;
     }
     setProblem(undefined);
+    const email = loginName.trim();
     void run(team.id, async () => {
-      onChanged(await api.addTeamMember(team.id, { loginName: loginName.trim(), role }));
+      try {
+        onChanged(await api.addTeamMember(team.id, { loginName: email, role }));
+      } catch (err) {
+        // No account for that email: they can be invited as a guest, once the team admin says so.
+        if (err instanceof ApiError && err.status === 409 && err.field("guestInvite") === true) {
+          onConfirm({ kind: "invite", team, loginName: email, onInvited: () => setLoginName("") });
+          return;
+        }
+        throw err;
+      }
       setLoginName("");
       setRole("member");
     });
   }
+
+  const guestsShown = team.guests.length > 0;
+  /** The guests and invites counted towards the limit (members see only the joined guests, so count what they see). */
+  const guestCount = team.guests.length;
 
   return (
     <li>
@@ -269,6 +304,66 @@ function TeamItem({
         ))}
       </ul>
 
+      {guestsShown && (
+        <>
+          <h3 className="team-members-heading">
+            Guests ({guestCount} of {team.guestLimit})
+          </h3>
+          <ul className="team-members" aria-label={`Guests in ${team.displayName}`}>
+            {team.guests.map((guest) => (
+              <li key={guest.inviteId !== undefined ? `invite-${guest.inviteId}` : `guest-${guest.userId}`}>
+                <span className="team-member-name">
+                  {guest.state === "joined" ? (
+                    <>
+                      <strong>{guest.displayName}</strong> <span className="user-login">{guest.loginName}</span>
+                    </>
+                  ) : (
+                    <strong>{guest.loginName}</strong>
+                  )}
+                </span>
+                <span className="team-member-controls">
+                  <span className={guest.state === "ranOut" ? "user-label off" : "user-label"}>
+                    {guest.state === "joined" ? "Guest" : guest.state === "ranOut" ? "Invite ran out" : invitedAgo(guest.sentDateTime)}
+                  </span>
+                  {manages && guest.state !== "joined" && (
+                    <button
+                      type="button"
+                      className="button"
+                      disabled={busy}
+                      aria-label={`Resend the invite to ${guest.loginName}`}
+                      onClick={() => {
+                        void run(team.id, async () => {
+                          onChanged(await api.resendGuestInvite(team.id, guest.inviteId!));
+                        }).then((ok) => ok && onNotice(team.id, `We've emailed ${guest.loginName} a new invite. It works for ${GUEST_INVITE_DAYS} days.`));
+                      }}
+                    >
+                      Resend
+                    </button>
+                  )}
+                  {manages && (
+                    <button
+                      type="button"
+                      className="button"
+                      disabled={busy}
+                      aria-label={`Remove ${guest.state === "joined" ? guest.displayName : `the invite to ${guest.loginName}`}`}
+                      onClick={() =>
+                        onConfirm(
+                          guest.state === "joined"
+                            ? { kind: "remove", team, member: { userId: guest.userId!, displayName: guest.displayName! } }
+                            : { kind: "cancelInvite", team, guest },
+                        )
+                      }
+                    >
+                      Remove
+                    </button>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
       {manages && (
         <form className="category-form team-add" onSubmit={add} noValidate aria-label={`Add someone to ${team.displayName}`}>
           <label htmlFor={`${prefix}-add-email`}>Add someone by their email</label>
@@ -290,7 +385,10 @@ function TeamItem({
             <option value="member">{ROLE_LABEL.member}</option>
             <option value="admin">{ROLE_LABEL.admin}</option>
           </select>
-          <p className="hint">They need an nwsnotes account already. They're added straight away, and emailed a link to the team's notes.</p>
+          <p className="hint">
+            If they don't have an nwsnotes account, you can invite them as a guest. People with an account are added straight away, and emailed a link
+            to the team's notes.
+          </p>
           <div className="form-buttons">
             <button type="submit" disabled={busy || loginName.trim() === ""}>
               Add
@@ -302,6 +400,11 @@ function TeamItem({
       {(problem ?? failure) && (
         <p className="save-error" role="alert">
           {problem ?? failure}
+        </p>
+      )}
+      {notice && !(problem ?? failure) && (
+        <p className="lifetime-result" role="status">
+          {notice}
         </p>
       )}
 
@@ -320,7 +423,7 @@ function TeamItem({
  * The Teams page (see Specs/teams.md): the teams you're in, creating one, and, for its team admins, changing
  * a team's name, initials and who is in it. The site admin can also show every team, and manage any of them.
  */
-export function TeamsPage({ me, liveChanges, onOpen, onSettings, onSessionExpired }: Props) {
+export function TeamsPage({ me, liveChanges, onOpen, onSettings, onSessionExpired, onLeftLastTeam }: Props) {
   const [teams, setTeams] = useState<TeamSummary[]>();
   const [showAll, setShowAll] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -329,6 +432,8 @@ export function TeamsPage({ me, liveChanges, onOpen, onSettings, onSessionExpire
   const [newName, setNewName] = useState("");
   const [newInitials, setNewInitials] = useState("");
   const [confirming, setConfirming] = useState<Confirming>();
+  /** What the last change did, under its team. */
+  const [notice, setNotice] = useState<{ teamId: number; message: string }>();
 
   const failed = useCallback(
     (where: number | "create" | "list", err: unknown) => {
@@ -357,6 +462,7 @@ export function TeamsPage({ me, liveChanges, onOpen, onSettings, onSessionExpire
   async function run(where: number | "create", action: () => Promise<void>): Promise<boolean> {
     setBusy(true);
     setError(undefined);
+    setNotice(undefined);
     try {
       await action();
       return true;
@@ -388,11 +494,31 @@ export function TeamsPage({ me, liveChanges, onOpen, onSettings, onSessionExpire
 
   function confirmed() {
     if (!confirming) return;
-    const { team } = confirming;
-    const userId = confirming.kind === "leave" ? me.id : confirming.member.userId;
+    const current = confirming;
+    const { team } = current;
     setConfirming(undefined);
+    if (current.kind === "invite") {
+      void run(team.id, async () => {
+        replace(await api.inviteGuest(team.id, current.loginName));
+      }).then((ok) => {
+        if (!ok) return;
+        current.onInvited();
+        setNotice({ teamId: team.id, message: `We've emailed ${current.loginName} an invite to join ${team.displayName}. It works for ${GUEST_INVITE_DAYS} days.` });
+      });
+      return;
+    }
+    if (current.kind === "cancelInvite") {
+      void run(team.id, async () => replace(await api.cancelGuestInvite(team.id, current.guest.inviteId!)));
+      return;
+    }
+    const userId = current.kind === "leave" ? me.id : current.member.userId;
     void run(team.id, async () => {
-      await api.removeTeamMember(team.id, userId);
+      const { loggedOut } = await api.removeTeamMember(team.id, userId);
+      // A guest who has left their last team can't use the app any more.
+      if (current.kind === "leave" && loggedOut) {
+        onLeftLastTeam(team.displayName);
+        return;
+      }
       await load();
     });
   }
@@ -407,10 +533,14 @@ export function TeamsPage({ me, liveChanges, onOpen, onSettings, onSessionExpire
   return (
     <main className="settings-page teams-page">
       <h1>Teams</h1>
-      <p>
-        A team has its own notes, which everyone in it can see and change. Its team admins can also change its name, initials, settings and who
-        is in it.
-      </p>
+      {me.guest ? (
+        <p>A team has its own notes, which everyone in it can see and change.</p>
+      ) : (
+        <p>
+          A team has its own notes, which everyone in it can see and change. Its team admins can also change its name, initials, settings and who
+          is in it.
+        </p>
+      )}
       {me.admin && !showAll && (
         <div className="lifetime-buttons">
           <button type="button" className="button" disabled={busy} onClick={() => setShowAll(true)}>
@@ -434,6 +564,8 @@ export function TeamsPage({ me, liveChanges, onOpen, onSettings, onSessionExpire
               onChanged={replace}
               onConfirm={setConfirming}
               failure={error?.where === team.id ? error.message : undefined}
+              notice={notice?.teamId === team.id ? notice.message : undefined}
+              onNotice={(teamId, message) => setNotice({ teamId, message })}
               onOpen={onOpen}
               onSettings={onSettings}
             />
@@ -441,35 +573,53 @@ export function TeamsPage({ me, liveChanges, onOpen, onSettings, onSessionExpire
         </ul>
       )}
 
-      <section>
-        <h2>Create team</h2>
-        <form className="category-form" onSubmit={create} noValidate>
-          <TeamFields
-            idPrefix="new"
-            displayName={newName}
-            initials={newInitials}
-            onDisplayName={setNewName}
-            onInitials={setNewInitials}
-            disabled={busy}
-          />
-          <p className="hint">You'll be its team admin, and can then add other people.</p>
-          {errorAt("create")}
-          <div className="form-buttons">
-            <button type="submit" disabled={busy}>
-              Create
-            </button>
-          </div>
-        </form>
-      </section>
+      {/* Guests can't create teams: they have no account. */}
+      {!me.guest && (
+        <section>
+          <h2>Create team</h2>
+          <form className="category-form" onSubmit={create} noValidate>
+            <TeamFields
+              idPrefix="new"
+              displayName={newName}
+              initials={newInitials}
+              onDisplayName={setNewName}
+              onInitials={setNewInitials}
+              disabled={busy}
+            />
+            <p className="hint">You'll be its team admin, and can then add other people.</p>
+            {errorAt("create")}
+            <div className="form-buttons">
+              <button type="submit" disabled={busy}>
+                Create
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
 
       {confirming && (
         <ConfirmDialog
           message={
             confirming.kind === "leave"
               ? `Leave ${confirming.team.displayName}? You'll no longer see its notes.`
-              : `Remove ${confirming.member.displayName} from ${confirming.team.displayName}? They'll no longer see its notes.`
+              : confirming.kind === "invite"
+                ? `Invite ${confirming.loginName} as a guest?`
+                : confirming.kind === "cancelInvite"
+                  ? `Remove the invite to ${confirming.guest.loginName}? Its link will stop working.`
+                  : `Remove ${confirming.member.displayName} from ${confirming.team.displayName}? They'll no longer see its notes.`
           }
-          confirmLabel={confirming.kind === "leave" ? "Leave team" : "Remove"}
+          details={
+            confirming.kind === "invite" ? (
+              <p>
+                They don't have an nwsnotes account. We'll email them a link to join {confirming.team.displayName}. As a guest they can add, change and bin the
+                team's notes, but can't open its Settings or have notes of their own.
+              </p>
+            ) : undefined
+          }
+          confirmLabel={
+            confirming.kind === "leave" ? "Leave team" : confirming.kind === "invite" ? "Invite as guest" : confirming.kind === "cancelInvite" ? "Remove invite" : "Remove"
+          }
+          danger={confirming.kind !== "invite"}
           onConfirm={confirmed}
           onCancel={() => setConfirming(undefined)}
         />

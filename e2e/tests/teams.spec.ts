@@ -105,11 +105,15 @@ test("a team admin adds people, changes their roles and removes them; a member c
   await openTeams(page);
   const home = teamItem(page, "Home");
 
-  // Only people with accounts.
+  // Someone without an account is offered as a guest instead (see guests.spec.ts): not now.
   const email = home.getByLabel("Add someone by their email");
   await email.fill("nobody@example.com");
   await home.getByRole("button", { name: "Add" }).click();
-  await expect(home.getByRole("alert")).toHaveText("There's no nwsnotes account for that address.");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Invite nobody@example.com as a guest?");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("heading", { name: /^Guests/ })).toBeHidden();
 
   await email.fill("pat@example.com");
   await home.getByRole("button", { name: "Add" }).click();

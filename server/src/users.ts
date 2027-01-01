@@ -37,6 +37,12 @@ import { ensureSchema, HISTORY_MAX_CHANGES, markSetUp } from "./persist.js";
 
 /** What the `users` table's `data` column holds. */
 export interface UserData {
+  /**
+   * "guest": someone without an account, invited into teams by email (see "Guests" in Specs/teams.md). They
+   * have no password (an empty `passwordHash`, which no password matches) and no notebook of their own, and log
+   * in only by an emailed link. Missing for a person.
+   */
+  kind?: "guest";
   displayName: string;
   /**
    * Shown on their account button: 1 to INITIALS_MAX_LENGTH characters, in capitals. Given when the account
@@ -132,13 +138,31 @@ export function isTeam(account: Account): account is Team {
   return (account as Partial<Team>).kind === "team";
 }
 
+/** Whether this user is a guest: no password, no notebook, only teams (see "Guests" in Specs/teams.md). */
+export function isGuest(user: Pick<UserData, "kind">): boolean {
+  return user.kind === "guest";
+}
+
+/** What a guest is told when they try something only people with accounts can do. */
+export const GUESTS_CANT = "Guests can't do this.";
+
 /** The admin: user 1, made on the first start with a new database. */
 export const ADMIN_ID = 1;
 const FIRST_SESSION_VERSION = 1;
 
 /** What GET /api/me answers. */
 export function meOf(user: User): Me {
-  return { id: user.id, loginName: user.loginName, displayName: user.displayName, initials: initialsOf(user), admin: user.admin, binDays: binDaysOf(user), newDays: newDaysOf(user), recentHours: recentHoursOf(user) };
+  return {
+    id: user.id,
+    loginName: user.loginName,
+    displayName: user.displayName,
+    initials: initialsOf(user),
+    admin: user.admin,
+    binDays: binDaysOf(user),
+    newDays: newDaysOf(user),
+    recentHours: recentHoursOf(user),
+    ...(isGuest(user) && { guest: true as const }),
+  };
 }
 
 function validLoginName(raw: unknown): string {
@@ -359,9 +383,57 @@ export class Users {
     return this.users.get(id) ?? this.teams.get(id);
   }
 
-  /** Every account, people and teams, in id order (for the daily jobs). */
+  /** Every account with a notebook, people and teams, in id order (for the daily jobs). Guests have none. */
   accounts(): Account[] {
-    return [...this.list(), ...this.teamList()].sort((a, b) => a.id - b.id);
+    return [...this.list().filter((user) => !isGuest(user)), ...this.teamList()].sort((a, b) => a.id - b.id);
+  }
+
+  /**
+   * A guest for this email (see "Guests" in Specs/teams.md), joining with this name: a new one, or the guest
+   * who had it before (their name updated). `alsoDo` runs in the same transaction (adding them to teams).
+   * Refused if the email is now a person's.
+   */
+  joinAsGuest(loginName: string, rawName: unknown, alsoDo: (query: Query, guest: User) => Promise<void>): Promise<User> {
+    return this.enqueue(async () => {
+      const displayName = validDisplayName(rawName);
+      const existing = this.byLoginName(loginName);
+      if (existing && !isGuest(existing)) throw new RequestError(409, "There's already an nwsnotes account for that email.");
+      if (existing?.disabled) throw new RequestError(403, "This account is turned off.");
+      const guest: User = existing
+        ? { ...existing, displayName }
+        : {
+            id: this.nextId(),
+            kind: "guest",
+            loginName: loginName.trim(),
+            displayName,
+            initials: defaultInitials(loginName),
+            passwordHash: "",
+            admin: false,
+            disabled: false,
+            sessionVersion: FIRST_SESSION_VERSION,
+            createdDateTime: new Date().toISOString(),
+          };
+      await this.db.transaction(async (query) => {
+        if (existing) await query("UPDATE nwsnotes.users SET data = $2 WHERE id = $1", [guest.id, JSON.stringify(dataOf(guest))]);
+        // No notebook is set up: a guest has none.
+        else await query("INSERT INTO nwsnotes.users (id, login_name, data) VALUES ($1, $2, $3)", [guest.id, guest.loginName, JSON.stringify(dataOf(guest))]);
+        await alsoDo(query, guest);
+      });
+      const before = this.users.get(guest.id);
+      this.users.set(guest.id, guest);
+      if (before?.displayName !== guest.displayName) this.onNamesChanged?.();
+      return guest;
+    });
+  }
+
+  /** Logs someone out of every device (a guest leaving, or being removed from, their last team). Returns them as they now are. */
+  logOutEverywhere(id: number): Promise<User> {
+    return this.enqueue(async () => {
+      const existing = this.required(id);
+      const next = { ...existing, sessionVersion: existing.sessionVersion + 1 };
+      await this.save(next);
+      return next;
+    });
   }
 
   /**
@@ -606,6 +678,10 @@ export class Users {
       const next: User = { ...existing };
       // A name made before login names had to be email addresses can be kept as it is, so the rest can still be edited.
       const unchanged = typeof body.loginName === "string" && body.loginName.trim() === existing.loginName;
+      // A guest has only a name to edit (and can be turned off or on): see "Guests" in Specs/teams.md.
+      if (isGuest(existing) && ((body.loginName !== undefined && !unchanged) || body.noteLimit !== undefined || body.smsConfirmations !== undefined)) {
+        throw new RequestError(400, "Only a guest's name can be changed.");
+      }
       if (body.loginName !== undefined && !unchanged) next.loginName = this.unusedLoginName(body.loginName, id);
       if (body.displayName !== undefined) next.displayName = validDisplayName(body.displayName);
       if (body.noteLimit !== undefined) next.noteLimit = validNoteLimit(body.noteLimit);
@@ -633,6 +709,7 @@ export class Users {
   resetPassword(id: number): Promise<string> {
     return this.enqueue(async () => {
       const existing = this.required(id);
+      if (isGuest(existing)) throw new RequestError(400, "Guests have no password: they log in with an emailed link.");
       const password = generatePassword();
       await this.save({ ...existing, passwordHash: hashPassword(password), sessionVersion: existing.sessionVersion + 1 });
       return password;
@@ -659,6 +736,7 @@ export class Users {
       const existing = this.required(id);
       const body = (raw ?? {}) as { displayName?: unknown; initials?: unknown };
       if (body.displayName === undefined && body.initials === undefined) throw new RequestError(400, 'Give "displayName", "initials" or both.');
+      if (isGuest(existing) && body.initials !== undefined) throw new RequestError(403, GUESTS_CANT);
       const next = { ...existing };
       if (body.displayName !== undefined) next.displayName = validDisplayName(body.displayName);
       if (body.initials !== undefined) next.initials = checkedInitials(body.initials);
@@ -787,6 +865,7 @@ export class Users {
       others.push(...this.teams.keys());
       this.teams.clear();
       await this.db.query("DELETE FROM nwsnotes.team_members");
+      await this.db.query("DELETE FROM nwsnotes.guest_invites");
       const admin = this.required(ADMIN_ID);
       const { noteLimit: _limit, binDays: _binDays, newDays: _newDays, recentHours: _recentHours, smsConfirmations: _confirmations, ...asStarted } = withoutAlexa(withoutPhone(admin));
       await this.save({

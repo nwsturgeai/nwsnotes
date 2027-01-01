@@ -56,6 +56,8 @@ export const SESSION_COOKIE = "nwsnotes_session";
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const SESSION_IDLE_MS = 15 * DAY_MS;
 export const SESSION_MAX_MS = 180 * DAY_MS;
+/** A guest's absolute limit (see "Guests" in Specs/teams.md): they log in again, by an emailed link, after 30 days. */
+export const GUEST_SESSION_MAX_MS = 30 * DAY_MS;
 export const SESSION_REFRESH_MS = DAY_MS;
 /** How long cookies lasted before the idle and absolute limits: their login time is worked out from it. */
 const OLD_SESSION_LENGTH_MS = 30 * DAY_MS;
@@ -74,9 +76,14 @@ export interface Session {
   expires: number;
 }
 
-/** When a session made at `now` runs out: after the idle limit, but never past the absolute limit. */
-function expiryOf(loginAt: number, now: number): number {
-  return Math.min(now + SESSION_IDLE_MS, loginAt + SESSION_MAX_MS);
+/** How long after logging in this user's sessions run out, however much they're used: 30 days for a guest, else 180. */
+export function sessionMaxMsOf(user: Pick<User, "kind">): number {
+  return user.kind === "guest" ? GUEST_SESSION_MAX_MS : SESSION_MAX_MS;
+}
+
+/** When a session made at `now` runs out: after the idle limit, but never past the absolute limit (`maxMs` after logging in). */
+function expiryOf(loginAt: number, now: number, maxMs = SESSION_MAX_MS): number {
+  return Math.min(now + SESSION_IDLE_MS, loginAt + maxMs);
 }
 
 /** A session cookie's value, made at `now`, for a login at `loginAt` (by default, a new login now). */
@@ -86,8 +93,9 @@ export function createSessionToken(
   sessionVersion: number,
   now = Date.now(),
   loginAt = now,
+  maxMs = SESSION_MAX_MS,
 ): string {
-  const value = `${userId}.${sessionVersion}.${loginAt}.${expiryOf(loginAt, now)}`;
+  const value = `${userId}.${sessionVersion}.${loginAt}.${expiryOf(loginAt, now, maxMs)}`;
   return `${value}.${sign(value, secret)}`;
 }
 
@@ -120,10 +128,10 @@ export function readSessionToken(token: string | undefined, secret: string, now 
  * out less than 14 days from now), and only if a fresh one would run out later, which it can't once the
  * absolute limit is less than 15 days away.
  */
-export function refreshedSessionToken(session: Session, secret: string, now = Date.now()): string | undefined {
+export function refreshedSessionToken(session: Session, secret: string, now = Date.now(), maxMs = SESSION_MAX_MS): string | undefined {
   if (session.expires - now > SESSION_IDLE_MS - SESSION_REFRESH_MS) return undefined;
-  if (expiryOf(session.loginAt, now) <= session.expires) return undefined;
-  return createSessionToken(secret, session.userId, session.sessionVersion, now, session.loginAt);
+  if (expiryOf(session.loginAt, now, maxMs) <= session.expires) return undefined;
+  return createSessionToken(secret, session.userId, session.sessionVersion, now, session.loginAt, maxMs);
 }
 
 /**
@@ -161,6 +169,8 @@ export function validSession(req: IncomingMessage, users: Users, secret: string)
   if (!session) return undefined;
   const user = users.byId(session.userId);
   if (!user || user.disabled || user.sessionVersion !== session.sessionVersion) return undefined;
+  // A guest's sessions run out sooner (the cookie itself only knows the longest limit).
+  if (session.loginAt + sessionMaxMsOf(user) <= Date.now()) return undefined;
   return { session, user };
 }
 
