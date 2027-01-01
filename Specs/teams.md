@@ -169,7 +169,7 @@ Each stage is its own pull request, released on its own. This spec and the help 
 5. **Who made each change, and two people editing a long note** (built): the History's " (by <name>)" for team changes (most of which exists already, from sharing), and the editor lock between different people, with "Pat is editing this note."
 6. **Help pages** (built): a Teams page in `docs/teams.md` (after Sharing in the contents), and mentions of teams in the Getting started, Settings, History, Long notes and Offline pages.
 
-## Guests (stages 1 to 3 built)
+## Guests (built)
 
 A **guest** is someone without an nwsnotes account whom a team admin invites into a team by email. A guest can do everything with the team's notes that a member can. They have no notes of their own, and they can only log in by an emailed link (see "Logging in with an emailed link" in [users.md](users.md)).
 
@@ -260,8 +260,8 @@ Through Brevo, as plain text and HTML, sent as for other team emails.
 
 #### A guest becoming a full account
 - A guest can ask for an account on the sign-up page with their guest email. It's not refused as "There's already an account…".
-- **When the site admin confirms it,** the guest becomes a full account: the same user, with the password they chose and an empty Personal notebook. In each team they were a guest of, they become a **member**. Their name, and their changes in each team's History, stay theirs. Their devices stay logged in, now with a person's limits (180 days since logging in).
-- **Confirming a request whose email has waiting invites** (not yet joined) makes the new account a member of each of those teams, and the invites are removed.
+- **When the site admin confirms it,** the guest becomes a full account: the same user, with the password they chose and an empty Personal notebook. In each team they were a guest of, they become a **member**. Their name becomes the one in the request. Their changes in each team's History stay theirs, under the name they had when they made them (the History keeps the name, as after anyone's rename). Their devices stay logged in, now with a person's limits (180 days since logging in).
+- **Confirming a request whose email has waiting invites** (not yet joined) makes the new account a member of each of those teams. Invites that have run out don't, but every invite to the email is removed, since an account can't be invited as a guest.
 
 #### The site admin
 - **The users page** lists guests after the people, with a "Guest" label and "Guest in <teams>" in place of their note counts. A line under the "All users" total says "<n> guests, listed after everyone else." The site admin can **Turn off** and **Turn on** a guest, and **Edit** their name (only their name). There's no password to reset.
@@ -326,5 +326,5 @@ Each stage is its own pull request, released on its own. This spec and the help 
 1. **Logging in with an emailed link** (built), for everyone (see [users.md](users.md)): the rearranged login page, the email with its link and code, and the Getting started help page. Useful on its own, and needed for guests to log in again.
 2. **Guests on the server** (built): the `guest` role and guest rows, `guest_invites`, the invite and join routes, the checks on every route, the 30-day session limit for guests, login links for guests (only while in a team), the emails. Covered by `guests-api.spec.ts`.
 3. **Guests in the app** (built): the invite flow and the Guests list on the Teams page, the join page, and a guest's app (menu, Teams page, Your name, leaving). The users page's guests.
-4. **A guest becoming a full account:** the sign-up page allowing a guest's email, and confirming turning them into a member.
-5. **Help pages:** guests in `docs/teams.md` and `docs/privacy.md`.
+4. **A guest becoming a full account** (built): the sign-up page allowing a guest's email, and confirming turning them into a member.
+5. **Help pages** (built): guests in `docs/teams.md` and `docs/privacy.md`.

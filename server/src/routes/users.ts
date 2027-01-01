@@ -44,8 +44,13 @@ export function usersRoutes({ config, users, teams, live, mailer, loggedIn, noti
   // Confirming makes the user, then emails them that it's ready (if email is set up). The account is made
   // either way; `emailed` says whether they were told, so the admin can tell them otherwise.
   router.post("/requests/:id/confirm", async (req: Request<{ id: string }>, res) => {
-    const user = await users.confirmRequest(requestIdOf(req));
+    // A guest's request makes them a full account, and a member of their teams (see "Guests" in Specs/teams.md).
+    const { user, teamIds } = await teams.confirmAccountRequest(requestIdOf(req));
     notifyAdmins();
+    // Their own pages, and the pages of everyone in the teams they joined, show the change.
+    const told = new Set([user.id]);
+    for (const teamId of teamIds) for (const id of await teams.memberIds(teamId)) told.add(id);
+    for (const id of told) live.notifyChanged(id, undefined);
     let emailed = false;
     if (mailer?.enabled) {
       // The address the admin is using, which is the site's own (https://nwsnotes.com in production).

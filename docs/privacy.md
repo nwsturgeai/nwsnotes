@@ -9,10 +9,11 @@ nwsnotes is a small, private notes app run by Nick Sturge for himself, family an
 - **If you use text messages:** your phone number, and the texts you send in.
 - **If you use Alexa:** the link between your Amazon account and nwsnotes, and the notes you say.
 - **If you connect Google Calendar:** see below.
+- **If you're a guest in a team** (someone without an account, invited by email): your email address and the name you typed when joining, and which teams you're in. A guest has no password.
 
 **Speaking a note's title:** the microphone button uses your browser's own speech recognition. In Chrome and Edge, the browser sends what you say to Google (or Microsoft, in Edge) to turn it into text. nwsnotes only receives the text, as part of the note when you save it, and never gets or keeps a recording.
 
-nwsnotes uses one cookie, to keep you logged in (until you haven't used the app for 15 days, or for at most 180 days after you logged in). There are no adverts, trackers or analytics.
+nwsnotes uses one cookie, to keep you logged in (until you haven't used the app for 15 days, or for at most 180 days after you logged in; for a guest, at most 30 days). There are no adverts, trackers or analytics.
 
 ## Google Calendar
 
@@ -31,7 +32,7 @@ When you tap **Disconnect** in Settings, nwsnotes gives Google back its key and 
 
 ## Who can see your notes
 
-Other users can't see your notes, unless you share a Tag with them. The admin can see notes in the database, but won't look at them except to fix a problem you ask about.
+Other users can't see your notes, unless you share a Tag with them. A team's notes can be seen and changed by everyone in the team, its guests included, and they can see each other's names and emails on the Teams page. The admin can see notes in the database, but won't look at them except to fix a problem you ask about.
 
 ## Where it's kept
 
@@ -42,7 +43,7 @@ These companies store or pass on the data only to run the app.
 
 ## Keeping and deleting it
 
-Your data is kept while you have an account. You can download all your notes from Settings at any time. To have your account and all its notes deleted, ask the admin.
+Your data is kept while you have an account. A guest's email and name are kept after they leave their last team, so the teams' History can still say who made each change; ask the admin to have them removed. You can download all your notes from Settings at any time. To have your account and all its notes deleted, ask the admin.
 
 ## Changes
 
