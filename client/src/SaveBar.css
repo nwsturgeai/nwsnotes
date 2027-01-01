@@ -1,0 +1,48 @@
+/* A settings form's buttons, in a panel at the bottom of the screen (see SaveBar.tsx). */
+.save-bar {
+  position: sticky;
+  bottom: 0;
+  /* Over the switches and boxes that scroll under it. */
+  z-index: 1;
+  /* At the bottom of the screen on a short page too, and out over the page's side padding. */
+  margin: auto -1.5rem 0;
+  padding: 0.75rem 1.5rem;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 -4px 12px rgb(0 0 0 / 0.08);
+}
+
+.save-bar .form-buttons {
+  flex-wrap: wrap;
+  margin-top: 0;
+}
+
+.settings-page .save-bar .save-error {
+  margin: 0 0 0.75rem;
+  color: var(--error);
+}
+
+/* The page's form fills it, down to the panel at its very bottom. */
+.settings-page:has(.save-bar) {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+  /* A box that's moved to (e.g. with Tab) scrolls clear of the panel. */
+  scroll-padding-bottom: 5.5rem;
+}
+
+.settings-page:has(.save-bar) > .category-form {
+  flex: 1 0 auto;
+}
+
+/* On a phone: narrower buttons, so that Delete fits on the same line. */
+@media (max-width: 480px) {
+  .save-bar .form-buttons {
+    gap: 0.5rem;
+  }
+
+  .save-bar .form-buttons button {
+    padding-right: 0.75rem;
+    padding-left: 0.75rem;
+  }
+}

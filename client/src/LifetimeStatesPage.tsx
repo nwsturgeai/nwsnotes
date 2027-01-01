@@ -15,6 +15,7 @@ import { ApiError, api } from "./api";
 import { hueColour } from "./colours";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { HuePicker } from "./HuePicker";
+import { SaveBar } from "./SaveBar";
 
 interface Props {
   categories: Category[];
@@ -213,20 +214,14 @@ export function LifetimeStatesPage({ categories, notes, onSaved, onClose, onSess
           )}
         </fieldset>
 
-        {error && (
-          <p className="save-error" role="alert">
-            {error}
-          </p>
-        )}
-
-        <div className="form-buttons">
+        <SaveBar error={error}>
           <button type="submit" disabled={saving}>
             {saving ? "Saving…" : "Save"}
           </button>
           <button type="button" className="button" disabled={saving} onClick={onClose}>
             Cancel
           </button>
-        </div>
+        </SaveBar>
       </form>
       {pickingHueFor && (
         <HuePicker
