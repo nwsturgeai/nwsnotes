@@ -27,6 +27,8 @@ export interface Me {
   accountsWaiting?: number;
   /** The teams they're in, by name (from GET /api/me; missing elsewhere, and in a copy saved offline by an older version). See Specs/teams.md. */
   teams?: MyTeam[];
+  /** A guest: no password and no notes of their own, only teams (see "Guests" in Specs/teams.md). Missing for a person. */
+  guest?: true;
 }
 
 /** Body of POST /api/account-requests: someone asking for an account, on the public sign-up page. */
@@ -165,6 +167,8 @@ export interface UserSummary extends Me {
    * days' changes (it keeps only the newest 500), so there were at least `count`. Only in GET /api/users.
    */
   recentChanges?: { count: number; more: boolean };
+  /** A guest's teams, by name (only in GET /api/users). */
+  guestTeams?: string[];
 }
 
 /** GET /api/me/sms: adding notes by text message. */

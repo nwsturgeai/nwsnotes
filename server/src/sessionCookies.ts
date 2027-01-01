@@ -1,6 +1,6 @@
 import type { Response } from "express";
 import type { Config } from "./config.js";
-import { SESSION_COOKIE, createSessionToken, readSessionToken } from "./auth.js";
+import { SESSION_COOKIE, createSessionToken, readSessionToken, sessionMaxMsOf } from "./auth.js";
 import type { User } from "./users.js";
 
 /** Sets and clears this browser's session cookie. */
@@ -38,7 +38,7 @@ export function makeSessionCookies(config: Config) {
    * changing the password: either way they've just shown who they are, so the absolute limit starts again.
    */
   const startSession = (res: Response, user: User) =>
-    setSessionCookie(res, createSessionToken(config.sessionSecret, user.id, user.sessionVersion));
+    setSessionCookie(res, createSessionToken(config.sessionSecret, user.id, user.sessionVersion, Date.now(), Date.now(), sessionMaxMsOf(user)));
 
   return { cookieOptions, withoutSessionCookie, setSessionCookie, clearSessionCookie, startSession };
 }

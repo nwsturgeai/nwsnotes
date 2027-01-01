@@ -246,7 +246,7 @@ Every user has initials (as well as a name and an email), shown on the account b
 
 Anyone can log in by having a link emailed to them, instead of typing a password. Guests (see "Guests" in [teams.md](teams.md)) have no password, so this is their only way in. The login page treats everyone the same: a guest never needs to know they're a guest to log in.
 
-Built for people with accounts. What this section says about guests comes with guests themselves (stage 2 of "Guests" in [teams.md](teams.md)).
+Built, for people with accounts and for guests.
 
 ### Requirements
 

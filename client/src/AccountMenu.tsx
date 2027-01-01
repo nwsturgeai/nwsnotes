@@ -18,6 +18,11 @@ export interface AccountMenuProps {
   onSettings: () => void;
   /** Opens the Teams page (see Specs/teams.md). Blocked when Settings is. */
   onTeams: () => void;
+  /**
+   * A guest (see "Guests" in Specs/teams.md): no Personal or Settings, but "Your name…" and "Log out". Blocked
+   * when Settings is.
+   */
+  guest?: { onYourName: () => void; onLogOut: () => void };
 }
 
 /**
@@ -26,7 +31,7 @@ export interface AccountMenuProps {
  * then the person's teams, to switch to (see Specs/teams.md). In the header strip, or side by side at the
  * right of the last column's header.
  */
-export function AccountMenu({ initials, teams, team, onSwitch, offline, settingsBlocked, onSettings, onTeams }: AccountMenuProps) {
+export function AccountMenu({ initials, teams, team, onSwitch, offline, settingsBlocked, onSettings, onTeams, guest }: AccountMenuProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   /** Where the open menu sits, on the window (below the button, lined up with its right edge). */
@@ -58,6 +63,28 @@ export function AccountMenu({ initials, teams, team, onSwitch, offline, settings
     };
   }, [position, offline]);
 
+  /**
+   * A menu item. During an edit that can be saved, choosing one saves it first (see NotesPage's `data-saves-edit`);
+   * while it can't be saved, they're blocked.
+   */
+  const item = (label: string, action: () => void) => (
+    <button
+      type="button"
+      role="menuitem"
+      className="tag-option"
+      data-saves-edit
+      aria-disabled={settingsBlocked !== undefined || undefined}
+      title={settingsBlocked}
+      onClick={() => {
+        if (settingsBlocked !== undefined) return;
+        setPosition(undefined);
+        action();
+      }}
+    >
+      {label}
+    </button>
+  );
+
   return (
     // Its clicks aren't also a click on a side-by-side column's header (which would make that column Active).
     <div className="account-menu" ref={rootRef} onClick={(event) => event.stopPropagation()}>
@@ -80,56 +107,20 @@ export function AccountMenu({ initials, teams, team, onSwitch, offline, settings
       </button>
       {position && (
         <div className="tag-dropdown-list account-menu-list" role="menu" aria-label="Account menu" style={{ top: position.top, right: position.right }}>
-          {team !== undefined && (
-            <button
-              type="button"
-              role="menuitem"
-              className="tag-option"
-              // Like Settings, it saves an edit that can be saved first.
-              data-saves-edit
-              aria-disabled={settingsBlocked !== undefined || undefined}
-              title={settingsBlocked}
-              onClick={() => {
-                if (settingsBlocked !== undefined) return;
-                setPosition(undefined);
-                onSwitch(undefined);
-              }}
-            >
-              Personal
-            </button>
+          {guest ? (
+            // A guest has no notes of their own, and no Settings (see "Guests" in Specs/teams.md).
+            <>
+              {item("Teams…", onTeams)}
+              {item("Your name…", guest.onYourName)}
+              {item("Log out", guest.onLogOut)}
+            </>
+          ) : (
+            <>
+              {team !== undefined && item("Personal", () => onSwitch(undefined))}
+              {item("Settings", onSettings)}
+              {item("Teams…", onTeams)}
+            </>
           )}
-          <button
-            type="button"
-            role="menuitem"
-            className="tag-option"
-            // During an edit that can be saved, choosing Settings saves it first (see NotesPage's `data-saves-edit`).
-            data-saves-edit
-            aria-disabled={settingsBlocked !== undefined || undefined}
-            title={settingsBlocked}
-            onClick={() => {
-              if (settingsBlocked !== undefined) return;
-              setPosition(undefined);
-              onSettings();
-            }}
-          >
-            Settings
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="tag-option"
-            // Like Settings, it saves an edit that can be saved first.
-            data-saves-edit
-            aria-disabled={settingsBlocked !== undefined || undefined}
-            title={settingsBlocked}
-            onClick={() => {
-              if (settingsBlocked !== undefined) return;
-              setPosition(undefined);
-              onTeams();
-            }}
-          >
-            Teams…
-          </button>
           {teams.length > 0 && <div className="account-menu-divider" role="separator" />}
           {teams.map((other) => (
             <button

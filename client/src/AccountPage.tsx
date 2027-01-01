@@ -87,7 +87,8 @@ export function AccountPage({ me, onSaved, onEmailLinkSent, onSessionExpired }: 
 
   return (
     <main className="settings-page">
-      <h1>Account</h1>
+      {/* A guest has only a name: no initials (the button shows the team's), and no password to change their email with. */}
+      <h1>{me.guest ? "Your name" : "Account"}</h1>
       <form className="category-form" onSubmit={save} noValidate>
         <label htmlFor="display-name">Your name</label>
         <input
@@ -99,20 +100,24 @@ export function AccountPage({ me, onSaved, onEmailLinkSent, onSessionExpired }: 
           disabled={busy !== undefined}
           onChange={(event) => setDisplayName(event.target.value)}
         />
-        <p className="hint">Shown in Settings, and to anyone you share tags with.</p>
-        <label htmlFor="initials">Initials</label>
-        <input
-          id="initials"
-          className="initials-input"
-          type="text"
-          value={initials}
-          autoComplete="off"
-          autoCapitalize="characters"
-          spellCheck={false}
-          disabled={busy !== undefined}
-          onChange={(event) => setInitials(event.target.value)}
-        />
-        <p className="hint">Up to 3 letters, numbers or symbols, with no spaces. Shown on the button at the top right of your notes.</p>
+        <p className="hint">{me.guest ? "Shown to the team, beside the changes you make." : "Shown in Settings, and to anyone you share tags with."}</p>
+        {!me.guest && (
+          <>
+          <label htmlFor="initials">Initials</label>
+          <input
+            id="initials"
+            className="initials-input"
+            type="text"
+            value={initials}
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            disabled={busy !== undefined}
+            onChange={(event) => setInitials(event.target.value)}
+          />
+          <p className="hint">Up to 3 letters, numbers or symbols, with no spaces. Shown on the button at the top right of your notes.</p>
+          </>
+        )}
         {errorFor("details")}
         <div className="form-buttons">
           <button type="submit" disabled={busy !== undefined}>
@@ -121,40 +126,44 @@ export function AccountPage({ me, onSaved, onEmailLinkSent, onSessionExpired }: 
         </div>
       </form>
 
-      <h2>Email</h2>
-      <p>You log in with {me.loginName}.</p>
-      <form className="category-form" onSubmit={sendEmailLink} noValidate>
-        {/* For the browser's password manager: whose password this is. */}
-        <input type="text" name="username" autoComplete="username" value={me.loginName} hidden readOnly />
-        <label htmlFor="new-email">New email</label>
-        <input
-          id="new-email"
-          type="email"
-          inputMode="email"
-          value={loginName}
-          autoComplete="off"
-          disabled={busy !== undefined}
-          onChange={(event) => setLoginName(event.target.value)}
-        />
-        <label htmlFor="email-current-password">Current password</label>
-        <input
-          id="email-current-password"
-          type="password"
-          value={currentPassword}
-          autoComplete="current-password"
-          disabled={busy !== undefined}
-          onChange={(event) => setCurrentPassword(event.target.value)}
-        />
-        <p className="hint">
-          We'll email a link to the new address. Your email changes once you open it; until then, keep logging in with {me.loginName}.
-        </p>
-        {errorFor("email")}
-        <div className="form-buttons">
-          <button type="submit" disabled={busy !== undefined}>
-            {busy === "email" ? "Sending…" : "Send the link"}
-          </button>
-        </div>
-      </form>
+      {!me.guest && (
+        <>
+          <h2>Email</h2>
+          <p>You log in with {me.loginName}.</p>
+          <form className="category-form" onSubmit={sendEmailLink} noValidate>
+            {/* For the browser's password manager: whose password this is. */}
+            <input type="text" name="username" autoComplete="username" value={me.loginName} hidden readOnly />
+            <label htmlFor="new-email">New email</label>
+            <input
+              id="new-email"
+              type="email"
+              inputMode="email"
+              value={loginName}
+              autoComplete="off"
+              disabled={busy !== undefined}
+              onChange={(event) => setLoginName(event.target.value)}
+            />
+            <label htmlFor="email-current-password">Current password</label>
+            <input
+              id="email-current-password"
+              type="password"
+              value={currentPassword}
+              autoComplete="current-password"
+              disabled={busy !== undefined}
+              onChange={(event) => setCurrentPassword(event.target.value)}
+            />
+            <p className="hint">
+              We'll email a link to the new address. Your email changes once you open it; until then, keep logging in with {me.loginName}.
+            </p>
+            {errorFor("email")}
+            <div className="form-buttons">
+              <button type="submit" disabled={busy !== undefined}>
+                {busy === "email" ? "Sending…" : "Send the link"}
+              </button>
+            </div>
+          </form>
+        </>
+      )}
     </main>
   );
 }

@@ -18,9 +18,10 @@ import { App } from "./App";
 import { initAppUpdates } from "./appUpdate";
 import { RenderErrorBoundary } from "./RenderErrorBoundary";
 import { captureShare } from "./shareTarget";
-import { CONFIRM_EMAIL_PATH, FORGOT_PASSWORD_PATH, LOGIN_LINK_PATH, RESET_PASSWORD_PATH, SHARE_INVITE_PATH } from "@nwsnotes/shared";
+import { CONFIRM_EMAIL_PATH, FORGOT_PASSWORD_PATH, JOIN_PATH, LOGIN_LINK_PATH, RESET_PASSWORD_PATH, SHARE_INVITE_PATH } from "@nwsnotes/shared";
 import { ConfirmEmailPage } from "./ConfirmEmailPage";
 import { ForgotPasswordPage } from "./ForgotPasswordPage";
+import { JoinPage } from "./JoinPage";
 import { LoginLinkPage } from "./LoginLinkPage";
 import { ResetPasswordPage } from "./ResetPasswordPage";
 import { ShareInvitePage } from "./ShareInvitePage";
@@ -47,6 +48,8 @@ function PublicOrApp() {
       return <ResetPasswordPage />;
     case LOGIN_LINK_PATH:
       return <LoginLinkPage />;
+    case JOIN_PATH:
+      return <JoinPage />;
     case CONFIRM_EMAIL_PATH:
       return <ConfirmEmailPage />;
     case SHARE_INVITE_PATH:

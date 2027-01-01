@@ -20,7 +20,7 @@ import { databaseUnreachable } from "./db.js";
 import type { Mailer } from "./email.js";
 import { RequestError } from "./errors.js";
 import { TEST_CLIENT_HEADER } from "./passwordReset.js";
-import type { User, Users } from "./users.js";
+import { isGuest, type User, type Users } from "./users.js";
 
 /** The cookie that says which ask this browser made, so a code only works in the browser that asked for it. */
 export const LOGIN_ASK_COOKIE = "nwsnotes_login_ask";
@@ -69,6 +69,8 @@ function same(a: string, b: string): boolean {
  * gets a cookie, "login-ask.<ref>.<signature>", which the code must come with.
  */
 export class LoginLinks {
+  /** Whether a guest may log in (they're still in a team): set by createApp. */
+  guestCanLogIn: (user: User) => Promise<boolean> = async () => true;
   /** Each account's waiting ask, by user id: a newer ask replaces an older one. */
   private asks = new Map<number, Ask>();
   /** When each account was emailed a link in the last hour, by user id. */
@@ -99,14 +101,16 @@ export class LoginLinks {
 
     // The answer (and the cookie) is the same whether or not there's an account, so the page can't be used
     // to find out who has one.
-    router.post("/", askLimiter, (req: Request<object, object, Partial<LoginLinkRequest> | undefined>, res) => {
+    router.post("/", askLimiter, async (req: Request<object, object, Partial<LoginLinkRequest> | undefined>, res) => {
       if (!this.users.isReady()) throw databaseUnreachable();
       const raw = req.body?.loginName;
       const loginName = typeof raw === "string" ? raw.trim() : "";
       if (!isValidLoginName(loginName)) throw new RequestError(400, "Please enter your email address, e.g. pat@example.com.");
       if (!this.mailer?.enabled) throw new RequestError(503, LOGIN_LINKS_UNAVAILABLE);
       const user = this.users.byLoginName(loginName);
-      const ask = user && this.canBeEmailed(user) ? this.newAsk(user, this.askRef(req)) : undefined;
+      // A guest in no team can't use the app, so isn't sent a link (asked for everyone, so the time taken is the same).
+      const guestInTeam = user ? await this.guestCanLogIn(user) : false;
+      const ask = user && this.canBeEmailed(user) && (!isGuest(user) || guestInTeam) ? this.newAsk(user, this.askRef(req)) : undefined;
       if (ask !== "kept") this.setAskCookie(res, ask?.ref ?? randomBytes(16).toString("base64url"));
       res.status(204).end();
       // Sent once the answer has gone, so how long it takes doesn't show whether there's an account.

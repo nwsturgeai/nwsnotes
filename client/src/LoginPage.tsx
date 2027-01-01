@@ -8,6 +8,8 @@ import { SIGN_UP_PATH } from "./SignUpPage";
 import "./LoginPage.css";
 
 interface Props {
+  /** Why the app is back on the login page, to say above it (e.g. a guest who has left their last team). */
+  notice?: string;
   onLoggedIn: () => void;
 }
 
@@ -20,7 +22,7 @@ type Part = "link" | "code" | "password";
  * The login page (see "Logging in with an emailed link" in Specs/users.md): an emailed login link first,
  * which works for everyone, and the password below it for those who have one.
  */
-export function LoginPage({ onLoggedIn }: Props) {
+export function LoginPage({ onLoggedIn, notice }: Props) {
   // Just after choosing a new password with an emailed link: their email, filled in, and a message saying so.
   const [passwordChangedFor] = useState(takePasswordChangedEmail);
   const [loginName, setLoginName] = useState(passwordChangedFor ?? "");
@@ -116,6 +118,11 @@ export function LoginPage({ onLoggedIn }: Props) {
     <main className="login-page">
       <form onSubmit={logInWithPassword} className="login-card" noValidate>
         <h1>nwsnotes</h1>
+        {notice !== undefined && passwordChangedFor === undefined && !error && (
+          <p className="lifetime-result" role="status">
+            {notice}
+          </p>
+        )}
         {passwordChangedFor !== undefined && !error && (
           <p className="lifetime-result" role="status">
             Password changed. Log in with your new password.

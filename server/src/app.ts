@@ -7,14 +7,15 @@ import helmet from "helmet";
 import { CONNECTION_ID_HEADER } from "@nwsnotes/shared";
 import { ALEXA_TEST_CERTS, ALEXA_TEST_CERT_PATH } from "./fakeAlexa.js";
 import type { AppDependencies } from "./appDependencies.js";
-import { SESSION_COOKIE, readCookie, refreshedSessionToken, requireSession, validSession } from "./auth.js";
+import { SESSION_COOKIE, readCookie, refreshedSessionToken, requireSession, sessionMaxMsOf, validSession } from "./auth.js";
 import type { Config } from "./config.js";
 import { actingUser } from "./context.js";
 import { EmailChanges } from "./emailChange.js";
+import { RequestError } from "./errors.js";
 import { MissingImagesError } from "./images.js";
 import { LoginLinks } from "./loginLinks.js";
 import { PasswordResets } from "./passwordReset.js";
-import { accountOf, makeAccountMiddleware } from "./requestAccount.js";
+import { accountOf, guestsOnlyWhereAllowed, makeAccountMiddleware } from "./requestAccount.js";
 import { addAccountRequestRoutes } from "./routes/accountRequests.js";
 import { categoriesRoutes } from "./routes/categories.js";
 import type { RouteContext } from "./routes/context.js";
@@ -41,7 +42,7 @@ export function createApp(dependencies: AppDependencies) {
   const { config, notebooks, live, db, sharing, sms, mailer, google, fakeGoogle, alexa } = dependencies;
   const users = notebooks.users;
   const passwordResets = new PasswordResets(config, users, live, mailer);
-  const teams = new Teams(db, users, live, mailer, (req) => passwordResets.siteAddress(req));
+  const teams = new Teams(db, users, live, mailer, (req) => passwordResets.siteAddress(req), config.sessionSecret);
   const emailChanges = new EmailChanges(config, users, live, mailer, (req) => passwordResets.siteAddress(req));
   const shareInvites = new ShareInvites(config, users, sharing, live, mailer, (req) => passwordResets.siteAddress(req));
   const sessionCookies = makeSessionCookies(config);
@@ -59,13 +60,14 @@ export function createApp(dependencies: AppDependencies) {
     logInAs,
     sessionCookies.cookieOptions,
   );
+  loginLinks.guestCanLogIn = (user) => teams.isInAnyTeam(user.id);
   const loggedIn = requireSession(users, config.sessionSecret);
   const { withAccount, withNotebook } = makeAccountMiddleware(notebooks, users, teams);
   // A team's pages get its live updates only if the person may see its notes (the site admin, not in it, may not).
   live.canView = async (userId, accountId) => {
     const person = users.byId(userId);
     const access = person && (await teams.access(person, accountId));
-    return access === "teamAdmin" || access === "member";
+    return access === "teamAdmin" || access === "member" || access === "guest";
   };
 
   /** Tells the account's other pages to reload, after a change. */
@@ -147,7 +149,7 @@ export function createApp(dependencies: AppDependencies) {
   app.use("/api", (req, res, next) => {
     if (users.isReady()) {
       const valid = validSession(req, users, config.sessionSecret);
-      const fresh = valid && refreshedSessionToken(valid.session, config.sessionSecret);
+      const fresh = valid && refreshedSessionToken(valid.session, config.sessionSecret, Date.now(), sessionMaxMsOf(valid.user));
       if (fresh) sessionCookies.setSessionCookie(res, fresh);
     }
     next();
@@ -161,10 +163,15 @@ export function createApp(dependencies: AppDependencies) {
   app.use("/api/login-link", loginLinks.router(loginLimiter));
   app.use("/api/email-change", emailChanges.router(loginLimiter));
   app.use("/api/share-invite", shareInvites.router(loginLimiter));
+  app.use("/api/guest-invite", teams.joinRouter(loginLimiter, logInAs));
 
   // --- Asking for an account (the public sign-up page) ------------------------
 
   addAccountRequestRoutes(app, context);
+
+  // --- Guests: only their teams' notes, the Teams page and their name (see "Guests" in Specs/teams.md) ---
+
+  app.use("/api", guestsOnlyWhereAllowed(users, config.sessionSecret));
 
   // --- Adding notes by text message (only when it's set up) -----------------
 
@@ -238,7 +245,8 @@ export function createApp(dependencies: AppDependencies) {
       res.status(status).json(error.body());
       return;
     }
-    res.status(status).json({ error: status === 500 ? `Server error: ${message}` : message });
+    const extra = error instanceof RequestError ? error.extra : undefined;
+    res.status(status).json({ ...extra, error: status === 500 ? `Server error: ${message}` : message });
   });
 
   return app;

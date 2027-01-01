@@ -169,7 +169,7 @@ Each stage is its own pull request, released on its own. This spec and the help 
 5. **Who made each change, and two people editing a long note** (built): the History's " (by <name>)" for team changes (most of which exists already, from sharing), and the editor lock between different people, with "Pat is editing this note."
 6. **Help pages** (built): a Teams page in `docs/teams.md` (after Sharing in the contents), and mentions of teams in the Getting started, Settings, History, Long notes and Offline pages.
 
-## Guests (planned)
+## Guests (stages 1 to 3 built)
 
 A **guest** is someone without an nwsnotes account whom a team admin invites into a team by email. A guest can do everything with the team's notes that a member can. They have no notes of their own, and they can only log in by an emailed link (see "Logging in with an emailed link" in [users.md](users.md)).
 
@@ -213,7 +213,7 @@ A **guest** is someone without an nwsnotes account whom a team admin invites int
 - **Members and guests** see the same list, without the buttons. Waiting and run-out invites are shown to team admins only.
 - **Resend** emails a new link, which works for 7 days. The old link stops working. Allowed once an hour for each invite: "You can send this invite again in <n> minutes."
 - **Remove** asks first:
-  - for an invite: "Cancel the invite to pat@example.com? Its link will stop working.";
+  - for an invite: "Remove the invite to pat@example.com? Its link will stop working.", with **Remove invite**;
   - for a guest: "Remove Pat Smith from Allotment? They'll no longer see its notes."
 
   Removing a guest works as removing a member does today: their pages showing the team switch away straight away. If it was their last team, they're logged out of every device.
@@ -248,7 +248,7 @@ Through Brevo, as plain text and HTML, sent as for other team emails.
 
 #### What a guest sees in the app
 - **Always a team:** a guest's app shows one of their teams, the last viewed on the device, or else their first team alphabetically. `/` and any Personal address open that team. The initials button shows the team's initials, as for anyone in a team.
-- **The account menu:** their teams by name (the current one ticked), a divider, then **Teams…**, **Your name…** and **Log out**.
+- **The account menu:** **Teams…**, **Your name…** and **Log out**, then a divider and their teams by name (the current one ticked), in the same order as a person's menu lists Settings and Teams… before their teams.
 - **The Teams page:** the teams they're in, with their role as "Guest", **Open**, who is in each, and **Leave team**. No **Create team**, and its intro says "A team has its own notes, which everyone in it can see and change." only.
 - **Your name…** opens a small page, "Your name", with the "Your name" box and **Save**. A guest can't change their email: to use another one, a team admin removes them and invites the new email.
 - **Leaving:** **Leave team** asks "Leave Allotment? You'll no longer see its notes." Leaving their last team also logs them out of every device, and the login page says "You've left Allotment. You're not in any teams now, so you've been logged out."
@@ -264,7 +264,7 @@ Through Brevo, as plain text and HTML, sent as for other team emails.
 - **Confirming a request whose email has waiting invites** (not yet joined) makes the new account a member of each of those teams, and the invites are removed.
 
 #### The site admin
-- **The users page** lists guests below the people, with a "Guest" label and the teams they're in, but not in the "All users" total: a line under it says "<n> guests". The site admin can **Turn off** and **Turn on** a guest, and **Edit** their name. There's no password to reset.
+- **The users page** lists guests after the people, with a "Guest" label and "Guest in <teams>" in place of their note counts. A line under the "All users" total says "<n> guests, listed after everyone else." The site admin can **Turn off** and **Turn on** a guest, and **Edit** their name (only their name). There's no password to reset.
 - **A turned-off guest** can't log in or join, and is logged out everywhere, as for anyone.
 
 #### Other features
@@ -275,7 +275,7 @@ Through Brevo, as plain text and HTML, sent as for other team emails.
 ### Agreed technical decisions
 
 #### Storage
-- **A guest is a row in `users`,** with their email as `login_name`, and `data` with `kind: "guest"`, `displayName`, `initials` (from the email, as for a new person; not shown anywhere), `sessionVersion`, `createdDateTime`, `lastLoginDateTime` and `disabled`. No `passwordHash`, phone, Alexa or Google Calendar link.
+- **A guest is a row in `users`,** with their email as `login_name`, and `data` with `kind: "guest"`, `displayName`, `initials` (from the email, as for a new person; not shown anywhere), `sessionVersion`, `createdDateTime`, `lastLoginDateTime` and `disabled`. Their `passwordHash` is empty, which no password matches. No phone, Alexa or Google Calendar link.
 - **They have no notebook:** nothing is ever stored under a guest's id in `notes`, `categories`, `tabs`, `meta` or `changes`.
 - **In a team,** a guest is a `team_members` row with `role` `guest` (the column is plain text, so nothing changes in the table). `TeamRole` in `shared` gains `"guest"`, and `TeamAccess` gains `"guest"`, allowed everything `"member"` is.
 - **The row is kept** when a guest leaves or is removed from their last team, so their name still shows in the Histories. Being invited again reuses it.
@@ -290,10 +290,11 @@ Through Brevo, as plain text and HTML, sent as for other team emails.
 - `POST /api/teams/:id/guest-invites` with `{ loginName }`: checks as above, emails the invite **before answering** (so the page can say if it couldn't be sent), and saves it only if the email was sent. Returns the `TeamSummary`. 503 without email set up, 502 if Brevo refuses, 409 at 20 guests.
 - `POST /api/teams/:id/guest-invites/:inviteId/resend` and `DELETE /api/teams/:id/guest-invites/:inviteId`: team admins (and the site admin) only.
 - `PUT /api/teams/:id/members/:userId` for a guest answers 400 "A guest can't be given a role. They need an nwsnotes account first."
-- `POST /api/guest-invite/check` with `{ token }` returns `{ teamName, inviterName, loginName, displayName? }`. `POST /api/guest-invite/join` with `{ token, displayName }` does the joining, sets the session cookie, and returns `Me`; for an email that now has an account, it returns `{ member: true }` and sets no cookie. Both answer 400 with the "isn't working any more" message for a bad link, and are rate limited like logging in.
-- `TeamSummary` gains `guests: { userId?, inviteId?, displayName?, loginName, state: "joined" | "invited" | "ranOut", invitedDateTime? }[]` (the invites only for team admins and the site admin) and `guestLimit: 20`. Guests aren't in `members`.
+- `POST /api/guest-invite/check` with `{ token }` returns `{ teamName, inviterName, loginName, displayName? }`. `POST /api/guest-invite/join` with `{ token, displayName }` does the joining, sets the session cookie, and returns `{ joined: true, teamId }`; for an email that now has an account, it returns `{ member: true, teamId }` and sets no cookie. Both answer 400 with the "isn't working any more" message for a bad link, and are rate limited like logging in.
+- `TeamSummary` gains `guests: { userId?, inviteId?, displayName?, loginName, state: "joined" | "invited" | "ranOut", sentDateTime? }[]` (the invites only for team admins and the site admin) and `guestLimit: 20`. Guests aren't in `members`.
 - `GET /api/me` gains `guest: true` for a guest. A guest's `teams` have `role: "guest"`.
-- `PUT /api/me/account` lets a guest change `displayName` only. Every other route that's a person's own (`/api/me/password`, `/api/me/email`, phones, Alexa, Google Calendar, push devices, sharing, `POST /api/teams`) answers 403 "Guests can't do this." for a guest.
+- `PUT /api/me/account` lets a guest change `displayName` only. Every other route that's a person's own (`/api/me/password`, `/api/me/email`, phones, Alexa, Google Calendar, push devices, sharing, `POST /api/teams`) answers 403 "Guests can't do this." for a guest. This is a list of what a guest may use (`guestsOnlyWhereAllowed` in `server/src/requestAccount.ts`: the notebook routes, `/api/teams`, logging out, `GET /api/me` and `PUT /api/me/account`), so a new route is refused to guests until it's added there.
+- `PUT /api/users/:id` (the site admin) changes only a guest's `displayName` and `disabled`; anything else answers 400 "Only a guest's name can be changed."
 
 #### Which notebook a guest's request is for
 - A guest's request must name one of their teams in `X-Account` (or `?account=`). Without it, or naming anything else, a notebook route answers 403 "Guests have no notes of their own." A team they're not in answers 404, as for anyone.
@@ -315,7 +316,7 @@ Through Brevo, as plain text and HTML, sent as for other team emails.
 - Resend once an hour for each invite.
 
 #### Tests
-- A new `guests-api.spec.ts`: inviting (409 then the invite; Team admin refused; the 20 limit; a duplicate invite; no email set up; the daily limit); Resend replacing the link; removing an invite; joining, and the link then not working; joining accepting other teams' waiting invites; joining after an account was made for the email; a guest reading and changing the team's notes but getting 403 on team-admin routes, 403 on every Personal route, and 404 for other teams; a guest's password login refused; the 30-day and 15-day session limits (with `/api/test/session-cookie`); leaving or being removed from the last team logging them out; a guest already in one team added straight away to another; the upgrade on confirming their account request.
+- A new `guests-api.spec.ts`: inviting (409 then the invite; Team admin refused; the 20 limit; a duplicate invite; the daily limit. "No email set up" isn't tested: the tests' server always has its fake email); Resend replacing the link; removing an invite; joining, and the link then not working; joining accepting other teams' waiting invites; joining after an account was made for the email; a guest reading and changing the team's notes but getting 403 on team-admin routes, 403 on every Personal route, and 404 for other teams; a guest's password login refused; the 30-day and 15-day session limits (with `/api/test/session-cookie`); leaving or being removed from the last team logging them out; a guest already in one team added straight away to another; the upgrade on confirming their account request.
 - A new `guests.spec.ts`: the Teams page's invite flow and Guests list, the join page, a guest's app (menu, Teams page, Your name, Leave team), the History's " (by <name>)" for a guest, and a guest logging in again by a login link.
 - `teams.spec.ts`, `teams-api.spec.ts`, `signup.spec.ts` and `users.spec.ts` are re-run.
 
@@ -323,7 +324,7 @@ Through Brevo, as plain text and HTML, sent as for other team emails.
 Each stage is its own pull request, released on its own. This spec and the help pages are updated in the stage that builds each part.
 
 1. **Logging in with an emailed link** (built), for everyone (see [users.md](users.md)): the rearranged login page, the email with its link and code, and the Getting started help page. Useful on its own, and needed for guests to log in again.
-2. **Guests on the server:** the `guest` role and guest rows, `guest_invites`, the invite and join routes, the checks on every route, the 30-day session limit for guests, login links for guests (only while in a team), the emails. Covered by `guests-api.spec.ts`.
-3. **Guests in the app:** the invite flow and the Guests list on the Teams page, the join page, and a guest's app (menu, Teams page, Your name, leaving). The users page's guests.
+2. **Guests on the server** (built): the `guest` role and guest rows, `guest_invites`, the invite and join routes, the checks on every route, the 30-day session limit for guests, login links for guests (only while in a team), the emails. Covered by `guests-api.spec.ts`.
+3. **Guests in the app** (built): the invite flow and the Guests list on the Teams page, the join page, and a guest's app (menu, Teams page, Your name, leaving). The users page's guests.
 4. **A guest becoming a full account:** the sign-up page allowing a guest's email, and confirming turning them into a member.
 5. **Help pages:** guests in `docs/teams.md` and `docs/privacy.md`.

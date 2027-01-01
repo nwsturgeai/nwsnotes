@@ -102,10 +102,10 @@ test("who is in a team: adding, roles, removing and leaving, with emails", async
   const lee = await personSession(admin, baseURL!, "Lee Brown", "lee@example.com");
   const home = await createTeam(pat.session, "Home", "HM");
 
-  // Only existing accounts, by email, and only once.
+  // Only existing accounts, by email, and only once. An email with no account can be invited as a guest instead (see guests-api.spec.ts).
   let refused = await pat.session.post(`/api/teams/${home.id}/members`, { data: { loginName: "nobody@example.com", role: "member" } });
-  expect(refused.status()).toBe(400);
-  expect(await errorOf(refused)).toBe("There's no nwsnotes account for that address.");
+  expect(refused.status()).toBe(409);
+  expect(await refused.json()).toEqual({ guestInvite: true, error: "There's no nwsnotes account for that address." });
   await addMember(pat.session, home.id, "Sam@Example.com", "member");
   refused = await pat.session.post(`/api/teams/${home.id}/members`, { data: { loginName: "sam@example.com", role: "admin" } });
   expect(await errorOf(refused)).toBe("Sam Jones is already in this team.");

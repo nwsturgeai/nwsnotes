@@ -61,7 +61,7 @@ const NO_TABS: Tab[] = [];
 
 type State =
   | { screen: "loading" }
-  | { screen: "login" }
+  | { screen: "login"; notice?: string }
   | { screen: "notes"; data: NotesData; me: Me }
   /** The address names a team the person isn't in (see Specs/teams.md). */
   | { screen: "notMember"; me: Me }
@@ -116,6 +116,9 @@ const LOGOUT_REMINDERS_WAIT_MS = 3000;
 
 /** No new-note tags chosen (one object, so it stays the same between renders). */
 const NO_TAGS: TagSelection = {};
+
+/** The pages a guest may open (see "Guests" in Specs/teams.md): others go back to the notes. */
+const GUEST_PAGES: ReadonlySet<Page["name"]> = new Set(["notes", "conversation", "teams", "account"]);
 
 /**
  * What changed in the notes since `cursor`, or undefined when everything must be loaded again: the server can't tell
@@ -214,6 +217,8 @@ export function App() {
   const updateReady = useUpdateReady();
   /** Numbers each background reload, so only the newest one's result is used. */
   const latestRefresh = useRef(0);
+  /** Whether the person is a guest, for callbacks that don't otherwise need who they are. */
+  const guestRef = useRef(false);
   const refreshInProgress = useRef(false);
   /**
    * Where the notes shown are up to on the server, so a reload can ask for only what changed since (see
@@ -247,6 +252,18 @@ export function App() {
     let me: Me | undefined;
     try {
       me = await api.me();
+      // A guest has no notes of their own: they always see one of their teams (the one last viewed here, or the first).
+      if (me.guest && (team === undefined || !me.teams?.some((other) => other.id === team))) {
+        const teams = me.teams ?? [];
+        const to = teams.find((other) => other.id === lastTeam())?.id ?? teams[0]?.id;
+        if (to === undefined) {
+          setState({ screen: "login" });
+          return;
+        }
+        if (team !== undefined) await forgetTeam(team);
+        window.location.replace(exactPathFor({ name: "notes", team: to, tab: lastTabOf(to) }));
+        return;
+      }
       // A team they're not in (the site admin may open any team's Settings, though not its notes).
       if (team !== undefined && !me.teams?.some((other) => other.id === team) && !(me.admin && isSettingsPage(currentPageName()))) {
         // Whatever this device kept of it goes (and so the app doesn't open on it again).
@@ -261,7 +278,8 @@ export function App() {
       loadedInFull();
       setState({ screen: "notes", data: withPending(data), me });
       markOnline();
-      registerReminders();
+      // Guests don't get reminders (they have no Settings to turn them on in).
+      if (!me.guest) registerReminders();
     } catch (error) {
       if (error instanceof ApiError && error.isUnauthorized) {
         setState({ screen: "login" });
@@ -299,7 +317,11 @@ export function App() {
       if (team === undefined) return;
       await forgetTeam(team);
       try {
-        sessionStorage.setItem(NOTICE_KEY, `You're no longer in ${name ?? "that team"}, so you're back in your Personal notes.`);
+        // A guest goes to another of their teams (the app, opening on "/", chooses one).
+        sessionStorage.setItem(
+          NOTICE_KEY,
+          guestRef.current ? `You're no longer in ${name ?? "that team"}.` : `You're no longer in ${name ?? "that team"}, so you're back in your Personal notes.`,
+        );
       } catch {
         // Then it just switches.
       }
@@ -895,6 +917,23 @@ export function App() {
 
   const sessionExpired = useCallback(() => setState({ screen: "login" }), []);
 
+  /** A guest out of their last team: the server has logged them out, so this device's copy goes and the login page says why. */
+  const loggedOutAsGuest = useCallback(
+    async (notice: string) => {
+      await clearOfflineUser();
+      navigate({ name: "notes" }, { replace: true });
+      setState({ screen: "login", notice });
+    },
+    [navigate],
+  );
+
+  const isGuest = state.screen === "notes" && state.me.guest === true;
+  guestRef.current = isGuest;
+  // A guest sees only their teams' notes, the Teams page and their name (see "Guests" in Specs/teams.md).
+  useEffect(() => {
+    if (isGuest && !GUEST_PAGES.has(page.name)) navigate({ name: "notes", tab: lastTabOf(team) }, { replace: true });
+  }, [isGuest, page.name, navigate, team]);
+
   const notesData = state.screen === "notes" ? state.data : undefined;
   /** The notebook, for the notes page and its editors (see notebookContext.ts). */
   const notebook = useMemo<Notebook | undefined>(
@@ -968,6 +1007,7 @@ export function App() {
           teams: state.me.teams ?? [],
           team: myTeam?.id,
           onSwitch: switchAccount,
+          guest: state.me.guest && { onYourName: () => navigate({ name: "account" }), onLogOut: () => void logout() },
         }
       : undefined;
 
@@ -975,7 +1015,7 @@ export function App() {
     case "loading":
       return <p className="loading">Loading...</p>;
     case "login":
-      return <LoginPage onLoggedIn={loadNotes} />;
+      return <LoginPage onLoggedIn={loadNotes} notice={state.notice} />;
     case "error":
       return <ErrorPage error={state.error} when={state.when} onRetry={loadNotes} />;
     case "notMember":
@@ -1171,6 +1211,7 @@ export function App() {
               onOpen={switchAccount}
               onSettings={(id) => navigate({ name: "settings", team: id })}
               onSessionExpired={sessionExpired}
+              onLeftLastTeam={(name) => void loggedOutAsGuest(`You've left ${name}. You're not in any teams now, so you've been logged out.`)}
             />
           ) : page.name === "serverLog" && state.me.admin ? (
             <ServerLogPage onClose={() => navigate({ name: "settings" })} onSessionExpired={sessionExpired} />
