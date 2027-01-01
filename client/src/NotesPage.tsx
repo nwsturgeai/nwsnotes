@@ -1192,7 +1192,7 @@ export function NotesPage({
           ) : (
             <>
           {/* Yellow while any of its dropdowns has something ticked, or a search is typed, so it's clear the tab's list is narrowed. */}
-          <FilterRow filtering={rowFiltering || searchWords.length > 0} end={orderButton}>
+          <FilterRow filtering={rowFiltering || searchWords.length > 0} end={orderButton} tabKey={selectedTab?.id ?? "all"}>
             {bulk ? (
               // Multi-select: the filters stay as they are (hidden), and these select every listed note, or none.
               <BulkSelectButtons

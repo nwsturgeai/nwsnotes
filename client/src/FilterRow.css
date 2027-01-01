@@ -95,6 +95,12 @@
   font: inherit;
 }
 
+/* In a collapsed row: on the line after the search button, at least 10rem wide (FilterRow sets it). */
+.filter-search[data-compact] {
+  flex: 1 1 10rem;
+  order: 0;
+}
+
 /* Right part: always at the top-right, centred on the first line of dropdowns. */
 .filter-row-end {
   display: flex;
