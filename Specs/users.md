@@ -45,6 +45,7 @@ Team accounts, notebooks shared by a group of people who each switch to them fro
 
 ### Logging in
 - **The login page** has two boxes, "Email" (the login name) and "Password", and "Log in". The Email box is a text box with an email keyboard, not an email-only box, so names from before the rule can still be typed. Wrong email or password: "Incorrect email or password." A turned-off account: "This account is turned off." The browser's password manager can fill both in. Below "Log in", a "Forgot your password?" link goes to the forgotten-password page (see below), carrying over the email if one is typed.
+  - **Changing (planned):** the page is rearranged to lead with an emailed login link, and the password below it. See "Logging in with an emailed link" at the end of this file.
 - **Rate limited** as now (10 attempts per 15 minutes from one address).
 - **Sessions** are signed cookies that say who is logged in: the cookie holds `<user id>.<session version>.<login ms>.<expiry ms>.<signature>`. A request is accepted only if the signature is right, it hasn't expired, it's less than 180 days since the login, the user exists and isn't turned off, and the session version matches the user's. The user is then known for the rest of the request.
 - **How long a session lasts:** it runs out after **15 days without being used** (the idle limit), and in any case **180 days after logging in** (the absolute limit), when the password must be typed again, however much the app is used. Logging in and changing your own password both start a new session (the password was just typed), so the absolute limit counts from then.
@@ -240,3 +241,94 @@ Every user has initials (as well as a name and an email), shown on the account b
   - A second ask within 5 minutes sends no second email; the sixth ask in an hour from one address is refused. (In test mode, asks are limited to 1000 an hour, as all the tests share one address, apart from those sending an `X-Test-Client` header, which are counted by it under the real limit of 5.)
 - The existing tests log in as the admin (`admin@example.com` / `dev`).
 - `database.spec.ts`: a database from before users (no `users` table and no `user_id` columns) is moved to user 1 on start, with its notes, history and order unchanged, and the old password still logs in.
+
+## Logging in with an emailed link (planned)
+
+Anyone can log in by having a link emailed to them, instead of typing a password. Guests (see "Guests" in [teams.md](teams.md)) have no password, so this is their only way in. The login page treats everyone the same: a guest never needs to know they're a guest to log in.
+
+### Requirements
+
+#### The login page
+- The same address (`/login`) and the same boxes, in a new order:
+  - **Email** (as now), then **[Email me a login link]**.
+  - "Or, if you have a password, enter it below."
+  - **Password**, then **[Log in with password]**, then the "Forgot your password?" link.
+  - "No account yet? Ask for one", as now.
+- **Both ways share the Email box,** and both are in one form, so the browser's password manager still fills in the email and password.
+- **Pressing Enter** in the Password box logs in with the password. In the Email box it sends a login link while the Password box is empty, and otherwise logs in with the password.
+- **Checked in the page:** "Please enter your email address, e.g. pat@example.com." for either button with no email. **Log in with password** with no password: "Please enter your password."
+- **Logging in with the password** works exactly as now, with the same messages.
+
+#### After asking for a link
+- The top part of the page changes to:
+  - "If there's an account for pat@example.com, we've sent it a login link. It works once, for 15 minutes."
+  - "Open the link on this device, or type the code from the email here."
+  - A **Code** box (6 digits) and **[Log in]**.
+  - "Send another link" and "Use a different email" (which puts the page back as it was, keeping the email).
+  - "It can take a few minutes to arrive. If it doesn't, check your junk folder."
+- The password part stays below, unchanged.
+- **The page says the same for every email,** whether or not there's an account, so it can't be used to find out who has one, or who is a guest.
+
+#### The email
+Through Brevo, as plain text and HTML, to the login email:
+- Subject: "Your nwsnotes login link"
+- "Hello <name>,"
+- "Log in to nwsnotes: <link>"
+- "Or type this code on the login page: 482913"
+- "The link and the code work once, for 15 minutes. If you didn't ask for this, ignore this email: nobody can log in without it."
+
+#### Opening the link
+- A page of its own, outside the app, like the reset-password page. It says "Log in to nwsnotes as pat@example.com?", with **[Log in]**.
+- You're logged in only when **Log in** is pressed, never when the page opens, so an email app or link scanner that opens the link can't use it up.
+- You're logged in on the device that opened the link, and taken to the app (a guest goes to the team they last viewed on that device, or else their first team, alphabetically).
+- **A link that doesn't work** (run out, already used, replaced by a newer one, or for an account turned off since): "This link has expired or has already been used." with "Go to the login page".
+
+#### Typing the code
+- The code works only in the browser that asked for it. It's the same code as in the link, and works once, for the same 15 minutes.
+- A wrong code: "That code isn't right." After 5 wrong codes the link and code stop working: "Too many wrong codes. Ask for a new login link."
+- A run-out code: "That code has expired. Ask for a new login link."
+
+#### Who gets a link
+- A person whose login email matches (ignoring case), and who isn't turned off.
+- A guest who is still in at least one team.
+- **Nobody else is emailed:** an unknown email, a turned-off account, a guest in no team, a request still waiting to be confirmed, or a name from before the email rule. The page says the same as for an account.
+- **Without email set up,** **Email me a login link** is refused: "Login links can't be sent just now. If you have a password, log in with it below." This says nothing about the email typed.
+- **If Brevo refuses,** it's logged on the server, and the page still says the link was sent. It can't say otherwise without showing whether there's an account. (The same as for forgotten passwords.)
+
+#### How long the login lasts
+- The same rules as logging in with a password, for the kind of account: for a person, 15 days unused or 180 days since logging in; for a guest, 15 days unused or **30 days** since logging in (see "Guests" in [teams.md](teams.md)).
+- A login link starts a new login, like typing the password. It doesn't change the password, or log out any other device.
+
+### Agreed technical decisions
+
+#### Asking
+- `POST /api/login-link` with `{ loginName }` answers 204 for any email (400 for something that isn't an email; 503 without email set up, with the message above).
+- **The ask:** for an account that gets a link, the server makes an ask: a random id, a 6-digit code (from a cryptographically secure generator, `000000` to `999999`), the user's id, an expiry 15 minutes on, and a count of wrong codes. Asks are kept in the server's memory, so a restart forgets them (asking again is the fix). A new ask for the same account replaces any earlier one, so only the newest link and code work.
+- **The browser that asked** gets an HttpOnly, `SameSite=Lax` cookie, `nwsnotes_login_ask`, lasting 15 minutes, holding a signed ask reference (`login-ask.<random>.<signature>`). It's set for every email, with a reference that matches no ask for an email that gets no link, so the answer looks the same either way.
+- **Sent after answering,** like the password-reset email, so how long the answer takes doesn't show whether there's an account.
+- **Limits:** 5 asks an hour from one address ("Too many requests from here. Please wait an hour and try again."), and at most 5 emails an hour to each account, and one a minute (more asks are answered 204 but send nothing). Kept in memory, like the password-reset limits. In test mode, the address limit is raised as for password resets, apart from requests with an `X-Test-Client` header.
+
+#### The link
+- `https://<siteHost>/login-link#<token>`, built from `siteHost` like the reset link (in development and the tests, the address the request came to), with the token after the `#` for the same reasons.
+- **The token** is `<ask id>.<code>.<signature>`: an HMAC-SHA256, with the session secret, of `login-link.<ask id>.<code>.<user id>`, in base64url. The `login-link.` start keeps it from passing as any other token, or them as it.
+- `POST /api/login-link/check` with `{ token }` returns `{ loginName }` while the ask is still waiting. `POST /api/login-link/use` with `{ token }` checks it again, ends the ask, sets the session cookie (a new login, as `POST /api/login` does, updating `lastLoginDateTime`), and returns `Me`. Both answer 400 "This link has expired or has already been used." otherwise.
+
+#### The code
+- `POST /api/login-link/code` with `{ code }`, with the `nwsnotes_login_ask` cookie. The ask must match the cookie's reference and still be waiting. A wrong code adds to the ask's count, and the fifth wrong one ends the ask. A right one ends the ask, clears the cookie, and logs in as above.
+- Errors (400): "That code isn't right.", "That code has expired. Ask for a new login link.", "Too many wrong codes. Ask for a new login link." A missing or unknown cookie answers "That code has expired. Ask for a new login link."
+- The Code box has `autocomplete="one-time-code"` and a number keyboard.
+
+#### Shared with other routes
+- `/api/login-link/check`, `/use` and `/code` are rate limited like logging in, sharing the login page's count (10 attempts per 15 minutes from one address). With codes of 6 digits, that and the 5 wrong codes per ask keep guessing hopeless.
+- A turned-off account, or a raised `sessionVersion` (a password reset, say), ends that account's waiting ask.
+
+#### Tests
+- A new `login-link.spec.ts`:
+  - The rearranged login page: both buttons, Enter in each box, the page's checks, and logging in with a password still working.
+  - Asking, then logging in by opening the link (checked with `/api/test/emails`), on the same browser and on a second browser context.
+  - Logging in by typing the code, and the code not working in another browser context.
+  - The link and code working only once, running out after 15 minutes (a test-only route makes the ask older), and being replaced by a newer ask.
+  - Five wrong codes ending the ask.
+  - No email, and the same page, for an unknown email, a turned-off account, a waiting request and a guest in no team.
+  - The limits on asks.
+- `password-reset.spec.ts` and `signup.spec.ts` are re-run for the login page's new layout.
