@@ -683,3 +683,59 @@ test("a filter row that wraps onto more lines can be collapsed to its first line
   expect(await search.evaluate((button) => button.closest("[inert]") !== null)).toBe(false);
   expect((await filterRow(page).boundingBox())!.height).toBeCloseTo(tall, 0);
 });
+
+test("collapsing the filter row brings a dropdown with something ticked, and the search, into sight", async ({ page }) => {
+  const collapse = filterRow(page).getByRole("button", { name: "Collapse filters to one row" });
+  const expand = filterRow(page).getByRole("button", { name: "Show all filters" });
+  const area = filterRow(page).getByRole("button", { name: /^Area: / });
+  const long = filterRow(page).getByRole("button", { name: /^Long: / });
+  const properties = filterRow(page).getByRole("button", { name: /^Properties: / });
+  const inert = (locator: typeof area) => locator.evaluate((element) => element.closest("[inert]") !== null);
+  const top = async (locator: typeof area) => (await locator.boundingBox())!.y;
+  const left = async (locator: typeof area) => (await locator.boundingBox())!.x;
+  // Narrow enough that Long and Properties are on the second line.
+  await page.setViewportSize({ width: 340, height: 800 });
+  await expect(collapse).toBeVisible();
+  expect(await top(long)).toBeGreaterThan((await top(area)) + 10);
+
+  await setFilter(page, "Long", "Holiday plans", true);
+  await page.keyboard.press("Escape");
+  await collapse.click();
+  await expect(expand).toBeVisible();
+  // Long comes first on the one line left, followed by reset and search; the rest follow it.
+  await expect(long).toBeInViewport();
+  expect(await inert(long)).toBe(false);
+  expect(Math.abs((await top(long)) - (await top(area)))).toBeLessThan(2);
+  expect(await left(long)).toBeLessThan(await left(area));
+  await expect(filterRow(page).getByRole("button", { name: "Reset filters" })).toBeInViewport();
+  expect(await inert(properties)).toBe(true);
+
+  // Unticking it while collapsed leaves it where it is, until the row expands.
+  const list = await openFilter(page, "Long");
+  await list.getByRole("checkbox", { name: /^Holiday plans\b/ }).uncheck();
+  await page.keyboard.press("Escape");
+  await expect(long).toHaveClass(/unset/);
+  expect(await left(long)).toBeLessThan(await left(area));
+  expect(await inert(long)).toBe(false);
+  await expand.click();
+  await expect(collapse).toBeVisible();
+  expect(await top(long)).toBeGreaterThan((await top(area)) + 10);
+
+  // An open search: the box joins the search button's line when the row collapses, rather than being hidden.
+  const search = filterRow(page).getByRole("button", { name: "Search" });
+  await search.click();
+  const box = filterRow(page).getByRole("searchbox", { name: "Search notes" });
+  await box.fill("milk");
+  const tall = (await filterRow(page).boundingBox())!.height;
+  await collapse.click();
+  await expect(expand).toBeVisible();
+  await expect(box).toBeInViewport();
+  expect(await inert(box)).toBe(false);
+  await expect(box).toHaveValue("milk");
+  const closeSearch = filterRow(page).getByRole("button", { name: "Close search" });
+  // Reset, search and the box come first, on the one line left, so the dropdowns go out of sight.
+  expect(await left(closeSearch)).toBeLessThan(await left(box));
+  expect(Math.abs((await box.boundingBox())!.y + (await box.boundingBox())!.height / 2 - (await top(closeSearch)) - (await closeSearch.boundingBox())!.height / 2)).toBeLessThan(2);
+  expect(await inert(area)).toBe(true);
+  expect((await filterRow(page).boundingBox())!.height).toBeLessThan(tall - 10);
+});
