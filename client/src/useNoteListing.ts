@@ -43,6 +43,8 @@ export interface NoteListingInput {
   now: number;
 }
 
+export type NoteListing = ReturnType<typeof useNoteListing>;
+
 export function useNoteListing({
   selectedTab,
   extraSelection,
