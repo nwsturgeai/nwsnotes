@@ -117,3 +117,8 @@ export function creatorTagLock(note: Note | undefined): { ids: ReadonlySet<numbe
   const name = note.creator.name;
   return { ids: new Set(note.creator.tagIds), hint: `Only ${name} can remove this tag, as it's ${name}'s note.` };
 }
+
+/** Whether you may edit (or delete) a note: always your own; one shared with you, if its owner lets you. */
+export function mayChange(note: Note, needed: "edit" | "delete"): boolean {
+  return !note.shared || allows(note.shared.permission, needed);
+}

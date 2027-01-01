@@ -67,6 +67,8 @@ function currentPage(list: HTMLElement): number {
  * to run again when what's in the columns changes size (a handwritten note's picture loading), and, for
  * paging sideways, the pages and ways to move between them.
  */
+export type ListColumns = ReturnType<typeof useListColumns>;
+
 export function useListColumns(listRef: RefObject<HTMLDivElement | null>, columns: ColumnsChoice, listShown: boolean) {
   /** The note list's width, for how many columns fit (worked out again whenever it changes). */
   const [listWidth, setListWidth] = useState(0);

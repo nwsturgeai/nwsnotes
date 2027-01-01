@@ -12,14 +12,9 @@ import {
   type RefObject,
 } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faAlarmClock, faFile, faFileLines } from "@fortawesome/free-regular-svg-icons";
+import { faAlarmClock, faFileLines } from "@fortawesome/free-regular-svg-icons";
 import {
-  faAnglesLeft,
-  faAnglesRight,
   faArrowDownWideShort,
-  faChartDiagram,
-  faChevronLeft,
-  faChevronRight,
   faCircleCheck,
   faCirclePlus,
   faCircleUp,
@@ -31,11 +26,9 @@ import { faFinishOrdering } from "./icons";
 import {
   allows,
   isLongForm,
-  longNoteSize,
   lifetimeOf,
   LIFETIME_ACTIVE,
   isActiveLifetime,
-  LIFETIME_ARCHIVED,
   LIFETIME_BIN,
   LIFETIME_CATEGORY_ID,
   LIFETIME_NEW,
@@ -52,16 +45,12 @@ import {
   tagsForTabMove,
   validateTitle,
   validateTitleImage,
-  withoutMarkers,
-  type LifetimeChange,
   type Note,
-  type NoteDetails,
   type NoteTitle,
   type Tab,
   NOTE_CHANGED_ELSEWHERE,
-  searchWordsOf,
 } from "@nwsnotes/shared";
-import { ApiError, api } from "./api";
+import { ApiError } from "./api";
 import { useAppStatus } from "./appStatusContext";
 import { useNotebook } from "./notebookContext";
 import { isWaiting, offlineApi } from "./offline";
@@ -69,19 +58,14 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { DueDateDialog, dueOf, dueRequest, dueTitle, sameDue, type Due } from "./DueDateDialog";
 import { useWarnBeforeLeaving } from "./unsavedWork";
 import { flashIgnoredTap } from "./ignoredTap";
-import { useCollapsedCategories, useExtraFilters, useSideCollapsed } from "./extraFilters";
+import { useCollapsedCategories } from "./extraFilters";
 import {
   childNotes,
-  LONG_FORM_COLLAPSED_ID,
-  LONG_FORM_FILTER_ID,
-  shortTitle,
-  toggleLongFormTick,
   treeNoteIds,
 } from "./parents";
 import { ParentDialog } from "./ParentDialog";
 import { isTemporaryTabId } from "./temporaryTabs";
 import { SimilarNotesPanel, useSimilarNotesChoices, type SimilarNoteRow } from "./SimilarNotesPanel";
-import type { ExtraPill } from "./TagPills";
 import { LongFormEditor, type TagsPanel } from "./LongFormEditor";
 import { PinnedNote } from "./PinnedNote";
 import { initialAlongside, type AlongsideChoice } from "./AlongsideDialog";
@@ -111,14 +95,17 @@ import {
   passesNoneChoices,
   type TagSelection,
 } from "./TagPickers";
-import { isPaged, useListColumns } from "./useListColumns";
+import { useListColumns } from "./useListColumns";
 import { AreaDivider, collapsedButtonSlots, useAreaHeight } from "./AreaDivider";
 import { AddAreaTags } from "./AddAreaTags";
 import { AcceptBulkButton, MultiSelectButton } from "./MultiSelectButtons";
 import { useLifetimeLine } from "./useLifetimeLine";
 import { useMultiSelect } from "./useMultiSelect";
 import { useNewNoteRules } from "./useNewNoteRules";
-import { useNoteListing } from "./useNoteListing";
+import { NoteList } from "./NoteList";
+import { specialPills } from "./specialPills";
+import { useListChanges } from "./useListChanges";
+import { useNotesList } from "./useNotesList";
 import { NoticeToast, useNotice } from "./useNotice";
 import { NoteItem, type NoteItemContext, type NoteListView } from "./NoteItem";
 import { BulkSelectButtons, FilterControls, FilterRow, ListLifetimeButtons } from "./FilterRow";
@@ -218,9 +205,6 @@ function PinnedSlot({ host }: { host: HTMLDivElement }) {
   return <div className="pinned-slot" ref={ref} />;
 }
 
-/** No filter-row choices (one object, so it stays the same between renders). */
-const NO_EXTRA_SELECTION: TagSelection = {};
-
 /** What the notes page shows side by side (see Specs/tabs.md): the columns and what their headers do. */
 export interface SideBySideView {
   /** Each column's tab (undefined for "All"), with its entry as the dropdowns show it. */
@@ -288,11 +272,8 @@ export function NotesPage({
   const whiteboardTab = sideBySide === undefined && selectedTab?.noteId === undefined && selectedTab?.layout === "whiteboard" ? selectedTab : undefined;
   /** The tab a note is moved out of when it's dragged onto another: a temporary tab is "All" (undefined), with no tags to take away. */
   const moveFromTab = isTemporaryTabId(selectedTab?.id) ? undefined : selectedTab;
-  const listingTab = useMemo(
-    () => (whiteboardTab ? { ...whiteboardTab, hierarchy: undefined, sortCategoryId: undefined } : selectedTab),
-    [whiteboardTab, selectedTab],
-  );
-  const { columnTotal, columnsRef, fitColumns, pages, goToPage, showPageOf, jumpTo } = useListColumns(listRef, columns, sideBySide === undefined && !whiteboardTab);
+  /** The list's columns, and its pages when they don't hold every note. */
+  const listColumns = useListColumns(listRef, columns, sideBySide === undefined && !whiteboardTab);
   const inputRef = useRef<HTMLInputElement>(null);
   const padRef = useRef<StylusPadHandle>(null);
   const [title, setTitle] = useState("");
@@ -304,8 +285,6 @@ export function NotesPage({
   const { notice, setNotice } = useNotice();
   /** The note whose archive / reinstate / bin button is being handled. */
   const [busyNoteId, setBusyNoteId] = useState<number>();
-  /** Side by side (see Specs/long-form.md, "Long notes side by side"): a column per tab, each of which can have its own editor open. */
-  const sideBySideOn = sideBySide !== undefined;
   /** Edit-order mode: notes get grips for dragging. Not remembered; never on "All". */
   const [ordering, setOrdering] = useState(false);
 
@@ -522,14 +501,8 @@ export function NotesPage({
   useEffect(() => onUndoBlockedChangeRef.current(undoBlocked), [undoBlocked]);
   useEffect(() => () => onUndoBlockedChangeRef.current(false), []);
 
-
   /** The kind of pointer that last touched the new-note controls, for browsers whose clicks don't say. */
   const lastPointerType = useRef("");
-  const [savedExtraSelection, setExtraSelection] = useExtraFilters(selectedTab?.id);
-  /** Side by side there's no filter row: its choices are kept for one-tab mode, but don't apply. */
-  const extraSelection = sideBySide ? NO_EXTRA_SELECTION : savedExtraSelection;
-  /** Side by side: each column's tab's collapsed notes (the same as its one-tab list's). */
-  const [sideCollapsed, toggleSideCollapsed] = useSideCollapsed(sideBySide?.columns.map((column) => column.tab?.id) ?? []);
   /** The left strip is hidden by the eye button above it (in the header). */
   const [leftTabsHidden] = useLeftTabsHidden();
   /** Whether there's a left strip: some tab is set to Left, or the Conversation tab is. */
@@ -661,29 +634,23 @@ export function NotesPage({
     }
   }
 
-  // Hidden notes aren't changed, just not listed. Bin notes are hidden unless a filter ticks Bin.
-  // Every tab ("All" included) lists the notes in the shared order, then any unordered ones in creation order.
-  /** Search: on while the box is shown; its text narrows the list further. Kept across tabs, not remembered. */
-  // Kept by the app, so a search by voice (on the Conversation page) shows here too.
-  const { on: searchOn, text: searchText } = search;
-  const setSearchText = (text: string) => onSearchChange({ on: true, text });
-  const searchWords = useMemo(() => searchWordsOf(searchText), [searchText]);
-  // Side by side there's no search: an open one is closed.
-  useEffect(() => {
-    if (!sideBySideOn) return;
-    onSearchChange({ on: false, text: "" });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only as side by side goes on or off; `onSearchChange` can be a fresh function each render.
-  }, [sideBySideOn]);
-
-  /** The time due dates are compared with, updated each minute so they turn bold, then red, by themselves
-   * (and the Properties filter's due-date rules follow along). */
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
-
+  /** What the page lists: the tab's notes, narrowed by the filter row and the search. */
+  const list = useNotesList({ selectedTab, whiteboardTab, sideBySide, search, onSearchChange, listRef, listColumns });
   const {
+    searchOn,
+    searchText,
+    setSearchText,
+    toggleSearch,
+    searchWords,
+    now,
+    extraSelection,
+    setExtraSelection,
+    sideCollapsed,
+    toggleSideCollapsed,
+    tickLongForm,
+    tickOnlyLongForm,
+    toggleCollapsed,
+    scrollToTop,
     tabFilters,
     filteredAloneTagIds,
     extraCategories,
@@ -698,7 +665,6 @@ export function NotesPage({
     longFormTicks,
     longFormShown,
     hierarchyOn,
-    collapsedIds,
     sortCategoryOf,
     sortCategory,
     treeParents,
@@ -711,14 +677,7 @@ export function NotesPage({
     columnCollapse,
     rowFiltering,
     filterCounts,
-  } = useNoteListing({
-    selectedTab: listingTab,
-    extraSelection,
-    sideBySide,
-    sideCollapsed,
-    searchWords,
-    now,
-  });
+  } = list;
 
   // Similar notes while typing (see Specs/similar-notes.md), on a tab that has it turned on.
   const similarTab = selectedTab && !isTemporaryTabId(selectedTab.id) && selectedTab.similarNotes ? selectedTab : undefined;
@@ -769,119 +728,9 @@ export function NotesPage({
     }
   }, [similarTab, similarTyped, similarChoices, notes, tabs, categories, propertyContext]);
 
-  /** Ticks or unticks a long note in the filter (ticking it ticks the notes under it too). */
-  function tickLongForm(noteId: number, tick: boolean) {
-    setExtraSelection({ ...extraSelection, [LONG_FORM_FILTER_ID]: toggleLongFormTick(notes, longFormTicks, noteId, tick) });
-  }
-  /** Ticks only this long note in the filter, unticking any others (the child-count pill). */
-  function tickOnlyLongForm(noteId: number) {
-    setExtraSelection({ ...extraSelection, [LONG_FORM_FILTER_ID]: [noteId] });
-  }
-  /** Hides the notes under this one in the list (a caret, or the Long filter's grey tick), or shows them again. */
-  function toggleCollapsed(noteId: number) {
-    // The note stays where it is in the window while the notes under it come and go (see the list's scrolling below).
-    const list = listRef.current;
-    const row = list?.querySelector(`[data-note-id="${noteId}"]`);
-    if (list && row) collapseAnchor.current = { noteId, top: row.getBoundingClientRect().top - list.getBoundingClientRect().top };
-    const next = new Set(collapsedIds);
-    if (!next.delete(noteId)) next.add(noteId);
-    setExtraSelection({ ...extraSelection, [LONG_FORM_COLLAPSED_ID]: [...next] });
-  }
-
-  /** The extra pills after a note's tags: "Long (12)", its parent's title, and a long note's child count. */
-  function specialPills(note: Note, tabFilters: Tab["categories"], tabProperties: number[], tabParents: number[], column: number | undefined): ExtraPill[] {
-    const pills: ExtraPill[] = [];
-    const size = longNoteSize(note);
-    if (size) {
-      // Red while it's the parent new notes go inside; tapping it makes it that parent (again to make it none).
-      // Not in multi-select, which needs the row's taps.
-      // Side by side the selected editor's note is red in every column showing it, or with none selected the
-      // add area's Parent pill choice. Tapping the pill of a note open in an editor works its parent button;
-      // tapping another's unselects any selected editor and makes it the Parent pill choice.
-      const openEditor = sideBySide ? editors.find((editor) => editor.side && editor.id === note.id) : undefined;
-      const selected = sideBySide && parentEditor ? parentEditor.id === note.id : newParent === note.id;
-      const canChoose = !bulk && lifetimeOf(note) !== LIFETIME_BIN;
-      const heldOpen = openEditor !== undefined && isHeld(openEditor);
-      pills.push({
-        kind: "long-form",
-        // How long it is: typed lines, or handwritten pages with a page icon.
-        ...(size.unit === "pages"
-          ? { text: `Long (${size.count}`, endIcon: faFile, endText: ")" }
-          : { text: `Long (${size.count})` }),
-        label: `Long (${size.count} ${size.count === 1 ? size.unit.slice(0, -1) : size.unit})`,
-        selected,
-        ...(canChoose &&
-          (openEditor
-            ? {
-                title: heldOpen
-                  ? "Its editor's column is hidden"
-                  : selected
-                    ? "New notes go inside this note (its editor's parent button is on): tap to stop"
-                    : "Tap to put new notes inside this note (as its editor's parent button does)",
-                onClick: () => toggleParent(openEditor.key),
-                disabled: rowBlocked || heldOpen,
-              }
-            : {
-                title: selected ? "New notes go inside this note: tap to stop" : "Tap to put new notes inside this note",
-                onClick: () => {
-                  // Side by side, a selected editor would win over the Parent pill choice: unselect it.
-                  if (parentEditor && sideBySide) toggleParent(parentEditor.key);
-                  // On a tab with parent notes, a new note needs one, so tapping again goes back to the tab's.
-                  setNewParentChoice(selected ? (tabParentTree ? undefined : null) : note.id);
-                },
-                disabled: rowBlocked,
-              })),
-      });
-    }
-    // A child whose parent has gone (or isn't shared with you) shows no parent pill.
-    const parent = note.parentId === undefined ? undefined : notes.find((n) => n.id === note.parentId);
-    if (parent?.titleText !== undefined) {
-      const inside = `Inside "${withoutMarkers(parent.titleText)}"`;
-      // Tapping it opens the parent in the long editor, as its Edit button does (in this list's column, side by side).
-      // Not in multi-select, which needs the row's taps, nor while ordering; greyed out when its Edit button would be.
-      const canOpen = isLongForm(parent) && mayChange(parent, "edit") && !bulk && !ordering;
-      const alreadyOpen = editors.some((editor) => editor.id === parent.id);
-      pills.push({
-        kind: "parent",
-        text: shortTitle(parent, 20),
-        title: inside,
-        ...(canOpen && {
-          title: blocked ? `${inside}: finish or cancel the current edit first` : alreadyOpen ? `${inside}: it's already open` : `${inside}: tap to open it`,
-          onClick: () => openLongForm(parent, { column }),
-          disabled: blocked || saving || busyNoteId !== undefined || alreadyOpen,
-        }),
-      });
-    }
-    if (isLongForm(note)) {
-      // Direct children only (not in the Bin): how many this tab shows (ignoring the filter row), of how many.
-      const children = childNotes(notes, note.id);
-      if (children.length > 0) {
-        const shown = children.filter((child) => noteMatchesTab(child, { categories: tabFilters, properties: tabProperties, parents: tabParents }, propertyContext)).length;
-        const text = shown === children.length ? `${children.length}` : `${shown} of ${children.length}`;
-        const label = `${text} child ${children.length === 1 ? "note" : "notes"}`;
-        // Tapping it ticks just this note in the Long filter (unticking any others), listing it and everything under it.
-        // Not side by side, with no filter row.
-        const canTick = !sideBySide && longFormOptions.some((option) => option.note.id === note.id) && !bulk && !ordering;
-        pills.push({
-          kind: "children",
-          icon: faChartDiagram,
-          text,
-          label,
-          ...(canTick && {
-            title: `${label}: tap to show only this note and the notes inside it`,
-            onClick: () => tickOnlyLongForm(note.id),
-            // Not mid-edit: the note being edited could leave the list.
-            disabled: rowBlocked || editingNote !== undefined,
-          }),
-        });
-      }
-    }
-    return pills;
-  }
-
-  function toggleSearch() {
-    onSearchChange({ on: !searchOn, text: "" });
-  }
+  /** What the list's buttons change: notes' Lifetimes and due dates. */
+  const listChanges = useListChanges({ visibleNotes, busyNoteId, setBusyNoteId, setNotice });
+  const { changeLifetime, confirmResetNew, setConfirmResetNew, resettingNew, resetNew, listDueNote, setListDueNote, setListDueDate } = listChanges;
 
   /** The whiteboard's notes, text labels and rectangles, when the tab is one. */
   const board = useWhiteboardTab({ whiteboardTab, visibleNotes, setNotice });
@@ -928,40 +777,6 @@ export function NotesPage({
 
   /** The next note added goes at the top of the tab: set by Ctrl+Enter or a long press on Add. */
   const addAtTop = useRef(false);
-  /** A note was just added at the top, so the list scrolls to the top instead of the bottom. */
-  const scrollToTop = useRef(false);
-
-  /** A note whose caret (or grey tick) was just used, and how far below the list's top it was then. */
-  const collapseAnchor = useRef<{ noteId: number; top: number }>(undefined);
-
-  /** What the list last showed (the tab, its filter row and the search) and how many notes. */
-  const listShown = useRef<{ key: string; length: number }>(undefined);
-
-  // Newest notes are at the bottom, so the list jumps to the bottom when the page opens, when a note
-  // is added (here or elsewhere), and when the tab, the filter row or the search changes. When a note
-  // just leaves the list (archived, moved to the bin, or changed elsewhere), it stays where it is: the
-  // browser keeps the notes in view from moving (scroll anchoring).
-  useLayoutEffect(() => {
-    const key = JSON.stringify([selectedTab?.id ?? null, allFilters, noneFilters.map((none) => none.id), properties, longFormTicks, searchWords, sideBySideOn]);
-    const before = listShown.current;
-    listShown.current = { key, length: visibleNotes.length };
-    const jump = !before || before.key !== key || visibleNotes.length > before.length;
-    const list = listRef.current;
-    const anchor = collapseAnchor.current;
-    collapseAnchor.current = undefined;
-    const anchorRow = anchor && list?.querySelector(`[data-note-id="${anchor.noteId}"]`);
-    if (list && anchor && anchorRow) {
-      // Expanding or collapsing a note's children: it's put back where it was in the window, not jumped to the bottom.
-      // Paging sideways, its page shows.
-      if (isPaged(list)) showPageOf(anchorRow);
-      else list.scrollTop += anchorRow.getBoundingClientRect().top - list.getBoundingClientRect().top - anchor.top;
-    } else if (list && jump) {
-      // Paging sideways, the newest notes are on the last page (or, added at the top, the first).
-      jumpTo(scrollToTop.current ? "start" : "end");
-    }
-    scrollToTop.current = false;
-  }, [visibleNotes.length, selectedTab?.id, allFilters, noneFilters, properties, longFormTicks, searchWords, sideBySideOn, jumpTo, showPageOf]);
-
   /** A long press on Add puts the note at the top: only for new notes, online (on any tab, "All" included). */
   const canAddAtTop = !editingNote && !offline;
   const addButtonRef = useRef<HTMLButtonElement>(null);
@@ -1114,120 +929,8 @@ export function NotesPage({
   onEditEndRef.current = onEditEnd;
   useEffect(() => () => onEditEndRef.current(), []);
 
-  /** Tapping a "New" pill asks whether to change every New note to Active. */
-  const [confirmResetNew, setConfirmResetNew] = useState(false);
   /** An edit that would move the note to someone else's notebook, or take it back, waiting for the user to confirm. */
   const [confirmMove, setConfirmMove] = useState<{ selection: TagSelection; message: string; details: string }>();
-  const [resettingNew, setResettingNew] = useState(false);
-
-  async function resetNew() {
-    setConfirmResetNew(false);
-    setResettingNew(true);
-    try {
-      const result = await api.bulkLifetime("reset-new");
-      offerUndo(result);
-      if (result.count > 0) onNotesChanged();
-    } catch (error) {
-      if (error instanceof ApiError && error.isUnauthorized) {
-        onSessionExpired();
-        return;
-      }
-      setNotice({ text: `Nothing was changed: ${error instanceof Error ? error.message : String(error)}`, error: true });
-    } finally {
-      setResettingNew(false);
-    }
-  }
-
-  /**
-   * Edit-order mode's lifetime buttons: the listed notes that are Waiting and may be archived, and those that
-   * are Archived and may be binned. Notes shared with you count only if their owner lets you do that (as on
-   * the server); `anyListedArchived` says whether there are Archived notes at all, binnable or not.
-   */
-  const mayChange = (note: Note, needed: "edit" | "delete") => !note.shared || allows(note.shared.permission, needed);
-  const listedWaiting = visibleNotes
-    .filter((note) => lifetimeOf(note) === LIFETIME_WAITING && mayChange(note, "edit"))
-    .map((note) => note.id);
-  const anyListedArchived = visibleNotes.some((note) => lifetimeOf(note) === LIFETIME_ARCHIVED);
-  const listedArchived = visibleNotes
-    .filter((note) => lifetimeOf(note) === LIFETIME_ARCHIVED && mayChange(note, "delete"))
-    .map((note) => note.id);
-  const [listLifetimeBusy, setListLifetimeBusy] = useState(false);
-
-  /** Moves the listed Waiting notes to Archived, or the listed Archived ones to the Bin, in one save. */
-  async function changeListedLifetimes(action: "waiting-to-archived" | "archived-to-bin", noteIds: number[]) {
-    if (listLifetimeBusy || noteIds.length === 0) return;
-    setListLifetimeBusy(true);
-    try {
-      const result = await api.bulkLifetime(action, noteIds);
-      offerUndo(result);
-      if (result.count > 0) onNotesChanged();
-    } catch (error) {
-      if (error instanceof ApiError && error.isUnauthorized) {
-        onSessionExpired();
-        return;
-      }
-      setNotice({ text: `Nothing was changed: ${error instanceof Error ? error.message : String(error)}`, error: true });
-    } finally {
-      setListLifetimeBusy(false);
-    }
-  }
-
-  /** Archive, reinstate or bin a note. If it no longer matches the filters, it leaves the list. */
-  async function changeLifetime(note: Note, lifetime: LifetimeChange) {
-    if (busyNoteId !== undefined) return;
-    setBusyNoteId(note.id);
-    try {
-      const updated = await offlineApi.setLifetime(note.id, lifetime);
-      offerUndo(updated);
-      onNoteUpdated(updated);
-    } catch (error) {
-      if (error instanceof ApiError && error.isUnauthorized) {
-        onSessionExpired();
-        return;
-      }
-      setNotice({ text: `The note wasn't changed: ${error instanceof Error ? error.message : String(error)}`, error: true });
-    } finally {
-      setBusyNoteId(undefined);
-    }
-  }
-
-  /** The note whose date was tapped in the list: the due-date pop-up is open for it. */
-  const [listDueNote, setListDueNote] = useState<Note>();
-
-  /** Saves a due date (or clears it: undefined) chosen by tapping a note's date in the list. */
-  async function setListDueDate(note: Note, due: Due | undefined) {
-    setListDueNote(undefined);
-    if (busyNoteId !== undefined || sameDue(due, dueOf(note))) return;
-    setBusyNoteId(note.id);
-    try {
-      const noteTitle: NoteTitle = note.titleImage !== undefined ? { titleImage: note.titleImage } : { titleText: note.titleText ?? "" };
-      const base = isWaiting(note.id) ? undefined : note.lastModifiedDateTime;
-      // A long note is updated with its details, as they are.
-      const details: NoteDetails | undefined =
-        note.detailsImage !== undefined
-          ? { detailsImage: note.detailsImage, ...(note.detailsMorePages && { detailsMorePages: note.detailsMorePages }) }
-          : note.detailsText !== undefined
-            ? { detailsText: note.detailsText }
-            : undefined;
-      const updated = await offlineApi.updateNote(note.id, { ...noteTitle, ...details, tagIds: note.tagIds, ...dueRequest(due) }, base);
-      offerUndo(updated);
-      onNoteUpdated(updated);
-    } catch (error) {
-      if (error instanceof ApiError && error.isUnauthorized) {
-        onSessionExpired();
-        return;
-      }
-      setNotice({
-        text:
-          error instanceof ApiError && error.isNoteChanged
-            ? `The due date wasn't changed: ${NOTE_CHANGED_ELSEWHERE}`
-            : `The due date wasn't changed: ${error instanceof Error ? error.message : String(error)}`,
-        error: true,
-      });
-    } finally {
-      setBusyNoteId(undefined);
-    }
-  }
 
   /** The title to save, or undefined (with the error shown) if there isn't a valid one. */
   function newTitle(): NoteTitle | undefined {
@@ -1577,6 +1280,28 @@ export function NotesPage({
     />
   );
 
+  const pillsFor = specialPills({
+    notes,
+    sideBySide: sideBySide !== undefined,
+    editors,
+    parentEditor,
+    isHeld,
+    toggleParent,
+    openLongForm,
+    newParent,
+    setNewParentChoice,
+    tabParentTree,
+    longFormOptions,
+    tickOnlyLongForm,
+    propertyContext,
+    selecting: bulkActive,
+    ordering,
+    editing: editingNote !== undefined,
+    blocked,
+    rowBlocked,
+    busy: saving || busyNoteId !== undefined,
+  });
+
   /** What every note in the lists needs from the page (see NoteItem). */
   const noteItemContext: NoteItemContext = {
     categories,
@@ -1592,7 +1317,7 @@ export function NotesPage({
     resettingNew,
     now,
     pendingIds,
-    pillsFor: (note, list) => specialPills(note, list.tabFilters, list.tabProperties, list.tabParents, list.column),
+    pillsFor,
     atEndOfGroup: order.atEndOfGroup,
     moveToEnd: order.moveToEnd,
     openLongForm,
@@ -1844,11 +1569,11 @@ export function NotesPage({
             ) : ordering ? (
               // Edit-order mode: in place of the dropdowns and search, buttons that change the listed notes' Lifetime.
               <ListLifetimeButtons
-                waiting={listedWaiting}
-                archived={listedArchived}
-                anyArchived={anyListedArchived}
-                disabled={listLifetimeBusy || drag !== undefined}
-                onChange={(action, noteIds) => void changeListedLifetimes(action, noteIds)}
+                waiting={listChanges.listedWaiting}
+                archived={listChanges.listedArchived}
+                anyArchived={listChanges.anyListedArchived}
+                disabled={listChanges.listLifetimeBusy || drag !== undefined}
+                onChange={(action, noteIds) => void listChanges.changeListedLifetimes(action, noteIds)}
               />
             ) : (
               <FilterControls
@@ -1878,58 +1603,26 @@ export function NotesPage({
           {whiteboardTab ? (
             <WhiteboardArea board={board} tab={whiteboardTab} notes={visibleNotes} list={oneTabList} ctx={noteItemContext} />
           ) : (
-          <div className="note-list-area">
-          <div className="note-list" ref={listRef}>
-            {visibleNotes.length === 0 ? (
-              <p className="empty">
-                {searchWords.length > 0
+            <NoteList
+              listRef={listRef}
+              columns={listColumns}
+              rows={rows}
+              dropChoice={oneTabChoice}
+              list={oneTabList}
+              ctx={noteItemContext}
+              empty={visibleNotes.length === 0}
+              emptyText={
+                searchWords.length > 0
                   ? "No notes match the search."
                   : properties.length > 0
                     ? "No notes match the Properties filter."
                     : longFormTicks.length > 0
                       ? "No notes match the Long filter."
                       : allFilters.length > 0 || noneFilters.length > 0
-                      ? "No notes in this tab yet."
-                      : "No notes yet. Add your first one below."}
-              </p>
-            ) : (
-              // Notes run top to bottom down each column, then on to the next column to the right.
-              // A handwritten note's picture loading can change how much fits, so the columns are worked out again.
-              <ul ref={columnsRef} style={{ columnCount: columnTotal }} onLoadCapture={fitColumns}>
-                {rows.map((row) => {
-                  if ("gap" in row) {
-                    return oneTabChoice ? (
-                      <TreeGap key="drag-gap" height={row.gap} choice={oneTabChoice} />
-                    ) : (
-                      <li key="drag-gap" className="drag-gap" style={{ height: row.gap }} aria-hidden />
-                    );
-                  }
-                  return <NoteItem key={row.note.id} note={row.note} list={oneTabList} ctx={noteItemContext} />;
-                })}
-              </ul>
-            )}
-          </div>
-          {/* Paging sideways (more notes than the columns hold): which page shows, and buttons to the others. */}
-          {pages.count > 1 && (
-            <div className="list-pager" role="group" aria-label="Pages of notes">
-              <button type="button" className="icon-button" aria-label="First page" title="First page" disabled={pages.current === 0} onClick={() => goToPage(0)}>
-                <FontAwesomeIcon icon={faAnglesLeft} />
-              </button>
-              <button type="button" className="icon-button" aria-label="Previous page" title="Previous page" disabled={pages.current === 0} onClick={() => goToPage(pages.current - 1)}>
-                <FontAwesomeIcon icon={faChevronLeft} />
-              </button>
-              <span className="list-pager-count" aria-live="polite">
-                {pages.current + 1} / {pages.count}
-              </span>
-              <button type="button" className="icon-button" aria-label="Next page" title="Next page" disabled={pages.current === pages.count - 1} onClick={() => goToPage(pages.current + 1)}>
-                <FontAwesomeIcon icon={faChevronRight} />
-              </button>
-              <button type="button" className="icon-button" aria-label="Last page" title="Last page" disabled={pages.current === pages.count - 1} onClick={() => goToPage(pages.count - 1)}>
-                <FontAwesomeIcon icon={faAnglesRight} />
-              </button>
-            </div>
-          )}
-          </div>
+                        ? "No notes in this tab yet."
+                        : "No notes yet. Add your first one below."
+              }
+            />
           )}
             </>
           )}
