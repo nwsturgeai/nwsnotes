@@ -34,8 +34,33 @@ export function useEditorMenu(): EditorMenu {
   return { place, ref, button, toggle, close };
 }
 
+/** The "…" menu: above its button, lined up with its right edge. In stylus mode, finger taps on the button are ignored. */
+export function useMoreMenu() {
+  const { stylusMode } = useAppStatus();
+  /** Its place on the window, and `--menu-room`: the width from the editor's left edge to the button's right (px). */
+  const [place, setPlace] = useState<{ bottom: number; right: number; "--menu-room": string }>();
+  const ref = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const close = () => setPlace(undefined);
+
+  function toggle(event: MouseEvent) {
+    if (ignoredTap(stylusMode, event)) return;
+    const rect = button.current?.getBoundingClientRect();
+    if (place || !rect) setPlace(undefined);
+    else {
+      // In a narrow column the menu is no wider than the editor (and never past the window's left edge), so its text wraps.
+      const editorLeft = Math.max(0, button.current?.closest(".lf-finish")?.getBoundingClientRect().left ?? 0);
+      setPlace({ bottom: window.innerHeight - rect.top + 4, right: window.innerWidth - rect.right, "--menu-room": `${rect.right - editorLeft}px` });
+    }
+  }
+
+  useCloseOnOutside(place !== undefined, ref, close);
+
+  return { place, ref, button, toggle, close };
+}
+
 /** While a menu is open, it closes on a click outside `ref`, on Escape, or when the window is resized. */
-export function useCloseOnOutside(open: boolean, ref: RefObject<HTMLElement | null>, close: () => void) {
+function useCloseOnOutside(open: boolean, ref: RefObject<HTMLElement | null>, close: () => void) {
   const closeRef = useRef(close);
   closeRef.current = close;
   useEffect(() => {
