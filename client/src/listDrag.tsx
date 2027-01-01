@@ -90,11 +90,11 @@ function scrollerOf(element: HTMLElement): HTMLElement {
   return (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
 }
 
-/** The part of the screen a scroller shows (the whole window for the page itself). */
+/** The part of the screen a scroller shows (the whole window for the page itself), above any panel stuck to its bottom (SaveBar.css's scroll padding). */
 function visibleBounds(scroller: HTMLElement): { top: number; bottom: number } {
   if (scroller === document.scrollingElement || scroller === document.documentElement) return { top: 0, bottom: window.innerHeight };
   const rect = scroller.getBoundingClientRect();
-  return { top: rect.top, bottom: rect.bottom };
+  return { top: rect.top, bottom: rect.bottom - (parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0) };
 }
 
 /**

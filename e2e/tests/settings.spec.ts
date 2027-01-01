@@ -46,6 +46,41 @@ test("the jump links beside the heading scroll their sections to the top of the 
   }
 });
 
+test("the buttons on a category's or a tab's page stay at the bottom of the screen", async ({ page }) => {
+  const bar = page.locator(".save-bar");
+  const scroller = page.locator("main.settings-page");
+  const atBottom = async () => {
+    const box = (await bar.boundingBox())!;
+    expect(Math.abs(box.y + box.height - page.viewportSize()!.height)).toBeLessThanOrEqual(1);
+    await expect(bar.getByRole("button", { name: "Save" })).toBeInViewport({ ratio: 1 });
+  };
+
+  // A page too long for the screen: before scrolling, part of the way, and at the end.
+  await page.setViewportSize({ width: 400, height: 400 });
+  await section(page, "Tabs").getByRole("link", { name: "Add tab" }).click();
+  await expect(page.getByRole("heading", { name: "New tab" })).toBeVisible();
+  expect(await scroller.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(200);
+  for (const top of [0, 100, 100_000]) {
+    await scroller.evaluate((el, y) => el.scrollTo(0, y), top);
+    await atBottom();
+  }
+  // At the end, the last of the form is clear of the panel.
+  const last = (await page.locator("#tab-sort-hint").boundingBox())!;
+  expect(last.y + last.height).toBeLessThanOrEqual((await bar.boundingBox())!.y);
+
+  // Why it wasn't saved is in the panel, so it's seen from the top of the page too.
+  await scroller.evaluate((el) => el.scrollTo(0, 0));
+  await bar.getByRole("button", { name: "Save" }).click();
+  await expect(bar.getByRole("alert")).toBeInViewport({ ratio: 1 });
+  await atBottom();
+  await bar.getByRole("button", { name: "Cancel" }).click();
+
+  // A page shorter than the screen.
+  await page.setViewportSize({ width: 1280, height: 1200 });
+  await editCategory(page, "Area");
+  await atBottom();
+});
+
 test.describe("categories", () => {
   test("a new category with its tags", async ({ page }) => {
     await section(page, "Categories").getByRole("link", { name: "Add category" }).click();

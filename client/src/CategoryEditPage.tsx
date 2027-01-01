@@ -18,6 +18,7 @@ import { hueColour } from "./colours";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { HuePicker } from "./HuePicker";
 import { DragGrip, draggedStyle, rowsWithGap, useListDrag } from "./listDrag";
+import { SaveBar } from "./SaveBar";
 import { ShareDialog } from "./ShareDialog";
 import { SettingsSharingIcon } from "./sharingIcons";
 import "./CategoryEditPage.css";
@@ -628,13 +629,7 @@ function CategoryForm({
           )}
         </fieldset>
 
-        {error && (
-          <p className="save-error" role="alert">
-            {error}
-          </p>
-        )}
-
-        <div className="form-buttons">
+        <SaveBar error={error}>
           <button type="submit" disabled={saving}>
             {saving ? "Saving…" : "Save"}
           </button>
@@ -646,7 +641,7 @@ function CategoryForm({
               Delete category
             </button>
           )}
-        </div>
+        </SaveBar>
       </form>
       {pickingHueFor && (
         <HuePicker

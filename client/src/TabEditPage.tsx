@@ -27,6 +27,7 @@ import { faXmark } from "@fortawesome/free-solid-svg-icons";
 import { ApiError, api } from "./api";
 import { ParentDialog } from "./ParentDialog";
 import { shortTitle } from "./parents";
+import { SaveBar } from "./SaveBar";
 import { TagPickers, type TagSelection } from "./TagPickers";
 import "./TabEditPage.css";
 
@@ -301,13 +302,7 @@ function TabForm({
           </>
         )}
 
-        {error && (
-          <p className="save-error" role="alert">
-            {error}
-          </p>
-        )}
-
-        <div className="form-buttons">
+        <SaveBar error={error}>
           <button type="submit" disabled={busy}>
             {busy ? "Saving…" : "Save"}
           </button>
@@ -319,7 +314,7 @@ function TabForm({
               Delete
             </button>
           )}
-        </div>
+        </SaveBar>
       </form>
     </main>
   );
@@ -479,13 +474,7 @@ function NoteTabForm({
         {menuId === undefined && <PlacementSwitch placement={placement} onChange={setPlacement} disabled={busy} />}
         <InMenuSelect tabs={tabs} menuId={menuId} onChange={setMenuId} disabled={busy} />
 
-        {error && (
-          <p className="save-error" role="alert">
-            {error}
-          </p>
-        )}
-
-        <div className="form-buttons">
+        <SaveBar error={error}>
           <button type="submit" disabled={busy}>
             {busy ? "Saving…" : "Save"}
           </button>
@@ -497,7 +486,7 @@ function NoteTabForm({
               Remove
             </button>
           )}
-        </div>
+        </SaveBar>
       </form>
     </main>
   );
@@ -623,13 +612,7 @@ function MenuTabForm({ tabs, existing, onSaved, onDeleted, onClose, onSessionExp
           <p className="hint">{members.length === 0 ? "No tabs yet: it isn't shown until a tab is put in it." : `Tabs: ${members.map((tab) => tab.name).join(", ")}`}</p>
         )}
 
-        {error && (
-          <p className="save-error" role="alert">
-            {error}
-          </p>
-        )}
-
-        <div className="form-buttons">
+        <SaveBar error={error}>
           <button type="submit" disabled={busy}>
             {busy ? "Saving…" : "Save"}
           </button>
@@ -641,7 +624,7 @@ function MenuTabForm({ tabs, existing, onSaved, onDeleted, onClose, onSessionExp
               Delete
             </button>
           )}
-        </div>
+        </SaveBar>
       </form>
     </main>
   );
@@ -782,19 +765,14 @@ function AllTabForm({ allTabPlacement, allTabHierarchy, onAllTabSaved, onClose, 
       <form className="category-form" onSubmit={(event) => void save(event)}>
         <PlacementSwitch placement={placement} onChange={setPlacement} disabled={busy} />
         <HierarchySwitch on={hierarchy} onChange={setHierarchy} disabled={busy} />
-        {error && (
-          <p className="save-error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="form-buttons">
+        <SaveBar error={error}>
           <button type="submit" disabled={busy}>
             {busy ? "Saving…" : "Save"}
           </button>
           <button type="button" className="button" disabled={busy} onClick={onClose}>
             Cancel
           </button>
-        </div>
+        </SaveBar>
       </form>
     </main>
   );
