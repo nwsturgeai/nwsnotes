@@ -27,7 +27,7 @@ npm run dev
 
 Then open http://localhost:5173 and log in as `admin@example.com` with the password `dev` (or as `admin`, if your `server/dev-data/` was made before login names became email addresses). Notes are saved in `server/dev-data/` (ignored by Git), in PGlite, a local copy of Postgres that runs inside Node, so you don't need Supabase or anything else installed.
 
-`npm run build` produces the deployable app in `dist/`, and `npm run typecheck` checks the TypeScript.
+`npm run build` produces the deployable app in `dist/`, and `npm run typecheck` checks the TypeScript. `npm run lint` runs ESLint: mistakes with React hooks fail it, and the other rules only warn.
 
 ## Automated tests
 

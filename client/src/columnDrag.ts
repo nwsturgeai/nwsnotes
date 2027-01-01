@@ -244,6 +244,7 @@ export function useColumnDrag(
   });
 
   // A drag in progress when the columns go away (e.g. leaving the page) just stops.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Only on leaving; stopping without a drop only uses refs.
   useEffect(() => () => end(false), []);
 
   /** Handlers for the grip of a note in column `from`. */

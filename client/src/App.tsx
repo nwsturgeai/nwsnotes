@@ -55,6 +55,7 @@ import { isTemporaryTabId, newTemporaryTabId, temporaryTabAsTab, type TemporaryT
 
 /** The same empty list each time, so the editor isn't told the templates changed when there are none. */
 const NO_TEMPLATES: readonly Template[] = [];
+const NO_TABS: Tab[] = [];
 
 type State =
   | { screen: "loading" }
@@ -127,6 +128,11 @@ async function noteChangesSince(cursor: string): Promise<Extract<NotesChanges, {
     if (error instanceof ApiError && (error.isNetworkError || error.isUnauthorized || error.isNotFound)) throw error;
     return undefined;
   }
+}
+
+/** The `remembered` tabs beyond `columns`, for columns shown later (each once, and none `columns` show). */
+function laterTabs(remembered: ColumnTab[], columns: ColumnTab[]): ColumnTab[] {
+  return [...new Set(remembered.slice(columns.length))].filter((tab) => !columns.includes(tab));
 }
 
 export function App() {
@@ -630,7 +636,7 @@ export function App() {
   );
 
   /** Every tab, menu tabs included (for Settings and the tab bars). */
-  const allTabs = state.screen === "notes" ? state.data.tabs : [];
+  const allTabs = state.screen === "notes" ? state.data.tabs : NO_TABS;
   /** The tabs that can be selected: every tab but the menu tabs, which only hold other tabs. */
   const tabs = useMemo(() => allTabs.filter((tab) => !isMenuTab(tab)), [allTabs]);
   /** What the tab bars show: tabs not in a menu, and each menu that holds some (see `tabBarEntries`). */
@@ -708,8 +714,6 @@ export function App() {
   const selectedColumnTab: ColumnTab = selectedTab?.id ?? null;
   const rememberedColumns = columnTabs(sideSetting.tabs, allColumnTabs, sideCount);
   const rememberedActive = Math.max(0, Math.min(sideSetting.active, rememberedColumns.length - 1));
-  /** The remembered tabs beyond `columns`, for columns shown later (each once, and none `columns` show). */
-  const laterTabs = (columns: ColumnTab[]) => [...new Set(sideSetting.tabs.slice(columns.length))].filter((tab) => !columns.includes(tab));
   let shownColumns = rememberedColumns;
   // The remembered Active column, while it shows the selected tab (the same tab can be in several columns).
   let activeColumn = rememberedColumns[rememberedActive] === selectedColumnTab ? rememberedActive : rememberedColumns.indexOf(selectedColumnTab);
@@ -721,9 +725,8 @@ export function App() {
   /** Remembers `columns` (and the Active one): the columns beyond those shown keep their remembered tabs. */
   const rememberColumns = useCallback(
     (on: boolean, columns: ColumnTab[], active: number) => {
-      setSideSetting({ on, tabs: [...columns, ...laterTabs(columns)], active });
+      setSideSetting({ on, tabs: [...columns, ...laterTabs(sideSetting.tabs, columns)], active });
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [setSideSetting, sideSetting.tabs],
   );
   useEffect(() => {
@@ -746,7 +749,7 @@ export function App() {
       navigate({ name: "notes", tab: page.tab }, { replace: true });
       return;
     }
-    const remembered = [...shownColumns, ...laterTabs(shownColumns)];
+    const remembered = [...shownColumns, ...laterTabs(sideSetting.tabs, shownColumns)];
     if (remembered.join() !== sideSetting.tabs.join() || activeColumn !== sideSetting.active) rememberColumns(true, shownColumns, activeColumn);
   });
   // ---- "Open tab alongside" (see Specs/long-form.md): from a one-tab long editor to side by side, and Back ----
@@ -818,7 +821,7 @@ export function App() {
       for (const tab of was) if (!kept.includes(tab)) forgetTemporaryFilters(tab.id);
       return kept;
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `shownTabsKey` stands for the columns and the selected tab, which are fresh arrays each render.
   }, [shownTabsKey]);
 
   /**
@@ -841,6 +844,7 @@ export function App() {
     if (selectedTabId === undefined || state.screen !== "notes" || selectedTab) return;
     if (page.name === "notes") navigate({ name: "notes", note: page.note }, { replace: true });
     else lastNotes.current = { name: "notes", note: lastNotes.current.note };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `page.note` is only carried along: a note opening isn't a reason to check the tab.
   }, [selectedTabId, selectedTab, state.screen, page.name, navigate]);
 
   const logout = useCallback(async () => {

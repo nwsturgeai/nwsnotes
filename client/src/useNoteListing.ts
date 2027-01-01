@@ -152,7 +152,7 @@ export function useNoteListing({
     );
     // A collapsed note's caret hides the notes under it, all the way down.
     return collapseTree(hierarchyTree(sortByCategory(orderNotes(matching, noteOrder), sortCategory), notes, hierarchyOn), collapsedIds);
-  }, [notes, allFilters, noneFilters, inTabProperties, properties, inLongFormTree, propertyContext, searchWords, noteOrder, hierarchyOn, sortCategory, collapsedIds]);
+  }, [notes, allFilters, noneFilters, extraSelection, inTabProperties, properties, inLongFormTree, propertyContext, searchWords, noteOrder, hierarchyOn, sortCategory, collapsedIds]);
   /** Collapsed notes that have notes under them in the list: their caret points right, and the Long filter shows them with a grey tick. */
   const hidingChildren = useMemo(() => new Set([...collapsedIds].filter((id) => treeParents.has(id))), [collapsedIds, treeParents]);
   /** Whether a note is hidden by a collapsed note above it (its parent, or that note's parent, and so on). */
@@ -199,7 +199,7 @@ export function useNoteListing({
               showHierarchy(column.tab),
             ),
       ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `columnFiltersKey` stands for the columns, which are fresh objects each render.
     [columnFiltersKey, sideBySide?.active, visibleTree, notes, noteOrder, showHierarchy, sortCategoryOf, propertyContext],
   );
   /**
@@ -215,7 +215,7 @@ export function useNoteListing({
         const { tree: shown, parents } = collapseTree(tree, collapsed);
         return { on, tree: shown, parents, collapsed: new Set([...collapsed].filter((id) => parents.has(id))) };
       }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `fullColumnTrees` changes whenever the columns' tabs do; the columns are fresh objects each render.
     [fullColumnTrees, sideCollapsed, showHierarchy],
   );
   const columnTrees = useMemo(() => columnCollapse?.map(({ tree }) => tree), [columnCollapse]);
@@ -283,6 +283,7 @@ export function useNoteListing({
     tabFilters,
     extraFilters,
     noneFilters,
+    extraSelection,
     allFilters,
     longFormOptions,
     visibleNotes.length,

@@ -168,7 +168,7 @@ export function useSideCollapsed(
   const tabsKey = tabIds.map(sideCollapsedKey).join(",");
   const collapsed = useMemo(
     () => Object.fromEntries(tabIds.map((tabId) => [sideCollapsedKey(tabId), load(tabId)[LONG_FORM_COLLAPSED_ID] ?? []])),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `tabsKey` stands for `tabIds`, a fresh array each render, and `version` is there to read the saved choices again.
     [tabsKey, version],
   );
   const toggle = useCallback((tabId: number | undefined, noteId: number) => {
