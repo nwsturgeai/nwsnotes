@@ -7,6 +7,9 @@ import type { Due } from "./DueDateDialog";
 import type { TreeEntry } from "./parents";
 import type { TagSelection } from "./TagPickers";
 
+/** Why a button is greyed out while there's no connection. */
+export const OFFLINE_HINT = "Not available offline";
+
 /** The tags a tab filters on alone in their category (left off its notes' pills, as every note there has them). */
 export function aloneTagIds(filters: Tab["categories"]): number[] {
   return filters.filter((filter) => filter.tagIds.length === 1).map((filter) => filter.tagIds[0]!);
