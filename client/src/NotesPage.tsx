@@ -18,14 +18,12 @@ import {
   faAnglesRight,
   faArrowDownWideShort,
   faChartDiagram,
-  faCheck,
   faChevronLeft,
   faChevronRight,
   faCircleCheck,
   faCirclePlus,
   faCircleUp,
   faDeleteLeft,
-  faListCheck,
   faMaximize,
   faX,
 } from "@fortawesome/free-solid-svg-icons";
@@ -37,9 +35,6 @@ import {
   lifetimeOf,
   LIFETIME_ACTIVE,
   isActiveLifetime,
-  isLifetimeTag,
-  lifetimeStatesOf,
-  takesLifetimeChoice,
   LIFETIME_ARCHIVED,
   LIFETIME_BIN,
   LIFETIME_CATEGORY_ID,
@@ -98,19 +93,17 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { DueDateDialog, dueOf, dueRequest, dueTitle, sameDue, type Due } from "./DueDateDialog";
 import { useWarnBeforeLeaving } from "./unsavedWork";
 import { autoAcceptingTabMoves, describeTabMoveChange, TabMoveDialog } from "./TabMoveDialog";
-import {  } from "./FormattedText";
 import { flashIgnoredTap } from "./ignoredTap";
 import { useCollapsedCategories, useExtraFilters, useSideCollapsed } from "./extraFilters";
 import {
   childNotes,
   LONG_FORM_COLLAPSED_ID,
   LONG_FORM_FILTER_ID,
-  possibleParents,
   shortTitle,
   toggleLongFormTick,
   treeNoteIds,
 } from "./parents";
-import { ParentDialog, ParentPill } from "./ParentDialog";
+import { ParentDialog } from "./ParentDialog";
 import { isTemporaryTabId } from "./temporaryTabs";
 import { SimilarNotesPanel, useSimilarNotesChoices, type SimilarNoteRow } from "./SimilarNotesPanel";
 import type { ExtraPill } from "./TagPills";
@@ -133,34 +126,33 @@ import { MicButton, useVoiceInput } from "./voiceInput";
 const LONG_FORM_TITLE_FIRST = "Set the long note's title first";
 import { StylusPad, type StylusPadHandle } from "./StylusPad";
 import {
-  BulkTagPicker,
-  constraintsFor,
   missingRequiredCategory,
   selectedTagIds,
-  MixedTagPicker,
-  SHARED_CATEGORY_LOCK,
   passesNoneChoices,
-  type BulkTagChanges,
   type TagSelection,
 } from "./TagPickers";
-import {  } from "./TagPills";
 import { isPaged, useListColumns } from "./useListColumns";
 import { AreaDivider, collapsedButtonSlots, useAreaHeight } from "./AreaDivider";
+import { AddAreaTags } from "./AddAreaTags";
+import { AcceptBulkButton, MultiSelectButton } from "./MultiSelectButtons";
+import { useLifetimeLine } from "./useLifetimeLine";
+import { useMultiSelect } from "./useMultiSelect";
+import { useNewNoteRules } from "./useNewNoteRules";
 import { useNoteListing } from "./useNoteListing";
+import { NoticeToast, useNotice } from "./useNotice";
 import { NoteItem, type NoteItemContext, type NoteListView } from "./NoteItem";
 import { BulkSelectButtons, FilterControls, FilterRow, ListLifetimeButtons } from "./FilterRow";
 import { useLongFormEditors, type EditorTagRules, type OpenEditor } from "./useLongFormEditors";
 import { IconButton } from "./NoteParts";
 import {
+  OFFLINE_HINT,
   aloneTagIds,
   matchesSearch,
   noteOwner,
   selectionFor,
   sharedNoteProblem,
-  creatorTagLock,
   noteMoveOf,
   noteMoveQuestion,
-  tagsOwner,
 } from "./notesPageHelpers";
 
 /** The search: on while its box is shown; its text narrows the list further. Kept across tabs, not remembered. */
@@ -246,8 +238,6 @@ function PinnedSlot({ host }: { host: HTMLDivElement }) {
   return <div className="pinned-slot" ref={ref} />;
 }
 
-const OFFLINE_HINT = "Not available offline";
-
 /** No filter-row choices (one object, so it stays the same between renders). */
 const NO_EXTRA_SELECTION: TagSelection = {};
 
@@ -273,9 +263,6 @@ export interface SideBySideView {
   iconsRef: (element: HTMLElement | null) => void;
 }
 
-const NOTICE_MS = 4000;
-/** How long a notice with a button (such as Undo) stays. */
-const ACTION_NOTICE_MS = 8000;
 /** About how big a new, empty text label is, for putting its centre in the middle of the view. */
 const NEW_LABEL_SIZE = { width: 160, height: 24 };
 /** Holding Add this long adds the note at the top of the tab. */
@@ -354,7 +341,7 @@ export function NotesPage({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
   /** A short message over the bottom of the list, e.g. when a new note is hidden by the filters. */
-  const [notice, setNotice] = useState<{ text: string; error?: boolean; action?: { label: string; run: () => void } }>();
+  const { notice, setNotice } = useNotice();
   /** The note whose archive / reinstate / bin button is being handled. */
   const [busyNoteId, setBusyNoteId] = useState<number>();
   /** Side by side (see Specs/long-form.md, "Long notes side by side"): a column per tab, each of which can have its own editor open. */
@@ -362,29 +349,15 @@ export function NotesPage({
   /** Edit-order mode: notes get grips for dragging. Not remembered; never on "All". */
   const [ordering, setOrdering] = useState(false);
 
-  /**
-   * Multi-select (list-check) mode, for bulk tag editing: the selected notes and the pills clicked so
-   * far. Undefined when it's off. It never overlaps editing, a long note or edit-order mode.
-   */
-  const [bulk, setBulk] = useState<{
-    noteIds: number[];
-    changes: BulkTagChanges;
-    /** The parent chosen for every selected note: undefined if none was chosen (each keeps its own), null for no parent. */
-    parent?: number | null;
-  }>();
-  const bulkActive = bulk !== undefined;
-  /** In multi-select, something has been changed, so the selection is locked and Accept shows. */
-  const bulkChanged = bulk !== undefined && (bulk.changes.size > 0 || bulk.parent !== undefined);
+  /** The Parent pop-up is open (for the note being added or edited, or the selected notes). */
+  const [choosingParent, setChoosingParent] = useState(false);
+  /** Multi-select (list-check) mode, for bulk tag editing. */
+  const multiSelect = useMultiSelect({ choosingParent, saving, setSaving, setSaveError, setNotice, onBulkChange });
+  const { bulk, bulkActive, bulkChanged, startBulk, stopBulk, toggleBulkNote, selectBulkNotes } = multiSelect;
   /** Whether the new-note canvas has writing on it, so list-check can't start over an unsaved note. */
   const [padInked, setPadInked] = useState(false);
   /** While a handwritten note is being edited: its writing has been changed (written on, rubbed out or cleared). */
   const editInkChanged = useRef(false);
-
-  const onBulkChangeRef = useRef(onBulkChange);
-  onBulkChangeRef.current = onBulkChange;
-  useEffect(() => onBulkChangeRef.current(bulkActive), [bulkActive]);
-  // Leaving the page ends it, so the tabs aren't left blocked.
-  useEffect(() => () => onBulkChangeRef.current(false), []);
 
   /** What the long editors need from further down the page, read when they act (not while drawing). */
   const editorTagRules = useRef<EditorTagRules>({ constraints: new Map(), userCategories: [] });
@@ -709,31 +682,8 @@ export function NotesPage({
   useEffect(() => {
     if (offline) finishVoice();
   }, [offline, finishVoice]);
-  /**
-   * The notebook's custom Active states (see Specs/lifetime.md, "Custom Active states"): with any, editing a note and
-   * multi-select offer a Lifetime line. A team's notebook has none.
-   */
-  const lifetimeStates = useMemo(() => lifetimeStatesOf(categories), [categories]);
-  const lifetimeCategory = categories.find((category) => category.id === LIFETIME_CATEGORY_ID);
-  /**
-   * The Lifetime line when editing `note`: Active and the custom states (and New, for a New note), only for the
-   * notebook's own saved notes that are New, Active or in a custom state. Undefined when it isn't offered.
-   */
-  const editLifetimeCategory = (note: Note): Category | undefined => {
-    if (lifetimeStates.length === 0 || !lifetimeCategory || note.shared || note.id < 0 || !takesLifetimeChoice(lifetimeOf(note))) return undefined;
-    const isNew = lifetimeOf(note) === LIFETIME_NEW;
-    return { ...lifetimeCategory, tags: lifetimeCategory.tags.filter((tag) => isActiveLifetime(tag.id) || (isNew && tag.id === LIFETIME_NEW)) };
-  };
-  /** The categories the editor shows for `note`: the user's own, then the Lifetime line if it's offered. */
-  const editCategoriesFor = (note: Note): Category[] => {
-    const lifetime = editLifetimeCategory(note);
-    return lifetime ? [...userCategories, lifetime] : userCategories;
-  };
-  /** Multi-select's Lifetime line: Active and the custom states (none without custom states). */
-  const bulkLifetimeCategory: Category | undefined =
-    lifetimeStates.length > 0 && lifetimeCategory
-      ? { ...lifetimeCategory, tags: lifetimeCategory.tags.filter((tag) => isActiveLifetime(tag.id)) }
-      : undefined;
+  /** The Lifetime line that editing a note and multi-select offer, when the notebook has custom Active states. */
+  const { editCategoriesFor, bulkLifetimeCategory, chosenLifetime } = useLifetimeLine();
 
   /**
    * While the canvas is showing, finger and palm taps on the new-note controls (Add/Update, Cancel,
@@ -1426,21 +1376,10 @@ export function NotesPage({
     if (!columnDrag) columnsAtDrag.current = undefined;
   }, [columnDrag]);
 
-  /** What the filters require of new notes, so they always match and stay visible. */
-  const constraints = useMemo(() => constraintsFor(allFilters), [allFilters]);
+  /** What new notes start with and must have: their tags (from the tab and its filters) and their parent. */
+  const { constraints, newNoteConstraints, newNoteExcluded, tabTags, tabParentTree, newParent, setNewParentChoice, hasPossibleParents, newNoteOwner } =
+    useNewNoteRules({ selectedTabId: selectedTab?.id, tagSelection, allFilters, excludedTagIds, longFormTicks, tabParents, parentEditor });
   editorTagRules.current = { constraints, userCategories };
-  /** While a long note is open, its child notes can have any tags, so nothing is locked. */
-  const newNoteConstraints = useMemo(() => (parentEditor ? new Map<number, number[]>() : constraints), [parentEditor, constraints]);
-  /** The tab's crossed tags: new notes can't have them (except, like the tab's other rules, a long note's child notes). */
-  const newNoteExcluded = parentEditor ? undefined : excludedTagIds;
-  /** The tags the filters fix to one value (category id -> tag id), which a new long note starts with. */
-  const tabTags = useMemo(
-    () =>
-      new Map(
-        [...constraints].flatMap(([categoryId, tagIds]) => (tagIds.length === 1 && tagIds[0] !== undefined ? [[categoryId, tagIds[0]] as const] : [])),
-      ),
-    [constraints],
-  );
 
   /** The next note added goes at the top of the tab: set by Ctrl+Enter or a long press on Add. */
   const addAtTop = useRef(false);
@@ -1520,13 +1459,6 @@ export function NotesPage({
     showCanvas,
   );
 
-  // Notices disappear by themselves.
-  useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(undefined), notice.action ? ACTION_NOTICE_MS : NOTICE_MS);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
-
   /** The due date of the note being added or edited, saved with it when Add or Update is tapped. */
   const [dueDate, setDueDate] = useState<Due>();
   /**
@@ -1544,41 +1476,8 @@ export function NotesPage({
     noteFormRef.current?.requestSubmit();
   }, [saveAfterDue]);
 
-  /**
-   * The parent chosen for new notes in the Parent pop-up: a long note's id, null for none, or undefined
-   * when none has been chosen on this tab. Then, while exactly one long note is ticked in the
-   * Long filter, new notes go inside it, so they stay in the list. Kept for the next note, like the tags.
-   */
-  const [newParentChoice, setNewParentChoice] = useState<number | null>();
-  /**
-   * The tab's parent notes that new notes can go inside (long notes that still exist), and the long notes
-   * a new note's parent must be among: them and those under them. Undefined when the tab has none.
-   */
-  const tabParentNotes = useMemo(() => tabParents.filter((id) => notes.some((note) => note.id === id && isLongForm(note))), [tabParents, notes]);
-  const tabParentTree = useMemo(() => (tabParentNotes.length > 0 ? treeNoteIds(notes, tabParentNotes) : undefined), [notes, tabParentNotes]);
-  /**
-   * The parent new notes start with: the one long note ticked in the Long filter, or else the tab's first
-   * parent note (the first in the notebook the new note's tags put it in, if any is: a parent must be in
-   * the same notebook).
-   */
-  const tagOwnerId = tagsOwner(selectedTagIds(userCategories, tagSelection, newNoteConstraints, newNoteExcluded), userCategories)?.id;
-  const defaultNewParent =
-    longFormTicks.length === 1
-      ? longFormTicks[0]
-      : (tabParentNotes.find((id) => notes.find((note) => note.id === id)?.shared?.ownerId === tagOwnerId) ?? tabParentNotes[0]);
-  /** On a tab with parent notes, a choice outside them (or none) isn't kept: new notes must show in the tab. */
-  const newParentAllowed =
-    newParentChoice === undefined || tabParentTree === undefined || (newParentChoice !== null && tabParentTree.has(newParentChoice));
-  const newParent = !newParentAllowed ? defaultNewParent : newParentChoice === null ? undefined : (newParentChoice ?? defaultNewParent);
-  // Changing tab goes back to following the filter, as the tags go back to the tab's.
-  useEffect(() => setNewParentChoice(undefined), [selectedTab?.id]);
   /** The parent of the note being edited, as chosen in the Parent pop-up (saved with the edit). */
   const [editParent, setEditParent] = useState<number>();
-  /** The Parent pop-up is open (for the note being added or edited). */
-  const [choosingParent, setChoosingParent] = useState(false);
-  /** Whether there are long notes a note could go inside: the Parent line is only shown then. */
-  const hasPossibleParents = useMemo(() => possibleParents(notes).length > 0, [notes]);
-
   /**
    * The note being edited as the server last had it when the edit started (its lastModifiedDateTime):
    * saving is refused if it has changed since, e.g. in another tab. Undefined: saving replaces whatever is
@@ -1874,19 +1773,6 @@ export function NotesPage({
     } finally {
       setSaving(false);
     }
-  }
-
-  /**
-   * The Lifetime the editor's Lifetime line gives `note`, if it changes it: the custom state or Active chosen, or Active
-   * when its choice is cleared. Undefined when the line isn't offered, or the note keeps its Lifetime.
-   */
-  function chosenLifetime(note: Note, selection: TagSelection): number | undefined {
-    if (!editLifetimeCategory(note)) return undefined;
-    const chosen = selection[LIFETIME_CATEGORY_ID] ?? [];
-    const current = lifetimeOf(note);
-    if (chosen.includes(current)) return undefined;
-    const target = chosen.find((id) => id !== LIFETIME_NEW) ?? LIFETIME_ACTIVE;
-    return target === current ? undefined : target;
   }
 
   /**
@@ -2332,117 +2218,20 @@ export function NotesPage({
   // Messages from syncing offline changes show like the page's own.
   useEffect(() => {
     if (syncNotice) setNotice({ text: syncNotice.text, error: syncNotice.error });
-  }, [syncNotice]);
+  }, [syncNotice, setNotice]);
 
-  /** The list-check button: on starts with nothing selected; off discards any selections and pill clicks. */
-  /** Turns multi-select on (a long press starts with every listed note selected) or off. */
+  /** The list-check button: turns multi-select on (a long press starts with every listed note selected) or off. */
   function toggleBulk(selectAll = false) {
     if (bulk) {
-      setBulk(undefined);
-      setSaveError(undefined);
+      stopBulk();
     } else if (!listCheckHint) {
-      // Notes shared with you can be selected too: they get your own tags (never their owner's).
-      setBulk({ noteIds: selectAll ? visibleNotes.map((note) => note.id) : [], changes: new Map() });
-      setSaveError(undefined);
+      startBulk(selectAll ? visibleNotes.map((note) => note.id) : []);
       setPadInked(false);
     }
   }
 
   /** Multi-select's long press: holding the button for a second turns it on with every listed note selected. */
   const bulkHold = useLongPress(!bulk && listCheckHint === undefined && !saving, () => toggleBulk(true), showCanvas);
-
-  /** Selects or unselects a note, until a pill has been clicked. */
-  function toggleBulkNote(noteId: number) {
-    if (!bulk || bulkChanged) return;
-    const noteIds = bulk.noteIds.includes(noteId) ? bulk.noteIds.filter((id) => id !== noteId) : [...bulk.noteIds, noteId];
-    setBulk({ ...bulk, noteIds });
-  }
-
-  /** The filter row's "All" and "None": selects exactly these notes, until a pill has been clicked. */
-  function selectBulkNotes(noteIds: number[]) {
-    if (!bulk || bulkChanged) return;
-    setBulk({ ...bulk, noteIds });
-  }
-
-  /** Accept: clicked pills that ended chosen are added to every selected note, the others removed. */
-  async function acceptBulk() {
-    if (!bulk || saving) return;
-    const changes = [...bulk.changes].filter(([id]) => !isLifetimeTag(id));
-    // The Lifetime line: the state chosen, or Active once its choice is cleared.
-    const lifetimeChanges = [...bulk.changes].filter(([id]) => isLifetimeTag(id));
-    const lifetime = lifetimeChanges.length === 0 ? undefined : (lifetimeChanges.find(([, chosen]) => chosen)?.[0] ?? LIFETIME_ACTIVE);
-    setSaving(true);
-    setSaveError(undefined);
-    try {
-      const updated = await api.bulkTags({
-        noteIds: bulk.noteIds,
-        addTagIds: changes.filter(([, chosen]) => chosen).map(([id]) => id),
-        removeTagIds: changes.filter(([, chosen]) => !chosen).map(([id]) => id),
-        ...(bulk.parent !== undefined && { parentId: bulk.parent }),
-        ...(lifetime !== undefined && { lifetime }),
-      });
-      offerUndo(updated);
-      for (const note of updated) onNoteUpdated(note);
-      setBulk(undefined);
-      setNotice({ text: `${updated.length} ${updated.length === 1 ? "note" : "notes"} updated.` });
-    } catch (error) {
-      if (error instanceof ApiError && error.isUnauthorized) {
-        onSessionExpired();
-        return;
-      }
-      // The selections and clicks are kept, to try again.
-      setSaveError(`The notes weren't updated: ${error instanceof Error ? error.message : String(error)}`);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  // Escape turns list-check off, like its button.
-  useEffect(() => {
-    if (!bulk) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      // Escape in the parent pop-up only closes the pop-up.
-      if (event.key === "Escape" && !saving && !choosingParent) {
-        setBulk(undefined);
-        setSaveError(undefined);
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  });
-
-  /**
-   * The last line after the categories, at any height: the note's parent. In the collapsed area it scrolls
-   * with the dropdowns if they don't all fit. Not while a long note is open (whose new notes go inside it),
-   * and only when there's a long note to choose. In multi-select it's the selected notes' parent: theirs if
-   * they share one, "(mixed)" if not, until one is chosen for them all.
-   */
-  const bulkParent = (() => {
-    if (!bulk) return undefined;
-    if (bulk.parent !== undefined) return { parentId: bulk.parent ?? undefined, mixed: false };
-    const parents = new Set(notes.filter((note) => bulk.noteIds.includes(note.id)).map((note) => note.parentId));
-    return parents.size > 1 ? { parentId: undefined, mixed: true } : { parentId: [...parents][0], mixed: false };
-  })();
-  const bulkParentRow =
-    bulkParent && hasPossibleParents ? (
-      <div className="tag-pill-row" role="group" aria-label="Parent">
-        <span className="tag-pill-category">Parent</span>
-        {/* Only their owner moves notes shared with you into or out of long notes. */}
-        <ParentPill
-          parentId={bulkParent.parentId}
-          mixed={bulkParent.mixed}
-          disabled={saving || notes.some((note) => note.shared && bulk?.noteIds.includes(note.id))}
-          onClick={() => setChoosingParent(true)}
-        />
-      </div>
-    ) : undefined;
-  const parentRow =
-    !parentEditor && hasPossibleParents ? (
-      <div className="tag-pill-row" role="group" aria-label="Parent">
-        <span className="tag-pill-category">Parent</span>
-        <ParentPill parentId={editingNote ? editParent : newParent} disabled={saving} onClick={() => setChoosingParent(true)} />
-      </div>
-    ) : undefined;
 
   /** Where the editor whose tags show draws them, in the add area (while it's in tags mode). */
   const tagsPanel: TagsPanel | undefined =
@@ -2466,68 +2255,6 @@ export function NotesPage({
     // As when the box first appears: focused only where the main pointer is a mouse or trackpad.
     if (window.matchMedia("(pointer: fine)").matches) requestAnimationFrame(() => inputRef.current?.focus());
   }
-
-  /** Messages, then the dropdowns (or every tag as a pill in full-tag-list mode). Both share the same choices. */
-  const belowTitle = (
-    <>
-      {addBlocked && <p className="lf-add-hint">{LONG_FORM_TITLE_FIRST}</p>}
-      {saveError && (
-        <p className="save-error" role="alert">
-          {saveError}
-        </p>
-      )}
-      {voice.error && micShown && (
-        <p className="save-error" role="alert">
-          {voice.error}
-        </p>
-      )}
-      {bulk ? (
-        <BulkTagPicker
-          // Tags shared with you can't be added to your own notes.
-          categories={[...userCategories.filter((category) => !category.shared), ...(bulkLifetimeCategory ? [bulkLifetimeCategory] : [])]}
-          notes={notes.filter((note) => bulk.noteIds.includes(note.id))}
-          changes={bulk.changes}
-          onChange={(changes) => setBulk({ ...bulk, changes })}
-          disabled={saving}
-          showSharing  lastRow={bulkParentRow}
-        />
-      ) : editingNote ? (
-        // A note shared with you keeps its owner's tags ("Shared with me"): only your own can change.
-        <MixedTagPicker
-          collapsed={collapsedCategories}
-          onCollapsedChange={setCollapsedCategories}
-          categories={editCategoriesFor(editingNote)}
-          selection={editSelection}
-          onChange={setEditSelection}
-          // Double-clicking a pill sets that tag and saves the note, as Update does.
-          onPillDoubleClick={(selection) => {
-            void saveEdit(selection).then(() => {
-              if (!showCanvas) requestAnimationFrame(() => inputRef.current?.focus());
-            });
-          }}
-          disabled={saving}
-          // Your own note can move into a tag shared with you, and one of yours shared with you can come back, but only online.
-          lockedCategoryIds={(editingNote.shared && !editingNote.shared.yours) || offline ? SHARED_CATEGORY_LOCK : undefined}
-          lockedTags={creatorTagLock(editingNote)}
-          showSharing
-          lastRow={parentRow}
-        />
-      ) : (
-        <MixedTagPicker
-          collapsed={collapsedCategories}
-          onCollapsedChange={setCollapsedCategories}
-          categories={userCategories}
-          selection={tagSelection}
-          onChange={onTagSelectionChange}
-          disabled={saving}
-          constraints={newNoteConstraints}
-          excluded={newNoteExcluded}
-          showSharing
-          lastRow={parentRow}
-        />
-      )}
-    </>
-  );
 
   /**
    * The list's items: the notes, and while dragging a gap where the dragged note would go. The dragged
@@ -3000,24 +2727,7 @@ export function NotesPage({
         />
       )}
 
-      {notice && (
-        <div className={notice.error ? "toast error" : "toast"} role="status">
-          {notice.text}
-          {notice.action && (
-            <button
-              type="button"
-              className="toast-action"
-              onClick={() => {
-                const { run } = notice.action!;
-                setNotice(undefined);
-                run();
-              }}
-            >
-              {notice.action.label}
-            </button>
-          )}
-        </div>
-      )}
+      {notice && <NoticeToast notice={notice} setNotice={setNotice} />}
 
       {choosingDueDate && (
         <DueDateDialog
@@ -3045,14 +2755,14 @@ export function NotesPage({
 
       {choosingParent && (
         <ParentDialog
-          parentId={bulk ? bulkParent?.parentId : editingNote ? editParent : newParent}
+          parentId={bulk ? multiSelect.bulkParent?.parentId : editingNote ? editParent : newParent}
           childId={editingNote?.id}
           childIds={bulk?.noteIds}
-          owner={bulk ? undefined : editingNote ? noteOwner(editingNote) : tagsOwner(selectedTagIds(userCategories, tagSelection, newNoteConstraints, newNoteExcluded), userCategories)}
+          owner={bulk ? undefined : editingNote ? noteOwner(editingNote) : newNoteOwner}
           // A new note on a tab with parent notes must go inside one of them, so it shows in the tab.
           within={editingNote || parentEditor ? undefined : tabParentTree}
           onSet={(parentId) => {
-            if (bulk) setBulk({ ...bulk, parent: parentId ?? null });
+            if (bulk) multiSelect.changeBulkParent(parentId);
             else if (editingNote) setEditParent(parentId);
             else setNewParentChoice(parentId ?? null);
             setChoosingParent(false);
@@ -3237,7 +2947,48 @@ export function NotesPage({
                 }}
               />
             )}
-            {belowTitle}
+            {/* Messages, then the tags. */}
+            {addBlocked && <p className="lf-add-hint">{LONG_FORM_TITLE_FIRST}</p>}
+            {saveError && (
+              <p className="save-error" role="alert">
+                {saveError}
+              </p>
+            )}
+            {voice.error && micShown && (
+              <p className="save-error" role="alert">
+                {voice.error}
+              </p>
+            )}
+            <AddAreaTags
+              multiSelect={multiSelect}
+              bulkLifetimeCategory={bulkLifetimeCategory}
+              editing={
+                editingNote && {
+                  note: editingNote,
+                  categories: editCategoriesFor(editingNote),
+                  selection: editSelection,
+                  onChange: setEditSelection,
+                  // Double-clicking a pill sets that tag and saves the note, as Update does.
+                  onPillDoubleClick: (selection) => {
+                    void saveEdit(selection).then(() => {
+                      if (!showCanvas) requestAnimationFrame(() => inputRef.current?.focus());
+                    });
+                  },
+                }
+              }
+              selection={tagSelection}
+              onChange={onTagSelectionChange}
+              constraints={newNoteConstraints}
+              excluded={newNoteExcluded}
+              collapsed={collapsedCategories}
+              onCollapsedChange={setCollapsedCategories}
+              disabled={saving}
+              // Not while a long note is open, whose new notes go inside it.
+              showParent={!parentEditor || bulkActive}
+              hasPossibleParents={hasPossibleParents}
+              parentId={editingNote ? editParent : newParent}
+              onChooseParent={() => setChoosingParent(true)}
+            />
             </div>
             {/* Icon-only buttons; Clear sits under Add, leaving more width for handwriting. */}
             <div
@@ -3246,19 +2997,7 @@ export function NotesPage({
               style={buttonSlots === undefined ? undefined : { gridTemplateRows: `repeat(${buttonSlots}, auto)` }}
             >
               {/* Multi-select: Accept appears (above list-check) once a pill has been clicked. */}
-              {bulk && bulkChanged && (
-                <button
-                  type="button"
-                  className="icon-button primary"
-                  aria-label="Accept bulk tag updates"
-                  title={offline ? OFFLINE_HINT : "Accept bulk tag updates"}
-                  // Bulk updates need the server; the selections wait for the connection.
-                  disabled={saving || offline}
-                  onClick={() => void acceptBulk()}
-                >
-                  <FontAwesomeIcon icon={faCheck} />
-                </button>
-              )}
+              {bulk && bulkChanged && <AcceptBulkButton saving={saving} onAccept={() => void multiSelect.acceptBulk()} />}
               {!bulk && (
                 <button
                   type="submit"
@@ -3377,24 +3116,7 @@ export function NotesPage({
               )}
               {/* Where there's room (always while on, to stop): multi-select notes to change their tags together. Inverted while on. Not while editing. */}
               {(bulk || shownExtras.has("multi")) && (
-                <button
-                  type="button"
-                  className={bulk ? "icon-button primary" : bulkHold.held ? "icon-button held" : "icon-button"}
-                  aria-label={bulk ? "Stop selecting notes" : "Select notes to change their tags"}
-                  aria-pressed={bulkActive}
-                  title={
-                    bulk
-                      ? "Stop selecting notes (no changes)"
-                      : (listCheckHint ?? "Select notes to change their tags (hold to select them all)")
-                  }
-                  disabled={saving || (!bulk && listCheckHint !== undefined)}
-                  {...bulkHold.handlers}
-                  onClick={(event) => {
-                    if (!bulkHold.isLongPressClick(event)) toggleBulk();
-                  }}
-                >
-                  <FontAwesomeIcon icon={faListCheck} />
-                </button>
+                <MultiSelectButton active={bulkActive} saving={saving} hint={listCheckHint} hold={bulkHold} onToggle={() => toggleBulk()} />
               )}
               {/* Where there's room: the due date of the note being added or edited. Filled in while it has one. */}
               {/* Only a note's owner sets its due date. */}
