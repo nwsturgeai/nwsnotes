@@ -1,0 +1,36 @@
+/* "Shared by you" after a shared tag's name on its pills, and on tabs that filter on one: people, with what they may do in the corner. */
+.sharing-icons {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  margin-left: 0.35em;
+  font-size: 0.85em;
+  opacity: 0.85;
+}
+
+/* Drawn a little wider than tall, with room for the corner badge. */
+.sharing-icons .sharing-icon {
+  width: 1.24em;
+  height: 1em;
+}
+
+/* The hourglass that stands in for it in Settings while someone hasn't accepted yet: as wide, so names line up. */
+.sharing-icons.sharing-waiting svg {
+  width: 1.24em;
+  height: 1em;
+}
+
+/* In a left tab the icon runs down the page with the name. */
+.left-tab-name .sharing-icons {
+  margin-top: 0.35em;
+  margin-left: 0;
+}
+
+/* Icons stand upright in vertical text, so with the name turned round it'd be upside down: turn it to lie like the letters. */
+.left-tab-name .sharing-icons svg {
+  transform: rotate(90deg);
+}
+
+.tag-row-sharing .sharing-icons {
+  margin-left: 0;
+}

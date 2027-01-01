@@ -5,6 +5,7 @@ import { noteColour } from "./colours";
 import { useNotebook } from "./notebookContext";
 import type { ReadOnly } from "./openLongNote";
 import type { WindowLock } from "./useWindowLock";
+import "./LongFormStatus.css";
 
 /** Why nothing can be changed: read only here, or another window editing the note. Nothing while it can be. */
 export function StatusLine({ lock }: { lock: WindowLock }) {
@@ -50,7 +51,7 @@ function agoText(ms: number): string {
 
 /**
  * A sign of life in an editor locked by another window: that it's following that window's saves, and how long
- * ago the last one came. Shorter, then just a dot, as the row gets narrower (see .lf-live in styles.css).
+ * ago the last one came. Shorter, then just a dot, as the row gets narrower (see .lf-live in LongFormStatus.css).
  * `holderName`: the window is someone else's (a team's note), who is named.
  */
 function UpdatedLine({

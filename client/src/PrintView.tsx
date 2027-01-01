@@ -2,6 +2,7 @@ import { createPortal, flushSync } from "react-dom";
 import { useState, type ReactNode } from "react";
 import { FormattedText } from "./FormattedText";
 import { INK_SCALE } from "./StylusPad";
+import "./PrintView.css";
 
 /** What's printed of a long note: its title, then its typed details (as saved; `noteId` for its pasted images) or its handwritten pages. */
 export type PrintContent = { title: string } & ({ text: string; noteId?: number } | { pages: HTMLCanvasElement[] });
@@ -9,7 +10,7 @@ export type PrintContent = { title: string } & ({ text: string; noteId?: number 
 /**
  * Printing a long note. `print` shows only the note (title and details, without the editor around it)
  * to the browser's print dialog: a print-only copy of it, placed straight in the page's body, which
- * the print styles show in place of everything else (see .print-view in styles.css). It's there only
+ * the print styles show in place of everything else (see .print-view in PrintView.css). It's there only
  * while printing.
  */
 export function usePrintView(): { print: (content: PrintContent) => void; view: ReactNode } {

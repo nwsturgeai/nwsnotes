@@ -10,6 +10,7 @@ import {
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import type { IconDefinition } from "@fortawesome/free-solid-svg-icons";
 import { SharingIcons } from "./sharingIcons";
+import "./TagPills.css";
 
 /**
  * A pill after a note's tags that isn't a tag, each kind in its own colour: "Long (12)" (amber), a

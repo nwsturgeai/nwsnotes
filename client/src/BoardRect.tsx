@@ -20,6 +20,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCheck, faEllipsis, faTrashCan } from "@fortawesome/free-solid-svg-icons";
 import { WHITEBOARD_RECT_FILLS, WHITEBOARD_RECT_MIN_HEIGHT, WHITEBOARD_RECT_MIN_WIDTH, type WhiteboardRect, type WhiteboardRectFill } from "@nwsnotes/shared";
 import { HIGHLIGHTER_COLOURS } from "./stylusMode";
+import "./BoardRect.css";
 
 /** How near a corner (screen pixels, across or down) the pointer must be for that corner's button to show. */
 const CORNER_REACH = 40;

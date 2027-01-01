@@ -1,0 +1,27 @@
+/* The button that makes this note the parent of new notes: white on dark green while it is. */
+.lf-parent-button.selected {
+  border-color: #1b5e34;
+  background: #1b5e34;
+  color: #fff;
+}
+
+.lf-parent-button.selected:hover:not(:disabled) {
+  background: #14472a;
+}
+
+/* The arrow's halo, in the button's colour. */
+.lf-parent-button .lf-arrow-halo {
+  stroke: #1b5e34;
+}
+
+/* Cancel (when shown) and Finish, at the right-hand end. */
+.lf-finish-end {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+/* The padlock as a sign only (this window is editing, and another has the note open too): not greyed, not a control. */
+.lf-padlock-sign {
+  cursor: default;
+}

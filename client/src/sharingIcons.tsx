@@ -2,6 +2,7 @@ import { useId } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faHourglassHalf, faUsers } from "@fortawesome/free-solid-svg-icons";
 import { higherPermission, type Category, type SharePermission, type Tab, type Tag } from "@nwsnotes/shared";
+import "./sharingIcons.css";
 
 /** What the icons say, for hovering and screen readers. */
 const SHARED_TITLES: Record<SharePermission, string> = {

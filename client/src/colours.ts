@@ -51,7 +51,7 @@ export function noteBackground(note: Note, hue: number): string {
  * Why a note isn't white in the notes list, and its colour there; undefined for a white one (New or Active,
  * with no tag that has a hue). `reason` is what gives it the colour: the tinting tag's name (with "Waiting"
  * or "Archived" after it, which shade it), or the Lifetime. `background` is the tint, or for an untinted note
- * the Lifetime's own colour, which a class in styles.css gives (`lifetime`: "waiting", "archived" or "binned").
+ * the Lifetime's own colour, which a class in noteStates.css gives (`lifetime`: "waiting", "archived" or "binned").
  */
 export function noteColour(
   note: Note,

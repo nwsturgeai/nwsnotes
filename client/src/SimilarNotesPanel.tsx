@@ -13,6 +13,7 @@ import {
 } from "@nwsnotes/shared";
 import { IconButton } from "./NoteParts";
 import { noteColour } from "./colours";
+import "./SimilarNotesPanel.css";
 
 /**
  * Similar notes while typing (see Specs/similar-notes.md): the panel above the add area listing notes like the one

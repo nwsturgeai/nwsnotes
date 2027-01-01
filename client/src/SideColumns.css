@@ -1,0 +1,6 @@
+/* The columns share the width equally, with the same 1px line between them as the Columns setting's. */
+.side-columns {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+}

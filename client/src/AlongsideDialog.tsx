@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { TabLabel, type TabEntry } from "./Header";
+import "./AlongsideDialog.css";
 
 /** A tab the "Open tab alongside" dialog lists, and why it can't be chosen, if it can't. */
 export interface AlongsideChoice {

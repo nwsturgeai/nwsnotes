@@ -1,0 +1,54 @@
+/* The tab editor's Top / Left switch, under the name. */
+.placement-setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 0.9rem 0 0.4rem;
+}
+
+.placement-heading {
+  font-weight: 600;
+}
+
+/* A tab's filter: its category dropdowns, then Properties, flowing as one row. */
+.tab-filter-pickers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-top: 0.5rem;
+}
+
+.tab-filter-pickers .tag-pickers {
+  display: contents;
+}
+
+/* The tab editor's parent notes: purple pills, each with a remove button, then "Add parent note". */
+.tab-parents {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
+}
+
+.tab-parents-heading {
+  font-weight: 600;
+  margin-right: 0.25rem;
+}
+
+.tag-pill.tab-parent-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  cursor: default;
+}
+
+.tab-parent-remove {
+  padding: 0 0.15rem;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}

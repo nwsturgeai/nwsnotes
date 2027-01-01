@@ -1,0 +1,105 @@
+/* The tab's additional filters: a row above the list that doesn't scroll. */
+
+.filter-row {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+/* Multi-select: "All" and "None" take the filters' place in the row. */
+.bulk-select-all,
+.list-lifetime {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+/* In place of Archived → Bin when none of the listed Archived notes may be binned: plain text, the button's height. */
+.list-lifetime-note {
+  padding: 0.3rem 0;
+  border: 1px solid transparent;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* Small text buttons, the height of the filter dropdowns. */
+.small-button {
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.small-button:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+
+/* The reset button sits just right of the dropdowns; the edit-order button is at the far right. */
+/* Some of its dropdowns have tags ticked: bright yellow, so the narrowed list stands out. */
+.filter-row.filtered {
+  background: var(--filtered);
+}
+
+/*
+ * A filter dropdown with something chosen: a thick black border, so the ones narrowing the list stand
+ * out. The padding gives back the border's extra width, so its size doesn't change.
+ */
+.filter-row .tag-dropdown-button:not(.unset) {
+  padding: calc(0.2rem - 1px) calc(0.35rem - 1px);
+  border: 2px solid #000000;
+}
+
+/*
+ * Left part: the dropdowns (their own wrapper's box is dropped, so each is an item here), "reset
+ * filters" and search wrap together like words, so search follows the last dropdown.
+ */
+.filter-row-main {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  min-width: 0;
+}
+
+.filter-row .tag-pickers {
+  display: contents;
+}
+
+/* Collapsed to its first line (its height is set from NotesPage); the rest is hidden. */
+.filter-row-main.collapsed {
+  overflow: hidden;
+  /* Where supported: a little room so the first line's focus outlines aren't cut off (less than the line gap). */
+  overflow: clip;
+  overflow-clip-margin: 3px;
+}
+
+/* The search box: its own line at the bottom of the filter row. */
+.filter-search {
+  flex: 1 0 100%;
+  order: 10;
+  min-width: 0;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+/* Right part: always at the top-right, centred on the first line of dropdowns. */
+.filter-row-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: var(--filter-line-height, 2rem);
+  margin-left: auto;
+}

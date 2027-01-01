@@ -9,6 +9,7 @@ import type { SideBySideView } from "./NotesPage";
 import { LONG_FORM_TITLE_FIRST } from "./notesPageHelpers";
 import type { TagSelection } from "./TagPickers";
 import type { LongFormEditors } from "./useLongFormEditors";
+import "./useLongNoteTags.css";
 
 export interface LongNoteTagsInput extends Pick<LongFormEditors, "editors" | "oneTabEditor" | "isHeld"> {
   sideBySide: SideBySideView | undefined;

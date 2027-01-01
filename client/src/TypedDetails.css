@@ -1,0 +1,94 @@
+/*
+ * The typed details: the formatted text (.lf-text-display) underneath, the real text box on top with
+ * invisible text, and above that the tickboxes to click on (.lf-text-targets, invisible plain text).
+ * They must lay out every letter identically, so they share every setting that affects layout, and the
+ * formatting never changes a letter's width (bold is an outline, italic a slant).
+ */
+.lf-text {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.lf-text-display,
+.lf-text-targets,
+.lf-details textarea {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+  letter-spacing: normal;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  tab-size: 4;
+  /* The same room for a scrollbar in both, whether or not one shows. */
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.lf-text-display {
+  position: absolute;
+  inset: 0;
+  overflow-y: hidden;
+  color: var(--text);
+  pointer-events: none;
+  /* Pasted images are as wide as its text (100cqw) at most. */
+  container-type: inline-size;
+}
+
+.lf-text-targets {
+  position: absolute;
+  inset: 0;
+  overflow-y: hidden;
+  /* Seen through: only the tickboxes take clicks, the rest reaches the text box. */
+  border-color: transparent;
+  color: transparent;
+  pointer-events: none;
+}
+
+/* In the long text box a link mustn't wrap differently from the text box's own text. */
+.lf-text-display .title-link,
+.lf-text-targets .title-link {
+  overflow-wrap: inherit;
+}
+
+.lf-text-targets .title-link {
+  color: transparent;
+}
+
+.lf-details textarea {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  background: transparent;
+  /* Invisible text: the display layer shows it. The cursor and selection still show. */
+  color: transparent;
+  caret-color: var(--text);
+  resize: none;
+}
+
+.lf-details textarea::placeholder {
+  color: var(--muted);
+}
+
+.lf-details textarea:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* In the long text box bold mustn't change widths, so it's the normal letters with an outline. */
+.lf-text-display .fmt-bold {
+  font-weight: inherit;
+  -webkit-text-stroke: 0.045em currentColor;
+}
+
+/* Locked by another window: the text is for reading, and shows as such. */
+.lf-details.elsewhere .lf-text textarea {
+  cursor: default;
+}

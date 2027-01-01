@@ -1,0 +1,179 @@
+.note-list-area {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.note-list {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+  background: var(--surface);
+}
+
+/*
+ * Paging sideways (Specs/notes.md): more notes than the columns hold go on to further pages of columns off
+ * to the right. The list stops at the start of each page (each page's first note is marked from NotesPage),
+ * and has no scrollbar: the pager below shows which page it's on. --pages (set from NotesPage) leaves room
+ * for the whole of the last page, even with only one column of notes on it.
+ */
+.note-list[data-paged] {
+  position: relative;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+
+/* Sliding to another page (the wheel or the pager): no snapping on the way, which could pull it back part way. */
+.note-list[data-paged][data-slide-to] {
+  scroll-snap-type: none;
+}
+
+.note-list[data-paged]::-webkit-scrollbar {
+  display: none;
+}
+
+.note-list[data-paged]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: calc(var(--pages, 1) * (100% + 1px) - 2px);
+  width: 1px;
+  height: 1px;
+}
+
+.note-list[data-paged] > ul > li[data-page-start] {
+  scroll-snap-align: start;
+}
+
+/* Under the list while it pages sideways, in its own strip so it never covers a note: the page showing, with buttons either side. */
+.list-pager {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  /* At the right-hand end, clear of the add area's collapse button in the middle of the line below. */
+  justify-content: flex-end;
+  gap: 0.25rem;
+  height: 30px;
+  padding-right: 0.5rem;
+  border-top: 1px solid rgb(0 0 0 / 0.2);
+  background: var(--surface);
+  font-size: 0.9rem;
+}
+
+.list-pager .icon-button {
+  width: 44px;
+  height: 28px;
+  font-size: 0.95rem;
+  border: none;
+  background: none;
+}
+
+.list-pager .icon-button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.list-pager-count {
+  min-width: 3.5em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * The Columns setting splits the list into balanced columns (column-count is set from NotesPage).
+ * Only the list itself and its notes ("> ul", "> ul > li"), not the pill lists inside notes, which
+ * would otherwise lose their gap.
+ */
+.note-list > ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  /* The line between columns matches the lines between notes. It's drawn in its own 1px gap: with no gap
+     it would sit under the rows, and their tag colours would hide it. */
+  column-gap: 1px;
+  column-rule: 1px solid rgb(0 0 0 / 0.2);
+}
+
+.note-list > ul > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  /* Little space above and below, the same for typed and handwritten notes. */
+  padding: 0.2rem 0.4rem 0.2rem 1rem;
+  /* See-through, so it shows as a darker shade of any row colour (the pale --line vanishes on light tints). */
+  border-bottom: 1px solid rgb(0 0 0 / 0.2);
+  overflow-wrap: anywhere;
+  /* A note is never split across two columns. */
+  break-inside: avoid;
+}
+
+/* The last column with notes in it, when the ones to its right are empty: its own line down its right-hand
+   edge, in the 1px column gap where the line between columns would be (set from NotesPage). */
+.note-list > ul > li[data-last-column] {
+  position: relative;
+}
+
+.note-list > ul > li[data-last-column]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: -1px;
+  /* Down over the note's bottom line too, so the lines meet. */
+  bottom: -1px;
+  width: 1px;
+  background: rgb(0 0 0 / 0.2);
+  pointer-events: none;
+}
+
+/* Follows the pointer, taking no room in the list (the gap shows where it would go). Its background is in noteStates.css, where the Lifetime colours win. */
+.note-list > ul > li.dragging {
+  position: fixed;
+  z-index: 30;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.25);
+  opacity: 0.95;
+}
+
+.note-list > ul > li.dragging .note-grip {
+  cursor: grabbing;
+}
+
+.note-list > ul > li.drag-gap {
+  box-sizing: border-box;
+  padding: 0;
+  border: 2px dashed var(--line);
+  background: var(--editing-bg);
+}
+
+/*
+ * The gap in a list drawn as a tree (edit-order mode with Show in hierarchy): a dashed line at each level it
+ * offers, and the chosen one a solid box from that level's indent (where a note's caret or title starts),
+ * joined by an elbow to the note it will be inside, saying where it goes.
+ */
+.note-list > ul > li.drag-gap.tree-gap {
+  --tree-base: calc(0.7rem + 24px);
+  position: relative;
+  border: none;
+  background: none;
+}
+
+.empty {
+  margin: 0;
+  padding: 2rem 1.5rem;
+  color: var(--muted);
+}
+
+/* Tapping anywhere on the row toggles it, until a pill has been clicked. */
+.note-list li.selectable {
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.note-list li.selection-locked .note-select {
+  opacity: 0.45;
+}

@@ -1,0 +1,71 @@
+/* The pages: "2/5" and the page menu, after the pen thicknesses with the same wider gap. */
+.lf-pages {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 12px;
+}
+
+.lf-page-count {
+  min-width: 2.6rem;
+  margin-right: 2px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.lf-page-menu-line {
+  display: none;
+  padding: 0.4rem 0.7rem;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A wider gap between the eraser and the pen-thickness button. */
+.lf-pen-menu {
+  margin-left: 12px;
+}
+
+.lf-pen-menu-divider {
+  margin: 0.35rem 0;
+  border-top: 1px solid var(--line);
+}
+
+/* A small circle of the colour, in line with the thickness samples. */
+.lf-pen-swatch {
+  display: block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-right: 18px;
+  border-radius: 50%;
+}
+
+.lf-pen-swatch.light {
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15);
+}
+
+/* The pen button while the highlighter is in use: the highlighter's colour (set inline), with a dark icon. */
+.icon-button.lf-highlighting {
+  color: #333;
+}
+
+/* Each thickness in the menu: a tick if it's the one chosen, a short line at that thickness, then its size. */
+.lf-pen-check {
+  display: inline-flex;
+  justify-content: center;
+  width: 1em;
+}
+
+.lf-pen-sample {
+  display: block;
+  flex: none;
+  width: 32px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.lf-pen-size {
+  font-variant-numeric: tabular-nums;
+}

@@ -103,6 +103,7 @@ import {
   noteMoveOf,
   noteMoveQuestion,
 } from "./notesPageHelpers";
+import "./NotesPage.css";
 
 /** The search: on while its box is shown; its text narrows the list further. Kept across tabs, not remembered. */
 export interface NotesSearch {

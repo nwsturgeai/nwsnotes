@@ -3,6 +3,7 @@ import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent }
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import type { IconDefinition } from "@fortawesome/free-solid-svg-icons";
 import { INK_SCALE } from "./StylusPad";
+import "./NoteParts.css";
 
 /** A small icon-only button (16px icon in a 24px tap area) for the note list and the filter row. */
 export function IconButton({

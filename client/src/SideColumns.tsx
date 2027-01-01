@@ -14,6 +14,7 @@ import type { LongNoteTags } from "./useLongNoteTags";
 import type { NoteListing } from "./useNoteListing";
 import type { NoteOrder } from "./useNoteOrder";
 import type { SetNotice } from "./useNotice";
+import "./SideColumns.css";
 
 interface Props {
   sideBySide: SideBySideView;

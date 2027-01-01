@@ -23,6 +23,7 @@ import {
 } from "@nwsnotes/shared";
 import { noteBackground, noteHue } from "./colours";
 import { shortTitle } from "./parents";
+import "./WhiteboardBench.css";
 
 /** How many characters of a title a bench row shows. */
 const BENCH_TITLE_CHARS = 20;

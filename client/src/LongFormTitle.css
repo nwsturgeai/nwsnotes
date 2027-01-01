@@ -1,0 +1,19 @@
+.lf-title-row {
+  display: flex;
+  gap: 4px;
+}
+
+/* The same height as the 40px accept / edit-title button beside it. */
+.lf-title-row input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* A locked title looks fixed; clicking it starts editing it. */
+.lf-title-row input[readonly] {
+  background: var(--bg);
+  cursor: pointer;
+}

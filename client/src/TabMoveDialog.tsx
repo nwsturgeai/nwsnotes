@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { tagLabel, type Category, type TabMoveChange } from "@nwsnotes/shared";
+import "./TabMoveDialog.css";
 
 /** The dialog closes by itself after this long, as if OK had been clicked. */
 const AUTO_OK_SECONDS = 3;

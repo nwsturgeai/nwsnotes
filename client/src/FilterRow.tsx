@@ -10,6 +10,7 @@ import { IconButton } from "./NoteParts";
 import { LONG_FORM_COLLAPSED_ID, LONG_FORM_FILTER_ID, longFormCategory, type TreeEntry } from "./parents";
 import { useFilterRowCollapsed } from "./stylusMode";
 import { TagPickers, type TagSelection } from "./TagPickers";
+import "./FilterRow.css";
 
 /**
  * `filtering`: the row narrows the list (it's yellow). `children`: what wraps; `end`: the buttons that

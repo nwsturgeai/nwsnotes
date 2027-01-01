@@ -7,6 +7,7 @@ import { unlessIgnoredTap } from "./ignoredTap";
 import type { LongFormEditorProps } from "./LongFormEditor";
 import { readOnlyText } from "./LongFormStatus";
 import type { WindowLock } from "./useWindowLock";
+import "./FinishButtons.css";
 
 export function FinishButtons({
   parentButton,

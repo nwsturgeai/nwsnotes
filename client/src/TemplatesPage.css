@@ -1,0 +1,41 @@
+/* The Manage Templates pages (Specs/templates.md). */
+
+.templates-page > .button {
+  align-self: flex-start;
+}
+
+.templates-page .templates-list {
+  margin-top: 1rem;
+}
+
+.template-page .template-name-label {
+  font-weight: 600;
+}
+
+.template-page .template-name {
+  margin: 0;
+}
+
+/* Like the text boxes, but as wide as the page allows, keeping the lines as typed. */
+.template-page .template-body {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 40rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+.template-page .template-body:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.template-page .template-body:disabled {
+  opacity: 0.6;
+}

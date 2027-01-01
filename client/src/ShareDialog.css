@@ -1,0 +1,91 @@
+.share-dialog {
+  width: min(28rem, calc(100vw - 2rem));
+  max-width: none;
+}
+
+.share-dialog .hint {
+  margin: 0 0 0.75rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.share-dialog .share-none {
+  margin-bottom: 0.75rem;
+  color: var(--muted);
+}
+
+.share-list {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.share-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.share-person {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.share-person > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-email,
+.share-waiting {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.share-waiting {
+  font-style: italic;
+}
+
+.share-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.share-add select,
+.share-add input {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+/* The dialog's dropdowns (what each person may do, and the person to add): roomy, like its email box.
+   A tab's "Sort by" dropdown looks the same. */
+.share-dialog select,
+.category-form select {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.share-dialog select:disabled,
+.category-form select:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.share-dialog select:focus-visible,
+.category-form select:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

@@ -1,0 +1,13 @@
+/* Whiteboard tabs (Specs/whiteboard.md): the board takes the list's place. */
+
+/* The board, with the button bar and the bench floating over its bottom-left corner. */
+.whiteboard-area {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.whiteboard-area > .whiteboard {
+  min-width: 0;
+}

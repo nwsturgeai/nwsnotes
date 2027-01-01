@@ -3,6 +3,7 @@ import type { ReactNode, RefObject } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCheck, faDeleteLeft, faPen } from "@fortawesome/free-solid-svg-icons";
 import { TITLE_MAX_LENGTH } from "@nwsnotes/shared";
+import "./LongFormTitle.css";
 
 export function LongFormTitle({
   titleRef,

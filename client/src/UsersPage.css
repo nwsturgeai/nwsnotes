@@ -1,0 +1,7 @@
+.confirm-dialog .new-password {
+  margin: 0.75rem 0;
+  font-family: ui-monospace, monospace;
+  font-size: 1.25rem;
+  letter-spacing: 0.05em;
+  user-select: all;
+}

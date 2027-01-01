@@ -1,0 +1,187 @@
+/* The long note editor: covers everything above the add-note area. */
+
+.long-form-editor {
+  position: fixed;
+  top: 0;
+  /* Within the app's 1280px column, like everything else. */
+  right: var(--app-side);
+  left: var(--app-side);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.6rem 4px 0.5rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.long-form-editor.in-column {
+  position: relative;
+  inset: auto;
+  grid-row: 1;
+  min-height: 0;
+  border-bottom: none;
+  pointer-events: auto;
+}
+
+/*
+ * Side by side, editors next to each other are kept apart by a gutter in the page's colour (4px from each),
+ * with a faint line along each editor's edge, so each one's bottom row of buttons is clearly its own. The
+ * editor in the Active column has the same green bar across its top as that column's header.
+ */
+.long-form-editor.in-column {
+  box-shadow: var(--lf-active-bar, 0 0 #0000), var(--lf-edge-before, 0 0 #0000), var(--lf-edge-after, 0 0 #0000);
+}
+
+.long-form-editor.in-column.gutter-before {
+  border-left: 4px solid var(--bg);
+  --lf-edge-before: inset 1px 0 0 var(--line);
+}
+
+.long-form-editor.in-column.gutter-after {
+  border-right: 4px solid var(--bg);
+  --lf-edge-after: inset -1px 0 0 var(--line);
+}
+
+.long-form-editor.in-column.active-column {
+  --lf-active-bar: inset 0 3px 0 var(--accent);
+}
+
+/*
+ * A pinned note (a pseudo-tab): the editor sits in the space the list of notes would have, under the tabs
+ * (or the column's tab dropdown), instead of covering them.
+ */
+.long-form-editor.pinned {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  border-bottom: none;
+}
+
+/* While a long note is being fetched before its editor opens. */
+.long-form-editor.lf-opening {
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+/* An editor whose column is hidden: unseen and out of reach, but a pop-up it opens (a choice to make) shows. */
+.long-form-editor.held {
+  visibility: hidden;
+  pointer-events: none;
+  grid-column: 1;
+}
+
+.long-form-editor.held dialog {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.long-form-editor .tag-pickers {
+  margin-top: 0;
+}
+
+/* The details take all the space between the dropdowns and Finish. */
+.lf-details {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.lf-details.locked .lf-text,
+.lf-details.locked .stylus-pad {
+  opacity: 0.55;
+}
+
+/* A disabled text box swallows clicks, so they go to the details area instead (which accepts the title). */
+.lf-details.locked textarea {
+  pointer-events: none;
+}
+
+/* The editor's bottom row: the eraser, pen thicknesses and pages (or, for typed details, the scissors) at the left; Export, the due date, Cancel and Finish at the right. */
+.lf-finish {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  /* So the rest of the row can be hidden when it is too narrow (see the container queries below). */
+  container-type: inline-size;
+}
+
+/* Narrowest of all, the pen-thickness button goes too (Settings has the thicknesses), so Cancel and Finish stay on the screen. */
+@container (max-width: 300px) {
+  .lf-finish .lf-pen-menu {
+    display: none;
+  }
+}
+
+/*
+ * Side by side, the parent button takes a button's room (44px) from the row, so everything that goes when the
+ * row is too narrow goes about that much sooner, and below 300px the page counter goes too (it's in the page menu).
+ */
+@container (max-width: 344px) {
+  .lf-finish:has(.lf-parent-button) .lf-pen-menu {
+    display: none;
+  }
+}
+
+@container (max-width: 300px) {
+  .lf-finish:has(.lf-parent-button) .lf-page-count {
+    display: none;
+  }
+  .lf-finish:has(.lf-parent-button) .lf-page-menu-line {
+    display: block;
+  }
+}
+
+@container (max-width: 559px) {
+  .lf-finish:not(:has(.lf-pen-menu)) .lf-live-long {
+    display: none;
+  }
+
+  .lf-finish:not(:has(.lf-pen-menu)) .lf-live-medium {
+    display: inline;
+  }
+}
+
+@container (max-width: 379px) {
+  .lf-finish:not(:has(.lf-pen-menu)) .lf-live-medium {
+    display: none;
+  }
+}
+
+@container (max-width: 979px) {
+  .lf-finish:has(.lf-pen-menu) .lf-live-long {
+    display: none;
+  }
+
+  .lf-finish:has(.lf-pen-menu) .lf-live-medium {
+    display: inline;
+  }
+}
+
+@container (max-width: 769px) {
+  .lf-finish:has(.lf-pen-menu) .lf-live-medium {
+    display: none;
+  }
+}
+
+/* With the scissors in the row (typed details), the line shortens 44px sooner again (that button's room). */
+@container (max-width: 603px) {
+  .lf-finish:has(.lf-scissors) .lf-live-long {
+    display: none;
+  }
+
+  .lf-finish:has(.lf-scissors) .lf-live-medium {
+    display: inline;
+  }
+}
+
+@container (max-width: 423px) {
+  .lf-finish:has(.lf-scissors) .lf-live-medium {
+    display: none;
+  }
+}

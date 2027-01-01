@@ -51,6 +51,7 @@ import { PastedImageDialog } from "./PastedImageDialog";
 import type { TagSelection } from "./TagPickers";
 import { useAppStatus } from "./appStatusContext";
 import { useNotebook } from "./notebookContext";
+import "./LongFormEditor.css";
 
 export interface LongFormEditorProps {
   /** The long note being edited, or undefined when creating a new one. */

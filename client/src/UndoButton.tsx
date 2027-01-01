@@ -3,6 +3,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faArrowRotateLeft, faArrowRotateRight } from "@fortawesome/free-solid-svg-icons";
 import { api, ApiError } from "./api";
 import { clearUndo, setUndoOffer, useUndoOffer } from "./undo";
+import "./UndoButton.css";
 
 /** How long the message after an Undo or Redo (or why it couldn't be done) stays. */
 const MESSAGE_MS = 5000;

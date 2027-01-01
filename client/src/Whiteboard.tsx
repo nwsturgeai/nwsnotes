@@ -42,6 +42,7 @@ import {
   type WhiteboardRect,
 } from "@nwsnotes/shared";
 import { WhiteboardBar, ZoomControls } from "./WhiteboardBench";
+import "./Whiteboard.css";
 
 /** How often at most a device's position is written (ms). */
 const REMEMBER_MS = 300;

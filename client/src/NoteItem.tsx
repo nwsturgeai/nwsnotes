@@ -42,6 +42,7 @@ import { dueClass, HIERARCHY_INDENT } from "./notesPageHelpers";
 import { shortTitle } from "./parents";
 import type { BulkTagChanges } from "./TagPickers";
 import { TagPills, type ExtraPill } from "./TagPills";
+import "./NoteItem.css";
 
 export const OPEN_ELSEWHERE_HINT = "Already open in another column";
 

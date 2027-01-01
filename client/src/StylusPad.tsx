@@ -1,5 +1,6 @@
 import { useEffect, useImperativeHandle, useRef, useState, type PointerEvent as ReactPointerEvent, type Ref } from "react";
 import { usePenWidth } from "./stylusMode";
+import "./StylusPad.css";
 
 /** The canvas works at this many pixels per CSS pixel; saved images are shown at 1/INK_SCALE of their pixel size. */
 export const INK_SCALE = 2;

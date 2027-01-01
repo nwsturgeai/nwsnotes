@@ -1,5 +1,6 @@
 /* The notes page's notices: a short message over the bottom of the list, which disappears by itself. */
 import { useEffect, useState } from "react";
+import "./useNotice.css";
 
 const NOTICE_MS = 4000;
 /** How long a notice with a button (such as Undo) stays. */

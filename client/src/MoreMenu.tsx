@@ -16,6 +16,7 @@ import { dueTitle, type Due } from "./DueDateDialog";
 import type { useMoreMenu } from "./editorMenu";
 import { unlessIgnoredTap } from "./ignoredTap";
 import type { LongFormEditorProps } from "./LongFormEditor";
+import "./MoreMenu.css";
 
 /** What the menu offers depends on where the editor is: see LongFormEditor's props of the same names. */
 export interface MoreMenuProps extends Pick<LongFormEditorProps, "alongside" | "expand" | "hierarchy" | "lifetime" | "pinned"> {

@@ -18,6 +18,7 @@ import { HandwrittenTitle } from "./NoteParts";
 import type { NoteItemContext, NoteListView } from "./NoteItem";
 import { OPEN_ELSEWHERE_HINT } from "./NoteItem";
 import { TagPills } from "./TagPills";
+import "./BoardNote.css";
 
 /** What a note on the board can do there (as opposed to what it can do anywhere, in `NoteItemContext`). */
 export interface BoardNoteActions {
