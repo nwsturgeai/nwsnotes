@@ -19,14 +19,10 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faBullseye,
   faCheck,
-  faChevronLeft,
-  faChevronRight,
   faCircleCheck,
   faEllipsis,
   faUpRightAndDownLeftFromCenter,
   faDeleteLeft,
-  faEraser,
-  faHighlighter,
   faPen,
   faPrint,
   faScissors,
@@ -40,7 +36,7 @@ import {
   faTableColumns,
   faX,
 } from "@fortawesome/free-solid-svg-icons";
-import { faAlarmClock, faCopy } from "@fortawesome/free-regular-svg-icons";
+import { faAlarmClock } from "@fortawesome/free-regular-svg-icons";
 import {
   appendOnNewLine,
   DETAILS_TEXT_MAX_LENGTH,
@@ -48,7 +44,6 @@ import {
   lifetimeOf,
   LIFETIME_WAITING,
   LIFETIME_BIN,
-  MAX_DETAILS_PAGES,
   NOTE_CHANGED_ELSEWHERE,
   TITLE_MAX_LENGTH,
   withoutMarkers,
@@ -93,12 +88,15 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { creatorTagLock, noteMoveOf, noteMoveQuestion } from "./notesPageHelpers";
 import { DueDateDialog, dueOf, dueRequest, dueTitle, sameDue, withoutWaitNow, type Due } from "./DueDateDialog";
 import { ParentDialog, ParentPill } from "./ParentDialog";
-import { NewNoteTitleDialog, PageTargetDialog, pageTargets, TextTargetDialog, textTargets } from "./ExtractPageDialogs";
+import { NewNoteTitleDialog, TextTargetDialog, textTargets } from "./ExtractPageDialogs";
 import { DetailsTargets, FormattedText } from "./FormattedText";
-import { flashIgnoredTap } from "./ignoredTap";
-import { StylusPad, type StylusPadHandle } from "./StylusPad";
-import { BLACK_PEN, HIGHLIGHTER_COLOURS, PEN_WIDTHS, useHighlighterColour, usePenColour, usePenWidth } from "./stylusMode";
-import { PenColourDialog } from "./PenColourDialog";
+import { useCloseOnOutside } from "./editorMenu";
+import { ignoredTap, unlessIgnoredTap } from "./ignoredTap";
+import { HandwritingTools, PageDialogs, PenColourDialogs } from "./HandwritingTools";
+import { HandwrittenPages } from "./HandwrittenPages";
+import { useHandwrittenPages } from "./useHandwrittenPages";
+import { usePageExtraction } from "./usePageExtraction";
+import { usePenTools } from "./usePenTools";
 import { usePrintView } from "./PrintView";
 import { makeImage, readPastedImage, type ImageCrop } from "./images";
 import { ImageDialog } from "./ImageDialog";
@@ -234,25 +232,8 @@ const OFFLINE_CHECK_MS = 15_000;
 /** How often an open editor asks the server whether it's there, while the app thinks it's online. */
 const SERVER_CHECK_MS = 60_000;
 
-const PAGE_LIMIT_HINT = `${MAX_DETAILS_PAGES} pages is the most a note can have`;
-
 /** Space between the pages in an exported image, in canvas pixels, with a thin grey line across its middle. */
 const EXPORT_PAGE_GAP = 32;
-
-/** In stylus mode, finger and palm taps on the editor's bottom-row buttons are ignored (a stylus or mouse works). */
-function ignoredTap(stylusMode: boolean, event: ReactMouseEvent): boolean {
-  const ignored = stylusMode && (event.nativeEvent as Partial<PointerEvent>).pointerType === "touch";
-  if (ignored) flashIgnoredTap(event.currentTarget);
-  return ignored;
-}
-
-/** One page of handwritten details: a key for its canvas, and the saved image it starts from (if any). */
-interface DetailsPage {
-  key: number;
-  image?: string;
-}
-
-let nextPageKey = 1;
 
 /**
  * The note's tags as dropdown selections. A new note starts with the tags the selected tab fixes
@@ -499,8 +480,6 @@ function LongFormEditorBody({
     dueDate,
     detailsText,
   }));
-  /** Handwriting written or rubbed out, or a page added, moved or deleted: images aren't compared, so it stays changed. */
-  const [inkChanged, setInkChanged] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
   const detailsRef = useRef<HTMLTextAreaElement>(null);
   /** The formatted copy of the typed details, under the text box; it scrolls with it. */
@@ -520,49 +499,25 @@ function LongFormEditorBody({
   const [isNew] = useState(note === undefined);
   /** Cancel with details written asks before deleting. */
   const [confirmingCancel, setConfirmingCancel] = useState(false);
-  /** The eraser button (handwritten details only): selected, a stylus or mouse erases. */
-  const [erasing, setErasing] = useState(false);
-  /** The device's pen thickness, also chosen with the buttons beside the eraser. */
-  const [penWidth, setPenWidth] = usePenWidth();
-  /** The device's pen colour for long notes, chosen from the pen menu. */
-  const [penColour, setPenColour] = usePenColour();
-  const [choosingPenColour, setChoosingPenColour] = useState(false);
-  /** The highlighter's colour (remembered on this device), and whether it's in use instead of the pen. */
-  const [highlighterColour, setHighlighterColour] = useHighlighterColour();
-  const [highlighting, setHighlighting] = useState(false);
-  const [choosingHighlighter, setChoosingHighlighter] = useState(false);
-  /**
-   * Handwritten details' pages. Each has its own canvas; they're all kept (stacked, only the current
-   * one shown), so turning the page never redraws or moves what's written.
-   */
-  const [pages, setPages] = useState<DetailsPage[]>(() => {
-    const images = note ? detailsPagesOf(note) : [];
-    return (images.length > 0 ? images : [""]).map((image) => ({ key: nextPageKey++, ...(image && { image }) }));
-  });
-  const [pageIndex, setPageIndex] = useState(0);
-  /** Each page's canvas, by its key. */
-  const pads = useRef(new Map<number, StylusPadHandle>());
-  /** Which pages' canvases have any ink (by key), for the export button. */
-  const [inkedPages, setInkedPages] = useState<ReadonlySet<number>>(new Set());
-  const padHasInk = pages.some((page) => inkedPages.has(page.key));
-  /** Where the open page menu sits on the window (above its button), if it's open. */
-  const [pageMenu, setPageMenu] = useState<{ bottom: number; left: number }>();
-  const pageMenuRef = useRef<HTMLDivElement>(null);
-  const pageMenuButton = useRef<HTMLButtonElement>(null);
+  /** Handwritten details' pages, and what they're written with. */
+  const pages = useHandwrittenPages({ note, onEdited: schedule, onNotice, setError });
+  const pen = usePenTools();
   /** Where the open "…" menu sits on the window (above its button, lined up with its right edge), if it's open. */
   /** The "…" menu's place on the window, and `--menu-room`: the width from the editor's left edge to the button's right (px). */
   const [moreMenu, setMoreMenu] = useState<{ bottom: number; right: number; "--menu-room": string }>();
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const moreMenuButton = useRef<HTMLButtonElement>(null);
-  /** Where the open pen-thickness menu sits on the window (above its button), if it's open. */
-  const [penMenu, setPenMenu] = useState<{ bottom: number; left: number }>();
-  const penMenuRef = useRef<HTMLDivElement>(null);
-  const penMenuButton = useRef<HTMLButtonElement>(null);
-  const [confirmingDeletePage, setConfirmingDeletePage] = useState(false);
   /** The note a page was just extracted into with "Save and set parent", while its Parent pop-up is open. */
   const [parentForExtracted, setParentForExtracted] = useState<{ note: Note; tagIds: number[] }>();
-  /** Moving the current page out of the note: asking for the new note's title, or which note to add it to. */
-  const [extracting, setExtracting] = useState<"new" | "existing">();
+  const extraction = usePageExtraction({
+    pages,
+    busyNow,
+    setBusy,
+    setError,
+    failed,
+    saveNow,
+    onSetParent: (created, tagIds) => setParentForExtracted({ note: created, tagIds }),
+  });
   /** Whether any of the typed details is selected, for the scissors button. */
   const [hasSelection, setHasSelection] = useState(false);
   /** Where the open selection menu (the scissors) sits on the window (above its button), if it's open. */
@@ -574,10 +529,6 @@ function LongFormEditorBody({
    * new note's title, or which note to add it to. Where the text was ([from, to)) and what it was, as saved.
    */
   const [movingSelection, setMovingSelection] = useState<{ from: number; to: number; text: string; cut: boolean; where: "new" | "existing" }>();
-
-  /** The pages as they are now, for saves that run from a timer. */
-  const pagesRef = useRef(pages);
-  pagesRef.current = pages;
 
   // The latest values, for saves that run from a timer.
   const latest = useRef({ selection, detailsText, parentId, dueDate });
@@ -681,12 +632,7 @@ function LongFormEditorBody({
       setDetailsText(text);
       latest.current.detailsText = text;
     } else {
-      const images = detailsPagesOf(saved);
-      const next = (images.length > 0 ? images : [""]).map((image) => ({ key: nextPageKey++, ...(image && { image }) }));
-      setPages(next);
-      pagesRef.current = next;
-      setInkedPages(new Set());
-      setPageIndex((index) => Math.min(index, next.length - 1));
+      pages.showVersion(saved);
     }
     setUpdatedAt(Date.now());
     setUpdateCount((count) => count + 1);
@@ -724,10 +670,8 @@ function LongFormEditorBody({
 
   // A read-only editor doesn't claim the note: it isn't editing it.
   const lock = useEditorLock(readOnly ? undefined : noteId, { handOver, catchUp, version: () => shownVersion.current, notice: onNotice });
-  /** A page of handwriting couldn't be loaded: the note can't be changed here, so nothing of it is lost. */
-  const [loadFailed, setLoadFailed] = useState(false);
   /** Why the note can only be read here (not another window: that's `lock`). */
-  const readOnlyNow: ReadOnly | undefined = readOnly ?? (loadFailed ? { reason: "error", error: "Part of this note's handwriting couldn't be loaded" } : undefined);
+  const readOnlyNow: ReadOnly | undefined = readOnly ?? (pages.loadFailed ? { reason: "error", error: "Part of this note's handwriting couldn't be loaded" } : undefined);
   /** Another window has the note (or this one is waiting to take it), or it can only be read here: nothing can be changed. */
   const locked = readOnlyNow !== undefined || lock.status !== "holding";
   const lockedRef = useRef(locked);
@@ -735,39 +679,10 @@ function LongFormEditorBody({
   /** The title has been accepted, so there are details to show. */
   const titleDone = titleLocked && noteId !== undefined;
   const detailsEditable = titleDone && !locked;
-  /** As many pages as handwritten details can have: no more can be added. */
-  const atPageLimit = pages.length >= MAX_DETAILS_PAGES;
-
-  /** Each page's canvas, in page order. */
-  function pagePads(): (StylusPadHandle | undefined)[] {
-    return pagesRef.current.map((page) => pads.current.get(page.key));
-  }
-
-  /** Pages (by key) already reported as having been kept rather than saved blank, so it's said only once. */
-  const keptPages = useRef(new Set<number>());
-
-  /**
-   * A page's image to save. While its canvas is unchanged, the image it was saved with (even if it hasn't
-   * finished loading); otherwise what's on the canvas. A page that had writing is never saved blank unless
-   * it was erased or cleared: if that ever seems to happen, its writing is kept, and the user told.
-   */
-  function pageImage(page: DetailsPage, index: number): string {
-    const pad = pads.current.get(page.key);
-    if (!pad || !pad.changed()) return page.image ?? "";
-    if (pad.hasInk()) return pad.toImage();
-    if (page.image && !pad.erased()) {
-      if (!keptPages.current.has(page.key)) {
-        keptPages.current.add(page.key);
-        onNotice(`Page ${index + 1} looked blank although it had writing, so its writing was kept.`);
-      }
-      return page.image;
-    }
-    return "";
-  }
 
   function currentDetails(): NoteDetails {
     if (kind === "text") return { detailsText: detailsFromTextBox(latest.current.detailsText) };
-    const [first = "", ...more] = pagesRef.current.map(pageImage);
+    const [first = "", ...more] = pages.pageImages();
     return { detailsImage: first, detailsMorePages: more };
   }
 
@@ -841,6 +756,12 @@ function LongFormEditorBody({
     latest.current.dueDate = value;
     lastEdit.current = Date.now();
     if (isOffline()) editedOffline.current = true;
+    dirty.current = true;
+    void flush();
+  }
+
+  /** Something was taken out of this note, having been put in another: saved straight away, not at the end of the window. */
+  function saveNow() {
     dirty.current = true;
     void flush();
   }
@@ -1683,155 +1604,6 @@ function LongFormEditorBody({
     onFinish();
   }
 
-  /** In stylus mode, finger and palm taps on the eraser button are ignored, like Finish. */
-  function onEraserClick(event: ReactMouseEvent) {
-    if (ignoredTap(stylusMode, event)) return;
-    setErasing(!erasing);
-  }
-
-  function togglePenMenu(event: ReactMouseEvent) {
-    if (ignoredTap(stylusMode, event)) return;
-    const rect = penMenuButton.current?.getBoundingClientRect();
-    if (penMenu || !rect) setPenMenu(undefined);
-    else setPenMenu({ bottom: window.innerHeight - rect.top + 4, left: rect.left });
-  }
-
-  useCloseOnOutside(penMenu !== undefined, penMenuRef, () => setPenMenu(undefined));
-
-  /**
-   * A pen-thickness menu item: chooses it (for every canvas on this device), goes back to the pen from
-   * the eraser or highlighter, and closes the menu.
-   */
-  function onPenWidthClick(event: ReactMouseEvent, width: number) {
-    if (ignoredTap(stylusMode, event)) return;
-    setPenWidth(width);
-    setErasing(false);
-    setHighlighting(false);
-    setPenMenu(undefined);
-  }
-
-  /** A pen colour (from the dialog, or black from the menu): drawn with from now on, back to the pen. */
-  function choosePenColour(colour: string) {
-    setPenColour(colour);
-    setErasing(false);
-    setHighlighting(false);
-    setChoosingPenColour(false);
-    setPenMenu(undefined);
-  }
-
-  /** A highlighter colour (from its dialog): the highlighter is used from now on, instead of the pen or eraser. */
-  function chooseHighlighter(colour: string) {
-    setHighlighterColour(colour);
-    setHighlighting(true);
-    setErasing(false);
-    setChoosingHighlighter(false);
-    setPenMenu(undefined);
-  }
-
-  /** Turns to another page (the menu closes). */
-  function goToPage(index: number) {
-    setPageMenu(undefined);
-    setPageIndex(Math.max(0, Math.min(pagesRef.current.length - 1, index)));
-  }
-
-  function onPreviousPage(event: ReactMouseEvent) {
-    if (ignoredTap(stylusMode, event)) return;
-    goToPage(pageIndex - 1);
-  }
-
-  /** Next page; on the last page, adds one (unless there are already as many as there can be). */
-  function onNextPage(event: ReactMouseEvent) {
-    if (ignoredTap(stylusMode, event)) return;
-    if (pageIndex < pages.length - 1) goToPage(pageIndex + 1);
-    else if (pages.length < MAX_DETAILS_PAGES) addPage();
-  }
-
-  /** Adds a blank page after the current one, and turns to it. Saved like any other change. */
-  function addPage() {
-    setPageMenu(undefined);
-    if (pagesRef.current.length >= MAX_DETAILS_PAGES) return;
-    const next = [...pagesRef.current];
-    next.splice(pageIndex + 1, 0, { key: nextPageKey++ });
-    pagesRef.current = next;
-    setPages(next);
-    setPageIndex(pageIndex + 1);
-    setInkChanged(true);
-    schedule();
-  }
-
-  /** Adds a blank page before the current one, and turns to it. Saved like any other change. */
-  function addPageBefore() {
-    setPageMenu(undefined);
-    if (pagesRef.current.length >= MAX_DETAILS_PAGES) return;
-    const next = [...pagesRef.current];
-    next.splice(pageIndex, 0, { key: nextPageKey++ });
-    pagesRef.current = next;
-    setPages(next);
-    // The new page is at this position now.
-    setPageIndex(pageIndex);
-    setInkChanged(true);
-    schedule();
-  }
-
-  /** Swaps the current page with the next (`1`) or previous (`-1`) one; the view follows the page. */
-  function movePage(step: 1 | -1) {
-    setPageMenu(undefined);
-    const other = pageIndex + step;
-    if (other < 0 || other >= pagesRef.current.length) return;
-    const next = [...pagesRef.current];
-    [next[pageIndex], next[other]] = [next[other]!, next[pageIndex]!];
-    pagesRef.current = next;
-    setPages(next);
-    setPageIndex(other);
-    setInkChanged(true);
-    schedule();
-  }
-
-  /** The current page's image, or "" when it's blank. */
-  function currentPageImage(): string {
-    return pageImage(pagesRef.current[pageIndex]!, pageIndex);
-  }
-
-  /**
-   * Takes the current page out of this note (after it has been put elsewhere), and saves straight away.
-   * The only page is replaced by a blank one, as a note always has at least one page.
-   */
-  function removeExtractedPage() {
-    const next =
-      pagesRef.current.length <= 1 ? [{ key: nextPageKey++ }] : pagesRef.current.filter((_, index) => index !== pageIndex);
-    pagesRef.current = next;
-    setPages(next);
-    setPageIndex(Math.min(pageIndex, next.length - 1));
-    dirty.current = true;
-    void flush();
-  }
-
-  /**
-   * Moves the current page into a new note with the given title and tags. The page only leaves
-   * this note once the new note is saved.
-   */
-  async function extractToNewNote(titleText: string, tagIds: number[], thenSetParent = false) {
-    setExtracting(undefined);
-    if (busyNow.current) return;
-    setBusy(true);
-    try {
-      const created = await offlineApi.addNote({
-        titleText,
-        tagIds,
-        detailsImage: currentPageImage(),
-      });
-      onNoteAdded(created);
-      removeExtractedPage();
-      setError(undefined);
-      // "Save and set parent": the Parent pop-up for the note just made.
-      if (thenSetParent) setParentForExtracted({ note: created, tagIds });
-    } catch (err) {
-      failed(err, "The page wasn't moved");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   /** The parent chosen for the note a page (or selected text) was extracted into: saved to that note, which is not this one. */
   async function setExtractedNoteParent(parent: number | undefined) {
     const target = parentForExtracted;
@@ -1857,42 +1629,6 @@ function LongFormEditorBody({
     } catch (err) {
       if (err instanceof ApiError && err.isUnauthorized) onSessionExpired();
       else setError(`The parent wasn't set: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
-
-  /**
-   * Moves the current page to the end of another handwritten note. The page only leaves this note once the
-   * other note is saved; if that note has changed since this editor got it, nothing is moved.
-   */
-  async function extractToNote(target: Note) {
-    setExtracting(undefined);
-    if (busyNow.current) return;
-    const targetPages = detailsPagesOf(target);
-    if (targetPages.length >= MAX_DETAILS_PAGES) {
-      setError(`The page wasn't moved: that note already has ${MAX_DETAILS_PAGES} pages`);
-      return;
-    }
-    setBusy(true);
-    try {
-      const [first = "", ...more] = [...targetPages, currentPageImage()];
-      const saved = await offlineApi.updateNote(
-        target.id,
-        {
-          titleText: target.titleText ?? "",
-          tagIds: target.tagIds,
-          detailsImage: first,
-          detailsMorePages: more,
-          ...dueRequest(dueOf(target)),
-        },
-        isWaiting(target.id) ? undefined : target.lastModifiedDateTime,
-      );
-      onNoteUpdated(saved);
-      removeExtractedPage();
-      setError(undefined);
-    } catch (err) {
-      failed(err, "The page wasn't moved");
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -1941,8 +1677,7 @@ function LongFormEditorBody({
     }
     editDetails(imageSafeEdit(latest.current.detailsText, { from, to, insert: "" }));
     setHasSelection(false);
-    dirty.current = true;
-    void flush();
+    saveNow();
   }
 
   /** "Copy (or cut) selection into a new note": a new long text note with the given title and tags. */
@@ -2001,30 +1736,6 @@ function LongFormEditorBody({
     }
   }
 
-  /**
-   * Deletes the current page, and shows the one before it (or the new first page).
-   * Deleting the only page replaces it with a blank one, as a note always has at least one page.
-   */
-  function deletePage() {
-    setConfirmingDeletePage(false);
-    const next =
-      pagesRef.current.length <= 1 ? [{ key: nextPageKey++ }] : pagesRef.current.filter((_, index) => index !== pageIndex);
-    pagesRef.current = next;
-    setPages(next);
-    setPageIndex(Math.max(0, pageIndex - 1));
-    setInkChanged(true);
-    schedule();
-  }
-
-  function togglePageMenu(event: ReactMouseEvent) {
-    if (ignoredTap(stylusMode, event)) return;
-    const rect = pageMenuButton.current?.getBoundingClientRect();
-    if (pageMenu || !rect) setPageMenu(undefined);
-    else setPageMenu({ bottom: window.innerHeight - rect.top + 4, left: rect.left });
-  }
-
-  useCloseOnOutside(pageMenu !== undefined, pageMenuRef, () => setPageMenu(undefined));
-
   function toggleMoreMenu(event: ReactMouseEvent) {
     if (ignoredTap(stylusMode, event)) return;
     const rect = moreMenuButton.current?.getBoundingClientRect();
@@ -2038,19 +1749,15 @@ function LongFormEditorBody({
 
   useCloseOnOutside(moreMenu !== undefined, moreMenuRef, () => setMoreMenu(undefined));
 
-  /** A page menu item: ignores finger taps in stylus mode, like the buttons. */
-  function menuAction(action: () => void) {
-    return (event: ReactMouseEvent) => {
-      if (!ignoredTap(stylusMode, event)) action();
-    };
-  }
+  /** A menu item: ignores finger taps in stylus mode, like the buttons. */
+  const menuAction = (action: () => void) => unlessIgnoredTap(stylusMode, action);
 
   /**
    * The handwritten details as one PNG (the ink on white): each page with writing, cropped to its ink,
    * one under another (lined up on the left), with a thin grey line between pages. Blank pages are left out.
    */
   function exportImage(): string | undefined {
-    const parts = pagePads()
+    const parts = pages.pagePads()
       .filter((pad) => pad?.hasInk())
       .map((pad) => pad!.toCanvas("#fff"));
     if (parts.length === 0) return undefined;
@@ -2080,7 +1787,7 @@ function LongFormEditorBody({
     else
       printView.print({
         title,
-        pages: pagePads()
+        pages: pages.pagePads()
           .filter((pad) => pad?.hasInk())
           .map((pad) => pad!.toCanvas("#fff")),
       });
@@ -2112,7 +1819,7 @@ function LongFormEditorBody({
   /** Cancel (new notes only): straight away if there are no details, otherwise after asking. */
   function onCancelClick(event: ReactMouseEvent) {
     if (ignoredTap(stylusMode, event)) return;
-    const empty = kind === "text" ? latest.current.detailsText.trim() === "" : !pagePads().some((pad) => pad?.hasInk());
+    const empty = kind === "text" ? latest.current.detailsText.trim() === "" : !pages.pagePads().some((pad) => pad?.hasInk());
     if (empty) void cancel();
     else setConfirmingCancel(true);
   }
@@ -2149,18 +1856,18 @@ function LongFormEditorBody({
   /** A question, menu or pop-up is open: the editor isn't closed by itself under it. */
   const askingSomething =
     confirmingCancel ||
-    confirmingDeletePage ||
+    pages.confirmingDeletePage ||
     choosingParent ||
     choosingDueDate ||
     choosingAlongside ||
-    choosingPenColour ||
-    choosingHighlighter ||
+    pen.choosingPenColour ||
+    pen.choosingHighlighter ||
     parentForExtracted !== undefined ||
-    extracting !== undefined ||
+    extraction.extracting !== undefined ||
     movingSelection !== undefined ||
-    pageMenu !== undefined ||
+    pages.menu.place !== undefined ||
     moreMenu !== undefined ||
-    penMenu !== undefined ||
+    pen.menu.place !== undefined ||
     selectionMenu !== undefined;
 
   /**
@@ -2190,7 +1897,7 @@ function LongFormEditorBody({
     const online = lastOnlineAt();
     if (editedOffline.current || dirty.current || timer.current !== undefined || isWaiting(noteId)) return;
     if (Date.now() - Math.max(lastEdit.current, online) < OFFLINE_CLOSE_MS) return;
-    if (busyNow.current || conflictRef.current || !titleLocked || askingSomething || pagePads().some((pad) => pad?.drawing())) return;
+    if (busyNow.current || conflictRef.current || !titleLocked || askingSomething || pages.pagePads().some((pad) => pad?.drawing())) return;
     // Typed details locked in stylus mode: it stays open, but read only, until it's back online and fetched again.
     if (kind === "text" && stylusMode && detailsLocked && onOfflineReadOnly && shownNote.current) {
       onOfflineReadOnly(shownNote.current);
@@ -2294,7 +2001,7 @@ function LongFormEditorBody({
    */
   const changed =
     (isNew && noteId !== undefined) ||
-    inkChanged ||
+    pages.inkChanged ||
     title !== opened.title ||
     detailsText !== opened.detailsText ||
     selectedTagIds(categories, selection).sort().join() !== opened.tagIds ||
@@ -2513,70 +2220,7 @@ function LongFormEditorBody({
             )}
           </div>
         ) : (
-          pages.map((page, index) => (
-            // Every page's canvas stays, stacked; only the current one is shown (and can be written on).
-            <div key={page.key} className={index === pageIndex ? "lf-page" : "lf-page hidden"}>
-              <StylusPad
-                ref={(handle) => {
-                  if (handle) pads.current.set(page.key, handle);
-                  else pads.current.delete(page.key);
-                }}
-                fill
-                shown={index === pageIndex}
-                label="Details of the long note"
-                disabled={!detailsEditable || index !== pageIndex}
-                colour={penColour}
-                highlighter={highlighting ? highlighterColour : undefined}
-                erasing={erasing}
-                initialImage={page.image}
-                onLoadError={() => {
-                  setLoadFailed(true);
-                  setError(`Page ${index + 1}'s handwriting couldn't be loaded, so this note can't be changed here. Close it and open it again.`);
-                }}
-                onInk={() => {
-                  setInkChanged(true);
-                  schedule();
-                }}
-                onInkChange={(inked) =>
-                  setInkedPages((was) => {
-                    if (was.has(page.key) === inked) return was;
-                    const next = new Set(was);
-                    if (inked) next.add(page.key);
-                    else next.delete(page.key);
-                    return next;
-                  })
-                }
-              />
-            </div>
-          ))
-        )}
-        {kind === "image" && (
-          <>
-            {/* Floating above the handwriting, at its left and right edges; the page menu has them too. */}
-            <button
-              type="button"
-              className="lf-page-edge left"
-              aria-label="Previous page"
-              title="Previous page"
-              disabled={busy || !titleDone || pageIndex === 0}
-              onClick={onPreviousPage}
-            >
-              <FontAwesomeIcon icon={faChevronLeft} />
-            </button>
-            <button
-              type="button"
-              className="lf-page-edge right"
-              aria-label="Next page"
-              title={atPageLimit && pageIndex === pages.length - 1 ? PAGE_LIMIT_HINT : "Next page"}
-              disabled={busy || !titleDone || ((atPageLimit || locked) && pageIndex === pages.length - 1)}
-              onClick={onNextPage}
-            >
-              <FontAwesomeIcon icon={faChevronRight} />
-            </button>
-          </>
-        )}
-        {!titleDone && kind === "image" && (
-          <p className="lf-locked-hint">{noteId === undefined ? "Accept the title to write the details" : "Accept the title to keep writing"}</p>
+          <HandwrittenPages pages={pages} pen={pen} busy={busy} locked={locked} titleDone={titleDone} created={noteId !== undefined} />
         )}
       </div>
 
@@ -2590,212 +2234,7 @@ function LongFormEditorBody({
         {/* At the far left, then the pen thicknesses and the pages; Export, the due date, Cancel, the padlock and Finish are at the far right. */}
         {kind === "image" && (
           <>
-          <button
-            type="button"
-            className={erasing ? "icon-button primary lf-eraser" : "icon-button lf-eraser"}
-            aria-label="Eraser"
-            aria-pressed={erasing}
-            title={erasing ? "Eraser on: tap to draw again" : "Eraser"}
-            disabled={busy || !detailsEditable}
-            onClick={onEraserClick}
-          >
-            <FontAwesomeIcon icon={faEraser} />
-          </button>
-          {/*
-           * One button (a scribble, or a highlighter while that's in use) that opens the pen menu above it:
-           * the pen thicknesses, then the pen colour, black, and the highlighter.
-           */}
-          <div className="lf-pen-menu" ref={penMenuRef}>
-            <button
-              ref={penMenuButton}
-              type="button"
-              className={highlighting ? "icon-button lf-highlighting" : "icon-button"}
-              style={highlighting ? { background: highlighterColour } : undefined}
-              aria-label="Pen thickness"
-              title={highlighting ? "Highlighter" : `Pen thickness: ${penWidth}px`}
-              aria-haspopup="menu"
-              aria-expanded={penMenu !== undefined}
-              disabled={busy || !detailsEditable}
-              onClick={togglePenMenu}
-            >
-              {highlighting ? (
-                <FontAwesomeIcon icon={faHighlighter} />
-              ) : (
-                <ScribbleIcon colour={penColour === BLACK_PEN ? undefined : penColour} />
-              )}
-            </button>
-            {penMenu && (
-              <div className="tag-dropdown-list lf-pen-menu-list" role="menu" aria-label="Pen thickness" style={penMenu}>
-                {PEN_WIDTHS.map((width) => (
-                  <button
-                    key={width}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={!highlighting && penWidth === width}
-                    aria-label={`Pen thickness ${width}px`}
-                    className={penWidth === width ? "tag-option chosen" : "tag-option"}
-                    onClick={(event) => onPenWidthClick(event, width)}
-                  >
-                    <span className="lf-pen-check" aria-hidden>
-                      {!highlighting && penWidth === width && <FontAwesomeIcon icon={faCheck} />}
-                    </span>
-                    <span className="lf-pen-sample" style={{ height: width }} />
-                    <span className="lf-pen-size">{width}px</span>
-                  </button>
-                ))}
-                <div className="lf-pen-menu-divider" role="separator" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="tag-option"
-                  onClick={menuAction(() => {
-                    setPenMenu(undefined);
-                    setChoosingPenColour(true);
-                  })}
-                >
-                  <span className="lf-pen-check" aria-hidden />
-                  <span className="lf-pen-swatch" style={{ background: penColour }} aria-hidden />
-                  Pen colour…
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="tag-option"
-                  disabled={!highlighting && penColour === BLACK_PEN}
-                  onClick={menuAction(() => choosePenColour(BLACK_PEN))}
-                >
-                  <span className="lf-pen-check" aria-hidden />
-                  <span className="lf-pen-swatch" style={{ background: BLACK_PEN }} aria-hidden />
-                  Black pen
-                </button>
-                <button
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={highlighting}
-                  className="tag-option"
-                  onClick={menuAction(() => {
-                    setPenMenu(undefined);
-                    setChoosingHighlighter(true);
-                  })}
-                >
-                  <span className="lf-pen-check" aria-hidden>
-                    {highlighting && <FontAwesomeIcon icon={faCheck} />}
-                  </span>
-                  <span className="lf-pen-swatch light" style={{ background: highlighterColour }} aria-hidden />
-                  Highlighter…
-                </button>
-              </div>
-            )}
-          </div>
-          <div className="lf-pages" role="group" aria-label="Pages">
-            <span className="lf-page-count" title={`Page ${pageIndex + 1} of ${pages.length}`}>
-              {pageIndex + 1}/{pages.length}
-            </span>
-            <div className="lf-page-menu" ref={pageMenuRef}>
-              <button
-                ref={pageMenuButton}
-                type="button"
-                className="icon-button"
-                aria-label="Page options"
-                title="Page options"
-                aria-haspopup="menu"
-                aria-expanded={pageMenu !== undefined}
-                disabled={busy || !titleDone}
-                onClick={togglePageMenu}
-              >
-                <FontAwesomeIcon icon={faCopy} />
-              </button>
-              {pageMenu && (
-                <div className="tag-dropdown-list lf-page-menu-list" role="menu" aria-label="Page options" style={pageMenu}>
-                  {/* Where the page counter goes when the row is too narrow for it. */}
-                  <div className="lf-page-menu-line" role="presentation">
-                    Page {pageIndex + 1} of {pages.length}
-                  </div>
-                  <button type="button" role="menuitem" className="tag-option" disabled={pageIndex === 0} onClick={menuAction(() => goToPage(pageIndex - 1))}>
-                    Previous page
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="tag-option"
-                    disabled={(atPageLimit || locked) && pageIndex === pages.length - 1}
-                    title={atPageLimit && pageIndex === pages.length - 1 ? PAGE_LIMIT_HINT : undefined}
-                    onClick={onNextPage}
-                  >
-                    Next page
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="tag-option"
-                    disabled={atPageLimit || locked}
-                    title={atPageLimit ? PAGE_LIMIT_HINT : undefined}
-                    onClick={menuAction(addPage)}
-                  >
-                    Add page after this one
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="tag-option"
-                    disabled={atPageLimit || locked}
-                    title={atPageLimit ? PAGE_LIMIT_HINT : undefined}
-                    onClick={menuAction(addPageBefore)}
-                  >
-                    Add page before this one
-                  </button>
-                  {pages.length > 1 && pageIndex < pages.length - 1 && (
-                    <button type="button" role="menuitem" className="tag-option" disabled={locked} onClick={menuAction(() => movePage(1))}>
-                      Switch with next page
-                    </button>
-                  )}
-                  {pages.length > 1 && pageIndex > 0 && (
-                    <button type="button" role="menuitem" className="tag-option" disabled={locked} onClick={menuAction(() => movePage(-1))}>
-                      Switch with previous page
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="tag-option"
-                    disabled={locked}
-                    onClick={menuAction(() => {
-                      setPageMenu(undefined);
-                      setExtracting("new");
-                    })}
-                  >
-                    Extract this page to a new note
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="tag-option"
-                    // It changes another note already on the server, from this device's copy of it: not offline.
-                    disabled={locked || offline}
-                    title={offline ? "Not available offline" : undefined}
-                    onClick={menuAction(() => {
-                      setPageMenu(undefined);
-                      setExtracting("existing");
-                    })}
-                  >
-                    Extract this page to another note
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="tag-option"
-                    disabled={locked}
-                    onClick={menuAction(() => {
-                      setPageMenu(undefined);
-                      setConfirmingDeletePage(true);
-                    })}
-                  >
-                    Delete this page
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
+          <HandwritingTools pages={pages} pen={pen} extraction={extraction} busy={busy} locked={locked} titleDone={titleDone} />
           {colourPane}
           {statusLine}
           </>
@@ -2975,8 +2414,8 @@ function LongFormEditorBody({
                   type="button"
                   role="menuitem"
                   className="tag-option"
-                  disabled={busy || !titleDone || !padHasInk}
-                  title={!titleDone ? "Accept the title first" : !padHasInk ? "Nothing has been written yet" : undefined}
+                  disabled={busy || !titleDone || !pages.padHasInk}
+                  title={!titleDone ? "Accept the title first" : !pages.padHasInk ? "Nothing has been written yet" : undefined}
                   onClick={(event) => {
                     if (ignoredTap(stylusMode, event)) return;
                     setMoreMenu(undefined);
@@ -3146,28 +2585,8 @@ function LongFormEditorBody({
           onCancel={() => setChoosingParent(false)}
         />
       )}
-      {choosingPenColour && (
-        <PenColourDialog
-          colour={penColour}
-          onChoose={(colour, event) => {
-            if (!ignoredTap(stylusMode, event)) choosePenColour(colour);
-          }}
-          onCancel={() => setChoosingPenColour(false)}
-        />
-      )}
-      {choosingHighlighter && (
-        <PenColourDialog
-          title="Highlighter colour"
-          colours={HIGHLIGHTER_COLOURS}
-          light
-          colour={highlighting ? highlighterColour : undefined}
-          onChoose={(colour, event) => {
-            if (!ignoredTap(stylusMode, event)) chooseHighlighter(colour);
-          }}
-          onCancel={() => setChoosingHighlighter(false)}
-        />
-      )}
-      {extracting === "new" && <NewNoteTitleDialog categories={categories} initialSelection={selection} onCreate={(titleText, tagIds) => void extractToNewNote(titleText, tagIds)} onCreateAndSetParent={(titleText, tagIds) => void extractToNewNote(titleText, tagIds, true)} onCancel={() => setExtracting(undefined)} />}
+      <PenColourDialogs pen={pen} />
+      <PageDialogs pages={pages} extraction={extraction} noteId={noteId} selection={selection} />
       {parentForExtracted && (
         <ParentDialog
           parentId={undefined}
@@ -3191,22 +2610,6 @@ function LongFormEditorBody({
           targets={textTargets(notes, noteOrder, noteId, movingSelection.text)}
           onChoose={(target) => void selectionToNote(target)}
           onCancel={() => setMovingSelection(undefined)}
-        />
-      )}
-      {extracting === "existing" && (
-        <PageTargetDialog
-          targets={pageTargets(notes, noteOrder, noteId)}
-          onChoose={(target) => void extractToNote(target)}
-          onCancel={() => setExtracting(undefined)}
-        />
-      )}
-      {confirmingDeletePage && (
-        <ConfirmDialog
-          message="Delete this page?"
-          confirmLabel="Yes"
-          cancelLabel="No"
-          onConfirm={deletePage}
-          onCancel={() => setConfirmingDeletePage(false)}
         />
       )}
       {imageDialog && (
@@ -3361,30 +2764,6 @@ function exportFileName(title: string, now = new Date()): string {
   return `${safe ? `${safe} ` : ""}${date}.png`;
 }
 
-/** While a menu is open, it closes on a click outside `ref`, on Escape, or when the window is resized. */
-function useCloseOnOutside(open: boolean, ref: RefObject<HTMLElement | null>, close: () => void) {
-  const closeRef = useRef(close);
-  closeRef.current = close;
-  useEffect(() => {
-    if (!open) return;
-    const onClose = () => closeRef.current();
-    const onPointerDown = (event: PointerEvent) => {
-      if (!ref.current?.contains(event.target as Node)) onClose();
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    window.addEventListener("resize", onClose);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("resize", onClose);
-    };
-  }, [open, ref]);
-}
-
 /**
  * Font Awesome Pro's fa-bullseye-arrow (the free icons don't have it): the free bullseye with an arrow
  * stuck in its middle, flying off to the top right. Sized like a Font Awesome icon. The arrow has a halo
@@ -3398,26 +2777,6 @@ function BullseyeArrowIcon() {
         <path className="lf-arrow-halo" d="M256 256L452 60M452 60H370M452 60V142" strokeWidth={92} />
         <path stroke="currentColor" d="M256 256L452 60M452 60H370M452 60V142" strokeWidth={40} />
       </g>
-    </svg>
-  );
-}
-
-/**
- * A scribble (like Font Awesome Pro's fa-scribble, which the free icons don't have): one rounded line
- * with two loops, rising from the bottom left and ending at the right. Sized like a Font Awesome icon;
- * drawn in the pen colour when it isn't black (black follows the text colour, for dark mode).
- */
-function ScribbleIcon({ colour = "currentColor" }: { colour?: string }) {
-  return (
-    <svg className="svg-inline--fa" viewBox="0 0 512 512" aria-hidden focusable="false">
-      <path
-        fill="none"
-        stroke={colour}
-        strokeWidth={44}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M40 400C110 360 190 250 190 150C190 70 110 90 120 190C130 300 230 380 300 300C350 240 340 150 290 170C240 190 280 330 360 360C420 380 450 330 472 300"
-      />
     </svg>
   );
 }
