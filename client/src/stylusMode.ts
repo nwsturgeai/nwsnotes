@@ -26,7 +26,7 @@ export function useDeviceSetting<T>(key: string, read: (stored: string | null) =
     }
     window.addEventListener(SETTING_CHANGED, changed);
     return () => window.removeEventListener(SETTING_CHANGED, changed);
-    // `read` is a fresh function each render, but always reads the same way for a key.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `read` is a fresh function each render, but always reads the same way for a key.
   }, [key]);
 
   const set = useCallback(

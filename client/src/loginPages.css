@@ -1,0 +1,76 @@
+/* The login page, and the other public pages that look like it. */
+
+.login-page {
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  padding: 1.5rem;
+}
+
+.login-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  width: 100%;
+  max-width: 22rem;
+  padding: 2rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.login-card h1 {
+  margin: 0 0 0.75rem;
+  font-size: 1.5rem;
+  color: var(--accent);
+}
+
+.login-card label {
+  font-weight: 600;
+}
+
+.login-card button {
+  margin-top: 0.5rem;
+}
+
+.login-help {
+  margin: 1rem 0 0;
+  text-align: center;
+}
+
+.login-help + .login-help {
+  margin-top: 0;
+}
+
+.sign-up-heading {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.login-card p {
+  margin: 0;
+}
+
+.login-card a.button {
+  margin-top: 0.5rem;
+  text-align: center;
+}
+
+.login-card .hint {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* "Forgot your password?", below "Log in" on the login card. */
+.login-card .forgot-password {
+  align-self: center;
+}
+
+.login-help a,
+.login-card .forgot-password {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent);
+  font-weight: 600;
+}

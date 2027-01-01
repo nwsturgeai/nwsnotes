@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { pinchedRecently } from "./pinchZoom";
+import "./longPress.css";
 
 /** How long a button must be held for a long press. */
 const LONG_PRESS_MS = 1000;

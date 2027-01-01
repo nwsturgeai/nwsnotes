@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCheck, faEllipsis, faPen, faTrashCan, type IconDefinition } from "@fortawesome/free-solid-svg-icons";
 import { WHITEBOARD_LABEL_MAX, WHITEBOARD_LABEL_SIZES, WHITEBOARD_LABEL_MAX_WIDTH, type WhiteboardLabel, type WhiteboardLabelSize } from "@nwsnotes/shared";
+import "./BoardLabel.css";
 
 /** Two taps (or clicks) on a label this close together (ms) edit it. */
 const DOUBLE_TAP_MS = 300;

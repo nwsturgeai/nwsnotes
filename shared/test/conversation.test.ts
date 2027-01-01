@@ -1013,6 +1013,13 @@ describe("reading a long note's details", () => {
     expect(reply("read details", at(1, 9), given)).toEqual({ reply: "Pack the bags.\n\nBook a link to trains.co.uk.\nDone.", place: { ...at(1, 9), detailsRead: 3, detailsFrom: 0 } });
   });
 
+  it("reads an inserted template's marker lines as Template and End Template, without its ~ characters", () => {
+    const given = long("Service\n<Template Car check>\nOil~ topped up\nTyres~\nMy own line\n<End Template>\nDone ~ almost");
+    expect(reply("read details", at(1, 9), given).reply).toBe("Service.\nTemplate Car check.\nOil topped up.\nTyres.\nMy own line.\nEnd Template.\nDone ~ almost.");
+    // Lines that only look like a template are read as typed.
+    expect(reply("read details", at(1, 9), long("<Template pick>\nOil~")).reply).toBe("<Template pick>.\nOil~.");
+  });
+
   it("keeps one blank line where the details have blank lines, for a longer pause", () => {
     const given = long("Flights\n\n\nHotel\nTaxi\n  \nDinner\n---\n\nMuseum");
     expect(reply("read details", at(1, 9), given).reply).toBe("Flights.\n\nHotel.\nTaxi.\n\nDinner.\nEnd of section.\nPassed 4 of 5 lines. Say Continue for more.");

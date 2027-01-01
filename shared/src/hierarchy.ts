@@ -2,7 +2,7 @@
  * Show in hierarchy: a tab's notes as a tree (see Specs/tabs.md). Used by the notes page and by the
  * Conversation's voice commands.
  */
-import type { Note } from "./index";
+import type { Note } from "./notes";
 
 /** A note in a tree: how many parents above it are in the same list. */
 export interface TreeEntry {

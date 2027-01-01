@@ -1,0 +1,67 @@
+/* A zero-height strip on the divider, holding the drag handle along the line and the round toggles centred over it. */
+.area-divider {
+  position: relative;
+  z-index: 4;
+  flex: none;
+  height: 0;
+}
+
+/* While the long editor is open, the toggle is drawn above it, so the whole button shows. */
+.area-divider.over-editor {
+  z-index: 21;
+}
+
+/* Dragged up or down to change the add/edit area's height: a thin band along the divider. */
+.area-resize {
+  position: absolute;
+  top: -6px;
+  right: 0;
+  left: 0;
+  height: 12px;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.area-resize[aria-disabled="true"] {
+  cursor: default;
+}
+
+.area-resize:focus-visible {
+  outline: none;
+  background: linear-gradient(transparent 5px, var(--accent) 5px, var(--accent) 7px, transparent 7px);
+}
+
+/* One chevron, or two side by side (dragged between the standard heights). */
+.area-toggles {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  display: flex;
+  gap: 6px;
+  transform: translateX(-50%);
+}
+
+.area-toggle {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
+}
+
+.area-toggle:hover {
+  color: var(--text);
+  border-color: var(--muted);
+}
+
+.area-toggle:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

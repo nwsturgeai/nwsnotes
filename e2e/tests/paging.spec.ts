@@ -175,8 +175,6 @@ test("in a single column the list still scrolls up and down, with no pages", asy
 
 test("a note taller than the list: the columns are balanced and scroll up and down instead", async ({ page }) => {
   const long = Array.from({ length: 60 }, (_, i) => `word${i}`).join(" ");
-  // About 800px tall in the 1000px-wide window below, well within its list (about 1150px), however wide the
-  // notes' dates are (they gain the year once the seed's dates are in an earlier year, narrowing the text).
   await seedMany(page, 60, (n) => (n === 30 ? `A very long note ${long} ${long}` : `Extra note ${n}`));
   // Short enough that the long note doesn't fit in a column.
   await openNarrow(page, 380);

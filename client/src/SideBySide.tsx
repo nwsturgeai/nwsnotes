@@ -3,6 +3,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCheck, faChevronDown, faEllipsis, faUpRightAndDownLeftFromCenter } from "@fortawesome/free-solid-svg-icons";
 import { AccountMenu, type AccountMenuProps } from "./AccountMenu";
 import { BLOCKED_HINT, TabLabel, tabText, type TabEntry } from "./Header";
+import "./SideBySide.css";
 
 /*
  * Side-by-side tabs (see Specs/tabs.md): one column per tab, each with a header (the tab dropdown and
@@ -110,8 +111,7 @@ export function SideColumn({
     const list = ownList.current;
     const jump = !before || before.key !== tabKey || (active && length > before.length && !holdScroll.current);
     if (list && jump) list.scrollTop = scrollToTop?.current ? 0 : list.scrollHeight;
-    // `active` isn't a dependency: becoming Active isn't a reason to jump.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `active` isn't a dependency: becoming Active isn't a reason to jump.
   }, [tabKey, length, scrollToTop, holdScroll]);
 
   const label = `Column ${index + 1}: ${entry.name}`;

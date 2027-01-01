@@ -20,6 +20,7 @@ import { HuePicker } from "./HuePicker";
 import { DragGrip, draggedStyle, rowsWithGap, useListDrag } from "./listDrag";
 import { ShareDialog } from "./ShareDialog";
 import { SettingsSharingIcon } from "./sharingIcons";
+import "./CategoryEditPage.css";
 
 interface Props {
   /** "new" to add a category. */

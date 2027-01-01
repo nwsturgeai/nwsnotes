@@ -26,6 +26,7 @@ import { loadExtraFilters, useExtraFilters } from "./extraFilters";
 import type { NotesSearch } from "./NotesPage";
 import { saveConversationChange, type SavedHandlers } from "./conversationSave";
 import { recognitionClass, VOICE_OFFLINE_HINT, type Recognition } from "./voiceInput";
+import "./ConversationPage.css";
 
 /**
  * The Conversation page (see Specs/conversation.md): I speak to nwsnotes with the big microphone button

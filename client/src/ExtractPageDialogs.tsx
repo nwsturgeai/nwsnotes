@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { DETAILS_TEXT_MAX_LENGTH, MAX_DETAILS_PAGES, TITLE_MAX_LENGTH, appendOnNewLine, detailsPagesOf, lifetimeOf, LIFETIME_BIN, longNoteSize, orderNotes, withoutMarkers, allows, type Category, type Note } from "@nwsnotes/shared";
 import { shortTitle } from "./parents";
 import { selectedTagIds, TagPickers, type TagSelection } from "./TagPickers";
+import "./ExtractPageDialogs.css";
 
 /**
  * The app's own pop-up asking for the title and tags of the new note a page is being moved into. The tags

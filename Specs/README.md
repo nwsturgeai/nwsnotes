@@ -9,8 +9,10 @@ requirements first, then the "Agreed technical decisions" for that area.
 | [notes.md](notes.md) | Notes and the main screen, the new-note area, columns, editing, note ordering, adding at the top |
 | [tags.md](tags.md) | Categories and tags, tag order, colours, full-tag-list mode, multi-select |
 | [tabs.md](tabs.md) | Tabs (along the top or down the left), tab editing, additional tab filters, search |
+| [similar-notes.md](similar-notes.md) | Similar notes while typing: a tab setting, the panel above the add area, editing a found note instead (or into the tab) |
 | [whiteboard.md](whiteboard.md) | Whiteboard tabs: notes placed anywhere on a pannable board, the bench (planned) |
 | [long-form.md](long-form.md) | Long notes and their child notes |
+| [templates.md](templates.md) | Templates: named snippets inserted into typed long details, the Manage Templates page, locked template text |
 | [stylus.md](stylus.md) | Stylus mode, the eraser, pen thickness |
 | [voice.md](voice.md) | Speaking a new note's title: the microphone button, the browser's speech recognition |
 | [conversation.md](conversation.md) | The Conversation page: speaking commands to nwsnotes and hearing its replies |

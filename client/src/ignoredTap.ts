@@ -1,3 +1,5 @@
+import type { MouseEvent } from "react";
+
 /** How long a button flashes red when a finger tap on it is ignored in stylus mode. */
 export const IGNORED_TAP_FLASH_MS = 500;
 
@@ -20,4 +22,18 @@ export function flashIgnoredTap(target: EventTarget | null) {
       timers.delete(element);
     }, IGNORED_TAP_FLASH_MS),
   );
+}
+
+/** In stylus mode, finger and palm taps on the long editor's buttons are ignored (a stylus or mouse works). */
+export function ignoredTap(stylusMode: boolean, event: MouseEvent): boolean {
+  const ignored = stylusMode && (event.nativeEvent as Partial<PointerEvent>).pointerType === "touch";
+  if (ignored) flashIgnoredTap(event.currentTarget);
+  return ignored;
+}
+
+/** A click handler for a button or menu item that ignores finger taps in stylus mode. */
+export function unlessIgnoredTap(stylusMode: boolean, action: () => void) {
+  return (event: MouseEvent) => {
+    if (!ignoredTap(stylusMode, event)) action();
+  };
 }

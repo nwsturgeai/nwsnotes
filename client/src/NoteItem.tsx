@@ -23,7 +23,7 @@ import {
   allows,
   isLongForm,
   lifetimeOf,
-  LIFETIME_ACTIVE,
+  isActiveLifetime,
   LIFETIME_ARCHIVED,
   LIFETIME_BIN,
   LIFETIME_NEW,
@@ -42,6 +42,7 @@ import { dueClass, HIERARCHY_INDENT } from "./notesPageHelpers";
 import { shortTitle } from "./parents";
 import type { BulkTagChanges } from "./TagPickers";
 import { TagPills, type ExtraPill } from "./TagPills";
+import "./NoteItem.css";
 
 export const OPEN_ELSEWHERE_HINT = "Already open in another column";
 
@@ -319,7 +320,7 @@ export function NoteItem({ note, list, ctx }: { note: Note; list: NoteListView; 
           />
         )}
         {/* New and Active notes can be put on hold; anything else can be reinstated to Active. */}
-        {lifetime === LIFETIME_NEW || lifetime === LIFETIME_ACTIVE ? (
+        {lifetime === LIFETIME_NEW || isActiveLifetime(lifetime) ? (
           <IconButton
             icon={faHourglass}
             label={hint ?? "Waiting"}

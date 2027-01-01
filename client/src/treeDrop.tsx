@@ -17,6 +17,7 @@ import {
   type TreeDropRow,
 } from "@nwsnotes/shared";
 import { shortTitle } from "./parents";
+import "./treeDrop.css";
 
 /** The dragged note and every note inside it: they move together, so the list leaves the others out meanwhile. */
 export function movingWith(notes: readonly Note[], noteId: number): Set<number> {

@@ -42,3 +42,32 @@ export function useWarnBeforeLeaving(unsaved: () => boolean) {
     };
   }, []);
 }
+
+/** In-app checks: work on the page that moving to another page of the app would lose (see useAskBeforeNavigating). */
+const navigationChecks = new Set<() => string | undefined>();
+
+/**
+ * While mounted, moving to another page of the app (the header's links) first asks with the message `unsaved()`
+ * returns, if any. Closing or reloading the browser tab warns too (see useWarnBeforeLeaving).
+ */
+export function useAskBeforeNavigating(unsaved: () => string | undefined) {
+  const latest = useRef(unsaved);
+  latest.current = unsaved;
+  useWarnBeforeLeaving(() => latest.current() !== undefined);
+  useEffect(() => {
+    const check = () => latest.current();
+    navigationChecks.add(check);
+    return () => {
+      navigationChecks.delete(check);
+    };
+  }, []);
+}
+
+/** Whether the app may move to another page: true unless a page has unsaved work and the person chooses to stay. */
+export function mayNavigate(): boolean {
+  for (const check of navigationChecks) {
+    const message = check();
+    if (message !== undefined && !window.confirm(message)) return false;
+  }
+  return true;
+}

@@ -1,0 +1,59 @@
+/*
+ * The account button, at the top right: the person's initials in a rounded rectangle, in a target the
+ * header's full height (at least as wide), reaching the right-hand edge. Its menu has Settings.
+ */
+.account-menu {
+  display: flex;
+  flex: none;
+}
+
+.account-button {
+  display: grid;
+  place-items: center;
+  min-width: 2.5rem;
+  min-height: 0;
+  height: 2.5rem;
+  padding: 0 0.3rem;
+  border: none;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.account-initials {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 1.8rem;
+  height: 1.6rem;
+  padding: 0 0.35rem;
+  border: 1.5px solid currentColor;
+  border-radius: 7px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.account-button:hover:not(.blocked) .account-initials,
+.account-button[aria-expanded="true"] .account-initials {
+  color: var(--text);
+  background: var(--surface);
+}
+
+.account-menu-list .tag-option[aria-disabled] {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+/* Between Teams… and the teams to switch to (see Specs/teams.md). */
+.account-menu-divider {
+  border-top: 1px solid var(--line);
+  margin: 4px 0;
+}
+
+.account-menu-tick {
+  display: inline-block;
+  width: 1em;
+  flex: none;
+}

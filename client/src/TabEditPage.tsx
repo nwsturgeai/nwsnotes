@@ -28,6 +28,7 @@ import { ApiError, api } from "./api";
 import { ParentDialog } from "./ParentDialog";
 import { shortTitle } from "./parents";
 import { TagPickers, type TagSelection } from "./TagPickers";
+import "./TabEditPage.css";
 
 interface Props {
   /**
@@ -38,8 +39,6 @@ interface Props {
   tabs: Tab[];
   /** Every note the user can see, for choosing the long note to pin, or a tab's parent notes. */
   notes: Note[];
-  /** The shared note order, for listing long notes in the Parent pop-up. */
-  noteOrder: number[];
   /** Where the built-in "All" tab shows. */
   allTabPlacement: TabPlacement;
   /** Whether the built-in "All" tab shows child notes under their parents. */
@@ -77,7 +76,6 @@ export function TabEditPage(props: Props) {
 function TabForm({
   tabs,
   notes,
-  noteOrder,
   categories,
   existing,
   onSaved,
@@ -108,6 +106,7 @@ function TabForm({
   const [placement, setPlacement] = useState<TabPlacement>(existing?.placement ?? "top");
   const [menuId, setMenuId] = useState<number | undefined>(() => startingMenuId(existing, tabs));
   const [hierarchy, setHierarchy] = useState(existing?.hierarchy === true);
+  const [similarNotes, setSimilarNotes] = useState(existing?.similarNotes === true);
   const [layout, setLayout] = useState<TabLayout>(existing?.layout ?? "list");
   // A sort by a category that's gone (e.g. "Shared with me", once nothing is shared) starts cleared.
   const [sortCategoryId, setSortCategoryId] = useState<number | undefined>(() =>
@@ -151,6 +150,7 @@ function TabForm({
       ...(properties.length > 0 && { properties }),
       ...(parents.length > 0 && { parents }),
       ...(hierarchy && { hierarchy }),
+      ...(similarNotes && { similarNotes }),
       // Hierarchy and sort keep their values while Whiteboard is chosen, and come back with List.
       ...(layout === "whiteboard" && { layout }),
     };
@@ -210,6 +210,7 @@ function TabForm({
         <LayoutSwitch layout={layout} onChange={setLayout} disabled={busy} />
         {/* A board has no hierarchy or sorting: these keep their values, and come back with List. */}
         {layout === "list" && <HierarchySwitch on={hierarchy} onChange={setHierarchy} disabled={busy} />}
+        <SimilarNotesSwitch on={similarNotes} onChange={setSimilarNotes} disabled={busy} />
 
         <fieldset>
           <legend>Show notes with</legend>
@@ -265,9 +266,6 @@ function TabForm({
         </fieldset>
         {choosingParent && (
           <ParentDialog
-            notes={notes}
-            categories={categories.filter((category) => !category.system)}
-            noteOrder={noteOrder}
             parentId={undefined}
             owner={undefined}
             forTab={{ already: new Set(parents) }}
@@ -697,6 +695,32 @@ function LayoutSwitch({ layout, onChange, disabled }: { layout: TabLayout; onCha
         <span className="switch-track" aria-hidden="true" />
         <span className="switch-label">Whiteboard</span>
       </label>
+    </div>
+  );
+}
+
+/** Similar notes while typing (see Specs/similar-notes.md): a switch between "Off" and "On". */
+function SimilarNotesSwitch({ on, onChange, disabled }: { on: boolean; onChange: (on: boolean) => void; disabled: boolean }) {
+  return (
+    <div className="placement-setting">
+      <span className="placement-heading">Similar notes while typing</span>
+      <label className="switch">
+        <span className="switch-label">Off</span>
+        <input
+          type="checkbox"
+          role="switch"
+          aria-label="Similar notes while typing"
+          aria-describedby="tab-similar-notes-hint"
+          checked={on}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.checked)}
+        />
+        <span className="switch-track" aria-hidden="true" />
+        <span className="switch-label">On</span>
+      </label>
+      <p className="hint" id="tab-similar-notes-hint">
+        While you type a new note on this tab, notes like it from your whole notebook are shown above the box.
+      </p>
     </div>
   );
 }

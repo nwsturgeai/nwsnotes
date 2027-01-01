@@ -195,7 +195,7 @@ export class Notebooks {
     await this.db.transaction(async (query) => {
       for (const id of removed) await emptyNotebook(query, id);
       // Anything else left by a user no longer there.
-      for (const table of ["changes", "notes", "categories", "tabs", "meta", "shared_note_tags", "images"]) {
+      for (const table of ["changes", "notes", "categories", "tabs", "templates", "meta", "shared_note_tags", "images"]) {
         // (`meta` rows of user 0 belong to no user, and are kept.)
         await query(`DELETE FROM nwsnotes.${table} WHERE user_id <> $1${table === "meta" ? " AND user_id <> 0" : ""}`, [ADMIN_ID]);
       }

@@ -20,6 +20,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCheck, faEllipsis, faTrashCan } from "@fortawesome/free-solid-svg-icons";
 import { WHITEBOARD_RECT_FILLS, WHITEBOARD_RECT_MIN_HEIGHT, WHITEBOARD_RECT_MIN_WIDTH, type WhiteboardRect, type WhiteboardRectFill } from "@nwsnotes/shared";
 import { HIGHLIGHTER_COLOURS } from "./stylusMode";
+import "./BoardRect.css";
 
 /** How near a corner (screen pixels, across or down) the pointer must be for that corner's button to show. */
 const CORNER_REACH = 40;
@@ -148,14 +149,16 @@ export function BoardRect({ rect, actions }: { rect: WhiteboardRect; actions?: B
   }, [selected]);
 
   // Escape while resizing puts it back as it was.
+  const isResizing = live !== undefined;
   useEffect(() => {
-    if (!live) return;
+    if (!isResizing) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") endResize(false);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [live !== undefined]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `endResize` is a fresh function each render; putting the size back only uses refs.
+  }, [isResizing]);
 
   const fillStyle = rect.fill && { background: fillColour(rect.fill) };
   if (!actions) return <div className="board-rect" style={fillStyle || undefined} />;

@@ -11,6 +11,8 @@ import {
   isValidLoginName,
   lifetimeOf,
   LIFETIME_CATEGORY,
+  LIFETIME_CATEGORY_ID,
+  portableLifetime,
   LIFETIME_NEW,
   LIFETIME_WAITING,
   LIFETIME_ARCHIVED,
@@ -232,7 +234,8 @@ export class Sharing {
     const own = shared.ownTags.get(note.id);
     return {
       ...rest,
-      tagIds: [...visible, ...(own?.tagIds ?? []), lifetimeOf(note)],
+      // A custom Active state is the owner's own, so the recipient sees Active.
+      tagIds: [...visible, ...(own?.tagIds ?? []), portableLifetime(lifetimeOf(note))],
       ...(own && own.tagsChangedDateTime > note.tagsChangedDateTime && { tagsChangedDateTime: own.tagsChangedDateTime }),
       shared: {
         ownerId: shared.owner.id,
@@ -330,7 +333,8 @@ export class Sharing {
     if (found === "full") return { full: true };
     // Which notes someone sees, and how, depends on the tags that exist (a shared tag deleted hides its notes; who
     // made a note away from home lists their tags): when any categories changed, everything is loaded again.
-    if ([...found.parts.values()].some((parts) => parts.has("categories"))) return { full: true };
+    // So do custom Active states, which are part of the Lifetime category.
+    if ([...found.parts.values()].some((parts) => parts.has("categories") || parts.has("lifetimeStates"))) return { full: true };
 
     // Each changed note as the user sees it now, if they can.
     const ownById = new Map(own.notes.map((note) => [note.id, note]));
@@ -362,6 +366,7 @@ export class Sharing {
     const whiteboards = () => own.whiteboards.filter((row) => viewOf(row.noteId) !== undefined);
     const send: Record<NotebookPart, () => void> = {
       categories: () => undefined, // Loaded again in full, above.
+      lifetimeStates: () => undefined, // Likewise.
       sharedNoteTags: () => undefined, // Their notes are among the changed notes.
       tabs: () => (changes.tabs = withoutLostShares(own.tabs, category)),
       allTabPlacement: () => (changes.allTabPlacement = own.allTabPlacement),
@@ -370,6 +375,7 @@ export class Sharing {
       whiteboards: () => (changes.whiteboards = whiteboards()),
       whiteboardLabels: () => (changes.whiteboardLabels = own.whiteboardLabels),
       whiteboardRects: () => (changes.whiteboardRects = own.whiteboardRects),
+      templates: () => (changes.templates = own.templates),
     };
     for (const part of ownParts) send[part]();
     // A note coming into view, or going, takes its whiteboard rows with it.
@@ -386,7 +392,9 @@ export class Sharing {
   /** The user's categories as GET /api/notes has them: their own (shared tags marked), "Shared with me", then Lifetime. */
   private async categoriesView(userId: number, categories: Category[], shared: Category | undefined): Promise<Category[]> {
     const userCategories = await this.withSharedOut(userId, categories.filter((c) => !c.system));
-    return [...userCategories, ...(shared ? [shared] : []), LIFETIME_CATEGORY];
+    // Lifetime as the notebook has it (with its custom Active states).
+    const lifetime = categories.find((c) => c.id === LIFETIME_CATEGORY_ID) ?? LIFETIME_CATEGORY;
+    return [...userCategories, ...(shared ? [shared] : []), lifetime];
   }
 
   /** The ids of other users' notes the user can see (with `longFormOnly`, only the long ones not in the Bin). */
@@ -547,9 +555,14 @@ export class Sharing {
       tagsChangedDateTime?: unknown;
       baseModifiedDateTime?: unknown;
       parentId?: number | null;
+      lifetime?: unknown;
     },
   ): Promise<Note> {
     const resolved = await this.resolve(user.id, id);
+    // Custom Active states are the notebook's own, so only its own notes are given one (or Active) by editing.
+    if (resolved.kind !== "own" && options.lifetime !== undefined) {
+      throw new RequestError(400, `Only ${resolved.owner.displayName} can change the Lifetime of their notes by editing them.`);
+    }
     // A note's parent must be in the same notebook: a child note always has the same owner as its parent.
     const newParent = options.parentId ?? undefined;
     const parent =

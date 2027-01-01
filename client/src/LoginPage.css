@@ -1,0 +1,36 @@
+/* After asking for a login link: what was sent, and the box for its code. */
+.login-link-sent {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+/* "Or, if you have a password, enter it below.", between the login link and the password. */
+.login-card .login-or {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.login-link-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+/* Buttons that look like the card's links ("Send another link", "Use a different email"). */
+.login-card .link-button {
+  margin: 0;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}

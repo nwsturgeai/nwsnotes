@@ -50,7 +50,7 @@ interface Ask {
 type AddressedRequest = Pick<Request, "protocol" | "get">;
 
 /** Logs the request's browser in as this user (a new login), as POST /api/login does. */
-type LogIn = (req: Request<object, object, unknown>, res: Response, user: User) => Promise<void>;
+export type LogIn = (req: Request<object, object, unknown>, res: Response, user: User) => Promise<void>;
 
 function sign(value: string, secret: string): string {
   return createHmac("sha256", secret).update(value).digest("base64url");

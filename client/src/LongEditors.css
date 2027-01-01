@@ -1,0 +1,40 @@
+/*
+ * Side by side: the editors sit over the columns (above the add-note area), each in its column's place in
+ * a grid like the columns', covering the column's header. They are all here, whether or not their column is
+ * showing, so an editor keeps its state when its column is hidden and comes back.
+ */
+.side-editors {
+  position: fixed;
+  top: 0;
+  right: var(--app-side);
+  left: var(--app-side);
+  z-index: 20;
+  display: grid;
+  pointer-events: none;
+}
+
+/* One-tab mode: the editors' place, with no box of its own, so the editor covers the page as above. */
+.one-tab-editors {
+  display: contents;
+}
+
+/* A one-tab editor still open as the columns come back (being finished): it can still be used. */
+.side-editors > .long-form-editor:not(.in-column) {
+  pointer-events: auto;
+}
+
+/* Telling that a column is hidden while its editor is kept, above the columns. */
+.held-notice {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  font-size: 0.9rem;
+}
+
+.held-notice span {
+  flex: 1;
+}

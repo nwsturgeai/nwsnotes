@@ -1,0 +1,40 @@
+/* The "…" menu, just before Finish: Print, Export, Open a tab alongside and the due date. It opens above its button, lined up with its right edge. */
+/* No wider than the room from the editor's left edge to the "…" button (--menu-room), so in a narrow column the items' text wraps. */
+.tag-dropdown-list.lf-more-menu-list {
+  min-width: min(14rem, var(--menu-room, 14rem));
+  max-width: var(--menu-room, none);
+  box-sizing: border-box;
+}
+
+.lf-more-menu-list .lf-more-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lf-more-menu-list .tag-option:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.lf-more-menu-list .tag-option:disabled:hover {
+  background: none;
+}
+
+.lf-more-icon {
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  width: 1rem;
+  color: var(--muted);
+}
+
+/* The due date, when there is one, in small grey text under "Change due date". */
+.lf-more-label {
+  display: flex;
+  flex-direction: column;
+}
+
+.lf-more-detail {
+  color: var(--muted);
+  font-size: 0.85rem;
+}

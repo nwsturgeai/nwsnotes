@@ -5,6 +5,7 @@ import { remindAfterLogin } from "./reminders";
 import { forgotPasswordAddress } from "./ForgotPasswordPage";
 import { takePasswordChangedEmail } from "./ResetPasswordPage";
 import { SIGN_UP_PATH } from "./SignUpPage";
+import "./LoginPage.css";
 
 interface Props {
   onLoggedIn: () => void;

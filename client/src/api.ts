@@ -13,6 +13,7 @@ import {
   type BulkTagsRequest,
   type Category,
   type CategoryRequest,
+  type LifetimeStatesRequest,
   type HistoryPage,
   type MadeChange,
   type UndoReply,
@@ -52,6 +53,8 @@ import {
   type SmsLinkCode,
   type SmsStatus,
   type TabRequest,
+  type Template,
+  type TemplateRequest,
   type WhiteboardLabel,
   type WhiteboardLabelRequest,
   type WhiteboardRect,
@@ -321,6 +324,8 @@ export const api = {
   addCategory: (body: CategoryRequest) => request<Category>("POST", "/api/categories", body, changeHeaders()),
   updateCategory: (id: number, body: CategoryRequest) =>
     request<Category>("PUT", `/api/categories/${id}`, body, changeHeaders()),
+  /** The notebook's custom Active states, every one in order (Personal notebooks only); returns the Lifetime category. */
+  setLifetimeStates: (body: LifetimeStatesRequest) => request<Category>("PUT", "/api/categories/lifetime-states", body, changeHeaders()),
   deleteCategory: (id: number) => request<{ ok: true }>("DELETE", `/api/categories/${id}`, undefined, changeHeaders()),
   /** The user categories' order (every id, once each); returns all categories, Lifetime last. */
   tagShares: (tagId: number) => request<TagShare[]>("GET", `/api/tags/${tagId}/shares`),
@@ -335,6 +340,10 @@ export const api = {
   addTab: (body: TabRequest) => request<Tab>("POST", "/api/tabs", body, changeHeaders()),
   updateTab: (id: number, body: TabRequest) => request<Tab>("PUT", `/api/tabs/${id}`, body, changeHeaders()),
   setAllTab: (body: AllTabRequest) => request<AllTabRequest>("PUT", "/api/tabs/all", body, changeHeaders()),
+  addTemplate: (body: TemplateRequest) => request<Template>("POST", "/api/templates", body, changeHeaders()),
+  /** A template's new body (its name can't change). */
+  updateTemplate: (id: number, body: TemplateRequest) => request<Template>("PUT", `/api/templates/${id}`, body, changeHeaders()),
+  deleteTemplate: (id: number) => request<{ ok: true }>("DELETE", `/api/templates/${id}`, undefined, changeHeaders()),
   setNoteOrder: (body: NoteOrderRequest) => request<NoteOrderResponse>("PUT", "/api/notes/order", body, changeHeaders()),
   /** Places a note on a whiteboard tab (or moves it there). */
   placeOnWhiteboard: (tabId: number, noteId: number, body: WhiteboardPlaceRequest) =>
