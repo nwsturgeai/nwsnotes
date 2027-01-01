@@ -77,6 +77,8 @@ export interface LongFormEditorsInput {
   setNotice: (notice: { text: string; error?: boolean }) => void;
 }
 
+export type LongFormEditors = ReturnType<typeof useLongFormEditors>;
+
 export function useLongFormEditors({
   selectedTab,
   sideBySide,
