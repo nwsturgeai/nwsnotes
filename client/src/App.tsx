@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { ALL_TAB_NAME, LIFETIME_CATEGORY_ID, withNotesChanges, initialsOf, isMenuTab, tabBarEntries, noteMatchesFilters, noteMatchesTab, propertyContextOf, type Category, type Me, type Note, type NotesChanges, type NotesData, type Tab, type Template, type WhiteboardLabel, type WhiteboardNote, type WhiteboardRect } from "@nwsnotes/shared";
+import { AppStatusContext, type AppStatus } from "./appStatusContext";
 import { ApiError, api, cursorOf, setPageTeam } from "./api";
 import { useUpdateReady } from "./appUpdate";
 import { CategoryEditPage } from "./CategoryEditPage";
@@ -30,6 +31,7 @@ import {
   canApplyChanges,
   loadedInFull,
 } from "./offline";
+import { NotebookContext, type Notebook } from "./notebookContext";
 import { registerReminders, turnOffReminders } from "./reminders";
 import { exactPathFor, isTeamPage, lastTabOf, pageFromAddress, pathFor, rememberLastTab, setShownTeam, usePage, type EntryLayout, type Page } from "./route";
 import { HistoryPage } from "./HistoryPage";
@@ -621,6 +623,9 @@ export function App() {
     [applySaved],
   );
 
+  const noteOrderChanged = useCallback((noteOrder: number[]) => applySaved((data) => ({ ...data, noteOrder })), [applySaved]);
+  const notesChanged = useCallback(() => void refreshNotes(), [refreshNotes]);
+
   const endEdit = useCallback(() => setEditingNote(undefined), []);
 
   /**
@@ -865,6 +870,59 @@ export function App() {
   }, [navigate]);
 
   const sessionExpired = useCallback(() => setState({ screen: "login" }), []);
+
+  const notesData = state.screen === "notes" ? state.data : undefined;
+  /** The notebook, for the notes page and its editors (see notebookContext.ts). */
+  const notebook = useMemo<Notebook | undefined>(
+    () =>
+      notesData && {
+        notes: notesData.notes,
+        noteOrder: notesData.noteOrder ?? [],
+        categories: notesData.categories,
+        userCategories: notesData.categories.filter((category) => !category.system),
+        tabs,
+        allTabHierarchy: notesData.allTabHierarchy ?? false,
+        recentHours,
+        // Copies of the notes saved before whiteboards existed have none.
+        whiteboards: notesData.whiteboards ?? [],
+        whiteboardLabels: notesData.whiteboardLabels ?? [],
+        whiteboardRects: notesData.whiteboardRects ?? [],
+        onNoteAdded: addNote,
+        onNoteUpdated: updateNote,
+        onNoteOrderChanged: noteOrderChanged,
+        onNotesChanged: notesChanged,
+        reloadNotes: refreshNotes,
+        onWhiteboardPlaced: whiteboardPlaced,
+        onWhiteboardBenched: whiteboardBenched,
+        onWhiteboardLabelSaved: whiteboardLabelSaved,
+        onWhiteboardLabelDeleted: whiteboardLabelDeleted,
+        onWhiteboardRectSaved: whiteboardRectSaved,
+        onWhiteboardRectDeleted: whiteboardRectDeleted,
+      },
+    [
+      notesData,
+      tabs,
+      recentHours,
+      addNote,
+      updateNote,
+      noteOrderChanged,
+      notesChanged,
+      refreshNotes,
+      whiteboardPlaced,
+      whiteboardBenched,
+      whiteboardLabelSaved,
+      whiteboardLabelDeleted,
+      whiteboardRectSaved,
+      whiteboardRectDeleted,
+    ],
+  );
+  /** The device's settings, the connection and the login, for the same (see appStatusContext.ts). */
+  const { offline, pendingIds } = offlineState;
+  const appStatus = useMemo<AppStatus>(
+    () => ({ stylusMode, columns, offline, pendingIds, onSessionExpired: sessionExpired }),
+    [stylusMode, columns, offline, pendingIds, sessionExpired],
+  );
+
   /** A message for the settings page after coming back to it (e.g. after changing the password). */
   const [settingsNotice, setSettingsNotice] = useState<string>();
   /** The settings section to open at, after saving or cancelling a category or a tab. */
@@ -900,6 +958,8 @@ export function App() {
       return <NotMemberPage />;
     case "notes":
       return (
+        <AppStatusContext.Provider value={appStatus}>
+        <NotebookContext.Provider value={notebook}>
         <TemplatesContext.Provider value={state.data.templates ?? NO_TEMPLATES}>
         <div className="app">
           <Header
@@ -962,8 +1022,8 @@ export function App() {
               saved={{
                 onNoteAdded: addNote,
                 onNoteUpdated: updateNote,
-                onNoteOrderChanged: (noteOrder) => applySaved((data) => ({ ...data, noteOrder })),
-                onNotesChanged: () => void refreshNotes(),
+                onNoteOrderChanged: noteOrderChanged,
+                onNotesChanged: notesChanged,
               }}
               onSessionExpired={sessionExpired}
             />
@@ -1146,7 +1206,6 @@ export function App() {
               id={page.id}
               tabs={allTabs}
               notes={state.data.notes}
-              noteOrder={state.data.noteOrder}
               allTabPlacement={state.data.allTabPlacement ?? "top"}
               allTabHierarchy={state.data.allTabHierarchy ?? false}
               onAllTabSaved={({ placement, hierarchy }) =>
@@ -1165,11 +1224,7 @@ export function App() {
             <NotesPage
               search={search}
               onSearchChange={setSearch}
-              notes={state.data.notes}
-              categories={state.data.categories}
               selectedTab={selectedTab}
-              tabs={tabs}
-              allTabHierarchy={state.data.allTabHierarchy ?? false}
               leftTabs={[
                 ...(allOnLeft ? [{ id: undefined, name: ALL_TAB_NAME, count: tabCounts?.get("all") }] : []),
                 ...barTabs.filter((tab) => tab.placement === "left").map((tab) => barEntry(tab, allTabs, state.data.categories, tabCounts)),
@@ -1221,41 +1276,21 @@ export function App() {
               onOpenNoteChange={(note, options) => navigate({ name: "notes", tab: selectedTab?.id, note }, options)}
               historySkip={historySkip}
               onEditLockChange={setEditLocked}
-              stylusMode={stylusMode}
-              columns={columns}
               tagSelection={tagSelection}
               onTagSelectionChange={setTagSelection}
               editingNote={editingNote}
               onEditStart={setEditingNote}
               onEditEnd={endEdit}
-              onNoteAdded={addNote}
-              onNoteUpdated={updateNote}
-              onWhiteboardPlaced={whiteboardPlaced}
-              onWhiteboardBenched={whiteboardBenched}
-              onWhiteboardLabelSaved={whiteboardLabelSaved}
-              onWhiteboardLabelDeleted={whiteboardLabelDeleted}
-              onWhiteboardRectSaved={whiteboardRectSaved}
-              onWhiteboardRectDeleted={whiteboardRectDeleted}
-              recentHours={recentHours}
-              onNotesChanged={() => void refreshNotes()}
-              reloadNotes={refreshNotes}
-              noteOrder={state.data.noteOrder ?? []}
-              // Copies of the notes saved before whiteboards existed have none.
-              whiteboards={state.data.whiteboards ?? []}
-              whiteboardLabels={state.data.whiteboardLabels ?? []}
-              whiteboardRects={state.data.whiteboardRects ?? []}
-              onNoteOrderChanged={(noteOrder) => applySaved((data) => ({ ...data, noteOrder }))}
               onBulkChange={setBulkActive}
               onUnsavedChange={setNotesUnsaved}
               onUndoBlockedChange={setUndoBlocked}
-              offline={offlineState.offline}
-              pendingIds={offlineState.pendingIds}
               syncNotice={syncNotice}
-              onSessionExpired={sessionExpired}
             />
           )}
         </div>
         </TemplatesContext.Provider>
+        </NotebookContext.Provider>
+        </AppStatusContext.Provider>
       );
   }
 }

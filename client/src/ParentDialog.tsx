@@ -6,11 +6,11 @@ import {
   LIFETIME_WAITING,
   noteMatchesFilters,
   withoutMarkers,
-  type Category,
   type Note,
 } from "@nwsnotes/shared";
 import { useCollapsedCategories } from "./extraFilters";
 import { longFormTree, possibleParents, shortTitle } from "./parents";
+import { useNotebook } from "./notebookContext";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faBoxArchive, faCaretDown, faCaretRight, faChevronDown, faChevronRight, faHourglass } from "@fortawesome/free-solid-svg-icons";
 import { useParentSort, useParentTagSelection, useParentTagsOpen } from "./stylusMode";
@@ -21,8 +21,6 @@ const byTitle = (a: Note, b: Note) =>
   withoutMarkers(a.titleText ?? "").localeCompare(withoutMarkers(b.titleText ?? ""), undefined, { sensitivity: "base", numeric: true });
 
 interface PillProps {
-  /** Every note the user can see, to find the parent's title. */
-  notes: Note[];
   parentId: number | undefined;
   /** Multi-select: the selected notes have different parents (and none has been chosen for them): "(mixed)". */
   mixed?: boolean;
@@ -34,7 +32,8 @@ interface PillProps {
  * The "Parent" line's pill, when adding or editing a note: the parent's title (cut short, as on the
  * note's own pill in the list), or "(none)". Tapping it opens the Parent pop-up.
  */
-export function ParentPill({ notes, parentId, mixed, disabled, onClick }: PillProps) {
+export function ParentPill({ parentId, mixed, disabled, onClick }: PillProps) {
+  const { notes } = useNotebook();
   const parent = parentId === undefined ? undefined : notes.find((note) => note.id === parentId);
   const text = mixed ? "(mixed)" : parent ? shortTitle(parent, 20) : "(none)";
   return (
@@ -58,12 +57,6 @@ export function ParentPill({ notes, parentId, mixed, disabled, onClick }: PillPr
 }
 
 interface Props {
-  /** Every note the user can see. */
-  notes: Note[];
-  /** The user's categories (not Lifetime), for filtering the list by tag. */
-  categories: Category[];
-  /** The shared note order, for listing the long notes in the same order as the list. */
-  noteOrder: number[];
   /** The note's parent now. */
   parentId: number | undefined;
   /** The note being edited (it and the notes under it can't be its parent), or undefined for a new note. */
@@ -102,9 +95,6 @@ interface Props {
  * in the Bin, as a tree (each one's long child notes indented under it), with at most one ticked.
  */
 export function ParentDialog({
-  notes,
-  categories,
-  noteOrder,
   parentId,
   childId,
   childIds,
@@ -116,6 +106,8 @@ export function ParentDialog({
   canSave = false,
   onCancel,
 }: Props) {
+  // Lifetime isn't one of the categories the list can be filtered by.
+  const { notes, noteOrder, userCategories: categories } = useNotebook();
   const ref = useRef<HTMLDialogElement>(null);
   const [chosen, setChosen] = useState(parentId);
   /**
