@@ -246,6 +246,42 @@ test("during an edit, another tab,another note's Edit button or the filter row s
   await expect(noteRow(page, "Old invoice, shredded")).toBeVisible();
 });
 
+test("during an edit, a long note's Edit button saves the note first, then opens the long note", async ({ page }) => {
+  await noteRow(page, "Buy milk").getByRole("button", { name: "Edit note" }).click();
+  const title = page.getByRole("textbox", { name: "Note title" });
+  await expect(title).toBeFocused();
+  await title.fill("Buy oat milk");
+  // By its id (in the seed): the notes inside it show its title too.
+  await page.locator('.note-list li[data-note-id="7"]').getByRole("button", { name: "Edit note" }).click();
+  await expect(page.getByRole("dialog", { name: "Long note" })).toBeVisible();
+  await page.reload();
+  await expect(noteRow(page, "Buy oat milk")).toBeVisible();
+});
+
+test("during an edit, a button that saves the note first still does what it does when the page is slow to redraw", async ({ page }) => {
+  // React redraws on a message it sends itself after a save: held up for a few frames, as on a busy device.
+  await page.addInitScript(() => {
+    const post = MessagePort.prototype.postMessage;
+    MessagePort.prototype.postMessage = function (this: MessagePort, ...args: unknown[]) {
+      window.setTimeout(() => Reflect.apply(post, this, args), 60);
+    };
+  });
+  await page.reload();
+  const title = page.getByRole("textbox", { name: "Note title" });
+
+  await noteRow(page, "Buy milk").getByRole("button", { name: "Edit note" }).click();
+  await expect(title).toBeFocused();
+  await title.fill("Buy oat milk");
+  await noteRow(page, "Garden ideas").getByRole("button", { name: "Edit note" }).click();
+  await expect(title).toHaveValue("Garden ideas");
+  await expect(noteRow(page, "Buy oat milk")).toBeVisible();
+
+  await title.fill("Garden ideas for spring");
+  await filterRow(page).getByRole("button", { name: "Search" }).click();
+  await expect(page.getByRole("searchbox")).toBeVisible();
+  await expect(noteRow(page, "Garden ideas for spring")).toBeVisible();
+});
+
 test("during an edit, the account menu's Settings saves the note first, then opens Settings", async ({ page }) => {
   await noteRow(page, "Garden ideas").getByRole("button", { name: "Edit note" }).click();
   await expect(page.getByRole("textbox", { name: "Note title" })).toBeFocused();
