@@ -128,7 +128,7 @@ Images can be pasted into typed long details with Ctrl+V (Cmd+V on a Mac), e.g. 
 ### The colour pane
 - **What it shows:** when the note isn't white in the notes list, the bottom row shows a small rectangle in the note's list colour, with a thin black outline, saying why it has that colour: the name of the tag that tints it (its first tag with a hue, in category then tag order), followed by ", Waiting" or ", Archived" when those shade the tint (e.g. "Home, Waiting"); or, for a note no tag tints, "Waiting" or "Archived"; or "Bin". A New or Active note with no tinting tag is white, so it has none. It follows the note as it's saved (tags, Lifetime). The text is black, but white on the untinted Archived and Bin colours, so it can be read. Its tooltip is "Its colour in the notes list: …". Long tag names are cut short with "…" at 14rem.
 - **Where:** 12px right of the pages ("1/1" and the page menu) for handwritten details, or of the scissors for typed details.
-- **Only when there's room:** it's shown whole or not at all. The buttons and the "updated" line come first: as the row narrows, it goes before anything else does. Its slot takes the row's free space, and the pane wraps onto the slot's hidden second line when it doesn't fit (`.lf-colour-slot` in `styles.css`).
+- **Only when there's room:** it's shown whole or not at all. The buttons and the "updated" line come first: as the row narrows, it goes before anything else does. Its slot takes the row's free space, and the pane wraps onto the slot's hidden second line when it doesn't fit (`.lf-colour-slot` in `LongFormStatus.css`).
 - **The code:** `noteColour` in `client/src/colours.ts`, which follows the list's own rules. **Tests:** `long-note-colour.spec.ts`.
 
 ### The … menu

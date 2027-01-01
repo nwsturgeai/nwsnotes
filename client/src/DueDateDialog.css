@@ -1,0 +1,118 @@
+/*
+ * The due-date pop-up: a fixed size, as tall as it can be, so it never grows, shrinks or moves when the tab
+ * changes. The tabs fill the room above the options and buttons, which stay at the bottom; a thin edge
+ * (8px) and small buttons leave the tabs as much room as possible.
+ */
+.confirm-dialog.due-date-dialog {
+  width: min(28rem, calc(100vw - 1rem));
+  max-width: none;
+  height: min(50rem, 90vh);
+  max-height: none;
+  padding: 0.5rem;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.due-date-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.due-date-dialog > * {
+  flex: none;
+}
+
+/* The tabs: a row of tab buttons, the chosen one joined to the panel under it. */
+.due-date-tabs {
+  display: flex;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.due-date-tab {
+  margin-bottom: -1px;
+  padding: 0.3rem 0.9rem;
+  border: 1px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.due-date-tab[aria-selected="true"] {
+  border-color: var(--line);
+  border-bottom-color: var(--surface);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.due-date-tab:hover:not([aria-selected="true"]) {
+  color: var(--text);
+}
+
+/* The chosen tab's content fills the room between the tabs and the options, scrolling if it's taller. */
+.due-date-dialog > .due-date-panel {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.5rem 0;
+}
+
+/* The Picker tab: the date box, then the time box well below it, both in the middle of the tab. */
+.due-date-fields {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3rem;
+  min-height: 100%;
+}
+
+/* The due date's options ("Remind me?" and returning from Waiting), between the tabs and the buttons. */
+.due-date-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+
+.due-date-options label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+/* "Wait now" belongs to the tickbox above it, so it's set in under it. */
+.due-date-options .due-date-wait-now {
+  padding-left: 1.5rem;
+}
+
+/* Smaller buttons than other pop-ups', close under the options. */
+.due-date-dialog .form-buttons {
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+
+/* Up to four buttons ("Set & Save" and "Clear Date" too), each on one line, in one row on a phone. */
+.due-date-dialog .form-buttons .button {
+  padding: 0.3rem 0.5rem;
+  white-space: nowrap;
+}
+
+.due-date-fields input {
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.extract-tags .due-date-title {
+  margin-bottom: 0.35rem;
+}

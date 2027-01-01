@@ -1,5 +1,6 @@
 /* The names in the menu for inserting a template into a long note's typed details (see useTemplateMenu). */
 import type { TemplateMenuState } from "./useTemplateMenu";
+import "./TemplateMenu.css";
 
 export function TemplateMenu({ menu }: { menu: TemplateMenuState }) {
   const { open } = menu;

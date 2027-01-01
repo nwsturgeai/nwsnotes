@@ -1,0 +1,60 @@
+.lf-locked-hint {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  margin: 0;
+  color: var(--muted);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+/* Handwritten details' pages: every page's canvas, stacked in the same place, only the current one shown. */
+.lf-page {
+  position: absolute;
+  inset: 0;
+}
+
+.lf-page.hidden {
+  visibility: hidden;
+}
+
+/* Previous and Next page: thin, tall buttons floating over the left and right edges of the handwriting. */
+.lf-page-edge {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 96px;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  opacity: 0.6;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.lf-page-edge.left {
+  left: 0;
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+}
+
+.lf-page-edge.right {
+  right: 0;
+  border-right: 0;
+  border-radius: 8px 0 0 8px;
+}
+
+.lf-page-edge:hover:not(:disabled),
+.lf-page-edge:focus-visible {
+  opacity: 0.95;
+}
+
+.lf-page-edge:disabled {
+  opacity: 0.2;
+  cursor: default;
+}

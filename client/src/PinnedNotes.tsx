@@ -11,6 +11,7 @@ import { PinnedNote } from "./PinnedNote";
 import type { LongFormEditors } from "./useLongFormEditors";
 import type { LongNoteTags } from "./useLongNoteTags";
 import type { SetNotice } from "./useNotice";
+import "./PinnedNotes.css";
 
 export type PinnedPlaces = ReturnType<typeof usePinnedPlaces>;
 

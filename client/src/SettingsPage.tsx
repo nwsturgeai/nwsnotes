@@ -71,6 +71,7 @@ import { SettingsSharingIcon } from "./sharingIcons";
 import { TagPills } from "./TagPills";
 import { shortTitle } from "./parents";
 import { ServerLogSection } from "./ServerLogPage";
+import "./SettingsPage.css";
 
 interface Props {
   notes: Note[];

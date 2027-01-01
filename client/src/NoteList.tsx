@@ -6,6 +6,7 @@ import type { Note } from "@nwsnotes/shared";
 import { NoteItem, type NoteItemContext, type NoteListView } from "./NoteItem";
 import { TreeGap, type TreeDropChoice } from "./treeDrop";
 import type { ListColumns } from "./useListColumns";
+import "./NoteList.css";
 
 interface Props {
   listRef: RefObject<HTMLDivElement | null>;

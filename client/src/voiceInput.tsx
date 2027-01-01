@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faMicrophone, faStop } from "@fortawesome/free-solid-svg-icons";
 import { joinSpokenWords, TITLE_MAX_LENGTH, voiceErrorMessage } from "@nwsnotes/shared";
+import "./voiceInput.css";
 
 /**
  * Voice input for a note's title (see Specs/voice.md), with the browser's own speech recognition (the

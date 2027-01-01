@@ -15,6 +15,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faBoxArchive, faCaretDown, faCaretRight, faChevronDown, faChevronRight, faHourglass } from "@fortawesome/free-solid-svg-icons";
 import { useParentSort, useParentTagSelection, useParentTagsOpen } from "./stylusMode";
 import { MixedTagPicker, selectionToFilters } from "./TagPickers";
+import "./ParentDialog.css";
 
 /** Titles in alphabetical order, ignoring case and formatting markers, with numbers in number order ("2" before "10"). */
 const byTitle = (a: Note, b: Note) =>

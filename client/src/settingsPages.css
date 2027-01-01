@@ -1,0 +1,354 @@
+/* Settings, and the pages like it: they share its layout, lists and forms. */
+
+/* Typed in capitals (the server saves them so). */
+.initials-input {
+  max-width: 8rem;
+  text-transform: uppercase;
+}
+
+/* The category page: a larger box before each tag's name box; tapping it opens the picker. */
+.hue-box {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.hue-box.none {
+  background: var(--surface);
+}
+
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+}
+
+.switch input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.switch-track {
+  position: relative;
+  width: 2.5rem;
+  height: 1.4rem;
+  border-radius: 999px;
+  background: var(--line);
+  transition: background 0.15s;
+}
+
+.switch-track::after {
+  content: "";
+  position: absolute;
+  top: 0.2rem;
+  left: 0.2rem;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+}
+
+.switch input:checked + .switch-track {
+  background: var(--accent);
+}
+
+.switch input:checked + .switch-track::after {
+  transform: translateX(1.1rem);
+}
+
+.switch input:focus-visible + .switch-track {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.switch-label {
+  font-weight: 600;
+}
+
+/* ---- Settings page ------------------------------------------------------ */
+
+.settings-page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* The content is at most 800px wide and centred: the side padding takes up the rest (at least 1.5rem).
+     Padding rather than auto margins, so the scrollbar stays at the window's edge and the children's own margins still apply. */
+  padding: 1.5rem max(1.5rem, (100% - 50rem) / 2);
+}
+
+.settings-page h1 {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.settings-page section {
+  padding: 1rem 0 1.25rem;
+  border-top: 1px solid var(--line);
+}
+
+.settings-page h2 {
+  margin: 0 0 0.25rem;
+  font-size: 1.05rem;
+}
+
+.settings-page p {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+}
+
+.category-list {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+/* Each row: the category or tab (a link to edit it), then its up and down buttons at the right. */
+.category-list > li {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+}
+
+.category-list a,
+.tab-entry {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  min-width: 0;
+  padding: 0.6rem 0.25rem;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.category-list a:hover {
+  background: var(--surface);
+}
+
+.category-name {
+  font-weight: 600;
+}
+
+.category-kind {
+  padding: 0 0.45rem;
+  border-radius: 999px;
+  background: var(--pill-bg);
+  color: var(--pill-text);
+  font-size: 0.75rem;
+}
+
+.category-tags {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* ---- Category add / edit page ------------------------------------------- */
+
+.category-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.category-form > label:not(.checkbox) {
+  font-weight: 600;
+}
+
+/* A tall, full-width tap area, so a finger on the text toggles the box. */
+.category-form .checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.5rem;
+  margin-top: 0.25rem;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.category-form .checkbox input {
+  width: 1.2rem;
+  height: 1.2rem;
+  margin: 0;
+  cursor: pointer;
+}
+
+/* ---- Dragging rows in Settings (categories, tabs, a category's tags) ---- */
+
+/* The grip at a row's left, as on notes in edit-order mode; the same space is kept on rows that can't move. */
+.drag-grip,
+.drag-grip-space {
+  display: grid;
+  flex: none;
+  place-items: center;
+  align-self: stretch;
+  width: 24px;
+  color: var(--muted);
+}
+
+.drag-grip {
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* The row being dragged follows the pointer, above the page. */
+.category-list > li.dragging,
+.tag-row.dragging {
+  position: fixed;
+  z-index: 30;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.25);
+  opacity: 0.95;
+}
+
+.category-list > li.dragging .drag-grip,
+.tag-row.dragging .drag-grip {
+  cursor: grabbing;
+}
+
+/* Where the dragged row would go. */
+.category-list > li.drag-gap,
+.tag-rows > .drag-gap {
+  box-sizing: border-box;
+  border: 2px dashed var(--line);
+  background: var(--editing-bg);
+}
+
+body:has(.dragging) {
+  cursor: grabbing;
+}
+
+.tag-rows {
+  display: contents;
+}
+
+.tag-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  width: 100%;
+  max-width: 26rem;
+}
+
+.tag-row input[type="text"] {
+  flex: 1;
+}
+
+.tag-name {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.tag-name input[type="text"] {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.category-form .hint {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.category-form fieldset {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  border: none;
+}
+
+.category-form legend {
+  margin-bottom: 0.5rem;
+  padding: 0;
+  font-weight: 600;
+}
+
+.category-form input[type="text"],
+.category-form select {
+  max-width: 24rem;
+}
+
+/* ---- Settings: Lifetime buttons and their confirmation pop-up ---------- */
+
+.lifetime-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.lifetime-result {
+  margin: 0.6rem 0 0;
+  color: var(--text);
+}
+
+/* ---- Users page (admin) -------------------------------------------------- */
+
+.user-list {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.user-list > li {
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.user-names {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.user-login {
+  color: var(--muted);
+}
+
+.user-label {
+  padding: 0.05rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.user-label.off {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.settings-page .user-details {
+  margin: 0.25rem 0 0.5rem;
+  font-size: 0.9rem;
+}
+
+/* Settings and the users page: how many notes, and the space they take. */
+.note-stats {
+  margin: -0.25rem 0 1rem;
+  color: var(--muted);
+}
+
+.note-stats strong {
+  color: var(--text);
+}

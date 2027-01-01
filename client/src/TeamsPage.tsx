@@ -13,6 +13,7 @@ import {
 } from "@nwsnotes/shared";
 import { ApiError, api } from "./api";
 import { ConfirmDialog } from "./ConfirmDialog";
+import "./TeamsPage.css";
 
 interface Props {
   me: Me;

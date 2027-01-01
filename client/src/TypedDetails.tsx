@@ -3,6 +3,7 @@ import { DETAILS_TEXT_MAX_LENGTH, detailsFromTextBox } from "@nwsnotes/shared";
 import { DetailsTargets, FormattedText } from "./FormattedText";
 import { TemplateMenu } from "./TemplateMenu";
 import type { DetailsText } from "./useDetailsText";
+import "./TypedDetails.css";
 
 /** The formatting the details can use, shown under the first line of the empty text box's placeholder. */
 const FORMATTING_HELP = [
@@ -30,7 +31,7 @@ const LOCKED_DETAILS_PLACEHOLDER = `Accept the title to write the details\n${FOR
  * Exactly overlapping layers: the formatted text underneath, the real text box on top with
  * invisible text, so typing, the cursor and selection work as usual, and above that only the
  * tickboxes and links, to click on. Every letter is the same width in all three (see .lf-text in
- * styles.css), so the cursor lines up with what's shown.
+ * TypedDetails.css), so the cursor lines up with what's shown.
  */
 export function TypedDetails({
   details,

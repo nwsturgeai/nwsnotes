@@ -1,0 +1,10 @@
+/* Its dialog: the tabs, as a list to pick one from. */
+.alongside-dialog .alongside-list {
+  min-width: 16rem;
+}
+
+.alongside-list .tab-name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

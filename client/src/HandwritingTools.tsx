@@ -13,6 +13,7 @@ import type { TagSelection } from "./TagPickers";
 import { PAGE_LIMIT_HINT, type HandwrittenPagesState } from "./useHandwrittenPages";
 import type { PageExtraction } from "./usePageExtraction";
 import type { PenTools } from "./usePenTools";
+import "./HandwritingTools.css";
 
 export function HandwritingTools({
   pages,

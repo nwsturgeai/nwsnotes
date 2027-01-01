@@ -1,0 +1,163 @@
+/* The app's buttons, used all over it. */
+
+/* 16px icons in 24px tap areas: small, to leave room for note content. */
+.note-button {
+  box-sizing: border-box;
+  text-decoration: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+/* Every icon exactly 16px square, whatever its natural shape. */
+.note-button svg {
+  width: 16px;
+  height: 16px;
+}
+
+.note-button.wide {
+  width: auto;
+  padding: 0 4px;
+}
+
+.note-button.wide svg {
+  width: auto;
+}
+
+.note-button:hover:not(:disabled) {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.note-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* A toggle that's on (search): filled in green, like the list-check button. */
+.note-button.pressed,
+.note-button.pressed:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+/* The main action while it's on offer (Finish ordering): white on green, like the app's main buttons. */
+.note-button.primary {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.note-button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  color: var(--accent-text);
+}
+
+/* Icon-only, the same 40px square as the Settings cog; two fit beside the 82px canvas. */
+.icon-button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+
+.icon-button:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+
+.icon-button.primary {
+  /* Overrides the padding text submit buttons have. */
+  padding: 0;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.icon-button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+/* Buttons with a long press are held down, so no text selection or Android long-press menu. */
+.add-button,
+.icon-button {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Held long enough for a long press (Add, multi-select): darker, with a ring. */
+.icon-button.held,
+.icon-button.held:hover:not(:disabled) {
+  border-color: var(--accent-hover);
+  color: var(--accent-text);
+}
+
+.add-button.held,
+.add-button.held:hover:not(:disabled),
+.icon-button.held,
+.icon-button.held:hover:not(:disabled) {
+  background: var(--accent-hover);
+  box-shadow: 0 0 0 3px var(--focus);
+}
+
+/* A long note's Edit button (LongNoteEditButton.tsx): held for its menu, without the phone's own link menu or text selection. */
+a.note-button {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.note-button.held,
+.note-button.held:hover:not(:disabled) {
+  background: var(--accent-hover);
+  color: var(--accent-text);
+  box-shadow: 0 0 0 3px var(--focus);
+}
+
+/* A button with words on it. */
+.button {
+  display: inline-block;
+  padding: 0.5rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+
+.button.danger {
+  margin-left: auto;
+  color: var(--error);
+}
+
+.button.danger-filled {
+  border-color: var(--error);
+  background: var(--error);
+  color: #ffffff;
+}
+
+.button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}

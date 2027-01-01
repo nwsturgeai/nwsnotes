@@ -7,6 +7,7 @@ import type { SideBySideView } from "./NotesPage";
 import type { LongFormEditors, OpenEditor } from "./useLongFormEditors";
 import type { LongNoteTags } from "./useLongNoteTags";
 import type { SetNotice } from "./useNotice";
+import "./LongEditors.css";
 
 /** Columns whose editor is kept, hidden (the window or the tablet turned), until it can be shown or finished. */
 export function HeldEditors({ longForm }: { longForm: LongFormEditors }) {

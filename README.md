@@ -29,6 +29,19 @@ Then open http://localhost:5173 and log in as `admin@example.com` with the passw
 
 `npm run build` produces the deployable app in `dist/`, and `npm run typecheck` checks the TypeScript. `npm run lint` runs ESLint: mistakes with React hooks fail it, and the other rules only warn.
 
+## Stylesheets
+
+Each component's styles are in its own file next to it (`client/src/Header.tsx` and `client/src/Header.css`), which the component imports. What several components share is in a few files that `client/src/main.tsx` imports first:
+
+| File | What's in it |
+| --- | --- |
+| `styles.css` | The colours and other variables, the font, plain elements and the app's frame |
+| `buttons.css`, `menus.css`, `dialogs.css` | The buttons, the menus and dropdown lists, and the pop-ups |
+| `noteStates.css` | How a note looks when it's dragged, edited, Waiting, Archived or in the Bin |
+| `settingsPages.css`, `loginPages.css`, `errorPages.css` | What the pages of each kind share |
+
+The styles load in the order of the imports: the shared files, then each component's file after those of the components it imports. So when two rules are equally specific, a component's own file wins over the shared ones, and a component wins over the ones inside it. Keep each component's stylesheet as its last import.
+
 ## Automated tests
 
 The end-to-end tests use the app in a real browser (Chromium), at tablet and desktop sizes. They start their own server on port 3100 with its own test data (in `e2e/.test-data/`, reset before every test from `e2e/fixtures/seed.json`), so they never touch real or dev notes and can run while `npm run dev` is running.

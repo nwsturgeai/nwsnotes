@@ -1,0 +1,386 @@
+.app-header {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  /* The same as the left strip's width. No padding on the right, so the cog reaches the edge. */
+  height: 40px;
+  padding: 0 0 0 1.5rem;
+  border-bottom: 1px solid var(--line);
+  /* Same as the new-note area at the bottom of the page. */
+  background: var(--bg);
+}
+
+.header-icons {
+  flex: none;
+  margin-left: auto;
+}
+
+/* The notes page starts with the top-left corner (the Undo button's place), the left strip's width. */
+.app-header.notes-header {
+  padding-left: 0;
+}
+
+.header-corner {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+}
+
+/* The tabs in the header, styled like a browser's. */
+
+.tab-strip {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  align-self: stretch;
+  gap: 0.15rem;
+  min-width: 0;
+  /* Sit on the header's bottom border, so the selected tab can cover it. */
+  margin: 0 0.5rem -1px -0.75rem;
+}
+
+/*
+ * With a left strip, the first tab starts at the strip's dividing line (its last pixel, 39px in), so a
+ * selected tab's left border carries that line on up and its white area joins the note list.
+ */
+.app-header.notes-header .tab-strip {
+  margin-left: 0;
+}
+
+.app-header.with-left-tabs .tab-strip {
+  margin-left: -1px;
+}
+
+/*
+ * Each tab is as wide as its name, up to a limit (a longer name is cut short); tabs that don't fit go
+ * into the "…" menu (Header.tsx measures the tabs and works out which).
+ */
+.tab {
+  /* Tabs are links (so the browser's menu can open one in a new tab or window): laid out like buttons. */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  text-decoration: none;
+  flex: 0 1 auto;
+  min-width: 2.5rem;
+  max-width: 15rem;
+  /* 4px below the top of the 40px header. */
+  height: 36px;
+  padding: 0 0.6rem;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+/* The name, and with tab counts its count: only the name is cut short, so the count always shows. */
+.tab-name {
+  display: flex;
+  justify-content: center;
+  /* Inside the tab's flex layout: free to be narrower than the whole name, so the name is cut short. */
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.tab-name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tab-count {
+  flex: none;
+}
+
+/* While Header.tsx measures the tabs (before they're drawn): each at its own width, none squeezed. */
+.tab-strip.measuring .tab {
+  flex: none;
+}
+
+/* The Conversation tab (by the Conversation setting): always shown whole, a microphone before its name. */
+.tab.conversation-tab {
+  flex: none;
+}
+
+.conversation-tab-icon {
+  flex: none;
+  margin-right: 0.35em;
+}
+
+/* In the left strip the name runs up the page and the microphone comes first (at the bottom), standing upright. */
+.left-tab-name .conversation-tab-icon {
+  margin-right: 0;
+  margin-bottom: 0.35em;
+  transform: rotate(180deg);
+}
+
+/* The "…" button for the tabs that don't fit: a narrow tab at the end of the strip. */
+.tab-more {
+  display: flex;
+  flex: none;
+  align-self: stretch;
+  align-items: flex-end;
+}
+
+.tab.tab-more-button {
+  flex: none;
+  width: 36px;
+  min-width: 0;
+}
+
+.tab:hover:not(.selected, [aria-disabled]) {
+  background: var(--line);
+  color: var(--text);
+}
+
+/* Edit-order mode: the tab a note is being dragged over, where letting go moves the note into it. */
+.tab.drop-target,
+.left-tab.drop-target {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+/* Blocked while a note is being edited. */
+.tab[aria-disabled],
+.account-button.blocked {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* The selected tab looks to be in front, joined to the note list below. */
+.tab.selected {
+  position: relative;
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tab.selected::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 1px;
+  background: var(--surface);
+}
+
+/* A temporary tab ("View complete hierarchy"): italic, with a dashed outline, so it doesn't look like one of your tabs. */
+.tab.temporary {
+  font-style: italic;
+  border-color: var(--muted);
+  border-style: dashed;
+}
+
+.header-link {
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.header-link:hover {
+  text-decoration: underline;
+}
+
+.header-icons {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+/* Account requests waiting for the admin: the stylus icon's size, in the error colour, as a link. */
+.accounts-waiting {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 6px;
+  color: var(--error);
+  font-size: 16px;
+}
+
+.accounts-waiting.blocked {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Smaller than the cog: the same 16px icon in a 24px box as the note buttons. */
+.stylus-indicator {
+  width: 24px;
+  height: 24px;
+  color: var(--accent);
+  font-size: 16px;
+}
+
+/* Offline: a cloud with a slash drawn over it (both icons in the same grid cell), at the stylus icon's size. */
+.offline-indicator {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: var(--error);
+  font-size: 16px;
+}
+
+.offline-indicator > svg {
+  grid-area: 1 / 1;
+}
+
+/* The slash has a header-coloured outline, so it reads as cutting through the cloud. */
+.offline-slash {
+  stroke: var(--bg);
+  stroke-width: 60px;
+  paint-order: stroke;
+}
+
+/*
+ * Tabs set to "Left": narrow, stacked from the top, names reading from bottom to top (normal text
+ * turned 90 degrees to the left). Like the top tabs, the selected one joins the list, on its right.
+ */
+/* The left tabs, with the button that hides them at the bottom. */
+.left-tabs-column {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 40px;
+  /* The line between the strip and the list, drawn inside it, so the selected tab can cover it. */
+  box-shadow: inset -1px 0 0 var(--line);
+  background: var(--bg);
+}
+
+.left-tabs {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 0.15rem;
+  /* The same as the header's height: 36px tabs with a 4px gap on their left, as above the top tabs. */
+  width: 40px;
+  padding-top: 0.35rem;
+  padding-left: 4px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* When the tabs don't fit, a thin scrollbar, so it doesn't take up much of the narrow strip. */
+  scrollbar-width: thin;
+}
+
+/*
+ * Hides the left strip: a square at the strip's bottom, the width of its tabs. While the strip is
+ * hidden, the same square stays in the same place, floating over the notes in the list's bottom-left corner.
+ */
+.left-tabs-toggle {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  min-width: 0;
+  min-height: 0;
+  margin: 4px 0 4px 4px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.left-tabs-toggle:hover {
+  border-color: var(--muted);
+  color: var(--text);
+}
+
+.left-tabs-toggle.floating {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+}
+
+.left-tab {
+  display: flex;
+  box-sizing: border-box;
+  text-decoration: none;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 48px;
+  max-height: 160px;
+  padding: 0.5rem 0;
+  border: 1px solid transparent;
+  border-right: none;
+  border-radius: 8px 0 0 8px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.left-tab-name {
+  display: flex;
+  max-height: 144px;
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
+/* In the vertical text, the name runs down the page: it's the height that's cut short. */
+.left-tab-name .tab-name-text {
+  min-height: 0;
+}
+
+.left-tab.selected {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Greyed out like the top tabs while a note is being edited. */
+.left-tab[aria-disabled] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* "Side by side", after a line, at the end of the tabs "…" menu. */
+.tab-more-divider {
+  margin: 0.3rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.tab-more-list .tag-option:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+/*
+ * A menu tab (see Specs/tabs.md, "Menu tabs"): a button that opens a dropdown of its tabs. While one of them is
+ * selected it shows "P → Garden": the first letter and arrow always show; only the tab's name is cut short.
+ */
+.menu-tab-prefix {
+  flex: none;
+  white-space: pre;
+}
+
+/* The selected tab in a menu tab's dropdown. */
+.menu-tab-list .tag-option.chosen {
+  font-weight: 600;
+}

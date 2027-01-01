@@ -3,6 +3,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCheck, faChevronDown, faEllipsis, faUpRightAndDownLeftFromCenter } from "@fortawesome/free-solid-svg-icons";
 import { AccountMenu, type AccountMenuProps } from "./AccountMenu";
 import { BLOCKED_HINT, TabLabel, tabText, type TabEntry } from "./Header";
+import "./SideBySide.css";
 
 /*
  * Side-by-side tabs (see Specs/tabs.md): one column per tab, each with a header (the tab dropdown and

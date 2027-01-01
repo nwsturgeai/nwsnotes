@@ -6,6 +6,7 @@ import { unlessIgnoredTap } from "./ignoredTap";
 import { StylusPad } from "./StylusPad";
 import { PAGE_LIMIT_HINT, type HandwrittenPagesState } from "./useHandwrittenPages";
 import type { PenTools } from "./usePenTools";
+import "./HandwrittenPages.css";
 
 export function HandwrittenPages({
   pages,

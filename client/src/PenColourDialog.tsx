@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type MouseEvent as ReactMouseEvent } from "re
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCheck } from "@fortawesome/free-solid-svg-icons";
 import { PEN_COLOURS } from "./stylusMode";
+import "./PenColourDialog.css";
 
 interface Props {
   /** The heading (default "Pen colour"). */

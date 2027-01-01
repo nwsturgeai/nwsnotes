@@ -8,6 +8,7 @@ import type { WhiteboardTab } from "./useWhiteboardTab";
 import { Whiteboard } from "./Whiteboard";
 import { AddRectButton, AddTextButton, Bench, BenchToggle } from "./WhiteboardBench";
 import { WhiteboardDrag } from "./WhiteboardDrag";
+import "./WhiteboardArea.css";
 
 interface Props {
   board: WhiteboardTab;

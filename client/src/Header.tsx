@@ -10,6 +10,7 @@ import { SharingIcons, tabSharedOut } from "./sharingIcons";
 import { useLeftTabsHidden, type ConversationPlacement } from "./stylusMode";
 import { useUndoButton } from "./UndoButton";
 import { isTemporaryTabId } from "./temporaryTabs";
+import "./Header.css";
 
 interface Props {
   page: Page;

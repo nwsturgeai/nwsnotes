@@ -1,0 +1,53 @@
+.stylus-pad.fill {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+}
+
+/* The eraser's size and position under the pointer while erasing (moved by script). */
+.eraser-ring {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 40;
+  display: none;
+  box-sizing: border-box;
+  border: 1px solid #555;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.7);
+  pointer-events: none;
+}
+
+/* Handwriting is black ink, so it always sits on light "paper", in dark mode too. */
+.stylus-pad,
+.note-image {
+  background: var(--paper);
+}
+
+.stylus-pad {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  /* The drawing area itself is 80px high; the border is outside it. */
+  box-sizing: content-box;
+  height: 80px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  /* Writing on the canvas mustn't scroll or zoom the page. */
+  touch-action: none;
+  cursor: crosshair;
+}
+
+/* While a long note's handwriting is shown smaller so it all fits (e.g. the tablet turned upright), how much smaller. */
+.stylus-pad-scale {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.75rem;
+  pointer-events: none;
+}

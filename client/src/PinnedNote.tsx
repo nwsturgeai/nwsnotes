@@ -3,6 +3,7 @@ import { isLongForm, lifetimeOf, LIFETIME_BIN } from "@nwsnotes/shared";
 import { LongFormEditor, type TagsPanel } from "./LongFormEditor";
 import { useNotebook } from "./notebookContext";
 import type { AlongsideChoice } from "./AlongsideDialog";
+import "./PinnedNote.css";
 
 const NO_TAGS: ReadonlyMap<number, number> = new Map();
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { HistoryChange } from "@nwsnotes/shared";
 import { ApiError, api } from "./api";
 import { ConfirmDialog } from "./ConfirmDialog";
+import "./HistoryPage.css";
 
 interface Props {
   /** After going back: the notes, categories and tabs have changed, so reload them. */

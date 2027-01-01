@@ -1,0 +1,5 @@
+/* A pinned note's editor is drawn in one place and moved into its slot (one-tab mode, or a column). */
+.pinned-slot,
+.pinned-host {
+  display: contents;
+}

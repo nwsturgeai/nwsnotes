@@ -4,6 +4,7 @@ import { faXmark } from "@fortawesome/free-solid-svg-icons";
 import { SHARE_PERMISSIONS, SHARE_PERMISSION_NAMES, isValidLoginName, type SharePermission, type SharePerson } from "@nwsnotes/shared";
 import { ApiError, api } from "./api";
 import { MessageDialog } from "./ConfirmDialog";
+import "./ShareDialog.css";
 
 interface Props {
   tagId: number;

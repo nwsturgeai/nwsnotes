@@ -28,6 +28,7 @@ import { ApiError, api } from "./api";
 import { ParentDialog } from "./ParentDialog";
 import { shortTitle } from "./parents";
 import { TagPickers, type TagSelection } from "./TagPickers";
+import "./TabEditPage.css";
 
 interface Props {
   /**

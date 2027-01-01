@@ -4,6 +4,16 @@ import { config as fontAwesomeConfig } from "@fortawesome/fontawesome-svg-core";
 import "@fortawesome/fontawesome-svg-core/styles.css";
 // The app's font, shipped with it: every weight, upright only (italic is the upright letters slanted).
 import "@fontsource-variable/atkinson-hyperlegible-next/wght.css";
+// The app's shared styles, before the components': each component imports its own stylesheet, and a rule there
+// wins over an equally specific one here (see "Stylesheets" in README.md).
+import "./styles.css";
+import "./buttons.css";
+import "./menus.css";
+import "./noteStates.css";
+import "./settingsPages.css";
+import "./dialogs.css";
+import "./loginPages.css";
+import "./errorPages.css";
 import { App } from "./App";
 import { initAppUpdates } from "./appUpdate";
 import { RenderErrorBoundary } from "./RenderErrorBoundary";
@@ -14,7 +24,6 @@ import { ForgotPasswordPage } from "./ForgotPasswordPage";
 import { ResetPasswordPage } from "./ResetPasswordPage";
 import { ShareInvitePage } from "./ShareInvitePage";
 import { SIGN_UP_PATH, SignUpPage } from "./SignUpPage";
-import "./styles.css";
 import { applyZoom, storedZoom } from "./stylusMode";
 
 // Font Awesome's styles are bundled (imported above) rather than added to the page at run time.
