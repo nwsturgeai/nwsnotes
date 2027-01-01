@@ -12,7 +12,7 @@ import {
   type RefObject,
   type SyntheticEvent,
 } from "react";
-import { createPortal, flushSync } from "react-dom";
+import { createPortal } from "react-dom";
 import { noteColour } from "./colours";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -55,18 +55,9 @@ import {
   detailsFromTextBox,
   TICKED_IN_TEXT_BOX,
   IMAGE_FILLER,
-  MAX_IMAGES_PER_NOTE,
-  caretOutsideImages,
-  imageDeleteEdit,
-  imageIdsOf,
-  imageBlockText,
-  imageBlocksOf,
-  type ImageBlock,
-  imageRepairEdit,
   imageSafeEdit,
   templateSafeEdit,
   savedOffsetOf,
-  withImageFillers,
   suggestedLongNoteTitle,
   tickboxSpacing,
   tickboxToggle,
@@ -89,9 +80,9 @@ import { HandwrittenPages } from "./HandwrittenPages";
 import { useHandwrittenPages } from "./useHandwrittenPages";
 import { usePageExtraction } from "./usePageExtraction";
 import { usePenTools } from "./usePenTools";
-import { usePrintView } from "./PrintView";
-import { makeImage, readPastedImage, type ImageCrop } from "./images";
-import { ImageDialog } from "./ImageDialog";
+import { useNoteExport } from "./useNoteExport";
+import { PastedImageDialog } from "./PastedImageDialog";
+import { usePastedImages } from "./usePastedImages";
 import { MixedTagPicker, SHARED_CATEGORY_LOCK, selectedTagIds, type TagSelection } from "./TagPickers";
 import { useWarnBeforeLeaving } from "./unsavedWork";
 import { useAppStatus } from "./appStatusContext";
@@ -225,9 +216,6 @@ export const OFFLINE_CLOSE_MS = 5 * 60_000;
 const OFFLINE_CHECK_MS = 15_000;
 /** How often an open editor asks the server whether it's there, while the app thinks it's online. */
 const SERVER_CHECK_MS = 60_000;
-
-/** Space between the pages in an exported image, in canvas pixels, with a thin grey line across its middle. */
-const EXPORT_PAGE_GAP = 32;
 
 /**
  * The note's tags as dropdown selections. A new note starts with the tags the selected tab fixes
@@ -869,7 +857,7 @@ function LongFormEditorBody({
     if (input?.inputType === "insertText" && input.data === " " && !input.isComposing && !composing.current) templateMenu.openIfTyped(box);
     // A change that broke an image (one made in a way onDetailsBeforeInput couldn't foresee): put right straight after.
     if (!input?.isComposing && box.value.includes(IMAGE_FILLER) && input?.inputType !== "historyUndo" && input?.inputType !== "historyRedo") {
-      queueMicrotask(repairImages);
+      queueMicrotask(images.repair);
     }
     const undone = beforeEdit.current;
     beforeEdit.current = undefined;
@@ -949,72 +937,10 @@ function LongFormEditorBody({
     if (box) window.requestAnimationFrame(() => box.setSelectionRange(from + insert.length, from + insert.length));
   }
 
-  // ---- Pasted images (see "Pasted images" in Specs/long-form.md) ----
-
-  /**
-   * The image pop-up, while it's open: after Ctrl+V, to crop the pasted image and choose its size; or, after a tap
-   * on an image, to change its size.
-   */
-  const [imageDialog, setImageDialog] = useState<
-    (
-      | { mode: "paste"; bitmap: ImageBitmap }
-      | { mode: "resize"; block: ImageBlock }
-    ) & { src: string; size: { width: number; height: number }; pixelRatio: number; lineHeight: number; roomWidth: number }
-  >();
   /** Where the cursor last was in the text box, to tell which way it was going when it's moved out of an image. */
   const lastCaret = useRef<number>(undefined);
   /** A phone's keyboard is working on a word: the text box's text and cursor are left alone meanwhile. */
   const composing = useRef(false);
-
-  /** The cursor never rests inside an image: it's moved to the line before or after it. */
-  function keepCaretOutOfImages() {
-    const box = detailsRef.current;
-    if (!box || document.activeElement !== box || composing.current || editing.current) return;
-    const { selectionStart, selectionEnd, value } = box;
-    if (selectionStart !== selectionEnd) return;
-    const caret = caretOutsideImages(value, selectionStart, lastCaret.current);
-    if (caret !== selectionStart) box.setSelectionRange(caret, caret);
-    lastCaret.current = caret;
-  }
-
-  /**
-   * Before typing, Enter, Backspace or Delete changes the text box: a change that would harm an image is made
-   * instead so it doesn't (see imageSafeEdit and imageDeleteEdit). Others go ahead as usual.
-   */
-  function onDetailsBeforeInput(event: InputEvent) {
-    if (templateLock.beforeInput(event)) return;
-    const box = detailsRef.current;
-    if (!box || event.isComposing || editing.current || !box.value.includes(IMAGE_FILLER) && !box.value.includes("[image:")) return;
-    const text = box.value;
-    const { selectionStart: start, selectionEnd: end } = box;
-    const type = event.inputType;
-    let edit: TextEdit | null | undefined;
-    if (start === end && type.startsWith("delete")) {
-      const backward = type.endsWith("Backward");
-      edit = imageDeleteEdit(text, start, backward);
-      if (edit === undefined) {
-        // Only a single character's deletion is known here; others are put right afterwards if need be.
-        const usual =
-          type === "deleteContentBackward" && start > 0
-            ? { from: start - 1, to: start, insert: "" }
-            : type === "deleteContentForward" && start < text.length
-              ? { from: start, to: start + 1, insert: "" }
-              : undefined;
-        if (!usual) return;
-        edit = imageSafeEdit(text, usual);
-        if (edit === usual) return;
-      }
-    } else if (type.startsWith("delete") || type === "insertText" || type === "insertReplacementText" || type === "insertLineBreak" || type === "insertParagraph") {
-      const insert = type === "insertLineBreak" || type === "insertParagraph" ? "\n" : type.startsWith("delete") ? "" : (event.data ?? "");
-      const usual = { from: start, to: end, insert };
-      edit = imageSafeEdit(text, usual);
-      if (edit === usual) return;
-    } else {
-      return;
-    }
-    event.preventDefault();
-    if (edit) replaceInBox(edit);
-  }
 
   // Template text and the template menu (see Specs/templates.md).
   const templateLock = useTemplateLock({ detailsRef, detailsText, composing, editing, replaceInBox });
@@ -1027,6 +953,27 @@ function LongFormEditorBody({
     replaceInBox,
   });
 
+  const images = usePastedImages({
+    detailsRef,
+    displayRef,
+    latest,
+    detailsEditable,
+    lockedRef,
+    lastCaret,
+    composing,
+    editing,
+    templateChecked: templateLock.templateChecked,
+    setError,
+    replaceInBox,
+  });
+
+  /**
+   * Before typing, Enter, Backspace or Delete changes the text box: a change that would harm template text or an
+   * image is refused, or made so it doesn't. Others go ahead as usual.
+   */
+  function onDetailsBeforeInput(event: InputEvent) {
+    if (!templateLock.beforeInput(event)) images.beforeInput(event);
+  }
   // React has no "beforeinput" with its inputType, so the text box's own event is listened to.
   const beforeInputRef = useRef(onDetailsBeforeInput);
   beforeInputRef.current = onDetailsBeforeInput;
@@ -1038,166 +985,6 @@ function LongFormEditorBody({
     return () => box.removeEventListener("beforeinput", listener);
   }, [kind]);
 
-  /** After a change made some other way (e.g. a word deleted, or text dragged): what's left of a broken image goes. */
-  function repairImages() {
-    const box = detailsRef.current;
-    if (!box || composing.current) return;
-    const edit = imageRepairEdit(box.value);
-    if (edit) replaceInBox(edit);
-  }
-
-  /**
-   * Pasting: an image (with no text to paste instead) is made into a JPEG and put in on lines of its own;
-   * text naming images (copied from long details) gets their filler lines. Other text is pasted as usual.
-   */
-  function onDetailsPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
-    const box = event.currentTarget;
-    if (box.readOnly || box.disabled) return;
-    const plain = event.clipboardData.getData("text/plain");
-    if (plain !== "") {
-      const insert = withImageFillers(plain.replace(/\r\n?/g, "\n"));
-      const text = box.value;
-      const usual = { from: box.selectionStart, to: box.selectionEnd, insert };
-      // Not into template text, and without "~" inside a template (see templateSafeEdit).
-      const edit = templateSafeEdit(text, imageSafeEdit(text, usual));
-      if (edit === usual && insert === plain) {
-        templateLock.templateChecked.current = true;
-        return;
-      }
-      event.preventDefault();
-      if (!edit) return;
-      const next = detailsFromTextBox(text.slice(0, edit.from) + edit.insert + text.slice(edit.to));
-      if (imageIdsOf(next).length > MAX_IMAGES_PER_NOTE) {
-        setError(`A note can have at most ${MAX_IMAGES_PER_NOTE} images, so that wasn't pasted.`);
-        return;
-      }
-      replaceInBox(edit);
-      return;
-    }
-    const file = [...event.clipboardData.items].find((item) => item.kind === "file" && item.type.startsWith("image/"))?.getAsFile();
-    if (!file) return;
-    event.preventDefault();
-    void pasteImage(file);
-  }
-
-  /** The text box's line height and width for text (CSS px), for sizing images. */
-  function textBoxRoom(box: HTMLTextAreaElement): { lineHeight: number; roomWidth: number } {
-    const style = window.getComputedStyle(box);
-    const lineHeight = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.5;
-    const roomWidth = box.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
-    return { lineHeight, roomWidth };
-  }
-
-  /** Ctrl+V with an image: it's read, then the pop-up opens to crop it and choose its size. */
-  async function pasteImage(file: File) {
-    const box = detailsRef.current;
-    if (!box) return;
-    if (imageIdsOf(detailsFromTextBox(latest.current.detailsText)).length >= MAX_IMAGES_PER_NOTE) {
-      setError(`This note already has ${MAX_IMAGES_PER_NOTE} images, the most allowed.`);
-      return;
-    }
-    let bitmap: ImageBitmap;
-    try {
-      bitmap = await readPastedImage(file);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      return;
-    }
-    setError(undefined);
-    setImageDialog({
-      mode: "paste",
-      bitmap,
-      src: URL.createObjectURL(file),
-      size: { width: bitmap.width, height: bitmap.height },
-      // Its own size on the screen: a screenshot from a 2× screen is shown at the size it had there.
-      pixelRatio: window.devicePixelRatio || 1,
-      ...textBoxRoom(box),
-    });
-  }
-
-  /** The image pop-up is closed: what it showed is let go, and the text box has the focus again. */
-  function closeImageDialog() {
-    if (imageDialog?.mode === "paste") {
-      imageDialog.bitmap.close();
-      URL.revokeObjectURL(imageDialog.src);
-    }
-    // Closed first: while the pop-up is open, nothing else on the page can take the focus.
-    flushSync(() => setImageDialog(undefined));
-    detailsRef.current?.focus();
-  }
-
-  /** "Paste" in the pop-up: the kept part, at the chosen size, made into a JPEG and put in on lines of its own. */
-  async function pasteChosenImage(bitmap: ImageBitmap, crop: ImageCrop, lines: number) {
-    let image;
-    try {
-      image = await makeImage(bitmap, crop, lines);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      return;
-    } finally {
-      closeImageDialog();
-    }
-    const box = detailsRef.current;
-    if (!box || lockedRef.current || box.readOnly) return;
-    const text = latest.current.detailsText;
-    const ids = imageIdsOf(detailsFromTextBox(text));
-    if (!ids.includes(image.id) && ids.length >= MAX_IMAGES_PER_NOTE) {
-      setError(`This note already has ${MAX_IMAGES_PER_NOTE} images, the most allowed.`);
-      return;
-    }
-    // On lines of its own: a line break before it unless it's at the start of a line, and always one after it,
-    // so there's a line below it to type on.
-    const { selectionStart: from, selectionEnd: to } = box;
-    const insert = `${from > 0 && text[from - 1] !== "\n" ? "\n" : ""}${imageBlockText(image)}${to < text.length && text[to] === "\n" ? "" : "\n"}`;
-    replaceInBox(imageSafeEdit(text, { from, to, insert }));
-    keepCaretOutOfImages();
-  }
-
-  /**
-   * A tap or click on an image in the text box (where it's drawn, not the empty part of its lines beside it):
-   * the pop-up opens to change its size. Not while text is selected, nor while the details can't be changed.
-   */
-  function onDetailsClick(event: ReactMouseEvent<HTMLTextAreaElement>) {
-    const box = event.currentTarget;
-    if (!detailsEditable || box.readOnly || box.selectionStart !== box.selectionEnd || !displayRef.current) return;
-    for (const img of displayRef.current.querySelectorAll<HTMLImageElement>("img.fmt-image[data-line]")) {
-      if (!img.complete || img.naturalWidth === 0) continue;
-      const rect = img.getBoundingClientRect();
-      // Drawn against the left, as big as fits (object-fit: contain).
-      const scale = Math.min(rect.width / img.naturalWidth, rect.height / img.naturalHeight);
-      const inside =
-        event.clientX >= rect.left &&
-        event.clientX <= rect.left + img.naturalWidth * scale &&
-        event.clientY >= rect.top &&
-        event.clientY <= rect.top + img.naturalHeight * scale;
-      if (!inside) continue;
-      const lineIndex = Number(img.dataset.line);
-      const text = latest.current.detailsText;
-      const lineStart = text.split("\n").slice(0, lineIndex).reduce((at, line) => at + line.length + 1, 0);
-      const block = imageBlocksOf(text).find((b) => b.from === lineStart);
-      if (!block) return;
-      setImageDialog({
-        mode: "resize",
-        block,
-        src: img.currentSrc,
-        size: { width: img.naturalWidth, height: img.naturalHeight },
-        pixelRatio: 1,
-        ...textBoxRoom(box),
-      });
-      return;
-    }
-  }
-
-  /** "Done" in the size pop-up: the image's line says its new height, with filler lines to match (Undo takes it back). */
-  function resizeImage(block: ImageBlock, lines: number) {
-    closeImageDialog();
-    if (lines === block.lines) return;
-    const current = imageBlocksOf(latest.current.detailsText).find((b) => b.from === block.from && b.id === block.id);
-    if (!current) return;
-    replaceInBox({ from: current.from, to: current.to, insert: imageBlockText({ id: current.id, lines }) });
-    keepCaretOutOfImages();
-  }
-
   function onDetailsCompositionEnd(event: ReactCompositionEvent<HTMLTextAreaElement>) {
     if (event.data.endsWith(" ")) {
       const box = event.currentTarget;
@@ -1206,7 +993,7 @@ function LongFormEditorBody({
     // What the keyboard did to template text while it was working on a word is put back now.
     composing.current = false;
     templateLock.repairAfterComposing();
-    queueMicrotask(repairImages);
+    queueMicrotask(images.repair);
     const lineStart = spaceAfterComposing.current;
     spaceAfterComposing.current = undefined;
     freshTickbox.current = undefined;
@@ -1412,7 +1199,7 @@ function LongFormEditorBody({
   /** Whether any of the typed details is selected now. */
   function updateHasSelection() {
     const box = detailsRef.current;
-    keepCaretOutOfImages();
+    images.keepCaretOut();
     setHasSelection(box !== null && box.selectionStart !== box.selectionEnd);
   }
   // The text box's selection can change without an event on it (e.g. selected with the mouse, or the text replaced).
@@ -1422,6 +1209,7 @@ function LongFormEditorBody({
     return () => document.removeEventListener("selectionchange", updateHasSelection);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Listens once: `kind` doesn't change while the editor is open, and `updateHasSelection` only uses refs.
   }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Only when the text changes; `updateHasSelection` only uses refs.
   useEffect(updateHasSelection, [detailsText]);
 
   function toggleSelectionMenu(event: ReactMouseEvent) {
@@ -1529,69 +1317,7 @@ function LongFormEditorBody({
   /** A menu item: ignores finger taps in stylus mode, like the buttons. */
   const menuAction = (action: () => void) => unlessIgnoredTap(stylusMode, action);
 
-  /**
-   * The handwritten details as one PNG (the ink on white): each page with writing, cropped to its ink,
-   * one under another (lined up on the left), with a thin grey line between pages. Blank pages are left out.
-   */
-  function exportImage(): string | undefined {
-    const parts = pages.pagePads()
-      .filter((pad) => pad?.hasInk())
-      .map((pad) => pad!.toCanvas("#fff"));
-    if (parts.length === 0) return undefined;
-    const joined = document.createElement("canvas");
-    joined.width = Math.max(...parts.map((part) => part.width));
-    joined.height = parts.reduce((total, part) => total + part.height, 0) + EXPORT_PAGE_GAP * (parts.length - 1);
-    const context = joined.getContext("2d")!;
-    context.fillStyle = "#fff";
-    context.fillRect(0, 0, joined.width, joined.height);
-    let top = 0;
-    parts.forEach((part, index) => {
-      if (index > 0) {
-        context.fillStyle = "#ccc";
-        context.fillRect(0, top - EXPORT_PAGE_GAP / 2 - 1, joined.width, 2);
-      }
-      context.drawImage(part, 0, top);
-      top += part.height + EXPORT_PAGE_GAP;
-    });
-    return joined.toDataURL("image/png");
-  }
-
-  const printView = usePrintView();
-
-  /** Prints the note's title and details (every handwritten page with writing, packed together). */
-  function printNote() {
-    if (kind === "text") printView.print({ title, text: detailsFromTextBox(detailsText), noteId });
-    else
-      printView.print({
-        title,
-        pages: pages.pagePads()
-          .filter((pad) => pad?.hasInk())
-          .map((pad) => pad!.toCanvas("#fff")),
-      });
-  }
-
-  /**
-   * Exports the handwritten details (every page) as a PNG: through the device's share sheet where the
-   * browser can share files (Android), otherwise as a download.
-   */
-  function onExportClick(event: ReactMouseEvent) {
-    if (ignoredTap(stylusMode, event)) return;
-    const dataUrl = exportImage();
-    if (!dataUrl) return;
-    const file = new File([dataUrlToBlob(dataUrl)], exportFileName(title), { type: "image/png" });
-    // Shared straight away (no waiting first), as sharing needs the tap that asked for it.
-    if (navigator.canShare?.({ files: [file] })) {
-      navigator.share({ files: [file] }).catch((err: unknown) => {
-        // Closing the share sheet without choosing anything isn't an error.
-        if (!(err instanceof DOMException && err.name === "AbortError")) setError(`The image couldn't be shared: ${err instanceof Error ? err.message : String(err)}`);
-      });
-      return;
-    }
-    const link = document.createElement("a");
-    link.href = dataUrl;
-    link.download = file.name;
-    link.click();
-  }
+  const { printNote, exportAsImage, printView } = useNoteExport({ kind, noteId, title, detailsText, pages, setError });
 
   /** Cancel (new notes only): straight away if there are no details, otherwise after asking. */
   function onCancelClick(event: ReactMouseEvent) {
@@ -1869,7 +1595,7 @@ function LongFormEditorBody({
           </>
         )}
         {/* Print is in the "…" menu, by Finish. */}
-        {printView.view}
+        {printView}
       </div>
 
       {/*
@@ -1931,8 +1657,8 @@ function LongFormEditorBody({
               onChange={(event) => onDetailsInput(event.currentTarget, event.nativeEvent as InputEvent)}
               onCompositionStart={() => (composing.current = true)}
               onCompositionEnd={onDetailsCompositionEnd}
-              onPaste={onDetailsPaste}
-              onClick={onDetailsClick}
+              onPaste={images.onPaste}
+              onClick={images.onClick}
               onKeyDown={(event) => {
                 if (templateMenu.onKey(event)) return;
                 // Tab types a tab character (replacing any selection) instead of moving the focus; Shift+Tab still moves it.
@@ -2170,11 +1896,10 @@ function LongFormEditorBody({
                   className="tag-option"
                   disabled={busy || !titleDone || !pages.padHasInk}
                   title={!titleDone ? "Accept the title first" : !pages.padHasInk ? "Nothing has been written yet" : undefined}
-                  onClick={(event) => {
-                    if (ignoredTap(stylusMode, event)) return;
+                  onClick={menuAction(() => {
                     setMoreMenu(undefined);
-                    onExportClick(event);
-                  }}
+                    exportAsImage();
+                  })}
                 >
                   <span className="lf-more-icon" aria-hidden>
                     <FontAwesomeIcon icon={faShareFromSquare} />
@@ -2366,22 +2091,7 @@ function LongFormEditorBody({
           onCancel={() => setMovingSelection(undefined)}
         />
       )}
-      {imageDialog && (
-        <ImageDialog
-          mode={imageDialog.mode}
-          src={imageDialog.src}
-          size={imageDialog.size}
-          pixelRatio={imageDialog.pixelRatio}
-          lineHeight={imageDialog.lineHeight}
-          roomWidth={imageDialog.roomWidth}
-          lines={imageDialog.mode === "resize" ? imageDialog.block.lines : undefined}
-          onDone={(crop, lines) => {
-            if (imageDialog.mode === "paste") void pasteChosenImage(imageDialog.bitmap, crop, lines);
-            else resizeImage(imageDialog.block, lines);
-          }}
-          onCancel={closeImageDialog}
-        />
-      )}
+      <PastedImageDialog images={images} />
       {confirmingMove && (
         <ConfirmDialog
           message={confirmingMove.message}
@@ -2430,14 +2140,6 @@ function sharedOwnerOfTags(categories: Category[], tagIds: number[]): { id: numb
   return tag?.ownerId !== undefined ? { id: tag.ownerId, name: tag.ownerName ?? "its owner" } : undefined;
 }
 
-/** A data URL's contents, as a Blob. */
-function dataUrlToBlob(dataUrl: string): Blob {
-  const [header, data] = dataUrl.split(",", 2) as [string, string];
-  const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
-  return new Blob([bytes], { type: header.slice(5).split(";")[0] });
-}
-
-/** An exported image's file name: the note's title and today's date, e.g. "Garden plan 2026-11-19.png". */
 /** How long ago, as the "updated" line says it: "just now", then steps of 5 seconds, then minutes. */
 export function agoText(ms: number): string {
   const seconds = Math.floor(ms / 1000);
@@ -2509,13 +2211,6 @@ function ReadOnlyLine({ readOnly }: { readOnly: ReadOnly }) {
       <span className="lf-live-medium">Read only</span>
     </span>
   );
-}
-
-function exportFileName(title: string, now = new Date()): string {
-  const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  // Characters that file names can't have (on Windows, the strictest), and control characters.
-  const safe = title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "").replace(/\s+/g, " ").trim().slice(0, 80).trim();
-  return `${safe ? `${safe} ` : ""}${date}.png`;
 }
 
 /**
