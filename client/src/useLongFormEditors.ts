@@ -6,6 +6,8 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction, type SyntheticEvent } from "react";
 import { isLongForm, lifetimeOf, LIFETIME_BIN, type Category, type Note, type Tab } from "@nwsnotes/shared";
+import { useAppStatus } from "./appStatusContext";
+import { useNotebook } from "./notebookContext";
 import type { SideBySideView } from "./NotesPage";
 import type { Page } from "./route";
 import { useOrientationLock, usePalmGuard, useScreenTurned } from "./screenGuards";
@@ -59,11 +61,9 @@ export interface EditorTagRules {
 }
 
 export interface LongFormEditorsInput {
-  notes: Note[];
   selectedTab: Tab | undefined;
   /** Side-by-side tabs, when they're showing. */
   sideBySide: SideBySideView | undefined;
-  stylusMode: boolean;
   /** The add area's dropdowns, which follow the open editor. */
   tagSelection: TagSelection;
   onTagSelectionChange: (selection: TagSelection) => void;
@@ -71,8 +71,6 @@ export interface LongFormEditorsInput {
   openNote: number | "new" | undefined;
   onOpenNoteChange: (note: number | "new" | undefined, options?: { replace?: boolean; newEntry?: boolean }) => void;
   historySkip: RefObject<((page: Page) => boolean) | undefined>;
-  onNoteAdded: (note: Note) => void;
-  onNoteUpdated: (note: Note) => void;
   tagRules: RefObject<EditorTagRules>;
   /** Opening an editor ends edit-order mode. */
   setOrdering: Dispatch<SetStateAction<boolean>>;
@@ -80,21 +78,19 @@ export interface LongFormEditorsInput {
 }
 
 export function useLongFormEditors({
-  notes,
   selectedTab,
   sideBySide,
-  stylusMode,
   tagSelection,
   onTagSelectionChange,
   openNote,
   onOpenNoteChange,
   historySkip,
-  onNoteAdded,
-  onNoteUpdated,
   tagRules,
   setOrdering,
   setNotice,
 }: LongFormEditorsInput) {
+  const { notes, onNoteAdded, onNoteUpdated } = useNotebook();
+  const { stylusMode } = useAppStatus();
   /** Side by side (see Specs/long-form.md, "Long notes side by side"): a column per tab, each of which can have its own editor open. */
   const sideBySideOn = sideBySide !== undefined;
   /** The open long editors: at most one in one-tab mode, side by side one per column. */

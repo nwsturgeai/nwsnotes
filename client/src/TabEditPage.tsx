@@ -38,8 +38,6 @@ interface Props {
   tabs: Tab[];
   /** Every note the user can see, for choosing the long note to pin, or a tab's parent notes. */
   notes: Note[];
-  /** The shared note order, for listing long notes in the Parent pop-up. */
-  noteOrder: number[];
   /** Where the built-in "All" tab shows. */
   allTabPlacement: TabPlacement;
   /** Whether the built-in "All" tab shows child notes under their parents. */
@@ -77,7 +75,6 @@ export function TabEditPage(props: Props) {
 function TabForm({
   tabs,
   notes,
-  noteOrder,
   categories,
   existing,
   onSaved,
@@ -268,9 +265,6 @@ function TabForm({
         </fieldset>
         {choosingParent && (
           <ParentDialog
-            notes={notes}
-            categories={categories.filter((category) => !category.system)}
-            noteOrder={noteOrder}
             parentId={undefined}
             owner={undefined}
             forTab={{ already: new Set(parents) }}

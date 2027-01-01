@@ -85,6 +85,8 @@ import {
   searchWordsOf,
 } from "@nwsnotes/shared";
 import { ApiError, api } from "./api";
+import { useAppStatus } from "./appStatusContext";
+import { useNotebook } from "./notebookContext";
 import { BoardNote, type BoardNoteActions } from "./BoardNote";
 import { estimateNoteSize, Whiteboard, type WhiteboardHandle } from "./Whiteboard";
 import { AddRectButton, AddTextButton, Bench, BenchToggle } from "./WhiteboardBench";
@@ -124,7 +126,7 @@ import { SideColumn } from "./SideBySide";
 import { columnRows, useColumnDrag } from "./columnDrag";
 import { movingWith, treeDropChoice, treeDropOrder, TreeGap, withParent, type TreeDropChoice } from "./treeDrop";
 import { extendUndo, offerUndo } from "./undo";
-import { useLeftTabsHidden, type ColumnsChoice } from "./stylusMode";
+import { useLeftTabsHidden } from "./stylusMode";
 import { usePinchZoom } from "./pinchZoom";
 import { MicButton, useVoiceInput } from "./voiceInput";
 
@@ -171,15 +173,8 @@ interface Props {
   /** The search, kept by the app (a voice command can set it too). */
   search: NotesSearch;
   onSearchChange: (search: NotesSearch) => void;
-  notes: Note[];
-  /** All categories, including the built-in Lifetime one. */
-  categories: Category[];
   /** The selected tab, or undefined for "All". Only matching notes are listed. */
   selectedTab: Tab | undefined;
-  /** Every tab (not "All"), so a note dragged onto one in edit-order mode can be moved into it. */
-  tabs: Tab[];
-  /** Whether the built-in "All" tab has Show in hierarchy on (other tabs keep theirs in `hierarchy`). */
-  allTabHierarchy: boolean;
   /** The tabs set to "Left" ("All" first if it is), shown in a strip left of the filter row and list. */
   leftTabs: TabEntry[];
   /** With the Conversation setting on Left: opens the Conversation page from its tab at the end of the left strip (shown even with no left tabs). */
@@ -187,10 +182,6 @@ interface Props {
   onSelectTab: (id: number | undefined) => void;
   /** While a note is being edited or notes are being selected, the tabs can't be changed. */
   tabsBlocked: boolean;
-  /** In stylus mode, new notes are written on a canvas instead of typed. */
-  stylusMode: boolean;
-  /** The Columns setting: one column, or as many balanced ones as fit at its width. */
-  columns: ColumnsChoice;
   /** The dropdowns' selections for new notes, kept by the app so they survive visits to settings and edits. */
   tagSelection: TagSelection;
   onTagSelectionChange: (selection: TagSelection) => void;
@@ -198,37 +189,6 @@ interface Props {
   editingNote: Note | undefined;
   onEditStart: (note: Note) => void;
   onEditEnd: () => void;
-  onNoteAdded: (note: Note) => void;
-  /** A note was edited, archived, reinstated or binned. */
-  onNoteUpdated: (note: Note) => void;
-  /** A note was placed on a whiteboard tab, or moved there: its row. */
-  onWhiteboardPlaced: (place: WhiteboardNote) => void;
-  /** A note was taken off a whiteboard tab's board, back onto its bench. */
-  onWhiteboardBenched: (tabId: number, noteId: number) => void;
-  /** A text label was added to a whiteboard tab, or changed: the label. */
-  onWhiteboardLabelSaved: (label: WhiteboardLabel) => void;
-  /** A text label was deleted from a whiteboard tab. */
-  onWhiteboardLabelDeleted: (labelId: string) => void;
-  /** A rectangle was added to a whiteboard tab, or changed: the rectangle. */
-  onWhiteboardRectSaved: (rect: WhiteboardRect) => void;
-  /** A rectangle was deleted from a whiteboard tab. */
-  onWhiteboardRectDeleted: (rectId: string) => void;
-  /** How many hours back the "Created recently" and "Modified recently" filters look (the user's setting). */
-  recentHours: number | undefined;
-  /** Several notes changed at once (resetting the New tags); reload them. */
-  onNotesChanged: () => void;
-  /** Reloads the notes, resolving when that's done: for taking a long note over from another window. */
-  reloadNotes: () => Promise<void>;
-  /** The shared order of the notes, for every tab ("All" included). */
-  noteOrder: number[];
-  /** The notes placed on whiteboard tabs (see Specs/whiteboard.md). */
-  whiteboards: WhiteboardNote[];
-  /** The text labels on whiteboard tabs. */
-  whiteboardLabels: WhiteboardLabel[];
-  /** The rectangles on whiteboard tabs. */
-  whiteboardRects: WhiteboardRect[];
-  /** The note order changed (shown straight away, before it's saved). */
-  onNoteOrderChanged: (noteOrder: number[]) => void;
   /** Multi-select mode started or ended; the app blocks the tabs and Settings while it's on, as during an edit. */
   onBulkChange: (active: boolean) => void;
   /** Whether there's unsaved work on the page (an edit, a long note, a title being written), which hides "Reload". */
@@ -237,13 +197,8 @@ interface Props {
   onUndoBlockedChange: (blocked: boolean) => void;
   /** Whether the note being edited can't be saved by using another control (no title, or saving). */
   onEditLockChange: (locked: boolean) => void;
-  /** The server can't be reached: bulk tag updates, note ordering and resetting New aren't available. */
-  offline: boolean;
-  /** Notes with changes still waiting to be sent; they show a clock by their date. */
-  pendingIds: ReadonlySet<number>;
   /** A message from syncing offline changes, shown like the page's own notices. */
   syncNotice?: { text: string; error?: boolean; key: number };
-  onSessionExpired: () => void;
   /** The long note the address says is open ("new" for one with no accepted title yet), or none. */
   openNote: number | "new" | undefined;
   /**
@@ -328,46 +283,21 @@ const NEW_LABEL_SIZE = { width: 160, height: 24 };
 export function NotesPage({
   search,
   onSearchChange,
-  notes,
-  categories,
   selectedTab,
-  tabs,
-  allTabHierarchy,
   leftTabs,
   onConversation,
   onSelectTab,
   tabsBlocked,
-  stylusMode,
-  columns,
   tagSelection,
   onTagSelectionChange,
   editingNote,
   onEditStart,
   onEditEnd,
-  onNoteAdded,
-  onNoteUpdated,
-  onWhiteboardPlaced,
-  onWhiteboardBenched,
-  onWhiteboardLabelSaved,
-  onWhiteboardLabelDeleted,
-  onWhiteboardRectSaved,
-  onWhiteboardRectDeleted,
-  recentHours,
-  onNotesChanged,
-  reloadNotes,
-  noteOrder,
-  whiteboards,
-  whiteboardLabels,
-  whiteboardRects,
-  onNoteOrderChanged,
   onBulkChange,
   onUnsavedChange,
   onUndoBlockedChange,
   onEditLockChange,
-  offline,
-  pendingIds,
   syncNotice,
-  onSessionExpired,
   openNote,
   onOpenNoteChange,
   historySkip,
@@ -376,6 +306,27 @@ export function NotesPage({
   layoutControl,
   onViewHierarchy,
 }: Props) {
+  const {
+    notes,
+    noteOrder,
+    categories,
+    userCategories,
+    tabs,
+    whiteboards,
+    whiteboardLabels,
+    whiteboardRects,
+    onNoteAdded,
+    onNoteUpdated,
+    onNoteOrderChanged,
+    onNotesChanged,
+    onWhiteboardPlaced,
+    onWhiteboardBenched,
+    onWhiteboardLabelSaved,
+    onWhiteboardLabelDeleted,
+    onWhiteboardRectSaved,
+    onWhiteboardRectDeleted,
+  } = useNotebook();
+  const { stylusMode, columns, offline, pendingIds, onSessionExpired } = useAppStatus();
   const listRef = useRef<HTMLDivElement>(null);
   /**
    * A whiteboard tab shown on its own shows its notes on a board instead of in a list (side by side, it's a list in its
@@ -463,17 +414,13 @@ export function NotesPage({
     interactEditor,
     pressColumn,
   } = useLongFormEditors({
-    notes,
     selectedTab,
     sideBySide,
-    stylusMode,
     tagSelection,
     onTagSelectionChange,
     openNote,
     onOpenNoteChange,
     historySkip,
-    onNoteAdded,
-    onNoteUpdated,
     tagRules: editorTagRules,
     setOrdering,
     setNotice,
@@ -762,8 +709,6 @@ export function NotesPage({
   useEffect(() => {
     if (offline) finishVoice();
   }, [offline, finishVoice]);
-  /** Categories with a dropdown in the new-note area: not the built-in Lifetime one. */
-  const userCategories = useMemo(() => categories.filter((category) => !category.system), [categories]);
   /**
    * The notebook's custom Active states (see Specs/lifetime.md, "Custom Active states"): with any, editing a note and
    * multi-select offer a Lifetime line. A team's notebook has none.
@@ -857,17 +802,12 @@ export function NotesPage({
     rowFiltering,
     filterCounts,
   } = useNoteListing({
-    notes,
-    categories,
     selectedTab: listingTab,
     extraSelection,
-    noteOrder,
-    allTabHierarchy,
     sideBySide,
     sideCollapsed,
     searchWords,
     now,
-    recentHours,
   });
 
   // Similar notes while typing (see Specs/similar-notes.md), on a tab that has it turned on.
@@ -2489,7 +2429,6 @@ export function NotesPage({
         <span className="tag-pill-category">Parent</span>
         {/* Only their owner moves notes shared with you into or out of long notes. */}
         <ParentPill
-          notes={notes}
           parentId={bulkParent.parentId}
           mixed={bulkParent.mixed}
           disabled={saving || notes.some((note) => note.shared && bulk?.noteIds.includes(note.id))}
@@ -2501,7 +2440,7 @@ export function NotesPage({
     !parentEditor && hasPossibleParents ? (
       <div className="tag-pill-row" role="group" aria-label="Parent">
         <span className="tag-pill-category">Parent</span>
-        <ParentPill notes={notes} parentId={editingNote ? editParent : newParent} disabled={saving} onClick={() => setChoosingParent(true)} />
+        <ParentPill parentId={editingNote ? editParent : newParent} disabled={saving} onClick={() => setChoosingParent(true)} />
       </div>
     ) : undefined;
 
@@ -2664,15 +2603,11 @@ export function NotesPage({
         // A fresh editor for each note opened.
         key={editor.key}
         note={editor.note}
-        notes={notes}
-        noteOrder={noteOrder}
         // A new long note starts in the parent new notes would get, or in the long note it was started from.
         initialParentId={editor.note ? editor.note.parentId : (editor.parentId ?? newParent)}
         startInDetails={editor.converted}
         tabTags={tabTags}
         tabName={(inColumn ? columnTab(editor.column) : selectedTab)?.name ?? "All"}
-        categories={userCategories}
-        stylusMode={stylusMode}
         bottom={areaHeight}
         inColumn={inColumn}
         tagsPanel={tagsEditor?.key === editor.key ? tagsPanel : undefined}
@@ -2694,7 +2629,6 @@ export function NotesPage({
         }
         onInteract={inColumn ? (event) => interactEditor(editor.key, event) : undefined}
         onSaved={(note, created) => editorSaved(editor.key, note, created)}
-        onOtherNoteSaved={(other, created) => (created ? onNoteAdded(other) : onNoteUpdated(other))}
         onFinish={(deleted) => {
           longFormFinished(editor.key, deleted);
           if (deleted) onNotesChanged();
@@ -2714,10 +2648,7 @@ export function NotesPage({
               }
             : undefined
         }
-        offline={offline}
-        onReload={reloadNotes}
         onNotice={(text) => setNotice({ text })}
-        onSessionExpired={onSessionExpired}
       />
     );
   }
@@ -2854,17 +2785,8 @@ export function NotesPage({
                   ) : (
                     <PinnedNote
                       noteId={column.tab.noteId}
-                      notes={notes}
-                      noteOrder={noteOrder}
-                      categories={userCategories}
-                      stylusMode={stylusMode}
-                      offline={offline}
                       tagsPanel={tagsPinned === column.tab.noteId && index === sideBySide.active ? tagsPanel : undefined}
-                      onReload={reloadNotes}
                       onNotice={(text) => setNotice({ text })}
-                      onNoteUpdated={onNoteUpdated}
-                      onNoteAdded={onNoteAdded}
-                      onSessionExpired={onSessionExpired}
                     />
                   )
                 }
@@ -3123,9 +3045,6 @@ export function NotesPage({
 
       {choosingParent && (
         <ParentDialog
-          notes={notes}
-          categories={userCategories}
-          noteOrder={noteOrder}
           parentId={bulk ? bulkParent?.parentId : editingNote ? editParent : newParent}
           childId={editingNote?.id}
           childIds={bulk?.noteIds}
@@ -3191,17 +3110,8 @@ export function NotesPage({
         createPortal(
           <PinnedNote
             noteId={noteId}
-            notes={notes}
-            noteOrder={noteOrder}
-            categories={userCategories}
-            stylusMode={stylusMode}
-            offline={offline}
             tagsPanel={tagsPinned === noteId && (place === "one-tab" ? !sideBySide : place === sideBySide?.active) ? tagsPanel : undefined}
-            onReload={reloadNotes}
             onNotice={(text) => setNotice({ text })}
-            onNoteUpdated={onNoteUpdated}
-            onNoteAdded={onNoteAdded}
-            onSessionExpired={onSessionExpired}
             alongside={place === "one-tab" ? alongsideFor(noteId) : undefined}
             // In a column: Expand that column (its tab is this pinned note's, so the editor goes to one tab as it is).
             expand={place === "one-tab" || !sideBySide ? undefined : { onExpand: () => void finishAllThen(() => sideBySide.onExpand(place)) }}

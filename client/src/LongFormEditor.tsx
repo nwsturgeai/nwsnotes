@@ -104,6 +104,8 @@ import { makeImage, readPastedImage, type ImageCrop } from "./images";
 import { ImageDialog } from "./ImageDialog";
 import { MixedTagPicker, SHARED_CATEGORY_LOCK, selectedTagIds, type TagSelection } from "./TagPickers";
 import { useWarnBeforeLeaving } from "./unsavedWork";
+import { useAppStatus } from "./appStatusContext";
+import { useNotebook } from "./notebookContext";
 import { useTemplates } from "./templatesContext";
 
 /** Details and tag changes are sent at most this often (and once this long after the first change). */
@@ -112,15 +114,8 @@ const SAVE_DELAY_MS = 30_000;
 interface Props {
   /** The long note being edited, or undefined when creating a new one. */
   note: Note | undefined;
-  /** Every note the user can see, for the Parent pill and pop-up. */
-  notes: Note[];
-  /** The shared note order, for the Parent pop-up's list. */
-  noteOrder: number[];
   /** The note's parent to start with: its own when editing, or the one new notes would get. */
   initialParentId: number | undefined;
-  /** User categories (no Lifetime dropdown). */
-  categories: Category[];
-  stylusMode: boolean;
   /** Height of the add-note area below, which the editor leaves uncovered (one-tab mode). */
   bottom: number;
   /** Side by side: the editor fills its column (covering its header) instead of the whole screen above the add area. */
@@ -153,21 +148,12 @@ interface Props {
   parentButton?: { selected: boolean; hint?: string; onToggle: () => void };
   /** Side by side: a click or focus anywhere in the editor (its column becomes Active, and it the parent). */
   onInteract?: (event: SyntheticEvent) => void;
-  /** Reloads the notes from the server (resolves once they're in `notes`), for taking over a note from another window. */
-  onReload: () => Promise<void>;
   /** Something to tell the user, as a notice on the notes page. */
   onNotice: (text: string) => void;
   /** A version of the note was saved (`created` the first time). */
   onSaved: (note: Note, created: boolean) => void;
-  /** Another note was changed by moving a page out of this one: a new note (`created`), or the note the page was added to. */
-  onOtherNoteSaved: (note: Note, created: boolean) => void;
   /** The editor closes; `deleted` when Cancel deleted the new note. */
   onFinish: (deleted?: boolean) => void;
-  /**
-   * The server can't be reached. Cancel then only works for a note created offline (it's simply
-   * forgotten); deleting one that's already on the server has to wait for the connection.
-   */
-  offline: boolean;
   /**
    * The note can only be read here, not changed (see Specs/long-form.md, "Opening a long note"): the app is
    * offline ("offline"), or the note's offline changes haven't been sent yet ("waiting"), or the server's
@@ -187,7 +173,6 @@ interface Props {
    * starts with a suggested title from it, "<tab> YYYYMMDD HH:mm", selected so typing replaces it.
    */
   tabName?: string;
-  onSessionExpired: () => void;
   /**
    * Set to the editor's Finish, for finishing it from outside (starting another long note). It
    * resolves to whether the editor closed: it stays open after a refused save, for the user to choose.
@@ -350,7 +335,8 @@ function placeClasses(place: Props["columnPlace"]): (string | false)[] {
  * New notes, and notes created offline (not on the server yet), open straight away as they are.
  */
 export function LongFormEditor(props: Props) {
-  const { note, offline, pinned, inColumn, held, column, bottom, onFinish, onNotice, onSessionExpired, finishRef } = props;
+  const { note, pinned, inColumn, held, column, bottom, onFinish, onNotice, finishRef } = props;
+  const { offline, onSessionExpired } = useAppStatus();
   /** Nothing to fetch: a new note, or one created offline. */
   const local = note === undefined || note.id < 0;
   const [opened, setOpened] = useState<{ note: Note | undefined; readOnly?: ReadOnly; key: number } | "deleted" | undefined>(() =>
@@ -438,11 +424,7 @@ export function LongFormEditor(props: Props) {
  */
 function LongFormEditorBody({
   note,
-  notes,
-  noteOrder,
   initialParentId,
-  categories,
-  stylusMode,
   bottom,
   inColumn,
   columnPlace,
@@ -452,17 +434,13 @@ function LongFormEditorBody({
   column,
   parentButton,
   onInteract,
-  onReload,
   onNotice,
   onSaved,
-  onOtherNoteSaved,
   onFinish,
-  offline,
   readOnly,
   startInDetails,
   tabTags,
   tabName,
-  onSessionExpired,
   finishRef,
   alongside,
   expand,
@@ -470,6 +448,9 @@ function LongFormEditorBody({
   lifetime,
   onOfflineReadOnly,
 }: BodyProps) {
+  // The editor's categories are the user's own (no Lifetime dropdown).
+  const { notes, noteOrder, userCategories: categories, onNoteAdded, onNoteUpdated, reloadNotes } = useNotebook();
+  const { stylusMode, offline, onSessionExpired } = useAppStatus();
   const [noteId, setNoteId] = useState(note?.id);
   /** The note as the app has it now (it may have moved to someone else's notebook, or back, since it was opened). */
   const liveNote = (noteId === undefined ? undefined : notes.find((other) => other.id === noteId)) ?? note;
@@ -715,7 +696,7 @@ function LongFormEditorBody({
   async function catchUp(version: string | undefined): Promise<void> {
     const current = () => notesRef.current.find((other) => other.id === noteIdRef.current);
     for (let attempt = 0; attempt < 4; attempt++) {
-      await onReload();
+      await reloadNotes();
       // Let the notes reach this editor's props.
       await new Promise((resolve) => window.setTimeout(resolve, 50));
       const found = current();
@@ -1839,7 +1820,7 @@ function LongFormEditorBody({
         tagIds,
         detailsImage: currentPageImage(),
       });
-      onOtherNoteSaved(created, true);
+      onNoteAdded(created);
       removeExtractedPage();
       setError(undefined);
       // "Save and set parent": the Parent pop-up for the note just made.
@@ -1872,7 +1853,7 @@ function LongFormEditorBody({
         },
         isWaiting(current.id) ? undefined : current.lastModifiedDateTime,
       );
-      onOtherNoteSaved(saved, false);
+      onNoteUpdated(saved);
     } catch (err) {
       if (err instanceof ApiError && err.isUnauthorized) onSessionExpired();
       else setError(`The parent wasn't set: ${err instanceof Error ? err.message : String(err)}`);
@@ -1905,7 +1886,7 @@ function LongFormEditorBody({
         },
         isWaiting(target.id) ? undefined : target.lastModifiedDateTime,
       );
-      onOtherNoteSaved(saved, false);
+      onNoteUpdated(saved);
       removeExtractedPage();
       setError(undefined);
     } catch (err) {
@@ -1972,7 +1953,7 @@ function LongFormEditorBody({
     setBusy(true);
     try {
       const created = await offlineApi.addNote({ titleText, tagIds, detailsText: moving.text });
-      onOtherNoteSaved(created, true);
+      onNoteAdded(created);
       setError(undefined);
       if (moving.cut) removeMovedSelection(moving);
       // "Save and set parent": the Parent pop-up for the note just made.
@@ -2008,7 +1989,7 @@ function LongFormEditorBody({
         { titleText: current.titleText ?? "", tagIds: current.tagIds, detailsText, ...dueRequest(dueOf(current)) },
         isWaiting(current.id) ? undefined : current.lastModifiedDateTime,
       );
-      onOtherNoteSaved(saved, false);
+      onNoteUpdated(saved);
       setError(undefined);
       if (moving.cut) removeMovedSelection(moving);
     } catch (err) {
@@ -2428,7 +2409,7 @@ function LongFormEditorBody({
             lastRow={
               <div className="tag-pill-row" role="group" aria-label="Parent">
                 <span className="tag-pill-category">Parent</span>
-                <ParentPill notes={notes} parentId={parentId} disabled={busy || locked} onClick={() => setChoosingParent(true)} />
+                <ParentPill parentId={parentId} disabled={busy || locked} onClick={() => setChoosingParent(true)} />
               </div>
             }
           />,
@@ -3158,9 +3139,6 @@ function LongFormEditorBody({
       )}
       {choosingParent && (
         <ParentDialog
-          notes={notes}
-          categories={categories}
-          noteOrder={noteOrder}
           parentId={parentId}
           childId={noteId}
           owner={note?.shared ? { id: note.shared.ownerId, name: note.shared.ownerName } : sharedTagsOwner(categories, selection)}
@@ -3192,9 +3170,6 @@ function LongFormEditorBody({
       {extracting === "new" && <NewNoteTitleDialog categories={categories} initialSelection={selection} onCreate={(titleText, tagIds) => void extractToNewNote(titleText, tagIds)} onCreateAndSetParent={(titleText, tagIds) => void extractToNewNote(titleText, tagIds, true)} onCancel={() => setExtracting(undefined)} />}
       {parentForExtracted && (
         <ParentDialog
-          notes={notes}
-          categories={categories}
-          noteOrder={noteOrder}
           parentId={undefined}
           childId={parentForExtracted.note.id}
           owner={sharedOwnerOfTags(categories, parentForExtracted.tagIds)}

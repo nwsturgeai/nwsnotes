@@ -18,29 +18,21 @@ import {
   sortByCategory,
   validProperties,
   withRowFilters,
-  type Category,
   type Note,
   type Tab,
 } from "@nwsnotes/shared";
 import { collapseTree, hierarchyTree, LONG_FORM_COLLAPSED_ID, LONG_FORM_FILTER_ID, longFormTree, treeNoteIds } from "./parents";
+import { useNotebook } from "./notebookContext";
 import { hasNoTagIn, noneCategories, passesNoneChoices, selectionToFilters, type TagSelection } from "./TagPickers";
 import { sideCollapsedKey } from "./extraFilters";
 import { aloneTagIds, matchesSearch, treeDepths } from "./notesPageHelpers";
 import type { SideBySideView } from "./NotesPage";
 
 export interface NoteListingInput {
-  /** Every note. */
-  notes: Note[];
-  /** All categories, including the built-in Lifetime one. */
-  categories: Category[];
   /** The selected tab, or undefined for "All". */
   selectedTab: Tab | undefined;
   /** The filter row's choices (tags, "(None)", Properties, Long ticks and collapsed notes). */
   extraSelection: TagSelection;
-  /** The shared order of the notes. */
-  noteOrder: number[];
-  /** Whether the built-in "All" tab has Show in hierarchy on. */
-  allTabHierarchy: boolean;
   /** Side-by-side tabs, when they're showing. */
   sideBySide: SideBySideView | undefined;
   /** Side by side: each tab's collapsed notes (by `sideCollapsedKey`). */
@@ -49,23 +41,17 @@ export interface NoteListingInput {
   searchWords: string[];
   /** The time due dates are compared with (ms). */
   now: number;
-  /** How many hours back "Created recently" and "Modified recently" look (the user's setting). */
-  recentHours: number | undefined;
 }
 
 export function useNoteListing({
-  notes,
-  categories,
   selectedTab,
   extraSelection,
-  noteOrder,
-  allTabHierarchy,
   sideBySide,
   sideCollapsed,
   searchWords,
   now,
-  recentHours,
 }: NoteListingInput) {
+  const { notes, categories, noteOrder, allTabHierarchy, recentHours } = useNotebook();
   // The tab's own filters, plus the additional filters chosen in the row above the list (for the
   // categories the tab doesn't filter on).
   const tabFilters = useMemo(() => selectedTab?.categories ?? [], [selectedTab]);
