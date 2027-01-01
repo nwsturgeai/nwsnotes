@@ -48,6 +48,20 @@ export function passwordResetEmail(to: { email: string; name: string }, link: st
   return { to: to.email, toName: to.name, subject: "Choose a new nwsnotes password", ...body };
 }
 
+/** The email with a link (and a code to type) to log in without a password. */
+export function loginLinkEmail(to: { email: string; name: string }, link: string, code: string, minutes: number): Email {
+  const body = emailBody([
+    { text: `Hello ${to.name},`, html: `Hello ${escapeHtml(to.name)},` },
+    { text: `Log in to nwsnotes: ${link}`, html: `<a href="${escapeHtml(link)}">Log in to nwsnotes</a>` },
+    { text: `Or type this code on the login page: ${code}`, html: `Or type this code on the login page: <strong>${code}</strong>` },
+    {
+      text: `The link and the code work once, for ${minutes} minutes. If you didn't ask for this, ignore this email: nobody can log in without it.`,
+      html: `The link and the code work once, for ${minutes} minutes. If you didn't ask for this, ignore this email: nobody can log in without it.`,
+    },
+  ]);
+  return { to: to.email, toName: to.name, subject: "Your nwsnotes login link", ...body };
+}
+
 /** How the password was changed, as the "password changed" email says it. */
 export type PasswordChangedHow = "link" | "settings";
 

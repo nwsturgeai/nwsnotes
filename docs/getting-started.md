@@ -4,9 +4,11 @@
 
 Go to the [sign-up page](/signup) (or, on the login page, choose **No account yet? Ask for one**). Fill in your email address, your name and a password you choose (at least 10 characters), then **Ask for an account**. Once your account has been confirmed, you'll get an email with the link to log in: use your email and that password. Until then, logging in says it's still waiting to be confirmed.
 
+You can also log in without typing your password: on the login page, enter your email and choose **Email me a login link**. You'll get an email with a link and a 6-digit code. Open the link on the device you want to log in on, or type the code on the login page where you asked for it. Both work once, for 15 minutes.
+
 Forgotten your password? On the login page, choose **Forgot your password?** and enter your email. You'll be emailed a link to choose a new one; it works once, for an hour. Any devices logged in to your account are logged out, and you log in again with the new password.
 
-You stay logged in on each device while you keep using the app there. A device you haven't used for 15 days logs itself out, and every device asks for your password again 180 days after you logged in on it.
+You stay logged in on each device while you keep using the app there. A device you haven't used for 15 days logs itself out, and every device asks you to log in again 180 days after you logged in on it.
 
 Once you've logged in, you're straight into the main app screen.  At the bottom is an area to type a new note.  Clicking ENTER saves the note, or you can click the "+" button.
 

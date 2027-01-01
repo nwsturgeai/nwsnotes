@@ -45,7 +45,7 @@ Team accounts, notebooks shared by a group of people who each switch to them fro
 
 ### Logging in
 - **The login page** has two boxes, "Email" (the login name) and "Password", and "Log in". The Email box is a text box with an email keyboard, not an email-only box, so names from before the rule can still be typed. Wrong email or password: "Incorrect email or password." A turned-off account: "This account is turned off." The browser's password manager can fill both in. Below "Log in", a "Forgot your password?" link goes to the forgotten-password page (see below), carrying over the email if one is typed.
-  - **Changing (planned):** the page is rearranged to lead with an emailed login link, and the password below it. See "Logging in with an emailed link" at the end of this file.
+  - **Changed (built):** the page is rearranged to lead with an emailed login link, and the password below it. See "Logging in with an emailed link" at the end of this file.
 - **Rate limited** as now (10 attempts per 15 minutes from one address).
 - **Sessions** are signed cookies that say who is logged in: the cookie holds `<user id>.<session version>.<login ms>.<expiry ms>.<signature>`. A request is accepted only if the signature is right, it hasn't expired, it's less than 180 days since the login, the user exists and isn't turned off, and the session version matches the user's. The user is then known for the rest of the request.
 - **How long a session lasts:** it runs out after **15 days without being used** (the idle limit), and in any case **180 days after logging in** (the absolute limit), when the password must be typed again, however much the app is used. Logging in and changing your own password both start a new session (the password was just typed), so the absolute limit counts from then.
@@ -242,9 +242,11 @@ Every user has initials (as well as a name and an email), shown on the account b
 - The existing tests log in as the admin (`admin@example.com` / `dev`).
 - `database.spec.ts`: a database from before users (no `users` table and no `user_id` columns) is moved to user 1 on start, with its notes, history and order unchanged, and the old password still logs in.
 
-## Logging in with an emailed link (planned)
+## Logging in with an emailed link (built)
 
 Anyone can log in by having a link emailed to them, instead of typing a password. Guests (see "Guests" in [teams.md](teams.md)) have no password, so this is their only way in. The login page treats everyone the same: a guest never needs to know they're a guest to log in.
+
+Built for people with accounts. What this section says about guests comes with guests themselves (stage 2 of "Guests" in [teams.md](teams.md)).
 
 ### Requirements
 
@@ -311,7 +313,7 @@ Through Brevo, as plain text and HTML, to the login email:
 #### The link
 - `https://<siteHost>/login-link#<token>`, built from `siteHost` like the reset link (in development and the tests, the address the request came to), with the token after the `#` for the same reasons.
 - **The token** is `<ask id>.<code>.<signature>`: an HMAC-SHA256, with the session secret, of `login-link.<ask id>.<code>.<user id>`, in base64url. The `login-link.` start keeps it from passing as any other token, or them as it.
-- `POST /api/login-link/check` with `{ token }` returns `{ loginName }` while the ask is still waiting. `POST /api/login-link/use` with `{ token }` checks it again, ends the ask, sets the session cookie (a new login, as `POST /api/login` does, updating `lastLoginDateTime`), and returns `Me`. Both answer 400 "This link has expired or has already been used." otherwise.
+- `POST /api/login-link/check` with `{ token }` returns `{ loginName }` while the ask is still waiting. `POST /api/login-link/use` with `{ token }` checks it again, ends the ask, sets the session cookie (a new login, as `POST /api/login` does, updating `lastLoginDateTime`), and returns `{ ok: true }` (the page then opens the app). Both answer 400 "This link has expired or has already been used." otherwise.
 
 #### The code
 - `POST /api/login-link/code` with `{ code }`, with the `nwsnotes_login_ask` cookie. The ask must match the cookie's reference and still be waiting. A wrong code adds to the ask's count, and the fifth wrong one ends the ask. A right one ends the ask, clears the cookie, and logs in as above.
@@ -327,8 +329,9 @@ Through Brevo, as plain text and HTML, to the login email:
   - The rearranged login page: both buttons, Enter in each box, the page's checks, and logging in with a password still working.
   - Asking, then logging in by opening the link (checked with `/api/test/emails`), on the same browser and on a second browser context.
   - Logging in by typing the code, and the code not working in another browser context.
-  - The link and code working only once, running out after 15 minutes (a test-only route makes the ask older), and being replaced by a newer ask.
+  - The link and code working only once, running out after 15 minutes (the test-only `POST /api/test/login-link-age` with `{ loginName, byMs }` makes the account's ask, and the times it was emailed, older), and being replaced by a newer ask.
   - Five wrong codes ending the ask.
-  - No email, and the same page, for an unknown email, a turned-off account, a waiting request and a guest in no team.
+  - No email, and the same page, for an unknown email, a turned-off account and a waiting request (and, with guests, a guest in no team).
   - The limits on asks.
-- `password-reset.spec.ts` and `signup.spec.ts` are re-run for the login page's new layout.
+- `login.spec.ts` checks the password part's own checks and Enter; `password-reset.spec.ts`, `signup.spec.ts`, `share-target.spec.ts` and `sessions.spec.ts` are re-run for the login page's new layout. The `logIn` helper in `fixtures.ts` presses **Log in with password**.
+- **Help:** the Getting started page says how to log in with an emailed link.

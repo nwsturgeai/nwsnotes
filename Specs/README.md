@@ -20,7 +20,7 @@ requirements first, then the "Agreed technical decisions" for that area.
 | [offline-and-updates.md](offline-and-updates.md) | Offline use, live updates, the Android app, sharing text to it, app updates |
 | [undo.md](undo.md) | The Undo / Redo button on the notes page |
 | [data.md](data.md) | The API, the database (Supabase), history and revert, backups, save files |
-| [users.md](users.md) | Several users with separate notebooks: accounts, logging in, emailed login links (planned), forgotten passwords, the users page, per-user data |
+| [users.md](users.md) | Several users with separate notebooks: accounts, logging in, emailed login links, forgotten passwords, the users page, per-user data |
 | [server-errors.md](server-errors.md) | The admin's view of the server's recent errors and warnings |
 | [teams.md](teams.md) | Team accounts: notebooks shared by a group, team admins and members, the Teams page, switching accounts, guests without accounts (planned) |
 | [sharing.md](sharing.md) | Sharing tags with other users: permission levels, "Shared with me", global note and tag ids |

@@ -21,6 +21,7 @@ import {
   type UndoReply,
 } from "@nwsnotes/shared";
 import { RequestError } from "./errors.js";
+import { LoginLinks } from "./loginLinks.js";
 import { MissingImagesError, readImage, saveImage } from "./images.js";
 import { DEV_ADMIN_LOGIN_NAME, DEV_PASSWORD } from "./config.js";
 import {
@@ -265,6 +266,14 @@ export function createApp(
     next();
   });
 
+  /** Logs this browser in as the user, a new login (by password, or an emailed link or code). */
+  const logInAs = async (req: Request<object, object, unknown>, res: Response, user: User) => {
+    await users.recordLogin(user.id);
+    // This browser's other tabs were on the old cookie (maybe someone else's): they check who they're logged in as now.
+    live.sessionEnded(readCookie(req, SESSION_COOKIE), req.get(CONNECTION_ID_HEADER));
+    startSession(res, user);
+  };
+
   app.post("/api/login", loginLimiter, async (req: Request<object, object, Partial<LoginRequest>>, res) => {
     const result = users.checkLogin(req.body?.loginName, req.body?.password);
     if (result === "incorrect") {
@@ -279,10 +288,7 @@ export function createApp(
       res.status(403).json({ error: "Your account is waiting to be confirmed. You can log in once it has been." });
       return;
     }
-    await users.recordLogin(result.id);
-    // This browser's other tabs were on the old cookie (maybe someone else's): they check who they're logged in as now.
-    live.sessionEnded(readCookie(req, SESSION_COOKIE), req.get(CONNECTION_ID_HEADER));
-    startSession(res, result);
+    await logInAs(req, res, result);
     res.json({ ok: true });
   });
 
@@ -290,6 +296,8 @@ export function createApp(
 
   const passwordResets = new PasswordResets(config, users, live, mailer);
   app.use("/api/password-reset", passwordResets.router(loginLimiter));
+  const loginLinks = new LoginLinks(config, users, mailer, (req) => passwordResets.siteAddress(req), logInAs, cookieOptions);
+  app.use("/api/login-link", loginLinks.router(loginLimiter));
   const emailChanges = new EmailChanges(config, users, live, mailer, (req) => passwordResets.siteAddress(req));
   app.use("/api/email-change", emailChanges.router(loginLimiter));
   const shareInvites = new ShareInvites(config, users, sharing, live, mailer, (req) => passwordResets.siteAddress(req));
@@ -1071,6 +1079,7 @@ export function createApp(
       await google?.resetForTests();
       fakeGoogle?.reset();
       passwordResets.resetForTests();
+      loginLinks.resetForTests();
       serverLog.clear();
       res.json({ ok: true });
     });
@@ -1096,6 +1105,11 @@ export function createApp(
     // A forgotten-password link's token, with any expiry (`expires`, ms since 1970), to test one that has expired.
     app.post("/api/test/password-reset-token", (req: Request<object, object, { loginName?: unknown; expires?: unknown } | undefined>, res) => {
       res.json({ token: passwordResets.tokenForTests(req.body?.loginName, req.body?.expires) });
+    });
+    // Makes an account's waiting login link and code `byMs` older (ms), to test one that has run out.
+    app.post("/api/test/login-link-age", (req: Request<object, object, { loginName?: unknown; byMs?: unknown } | undefined>, res) => {
+      loginLinks.ageForTests(req.body?.loginName, req.body?.byMs);
+      res.json({ ok: true });
     });
     // Replaces the logged-in browser's session cookie with one made at `issuedAt` (ms since 1970), for a login
     // at `loginAt` (default: the current cookie's), to test sessions that have gone unused or are near the

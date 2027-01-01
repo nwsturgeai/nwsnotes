@@ -322,8 +322,8 @@ Through Brevo, as plain text and HTML, sent as for other team emails.
 ### Stages
 Each stage is its own pull request, released on its own. This spec and the help pages are updated in the stage that builds each part.
 
-1. **Logging in with an emailed link,** for everyone (see [users.md](users.md)): the rearranged login page, the email with its link and code, and the 30-day limit for guests ready in the session code. Useful on its own, and needed for guests to log in again.
-2. **Guests on the server:** the `guest` role and guest rows, `guest_invites`, the invite and join routes, the checks on every route, session limits, the emails. Covered by `guests-api.spec.ts`.
+1. **Logging in with an emailed link** (built), for everyone (see [users.md](users.md)): the rearranged login page, the email with its link and code, and the Getting started help page. Useful on its own, and needed for guests to log in again.
+2. **Guests on the server:** the `guest` role and guest rows, `guest_invites`, the invite and join routes, the checks on every route, the 30-day session limit for guests, login links for guests (only while in a team), the emails. Covered by `guests-api.spec.ts`.
 3. **Guests in the app:** the invite flow and the Guests list on the Teams page, the join page, and a guest's app (menu, Teams page, Your name, leaving). The users page's guests.
 4. **A guest becoming a full account:** the sign-up page allowing a guest's email, and confirming turning them into a member.
-5. **Help pages:** guests in `docs/teams.md`, the login link in `docs/getting-started.md`, and `docs/privacy.md`.
+5. **Help pages:** guests in `docs/teams.md` and `docs/privacy.md`.

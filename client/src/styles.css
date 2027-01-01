@@ -61,6 +61,7 @@ button:focus-visible {
 }
 
 button[type="submit"],
+.login-card button.login-primary,
 .error-page > button {
   padding: 0.6rem 1.25rem;
   border: none;
@@ -72,6 +73,7 @@ button[type="submit"],
 }
 
 button[type="submit"]:hover:not(:disabled),
+.login-card button.login-primary:hover:not(:disabled),
 .error-page > button:hover {
   background: var(--accent-hover);
 }
@@ -5080,6 +5082,48 @@ body:has(.dragging) {
 /* "Forgot your password?", below "Log in" on the login card. */
 .login-card .forgot-password {
   align-self: center;
+}
+
+/* After asking for a login link: what was sent, and the box for its code. */
+.login-link-sent {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.login-card .hint {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* "Or, if you have a password, enter it below.", between the login link and the password. */
+.login-card .login-or {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.login-link-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+/* Buttons that look like the card's links ("Send another link", "Use a different email"). */
+.login-card .link-button {
+  margin: 0;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .login-help a,

@@ -34,6 +34,7 @@ import {
   type AccountChangeRequest,
   type PasswordResetConfirmRequest,
   type PasswordResetRequest,
+  type LoginLinkRequest,
   type ServerLogEntry,
   type UserSummary,
   type UserUpdateRequest,
@@ -412,6 +413,17 @@ export const api = {
   askForPasswordLink: (body: PasswordResetRequest) => request<void>("POST", "/api/password-reset", body),
   checkPasswordLink: (token: string) => request<{ loginName: string }>("POST", "/api/password-reset/check", { token }),
   resetPasswordByLink: (body: PasswordResetConfirmRequest) => request<void>("POST", "/api/password-reset/confirm", body),
+  /** Logging in with an emailed link (public): asking for it, checking and using the link, or typing its code. */
+  askForLoginLink: (body: LoginLinkRequest) => request<void>("POST", "/api/login-link", body),
+  checkLoginLink: (token: string) => request<{ loginName: string }>("POST", "/api/login-link/check", { token }),
+  useLoginLink: (token: string) => {
+    setPageUser(undefined);
+    return request<{ ok: true }>("POST", "/api/login-link/use", { token }, changeHeaders());
+  },
+  useLoginCode: (code: string) => {
+    setPageUser(undefined);
+    return request<{ ok: true }>("POST", "/api/login-link/code", { code }, changeHeaders());
+  },
   /** Account requests waiting to be confirmed (admin only). */
   accountRequests: () => request<AccountRequest[]>("GET", "/api/users/requests"),
   /** Makes the user; `emailed` says whether they were emailed that it's ready. */
