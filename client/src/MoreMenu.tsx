@@ -162,6 +162,25 @@ export function MoreMenu({
               View complete hierarchy
             </button>
           )}
+          {/* The same, in a column next to this editor, which stays open. */}
+          {hierarchy?.beside && (
+            <button
+              type="button"
+              role="menuitem"
+              className="tag-option"
+              disabled={busy || hierarchy.hint !== undefined}
+              title={hierarchy.hint}
+              onClick={menuAction(() => {
+                menu.close();
+                hierarchy.beside?.onView();
+              })}
+            >
+              <span className="lf-more-icon" aria-hidden>
+                <FontAwesomeIcon icon={faSitemap} />
+              </span>
+              {hierarchy.beside.label}
+            </button>
+          )}
           {/* Only its owner sets the note's due date. With one set, it's shown under the option. */}
           {!shared && (
             <button

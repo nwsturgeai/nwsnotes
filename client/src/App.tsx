@@ -799,7 +799,8 @@ export function App() {
     layoutControl.current?.toSide();
     sideOpened.current = true;
     setThirdColumn(false);
-    rememberColumns(true, layout.columns.filter((tab) => tab === null || tabs.some((other) => other.id === tab)), 0);
+    // A temporary tab has gone by then (it went with Back): its column shows "All".
+    rememberColumns(true, layout.columns.map((tab) => (isTemporaryTabId(tab) ? null : tab)).filter((tab) => tab === null || tabs.some((other) => other.id === tab)), 0);
   };
 
   /** The tabs as the column dropdowns list them ("All" first), with their counts and sharing icons. */
@@ -835,13 +836,36 @@ export function App() {
    * to the note's editor; side by side it goes in `column` (where the editor was).
    */
   function openHierarchy(note: Note, column: number | undefined) {
-    const id = newTemporaryTabId();
-    startTemporaryFilters(id, { [LONG_FORM_FILTER_ID]: [note.id] });
-    setTemporaryTabs((was) => [...was, { id, noteId: note.id, title: note.titleText ?? "" }]);
+    const id = startHierarchyTab(note);
     if (sideBySide && column !== undefined) {
       rememberColumns(true, chooseColumnTab(shownColumns, column, id), column);
       selectTab(id, true);
     } else navigate({ name: "notes", tab: id }, { newEntry: true });
+  }
+
+  /** A new temporary tab for "View complete hierarchy": the note and everything under it. Returns its id. */
+  function startHierarchyTab(note: Note): number {
+    const id = newTemporaryTabId();
+    startTemporaryFilters(id, { [LONG_FORM_FILTER_ID]: [note.id] });
+    setTemporaryTabs((was) => [...was, { id, noteId: note.id, title: note.titleText ?? "" }]);
+    return id;
+  }
+
+  /**
+   * A long note's "View complete hierarchy alongside" (one tab, `column` undefined): as "Open tab alongside", with
+   * the new temporary tab in the second column. Or "… in adjacent column" (side by side): the temporary tab goes
+   * in `column`, and the Active column stays as it is (unless it's that one). The editor stays open either way.
+   */
+  function openHierarchyBeside(note: Note, column: number | undefined) {
+    if (column === undefined) {
+      if (sideBySide || !sideBySideAvailable || bulkActive) return;
+      openAlongside(startHierarchyTab(note));
+      return;
+    }
+    if (!sideBySide) return;
+    const id = startHierarchyTab(note);
+    rememberColumns(true, chooseColumnTab(shownColumns, column, id), activeColumn);
+    if (column === activeColumn) selectTab(id, true);
   }
 
   // If the selected tab is deleted (here or on another page), or the address names one that isn't there, go back to "All".
@@ -1272,6 +1296,7 @@ export function App() {
               alongside={sideBySideAvailable && !sideBySide && !bulkActive ? { tabEntries, onOpen: openAlongside } : undefined}
               layoutControl={layoutControl}
               onViewHierarchy={openHierarchy}
+              onViewHierarchyBeside={openHierarchyBeside}
               openNote={page.name === "notes" ? page.note : undefined}
               onOpenNoteChange={(note, options) => navigate({ name: "notes", tab: selectedTab?.id, note }, options)}
               historySkip={historySkip}

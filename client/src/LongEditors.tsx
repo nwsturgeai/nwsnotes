@@ -98,7 +98,11 @@ export function LongEditors({ longForm, sideBySide, menus, tabTags, newParent, t
         // Side by side: the "…" menu's "Expand this note across all columns". The other editors are finished (as
         // Expand does), then side by side goes off and this editor goes to one tab as it is.
         // Finished first (as Finish does): if it can't be (a refused save), it stays open.
-        hierarchy={hierarchyFor(editor.id, (note) => finishThen(editor.key, () => onViewHierarchy(note, inColumn ? editor.column : undefined)))}
+        hierarchy={hierarchyFor(
+          editor.id,
+          (note) => finishThen(editor.key, () => onViewHierarchy(note, inColumn ? editor.column : undefined)),
+          inColumn ? editor.column : "one-tab",
+        )}
         lifetime={lifetimeFor(editor.id, editor.key)}
         expand={
           inColumn && sideBySide

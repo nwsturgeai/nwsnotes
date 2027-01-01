@@ -18,7 +18,7 @@ interface Props {
   /** Side by side: "Expand this note across all columns" (see LongFormEditor). */
   expand?: { hint?: string; onExpand: () => void };
   /** "View complete hierarchy" (see LongFormEditor). */
-  hierarchy?: { hint?: string; onView: () => void };
+  hierarchy?: { hint?: string; onView: () => void; beside?: { label: string; onView: () => void } };
 }
 
 /**

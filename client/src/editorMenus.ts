@@ -11,32 +11,83 @@ import {
   type Tab,
 } from "@nwsnotes/shared";
 import { initialAlongside, type AlongsideChoice } from "./AlongsideDialog";
-import type { AlongsideTabs } from "./NotesPage";
+import type { AlongsideTabs, SideBySideView } from "./NotesPage";
 import { childNotes } from "./parents";
 import type { LongFormEditors } from "./useLongFormEditors";
 
-export interface EditorMenusInput extends Pick<LongFormEditors, "carryAlongside" | "finishThenAfterwards"> {
+export interface EditorMenusInput extends Pick<LongFormEditors, "carryAlongside" | "finishThenAfterwards" | "finishThen" | "editors"> {
   notes: Note[];
   tabs: Tab[];
   selectedTabId: number | undefined;
   /** One-tab mode, when side by side would fit (see NotesPage's props). */
   alongside: AlongsideTabs | undefined;
   changeLifetime: (note: Note, lifetime: LifetimeChange) => Promise<void>;
+  /** Side-by-side tabs, when they're showing. */
+  sideBySide: SideBySideView | undefined;
+  /** "View complete hierarchy alongside" / "… in adjacent column" (see NotesPage's `onViewHierarchyBeside`). */
+  onViewHierarchyBeside: (note: Note, column: number | undefined) => void;
 }
 
 export type EditorMenus = ReturnType<typeof editorMenus>;
 
-export function editorMenus({ notes, tabs, selectedTabId, alongside, carryAlongside, finishThenAfterwards, changeLifetime }: EditorMenusInput) {
+export function editorMenus({
+  notes,
+  tabs,
+  selectedTabId,
+  alongside,
+  carryAlongside,
+  finishThenAfterwards,
+  finishThen,
+  editors,
+  changeLifetime,
+  sideBySide,
+  onViewHierarchyBeside,
+}: EditorMenusInput) {
   /**
    * The "…" menu's "View complete hierarchy" for long note `noteId` (undefined: a new note before its title is
    * accepted), with `view` doing it. Only for a note with child notes (not counting those in the Bin), so not
    * for a new note; greyed out with a hint for one in the Bin.
    */
-  function hierarchyFor(noteId: number | undefined, view: (note: Note) => void) {
+  function hierarchyFor(noteId: number | undefined, view: (note: Note) => void, place: number | "one-tab") {
     const note = noteId === undefined ? undefined : notes.find((other) => other.id === noteId);
     if (!note || childNotes(notes, note.id).length === 0) return undefined;
     const hint = lifetimeOf(note) === LIFETIME_BIN ? "Not for a note in the Bin" : undefined;
-    return { hint, onView: () => hint === undefined && view(note) };
+    const beside = hierarchyBeside(place);
+    return {
+      hint,
+      onView: () => hint === undefined && view(note),
+      beside: beside && { label: beside.label, onView: () => hint === undefined && beside.view(note) },
+    };
+  }
+
+  /**
+   * The "…" menu's second "View complete hierarchy" option, for an editor in `place`, where there's room for
+   * another column: in one tab, "… alongside" (as "Open tab alongside" does, with the temporary tab as the
+   * chosen tab); side by side, "… in adjacent column": the column to the right of the editor's, or to its left
+   * for the last column, whose own editor (if it has one) is finished first. The editor stays open.
+   */
+  function hierarchyBeside(place: number | "one-tab"): { label: string; view: (note: Note) => void } | undefined {
+    if (place === "one-tab") {
+      if (!alongside || sideBySide) return undefined;
+      return {
+        label: "View complete hierarchy alongside",
+        view: (note) => {
+          carryAlongside();
+          onViewHierarchyBeside(note, undefined);
+        },
+      };
+    }
+    if (!sideBySide) return undefined;
+    const target = place + 1 < sideBySide.columns.length ? place + 1 : place - 1;
+    if (target < 0) return undefined;
+    return {
+      label: "View complete hierarchy in adjacent column",
+      view: (note) => {
+        const other = editors.find((editor) => editor.side && editor.column === target);
+        if (other) finishThen(other.key, () => onViewHierarchyBeside(note, target));
+        else onViewHierarchyBeside(note, target);
+      },
+    };
   }
 
   /**

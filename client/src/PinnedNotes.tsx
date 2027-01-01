@@ -85,7 +85,7 @@ export function PinnedNotes({ pinned, sideBySide, menus, longTags, finishAllThen
         // In a column: Expand that column (its tab is this pinned note's, so the editor goes to one tab as it is).
         expand={place === "one-tab" || !sideBySide ? undefined : { onExpand: () => void finishAllThen(() => sideBySide.onExpand(place)) }}
         // Its editor saves as it goes, and leaving its tab closes it: the temporary tab just takes its place.
-        hierarchy={hierarchyFor(noteId, (note) => onViewHierarchy(note, place === "one-tab" ? undefined : place))}
+        hierarchy={hierarchyFor(noteId, (note) => onViewHierarchy(note, place === "one-tab" ? undefined : place), place)}
       />,
       pinnedHost(noteId),
       String(noteId),

@@ -164,6 +164,12 @@ interface Props {
    * everything under it, in hierarchy (see temporaryTabs.ts). Side by side, in `column` (the editor's).
    */
   onViewHierarchy: (note: Note, column: number | undefined) => void;
+  /**
+   * A long note's "View complete hierarchy alongside" (one tab, `column` undefined: side by side comes on, the
+   * editor in the first column and the temporary tab in the second) or "… in adjacent column" (side by side: the
+   * temporary tab goes in `column`, next to the editor's). The editor stays open.
+   */
+  onViewHierarchyBeside: (note: Note, column: number | undefined) => void;
 }
 
 /** "Open tab alongside": the tabs it lists, and opening one beside the editor. */
@@ -227,6 +233,7 @@ export function NotesPage({
   alongside,
   layoutControl,
   onViewHierarchy,
+  onViewHierarchyBeside,
 }: Props) {
   const {
     notes,
@@ -1099,7 +1106,19 @@ export function NotesPage({
   });
 
   /** What the long editors' "…" menus offer. */
-  const menus = editorMenus({ notes, tabs, selectedTabId: selectedTab?.id, alongside, carryAlongside, finishThenAfterwards, changeLifetime });
+  const menus = editorMenus({
+    notes,
+    tabs,
+    selectedTabId: selectedTab?.id,
+    alongside,
+    carryAlongside,
+    finishThenAfterwards,
+    finishThen: longForm.finishThen,
+    editors,
+    changeLifetime,
+    sideBySide,
+    onViewHierarchyBeside,
+  });
 
   /** What every note in the lists needs from the page (see NoteItem). */
   const noteItemContext: NoteItemContext = {

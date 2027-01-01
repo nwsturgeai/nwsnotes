@@ -309,7 +309,7 @@ A **menu tab** holds other tabs. A tab put in a menu shows only there, not in th
 
 ## Temporary tabs
 
-A long note's **"View complete hierarchy"** (in its editor's "…" menu: see [long-form.md](long-form.md)) opens a **temporary tab**: the note and everything under it, in hierarchy, without changing the filters or search of "All" or any other tab.
+A long note's **"View complete hierarchy"** (in its editor's "…" menu: see [long-form.md](long-form.md)) opens a **temporary tab**: the note and everything under it, in hierarchy, without changing the filters or search of "All" or any other tab. "View complete hierarchy alongside" (one tab) and "View complete hierarchy in adjacent column" (side by side) open one in a column next to the editor, which stays open.
 
 - **What it lists:** what "All" lists (it has no filters of its own), always with Show in hierarchy on, whatever "All"'s setting. Its filter row starts with nothing chosen except the Long filter, where just that note has a (black) tick, so the note and every note under it are listed. Its filter row and search work as on any tab, but its choices are kept in memory only (not on the device), and the add area's category dropdowns are "All"'s. With exactly one note ticked in the Long filter, new notes go inside it, as on any tab.
 - **In the tab strip:** after the top tabs, named "Hierarchy: " and the note's title (cut to 30 characters, following the title if it changes), in italics with a dashed outline. It's never in the left strip. With Tab counts on, its count is "All"'s. Notes can't be dragged onto it in edit-order mode; dragging a note into a side-by-side column showing it is like dragging it into "All" (only its place, and its parent in a tree, change).
