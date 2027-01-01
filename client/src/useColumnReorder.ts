@@ -30,6 +30,8 @@ export interface ColumnReorderInput extends Pick<NoteListing, "columnNotes" | "c
   setNotice: SetNotice;
 }
 
+export type ColumnReorder = ReturnType<typeof useColumnReorder>;
+
 export function useColumnReorder({
   order,
   tabMoves,

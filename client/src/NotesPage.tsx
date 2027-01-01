@@ -1,14 +1,11 @@
-import { createPortal } from "react-dom";
 import {
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type CSSProperties,
   type FormEvent,
   type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -24,25 +21,12 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { faFinishOrdering } from "./icons";
 import {
-  allows,
-  isLongForm,
   lifetimeOf,
-  LIFETIME_ACTIVE,
-  isActiveLifetime,
-  LIFETIME_BIN,
-  LIFETIME_CATEGORY_ID,
-  LIFETIME_NEW,
   LIFETIME_WAITING,
-  findSimilarNotes,
-  isFilterTab,
-  wholeWordsTyped,
   noteMatchesFilters,
   noteMatchesProperties,
-  noteMatchesTab,
   noteUnderParents,
-  parentForTabMove,
   propertyContextOf,
-  tagsForTabMove,
   validateTitle,
   validateTitleImage,
   type Note,
@@ -60,15 +44,11 @@ import { useWarnBeforeLeaving } from "./unsavedWork";
 import { flashIgnoredTap } from "./ignoredTap";
 import { useCollapsedCategories } from "./extraFilters";
 import {
-  childNotes,
   treeNoteIds,
 } from "./parents";
 import { ParentDialog } from "./ParentDialog";
 import { isTemporaryTabId } from "./temporaryTabs";
-import { SimilarNotesPanel, useSimilarNotesChoices, type SimilarNoteRow } from "./SimilarNotesPanel";
-import { LongFormEditor, type TagsPanel } from "./LongFormEditor";
-import { PinnedNote } from "./PinnedNote";
-import { initialAlongside, type AlongsideChoice } from "./AlongsideDialog";
+import { SimilarNotesPanel, type SimilarNoteRow } from "./SimilarNotesPanel";
 import { pathFor, type Page } from "./route";
 import type { AccountMenuProps } from "./AccountMenu";
 import { useColumnReorder } from "./useColumnReorder";
@@ -79,15 +59,11 @@ import { useWhiteboardTab } from "./useWhiteboardTab";
 import { WhiteboardArea } from "./WhiteboardArea";
 import { LeftTabStrip, LeftTabsToggle, type TabEntry } from "./Header";
 import { useLongPress } from "./longPress";
-import { SideColumn } from "./SideBySide";
-import { columnRows } from "./columnDrag";
-import { TreeGap } from "./treeDrop";
 import { offerUndo } from "./undo";
 import { useLeftTabsHidden } from "./stylusMode";
 import { usePinchZoom } from "./pinchZoom";
 import { MicButton, useVoiceInput } from "./voiceInput";
 
-const LONG_FORM_TITLE_FIRST = "Set the long note's title first";
 import { StylusPad, type StylusPadHandle } from "./StylusPad";
 import {
   missingRequiredCategory,
@@ -102,18 +78,24 @@ import { AcceptBulkButton, MultiSelectButton } from "./MultiSelectButtons";
 import { useLifetimeLine } from "./useLifetimeLine";
 import { useMultiSelect } from "./useMultiSelect";
 import { useNewNoteRules } from "./useNewNoteRules";
+import { editorMenus } from "./editorMenus";
+import { HeldEditors, LongEditors } from "./LongEditors";
+import { LongNoteTagsArea, useLongNoteTags } from "./useLongNoteTags";
 import { NoteList } from "./NoteList";
+import { PinnedNotes, PinnedSlot, usePinnedPlaces } from "./PinnedNotes";
+import { SideColumns } from "./SideColumns";
+import { useSimilarNotes } from "./useSimilarNotes";
 import { specialPills } from "./specialPills";
 import { useListChanges } from "./useListChanges";
 import { useNotesList } from "./useNotesList";
 import { NoticeToast, useNotice } from "./useNotice";
-import { NoteItem, type NoteItemContext, type NoteListView } from "./NoteItem";
+import { type NoteItemContext, type NoteListView } from "./NoteItem";
 import { BulkSelectButtons, FilterControls, FilterRow, ListLifetimeButtons } from "./FilterRow";
-import { useLongFormEditors, type EditorTagRules, type OpenEditor } from "./useLongFormEditors";
+import { useLongFormEditors, type EditorTagRules } from "./useLongFormEditors";
 import { IconButton } from "./NoteParts";
 import {
+  LONG_FORM_TITLE_FIRST,
   OFFLINE_HINT,
-  aloneTagIds,
   matchesSearch,
   noteOwner,
   selectionFor,
@@ -173,7 +155,7 @@ interface Props {
    * One-tab mode, when side by side would fit: the long editor's "Open tab alongside" (see
    * Specs/long-form.md), listing `tabEntries` ("All" first) and opening the chosen one alongside the editor.
    */
-  alongside?: { tabEntries: TabEntry[]; onOpen: (tabId: number | undefined) => void };
+  alongside?: AlongsideTabs;
   /** Set here, for Back and Forward over "Open tab alongside": what the editors do as side by side goes off or comes on. */
   layoutControl?: RefObject<LayoutControl | undefined>;
   /**
@@ -183,26 +165,18 @@ interface Props {
   onViewHierarchy: (note: Note, column: number | undefined) => void;
 }
 
+/** "Open tab alongside": the tabs it lists, and opening one beside the editor. */
+export interface AlongsideTabs {
+  tabEntries: TabEntry[];
+  onOpen: (tabId: number | undefined) => void;
+}
+
 /** What the long editors do when Back or Forward goes over "Open tab alongside" (see useLongFormEditors). */
 export interface LayoutControl {
   /** Back to one tab: every editor but note `noteId`'s is finished, that one goes back to one tab, then `leave` turns side by side off. */
   toOneTab: (noteId: number | undefined, leave: () => void) => Promise<void>;
   /** Forward to side by side: the one-tab editor goes into the Active column. */
   toSide: () => void;
-}
-
-/** Where a pinned note's editor (drawn in one place, see NotesPage) is shown: `host` is moved into this slot. */
-function PinnedSlot({ host }: { host: HTMLDivElement }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const slot = ref.current;
-    if (!slot) return;
-    slot.appendChild(host);
-    return () => {
-      if (host.parentNode === slot) slot.removeChild(host);
-    };
-  }, [host]);
-  return <div className="pinned-slot" ref={ref} />;
 }
 
 /** What the notes page shows side by side (see Specs/tabs.md): the columns and what their headers do. */
@@ -260,7 +234,6 @@ export function NotesPage({
     tabs,
     onNoteAdded,
     onNoteUpdated,
-    onNotesChanged,
     onWhiteboardPlaced,
   } = useNotebook();
   const { stylusMode, columns, offline, pendingIds, onSessionExpired } = useAppStatus();
@@ -300,32 +273,7 @@ export function NotesPage({
 
   /** What the long editors need from further down the page, read when they act (not while drawing). */
   const editorTagRules = useRef<EditorTagRules>({ constraints: new Map(), userCategories: [] });
-  const {
-    editors,
-    oneTabEditor,
-    parentEditor,
-    longFormId,
-    addBlocked,
-    selectedEditor,
-    held,
-    isHeld,
-    shownColumns,
-    openLongForm,
-    createLongForm,
-    finishFor,
-    finishThen,
-    finishThenAfterwards,
-    finisherFor,
-    finishAllThen,
-    carryAlongside,
-    openInNewColumn,
-    backToOneTab,
-    longFormFinished,
-    editorSaved,
-    toggleParent,
-    interactEditor,
-    pressColumn,
-  } = useLongFormEditors({
+  const longForm = useLongFormEditors({
     selectedTab,
     sideBySide,
     tagSelection,
@@ -337,159 +285,47 @@ export function NotesPage({
     setOrdering,
     setNotice,
   });
+  const {
+    editors,
+    oneTabEditor,
+    parentEditor,
+    longFormId,
+    addBlocked,
+    isHeld,
+    openLongForm,
+    createLongForm,
+    finishThenAfterwards,
+    finishAllThen,
+    carryAlongside,
+    openInNewColumn,
+    backToOneTab,
+    toggleParent,
+  } = longForm;
 
   if (layoutControl) layoutControl.current = { toOneTab: backToOneTab, toSide: carryAlongside };
 
-  /**
-   * The "…" menu's "View complete hierarchy" for long note `noteId` (undefined: a new note before its title is
-   * accepted), with `view` doing it. Only for a note with child notes (not counting those in the Bin), so not
-   * for a new note; greyed out with a hint for one in the Bin.
-   */
-  function hierarchyFor(noteId: number | undefined, view: (note: Note) => void) {
-    const note = noteId === undefined ? undefined : notes.find((other) => other.id === noteId);
-    if (!note || childNotes(notes, note.id).length === 0) return undefined;
-    const hint = lifetimeOf(note) === LIFETIME_BIN ? "Not for a note in the Bin" : undefined;
-    return { hint, onView: () => hint === undefined && view(note) };
-  }
+  /** The pinned notes showing, and where. */
+  const pinned = usePinnedPlaces({ sideBySide, selectedTab });
+  const { pinnedNoteId, pinnedOpen } = pinned;
 
-  /**
-   * The "…" menu's "Set Waiting and Finish" (a New or Active note) and "Archive and Finish" (New, Active or
-   * Waiting) for long note `noteId` (undefined: a new note before its title is accepted, which is New) in
-   * editor `key`: it's finished, as Finish does, then its Lifetime is changed as the list's buttons change it.
-   * Not for a note shared with me that I can't edit.
-   */
-  function lifetimeFor(noteId: number | undefined, key: number) {
-    const note = noteId === undefined ? undefined : notes.find((other) => other.id === noteId);
-    if (noteId !== undefined && !note) return undefined;
-    if (note?.shared && !allows(note.shared.permission, "edit")) return undefined;
-    const lifetime = note ? lifetimeOf(note) : LIFETIME_NEW;
-    const waiting = lifetime === LIFETIME_NEW || isActiveLifetime(lifetime);
-    const archive = waiting || lifetime === LIFETIME_WAITING;
-    if (!archive) return undefined;
-    return {
-      waiting,
-      archive,
-      hint: note ? undefined : "Accept the title first",
-      onChoose: (change: "Waiting" | "Archived") => note && finishThenAfterwards(key, () => void changeLifetime(note, change)),
-    };
-  }
+  /** The add/edit area's categories shown as dropdowns rather than pills, for this tab (remembered on this device). */
+  // A temporary tab shows the categories as "All" does.
+  const [collapsedCategories, setCollapsedCategories] = useCollapsedCategories(isTemporaryTabId(selectedTab?.id) ? undefined : selectedTab?.id);
 
-  /**
-   * "Open tab alongside" for the one-tab editor of note `noteId` (undefined: a new note before its title is
-   * accepted): every tab, the note's own pseudo-tab greyed out, starting on the selected tab.
-   */
-  function alongsideFor(noteId: number | undefined) {
-    if (!alongside) return undefined;
-    const choices: AlongsideChoice[] = alongside.tabEntries.map((entry) => ({
-      entry,
-      disabled: noteId !== undefined && entry.id !== undefined && tabs.find((tab) => tab.id === entry.id)?.noteId === noteId ? "This note is already open" : undefined,
-    }));
-    return {
-      choices,
-      initial: initialAlongside(choices, selectedTab?.id),
-      hint: noteId === undefined ? "Accept the title first" : undefined,
-      onOpen: (tabId: number | undefined) => {
-        carryAlongside();
-        alongside.onOpen(tabId);
-      },
-    };
-  }
+  /** "Tags for this Long note" mode, in the add area. */
+  const longTags = useLongNoteTags({
+    sideBySide,
+    editors,
+    oneTabEditor,
+    isHeld,
+    pinnedNoteId,
+    draft: title.trim() !== "" || padInked,
+    blocked: editingNote !== undefined || bulkActive,
+    collapsed: collapsedCategories,
+    onCollapsedChange: setCollapsedCategories,
+  });
+  const { tagsMode, tagsTargetKey, setAddingRegular } = longTags;
 
-  /** The long note pinned as the selected tab (a pseudo-tab), one-tab mode; its editor is open while the tab is selected. */
-  const pinnedNoteId = sideBySide ? undefined : selectedTab?.noteId;
-  /** Where each pinned note's editor shows: one-tab mode's place, or the first column showing its tab (another column showing it has its own). */
-  const pinnedPlaces = new Map<number, number | "one-tab">();
-  if (sideBySide) {
-    sideBySide.columns.forEach((column, index) => {
-      const noteId = column.tab?.noteId;
-      if (noteId !== undefined && !pinnedPlaces.has(noteId)) pinnedPlaces.set(noteId, index);
-    });
-  } else if (pinnedNoteId !== undefined) {
-    pinnedPlaces.set(pinnedNoteId, "one-tab");
-  }
-  /** Each pinned note's editor's own element, moved into wherever it shows (see PinnedSlot). */
-  const pinnedHosts = useRef(new Map<number, HTMLDivElement>());
-  function pinnedHost(noteId: number): HTMLDivElement {
-    let host = pinnedHosts.current.get(noteId);
-    if (!host) {
-      host = document.createElement("div");
-      host.className = "pinned-host";
-      pinnedHosts.current.set(noteId, host);
-    }
-    return host;
-  }
-  /**
-   * The long note whose tags the add area shows ("Tags for this Long note" mode, see Specs/long-form.md,
-   * "The long note's tags in the add area"): one-tab mode, the open editor's note or else the pinned note's;
-   * side by side, the Active column's (its editor's, or its pseudo-tab's).
-   */
-  const tagsEditor = sideBySide
-    ? editors.find((editor) => editor.side && editor.column === sideBySide.active && !isHeld(editor))
-    : oneTabEditor;
-  const tagsPinnedCandidate = tagsEditor ? undefined : sideBySide ? sideBySide.columns[sideBySide.active]?.tab?.noteId : pinnedNoteId;
-  const tagsPinned =
-    tagsPinnedCandidate !== undefined &&
-    notes.some((note) => note.id === tagsPinnedCandidate && isLongForm(note) && lifetimeOf(note) !== LIFETIME_BIN)
-      ? tagsPinnedCandidate
-      : undefined;
-  /** Which long note that is (by editor, or pinned note), so the area can tell when it changes. */
-  const tagsTargetKey = tagsEditor ? `editor-${tagsEditor.key}` : tagsPinned !== undefined ? `pinned-${tagsPinned}` : undefined;
-  /**
-   * "Add a regular note" was clicked: the add area is back to adding regular notes (with the long note's tags
-   * kept in its editor) until a note is added or Clear is pressed.
-   */
-  const [addingRegular, setAddingRegular] = useState(false);
-  // Another long note's tags to show (one opened, or another column made Active): its tags show, unless a
-  // regular note is part-way written (typed or handwritten), which is kept, with the area as it is.
-  const draftRef = useRef(false);
-  draftRef.current = title.trim() !== "" || padInked;
-  useEffect(() => {
-    setAddingRegular(draftRef.current);
-  }, [tagsTargetKey]);
-  /** The add area shows the long note's tags instead of the new-note controls (not while a note is being edited, or in multi-select). */
-  const tagsMode = tagsTargetKey !== undefined && !addingRegular && !editingNote && !bulk;
-  /** The add area's tags-mode label: side by side it names the note (as saved, cut to 20 characters). */
-  const tagsLabel = (() => {
-    const id = tagsEditor ? tagsEditor.id : tagsPinned;
-    const saved = id === undefined ? undefined : (notes.find((note) => note.id === id)?.titleText ?? tagsEditor?.note?.titleText);
-    if (!sideBySide || !saved) return "Tags for this Long note:";
-    return `Tags for '${saved.length > 20 ? `${saved.slice(0, 19)}…` : saved}':`;
-  })();
-  /** "Add a regular note" waits for a new long note's title to be accepted. */
-  const regularBlocked = tagsEditor !== undefined && tagsEditor.id === undefined;
-  /** Set by the editor whose tags show, to read them as they are now. */
-  const tagsSource = useRef<(() => TagSelection) | undefined>(undefined);
-  /** The element in the add area the long note's tags are drawn into (by its editor). */
-  const [tagsHost, setTagsHost] = useState<HTMLDivElement | null>(null);
-  /** The add area's tags-mode part, where finger taps are ignored in stylus mode. */
-  const [tagsArea, setTagsArea] = useState<HTMLDivElement | null>(null);
-  // In stylus mode, finger and palm taps on the long note's tags in the add area are ignored (a stylus or
-  // mouse works), so a hand resting there while writing can't change them. Fingers can still scroll.
-  useEffect(() => {
-    if (!tagsArea || !stylusMode) return;
-    let lastPointerType = "";
-    const onPointerDown = (event: PointerEvent) => {
-      lastPointerType = event.pointerType;
-    };
-    const onClick = (event: MouseEvent) => {
-      const pointerType = typeof PointerEvent !== "undefined" && event instanceof PointerEvent ? event.pointerType || (event.detail > 0 ? lastPointerType : "") : lastPointerType;
-      if (pointerType !== "touch") return;
-      event.preventDefault();
-      event.stopPropagation();
-      flashIgnoredTap(event.target);
-    };
-    tagsArea.addEventListener("pointerdown", onPointerDown, true);
-    tagsArea.addEventListener("click", onClick, true);
-    tagsArea.addEventListener("dblclick", onClick, true);
-    return () => {
-      tagsArea.removeEventListener("pointerdown", onPointerDown, true);
-      tagsArea.removeEventListener("click", onClick, true);
-      tagsArea.removeEventListener("dblclick", onClick, true);
-    };
-  }, [tagsArea, stylusMode]);
-
-  /** A pinned note's editor is open: one-tab mode's, or in any side-by-side column. */
-  const pinnedOpen = sideBySide ? sideBySide.columns.some((column) => column.tab?.noteId !== undefined) : pinnedNoteId !== undefined;
   const unsaved = editingNote !== undefined || editors.length > 0 || pinnedOpen || bulkActive || title.trim() !== "" || padInked;
   const onUnsavedChangeRef = useRef(onUnsavedChange);
   onUnsavedChangeRef.current = onUnsavedChange;
@@ -540,10 +376,6 @@ export function NotesPage({
     observer.observe(areaElement);
     return () => observer.disconnect();
   }, [areaElement]);
-
-  /** The add/edit area's categories shown as dropdowns rather than pills, for this tab (remembered on this device). */
-  // A temporary tab shows the categories as "All" does.
-  const [collapsedCategories, setCollapsedCategories] = useCollapsedCategories(isTemporaryTabId(selectedTab?.id) ? undefined : selectedTab?.id);
 
   /**
    * The canvas is shown in stylus mode, and when editing a handwritten note whatever the mode. Neither
@@ -679,54 +511,13 @@ export function NotesPage({
     filterCounts,
   } = list;
 
-  // Similar notes while typing (see Specs/similar-notes.md), on a tab that has it turned on.
-  const similarTab = selectedTab && !isTemporaryTabId(selectedTab.id) && selectedTab.similarNotes ? selectedTab : undefined;
-  const [similarChoices, setSimilarChoices] = useSimilarNotesChoices();
-  /** Hidden with its X: until the next note (the title box is emptied, by adding the note or clearing it). */
-  const [similarHidden, setSimilarHidden] = useState(false);
-  const noTitleTyped = title.trim() === "";
-  useEffect(() => {
-    if (noTitleTyped) setSimilarHidden(false);
-  }, [noTitleTyped]);
-  const similarOn = similarTab !== undefined && !similarHidden && !editingNote && !bulkActive && !showCanvas && !tagsMode;
-  // Only the whole words typed are checked, so nothing changes while a word is still being typed.
-  const similarTyped = similarOn ? wholeWordsTyped(title) : undefined;
-  const similarRows = useMemo((): SimilarNoteRow[] => {
-    if (!similarTab || similarTyped === undefined) return [];
-    /** Whether the tab shows the note (going by the tab itself, not the filter row). Bin notes only if it ticks Bin. */
-    const shownOn = (note: Note, tab: Tab) =>
-      noteMatchesTab(note, tab, propertyContext) &&
-      (lifetimeOf(note) !== LIFETIME_BIN || tab.categories.some((filter) => filter.categoryId === LIFETIME_CATEGORY_ID && filter.tagIds.includes(LIFETIME_BIN)));
-    // The user's own typed regular notes: not handwritten, long or shared with them.
-    const ownNotes = notes.filter((note) => !note.shared);
-    const candidates = ownNotes.filter(
-      (note) =>
-        note.titleText !== undefined &&
-        !isLongForm(note) &&
-        (similarChoices.archived || lifetimeOf(note) === LIFETIME_NEW || lifetimeOf(note) === LIFETIME_ACTIVE) &&
-        (similarChoices.allTabs || shownOn(note, similarTab)),
-    );
-    return findSimilarNotes(similarTyped, candidates, (note) => shownOn(note, similarTab)).map((found) => {
-      const { note } = found;
-      const otherTabs = tabs.filter((tab) => isFilterTab(tab) && tab.id !== similarTab.id && shownOn(note, tab)).map((tab) => tab.name);
-      return { ...found, otherTabs, intoTab: intoTabOf(note, found.inCurrentTab) };
-    });
-
-    /** "Edit into this tab": the tags a drag onto the tab would give the note, and the tab's parent note if it needs one. */
-    function intoTabOf(note: Note, inCurrentTab: boolean): SimilarNoteRow["intoTab"] {
-      const tab = similarTab!;
-      if (inCurrentTab) return { ok: false, reason: `It's on ${tab.name} already` };
-      if (lifetimeOf(note) === LIFETIME_BIN) return { ok: false, reason: "It's in the Bin, which tabs don't show" };
-      const move = tagsForTabMove(note, categories, tab, undefined);
-      if (!move.ok) return { ok: false, reason: move.error };
-      const moved = { ...note, tagIds: move.tagIds };
-      const edited = { ...moved, parentId: parentForTabMove(moved, tab, ownNotes) ?? moved.parentId };
-      // Editing a note keeps its Lifetime.
-      if (lifetimeOf(edited) !== lifetimeOf(note)) return { ok: false, reason: `${tab.name} needs a different Lifetime, which editing can't change` };
-      if (!shownOn(edited, tab)) return { ok: false, reason: `Editing its tags can't put it in ${tab.name}` };
-      return { ok: true, note: edited };
-    }
-  }, [similarTab, similarTyped, similarChoices, notes, tabs, categories, propertyContext]);
+  /** Similar notes while typing, on a tab that has it turned on. */
+  const similar = useSimilarNotes({
+    selectedTab,
+    title,
+    blocked: editingNote !== undefined || bulkActive || showCanvas || tagsMode,
+    propertyContext,
+  });
 
   /** What the list's buttons change: notes' Lifetimes and due dates. */
   const listChanges = useListChanges({ visibleNotes, busyNoteId, setBusyNoteId, setNotice });
@@ -768,7 +559,6 @@ export function NotesPage({
     setBusyNoteId,
     setNotice,
   });
-  const { columnLists, columnsAtDrag, columnDragDepth, holdColumnScroll, columnDrag, columnGripHandlers, columnMoving, columnTab, toggleColumnCollapsed } = columnReorder;
 
   /** What new notes start with and must have: their tags (from the tab and its filters) and their parent. */
   const { constraints, newNoteConstraints, newNoteExcluded, tabTags, tabParentTree, newParent, setNewParentChoice, hasPossibleParents, newNoteOwner } =
@@ -1237,16 +1027,12 @@ export function NotesPage({
   /** Multi-select's long press: holding the button for a second turns it on with every listed note selected. */
   const bulkHold = useLongPress(!bulk && listCheckHint === undefined && !saving, () => toggleBulk(true), showCanvas);
 
-  /** Where the editor whose tags show draws them, in the add area (while it's in tags mode). */
-  const tagsPanel: TagsPanel | undefined =
-    tagsMode && tagsHost ? { host: tagsHost, collapsed: collapsedCategories, onCollapsedChange: setCollapsedCategories, current: tagsSource } : undefined;
-
   /**
    * "Add a regular note": the add area goes back to adding regular notes, starting with the long note's own
    * tags (its tags stay as they are in its editor, for when the area goes back to them).
    */
   function startRegularNote() {
-    const current = tagsSource.current?.();
+    const current = longTags.currentTags();
     if (current) {
       onTagSelectionChange(
         Object.fromEntries(
@@ -1302,6 +1088,9 @@ export function NotesPage({
     busy: saving || busyNoteId !== undefined,
   });
 
+  /** What the long editors' "…" menus offer. */
+  const menus = editorMenus({ notes, tabs, selectedTabId: selectedTab?.id, alongside, carryAlongside, finishThenAfterwards, changeLifetime });
+
   /** What every note in the lists needs from the page (see NoteItem). */
   const noteItemContext: NoteItemContext = {
     categories,
@@ -1334,216 +1123,32 @@ export function NotesPage({
     toggleBulkNote,
   };
 
-  /** A long editor: covering everything above the add area (one-tab mode), or filling its column. */
-  function longFormEditor(editor: OpenEditor, inColumn: boolean) {
-    return (
-      <LongFormEditor
-        // A fresh editor for each note opened.
-        key={editor.key}
-        note={editor.note}
-        // A new long note starts in the parent new notes would get, or in the long note it was started from.
-        initialParentId={editor.note ? editor.note.parentId : (editor.parentId ?? newParent)}
-        startInDetails={editor.converted}
-        tabTags={tabTags}
-        tabName={(inColumn ? columnTab(editor.column) : selectedTab)?.name ?? "All"}
-        bottom={areaHeight}
-        inColumn={inColumn}
-        tagsPanel={tagsEditor?.key === editor.key ? tagsPanel : undefined}
-        held={isHeld(editor)}
-        column={isHeld(editor) ? undefined : editor.column}
-        columnPlace={
-          inColumn && sideBySide && !isHeld(editor)
-            ? { before: editor.column > 0, after: editor.column < shownColumns - 1, active: editor.column === sideBySide.active }
-            : undefined
-        }
-        parentButton={
-          inColumn
-            ? {
-                selected: selectedEditor === editor.key,
-                hint: editor.id === undefined ? "Accept the title first" : undefined,
-                onToggle: () => toggleParent(editor.key),
-              }
-            : undefined
-        }
-        onInteract={inColumn ? (event) => interactEditor(editor.key, event) : undefined}
-        onSaved={(note, created) => editorSaved(editor.key, note, created)}
-        onFinish={(deleted) => {
-          longFormFinished(editor.key, deleted);
-          if (deleted) onNotesChanged();
-        }}
-        finishRef={finisherFor(editor.key)}
-        alongside={inColumn ? undefined : alongsideFor(editor.id)}
-        // Side by side: the "…" menu's "Expand this note across all columns". The other editors are finished (as
-        // Expand does), then side by side goes off and this editor goes to one tab as it is.
-        // Finished first (as Finish does): if it can't be (a refused save), it stays open.
-        hierarchy={hierarchyFor(editor.id, (note) => finishThen(editor.key, () => onViewHierarchy(note, inColumn ? editor.column : undefined)))}
-        lifetime={lifetimeFor(editor.id, editor.key)}
-        expand={
-          inColumn && sideBySide
-            ? {
-                hint: editor.id === undefined ? "Accept the title first" : undefined,
-                onExpand: () => void backToOneTab(editor.id, () => sideBySide.onExpand(editor.column, editor.id)),
-              }
-            : undefined
-        }
-        onNotice={(text) => setNotice({ text })}
-      />
-    );
-  }
-
   return (
     <div
       className={fullTagList ? "notes-page full-tag-list" : "notes-page"}
       ref={notesPageRef}
       style={{ "--add-area-height": `${areaHeight}px` } as CSSProperties}
     >
-      {/* Columns whose editor is kept, hidden (the window or the tablet turned), until it can be shown or finished. */}
-      {editors
-        .filter((editor) => isHeld(editor))
-        .map((editor) => (
-          <div className="held-notice" role="status" key={editor.key}>
-            <span>
-              {(held[editor.key] ?? "narrow") === "turned"
-                ? `Column ${editor.column + 1} is hidden while the tablet is ${screen.orientation?.type?.startsWith("portrait") ? "upright" : "turned sideways"}. Turn it back to see it.`
-                : `Column ${editor.column + 1} is hidden because the window is too narrow. Make it wider to see it.`}
-            </span>
-            <button type="button" className="button" onClick={() => void finishFor(editor.key, undefined, false)}>
-              Finish it
-            </button>
-          </div>
-        ))}
+      <HeldEditors longForm={longForm} />
       {/* Always shown: even a tab that filters on every category has the search and edit-order buttons. */}
       {/* The left tab strip (if any tabs are set to "Left") beside the filter row and the list. */}
       {sideBySide ? (
-        // Side by side: a column per tab, each with its tab dropdown, and no filter row (or left strip).
-        <div className="side-columns" style={{ gridTemplateColumns: `repeat(${sideBySide.columns.length}, minmax(0, 1fr))` }}>
-          {sideBySide.columns.map((column, index) => {
-            const listedAtDrag = (columnDrag && columnsAtDrag.current?.[index]) || (columnNotes?.[index] ?? []);
-            const tree = columnCollapse?.[index]?.on === true;
-            const listed =
-              columnDrag && tree && columnMoving
-                ? listedAtDrag.filter((note) => note.id === columnDrag.noteId || !columnMoving.has(note.id))
-                : listedAtDrag;
-            const filters = column.tab?.categories ?? [];
-            const list: NoteListView = {
-              listed,
-              sortCategory: sortCategoryOf(column.tab),
-              tabFilters: filters,
-              tabProperties: column.tab?.properties ?? [],
-              tabParents: column.tab?.parents ?? [],
-              hideTagIds: aloneTagIds(filters),
-              depths: columnDepths?.[index],
-              ...(columnCollapse?.[index] && {
-                collapse: {
-                  parents: columnCollapse[index].parents,
-                  collapsed: columnCollapse[index].collapsed,
-                  toggle: (noteId: number) => toggleColumnCollapsed(index, noteId),
-                },
-              }),
-              drag: columnDrag?.from === index ? columnDrag : undefined,
-              dragActive: columnDrag !== undefined,
-              column: index,
-              grip: (noteId) => ({
-                ...columnGripHandlers(noteId, index),
-                onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
-                  // What's shown stays as it is until the drop, whatever live updates arrive.
-                  if (!columnDrag) {
-                    columnsAtDrag.current = columnNotes;
-                    columnDragDepth.current = columnDepths?.[index]?.get(noteId) ?? 0;
-                  }
-                  columnGripHandlers(noteId, index).onPointerDown(event);
-                },
-              }),
-            };
-            const dropHere = columnDrag !== undefined && columnDrag.over === index && columnDrag.from !== index;
-            const rows = columnRows(listed, index, columnDrag);
-            /** Drawn as a tree: where the dragged note would land here (shown in the gap). */
-            const choice =
-              columnDrag && tree && columnDrag.over === index
-                ? order.treeChoiceAt(columnDrag.noteId, listed, columnDepths?.[index], columnDrag.target, columnDragDepth.current + columnDrag.shift)?.choice
-                : undefined;
-            return (
-              <SideColumn
-                // By place, so a column keeps its list when its tab changes.
-                key={index}
-                index={index}
-                entry={column.entry}
-                tabEntries={sideBySide.tabEntries}
-                active={index === sideBySide.active}
-                blocked={tabsBlocked}
-                onActivate={() => sideBySide.onActivate(index)}
-                onChoose={(id) => sideBySide.onChoose(index, id)}
-                onExpand={() => void finishAllThen(() => sideBySide.onExpand(index))}
-                tabKey={String(column.entry.id ?? "all")}
-                // As listed without a drag (which leaves out the notes inside the dragged one): their coming back isn't notes added.
-                length={listedAtDrag.length}
-                scrollToTop={index === sideBySide.active ? scrollToTop : undefined}
-                holdScroll={holdColumnScroll}
-                empty={rows.length === 0}
-                listRef={(element) => {
-                  columnLists.current[index] = element;
-                }}
-                dropClass={dropHere ? (columnDrag.refused ? "drop-refused" : "drop-target") : undefined}
-                dropHint={dropHere ? columnDrag.refused : undefined}
-                cornerRef={index === 0 ? sideBySide.cornerRef : undefined}
-                covered={editors.some((open) => open.side && open.column === index)}
-                onPressList={
-                  editingNote === undefined
-                    ? (event) => {
-                        // The Long pill of a note open in an editor works that editor's parent button, which
-                        // makes the editor's column Active itself (unselecting it leaves the Active column as it is).
-                        const target = event.target as Element;
-                        const row = target.closest?.("li.special.long-form") ? target.closest("[data-note-id]") : null;
-                        if (row && editors.some((editor) => editor.side && editor.id === Number(row.getAttribute("data-note-id")))) return;
-                        pressColumn(index);
-                      }
-                    : undefined
-                }
-                menu={
-                  index === sideBySide.columns.length - 1
-                    ? {
-                        ordering,
-                        orderBlocked: sideOrderBlocked,
-                        onToggleOrder: () => setOrdering(!ordering),
-                        onShowThird: sideBySide.onShowThird,
-                        // Settings finishes every open editor first.
-                        account: {
-                          ...sideBySide.account,
-                          onSettings: () => void finishAllThen(sideBySide.account.onSettings),
-                          onTeams: () => void finishAllThen(sideBySide.account.onTeams),
-                        },
-                        iconsRef: sideBySide.iconsRef,
-                      }
-                    : undefined
-                }
-                emptyText={column.tab ? "No notes in this tab yet." : "No notes yet. Add your first one below."}
-                pinned={
-                  column.tab?.noteId === undefined ? undefined : pinnedPlaces.get(column.tab.noteId) === index ? (
-                    <PinnedSlot host={pinnedHost(column.tab.noteId)} />
-                  ) : (
-                    <PinnedNote
-                      noteId={column.tab.noteId}
-                      tagsPanel={tagsPinned === column.tab.noteId && index === sideBySide.active ? tagsPanel : undefined}
-                      onNotice={(text) => setNotice({ text })}
-                    />
-                  )
-                }
-              >
-                {rows.map((row) =>
-                  "gap" in row ? (
-                    choice ? (
-                      <TreeGap key="drag-gap" height={row.gap} choice={choice} />
-                    ) : (
-                      <li key="drag-gap" className="drag-gap" style={{ height: row.gap }} aria-hidden />
-                    )
-                  ) : (
-                    <NoteItem key={row.note.id} note={row.note} list={list} ctx={noteItemContext} />
-                  ),
-                )}
-              </SideColumn>
-            );
-          })}
-        </div>
+        <SideColumns
+          sideBySide={sideBySide}
+          listing={list}
+          order={order}
+          reorder={columnReorder}
+          ctx={noteItemContext}
+          longForm={longForm}
+          pinned={pinned}
+          longTags={longTags}
+          tabsBlocked={tabsBlocked}
+          scrollToTop={scrollToTop}
+          ordering={ordering}
+          orderBlocked={sideOrderBlocked}
+          onToggleOrder={() => setOrdering(!ordering)}
+          setNotice={setNotice}
+        />
       ) : (
       <div className={leftStrip && leftTabsHidden ? "notes-body left-tabs-hidden" : "notes-body"}>
         {leftStrip && !leftTabsHidden && (
@@ -1554,7 +1159,7 @@ export function NotesPage({
         <div className="notes-main">
           {pinnedNoteId !== undefined ? (
             // A pseudo-tab: its note's editor, where the filter row and the list would be.
-            <PinnedSlot host={pinnedHost(pinnedNoteId)} />
+            <PinnedSlot host={pinned.pinnedHost(pinnedNoteId)} />
           ) : (
             <>
           {/* Yellow while any of its dropdowns has something ticked, or a search is typed, so it's clear the tab's list is narrowed. */}
@@ -1722,65 +1327,47 @@ export function NotesPage({
         />
       )}
 
-      {/*
-        One-tab mode: the editor covers everything above the add area. Side by side: each editor is over its own
-        column. They're all in this one place, whether or not their column is showing, so a hidden column's editor
-        keeps its state and comes back as it was, and "Open tab alongside" (or Back) moves an editor between one
-        tab and a column as it is.
-      */}
-      {editors.length > 0 && (
-        <div
-          className={editors.some((editor) => editor.side) ? "side-editors" : "one-tab-editors"}
-          style={
-            editors.some((editor) => editor.side)
-              ? { bottom: areaHeight, gridTemplateColumns: `repeat(${Math.max(shownColumns, 1)}, minmax(0, 1fr))` }
-              : undefined
-          }
-        >
-          {editors.map((editor) => longFormEditor(editor, editor.side))}
-        </div>
-      )}
+      <LongEditors
+        longForm={longForm}
+        sideBySide={sideBySide}
+        menus={menus}
+        tabTags={tabTags}
+        newParent={newParent}
+        tabName={selectedTab?.name}
+        bottom={areaHeight}
+        longTags={longTags}
+        onViewHierarchy={onViewHierarchy}
+        setNotice={setNotice}
+      />
 
-      {/*
-        Pinned notes' editors, drawn here and moved into their slots (one-tab mode's, or a column's), so one
-        keeps its state when "Open tab alongside" (or Back) moves it between one tab and a column. After the
-        slots, so a slot holds its editor before the editor measures itself.
-      */}
-      {[...pinnedPlaces].map(([noteId, place]) =>
-        createPortal(
-          <PinnedNote
-            noteId={noteId}
-            tagsPanel={tagsPinned === noteId && (place === "one-tab" ? !sideBySide : place === sideBySide?.active) ? tagsPanel : undefined}
-            onNotice={(text) => setNotice({ text })}
-            alongside={place === "one-tab" ? alongsideFor(noteId) : undefined}
-            // In a column: Expand that column (its tab is this pinned note's, so the editor goes to one tab as it is).
-            expand={place === "one-tab" || !sideBySide ? undefined : { onExpand: () => void finishAllThen(() => sideBySide.onExpand(place)) }}
-            // Its editor saves as it goes, and leaving its tab closes it: the temporary tab just takes its place.
-            hierarchy={hierarchyFor(noteId, (note) => onViewHierarchy(note, place === "one-tab" ? undefined : place))}
-          />,
-          pinnedHost(noteId),
-          String(noteId),
-        ),
-      )}
+      <PinnedNotes
+        pinned={pinned}
+        sideBySide={sideBySide}
+        menus={menus}
+        longTags={longTags}
+        finishAllThen={finishAllThen}
+        onViewHierarchy={onViewHierarchy}
+        setNotice={setNotice}
+      />
 
       <AreaDivider area={area} overEditor={oneTabEditor !== undefined} />
 
-      {similarRows.length > 0 && similarTab && (
+      {similar.rows.length > 0 && similar.tab && (
         // Just above the add area, over the bottom of the list.
         <div className="similar-notes-anchor">
           <SimilarNotesPanel
-            rows={similarRows}
+            rows={similar.rows}
             categories={categories}
-            tabName={similarTab.name}
-            choices={similarChoices}
+            tabName={similar.tab.name}
+            choices={similar.choices}
             onChoicesChange={(choices) => {
-              setSimilarChoices(choices);
+              similar.setChoices(choices);
               backToTyping();
             }}
             onEdit={startEdit}
             onEditIntoTab={startEditIntoTab}
             onHide={() => {
-              setSimilarHidden(true);
+              similar.hide();
               backToTyping();
             }}
             disabled={saving}
@@ -1807,26 +1394,7 @@ export function NotesPage({
         >
           {/* No "New note" heading; the text box is labelled for screen readers instead. */}
           {tagsMode ? (
-            // The long note's tags and parent (drawn here by its editor), and a link to add a regular note instead.
-            <div className="new-note-row">
-              <div className="new-note-main" ref={setTagsArea} role="group" aria-label="Long note tags">
-                <div className="long-tags-label">
-                  <span>{tagsLabel}</span>
-                  <button
-                    type="button"
-                    className="text-link"
-                    disabled={regularBlocked}
-                    title={regularBlocked ? LONG_FORM_TITLE_FIRST : undefined}
-                    onClick={startRegularNote}
-                  >
-                    Add a regular note
-                  </button>
-                </div>
-                <div className="long-tags-host" ref={setTagsHost} />
-              </div>
-              {/* The button columns keep their room, so nothing moves when the mode changes. */}
-              <div className="new-note-buttons" aria-hidden />
-            </div>
+            <LongNoteTagsArea longTags={longTags} onAddRegular={startRegularNote} />
           ) : (
           <div className="new-note-row">
             {/* The dropdowns or pills sit under the title, using the space beside the buttons. */}
