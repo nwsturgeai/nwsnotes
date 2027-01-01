@@ -1,0 +1,147 @@
+/* The app's pop-ups (<dialog> elements), and what several of them have in them. */
+
+/* A pop-up's title line (the Parent, Share and Colour pop-ups). */
+.due-date-title {
+  margin: 0 0 0.75rem;
+  font-weight: 600;
+}
+
+/* Notes to pick one from, in the pinned tab's settings and "Open a tab alongside". */
+.pin-note-list {
+  max-height: 16rem;
+  margin: 0.5rem 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.pin-note-list label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  cursor: pointer;
+}
+
+.pin-note-list label.disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+/*
+ * The Parent pop-up: a fixed size, so it never grows, shrinks or moves when the tag filter opens or closes
+ * or tags are ticked. The title, Sort line and tag filter sit at the top and Set Parent and Cancel at the
+ * bottom, always in view; the long notes (a tree) fill the room between them and scroll.
+ */
+.parent-dialog {
+  width: min(28rem, calc(100vw - 2rem));
+  max-width: none;
+  height: min(36rem, 85vh);
+  max-height: none;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.parent-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.parent-dialog > * {
+  flex: none;
+}
+
+.parent-dialog > .parent-dialog-list,
+.parent-dialog > .parent-dialog-empty {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.parent-dialog-list {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+/* With no notes to list, the message sits in a box the same size as the list's. */
+.parent-dialog-empty {
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+/* A row: the fold caret (or a space the same width), then the tick box and title. */
+.parent-dialog-row {
+  display: flex;
+  align-items: flex-start;
+}
+
+.parent-dialog-row:hover {
+  background: var(--bg);
+}
+
+.parent-dialog-list label {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 0.5rem;
+  /* Close together: a little room above and below each title. */
+  padding: 0.15rem 0.5rem 0.15rem 0.15rem;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.parent-dialog-list input {
+  flex: none;
+  margin-top: 0.3rem;
+}
+
+/* Can't be the parent (itself, a note inside it, or someone else's): greyed, with the reason on hover. */
+.parent-dialog-list label.unavailable {
+  color: var(--muted);
+  cursor: default;
+}
+
+.parent-dialog-owner {
+  color: var(--muted);
+}
+
+.parent-dialog-empty {
+  color: var(--muted) !important;
+}
+
+/* The buttons at the bottom of a pop-up or a form. */
+.form-buttons {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.confirm-dialog {
+  max-width: 24rem;
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 0.25);
+}
+
+.confirm-dialog::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+
+.confirm-dialog p {
+  margin: 0;
+  color: var(--text);
+}
+
+.confirm-dialog .confirm-note {
+  color: var(--muted);
+  font-size: 0.9rem;
+}

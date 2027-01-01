@@ -3,6 +3,7 @@ import {
   isLifetimeTag,
   isLongForm,
   lifetimeOf,
+  takesLifetimeChoice,
   LIFETIME_CHANGES,
   LIFETIME_NEW,
   LIFETIME_WAITING,
@@ -680,9 +681,12 @@ export async function updateNote(id: number, body: NewNoteRequest, startedFrom?:
   const parentId = body.parentId === undefined ? oldParent : (body.parentId ?? undefined);
   const now = new Date().toISOString();
   const longForm = isLongForm(base);
-  // Editing keeps the note's Lifetime, unless "Wait now" makes it Waiting.
+  // Editing keeps the note's Lifetime, unless "Wait now" makes it Waiting, or the Lifetime dropdown gives it Active or a
+  // custom Active state (as the server does: only a New, Active or custom note takes that). A note added offline and not
+  // sent yet is still New when it gets there (its add is sent instead), so it isn't given one.
   const waitNow = body.waitNow === true && body.returnWhenDue === true && body.dueDateTime !== undefined;
-  const tagIds = [...userTags(body.tagIds), waitNow ? LIFETIME_WAITING : lifetimeOf(base)];
+  const chosen = body.lifetime !== undefined && noteId > 0 && takesLifetimeChoice(lifetimeOf(base)) ? body.lifetime : lifetimeOf(base);
+  const tagIds = [...userTags(body.tagIds), waitNow ? LIFETIME_WAITING : chosen];
   const tagsChanged = !sameTags(base.tagIds, tagIds);
   const note: Note = {
     ...rest,
@@ -701,12 +705,14 @@ export async function updateNote(id: number, body: NewNoteRequest, startedFrom?:
     if (add?.kind === "add") {
       // Not sent yet: send the note as it is now, keeping what only an add has (and its parent, unless changed).
       const { clientId, createdDateTime } = add.body;
-      const { parentId: _parent, ...fields } = body;
+      const { parentId: _parent, lifetime: _lifetime, ...fields } = body;
       add.body = { ...fields, ...tagsTime(add.body), ...keptWaitNow(add.body, body), clientId, createdDateTime, ...(parentId !== undefined && { parentId }) };
     } else if (update?.kind === "update") {
       // Only the latest version needs sending (e.g. long autosaves), with a parent change it made kept.
       const keptParent = body.parentId === undefined && update.body.parentId !== undefined ? { parentId: update.body.parentId } : {};
-      update.body = { ...body, ...keptParent, ...tagsTime(update.body), ...keptWaitNow(update.body, body) };
+      // Likewise a Lifetime it chose, until a later edit chooses another.
+      const keptLifetime = body.lifetime === undefined && update.body.lifetime !== undefined ? { lifetime: update.body.lifetime } : {};
+      update.body = { ...body, ...keptParent, ...keptLifetime, ...tagsTime(update.body), ...keptWaitNow(update.body, body) };
       // The earliest version it started from is the one to check.
       if (longForm && update.longForm === undefined) Object.assign(update, { longForm, startedFrom });
     } else {

@@ -42,6 +42,7 @@ import {
   type WhiteboardRect,
 } from "@nwsnotes/shared";
 import { WhiteboardBar, ZoomControls } from "./WhiteboardBench";
+import "./Whiteboard.css";
 
 /** How often at most a device's position is written (ms). */
 const REMEMBER_MS = 300;
@@ -404,7 +405,7 @@ export function Whiteboard({ tabId, notes, placed, renderNote, labels, renderLab
       element.removeEventListener("touchend", onTouchEnd);
       element.removeEventListener("touchcancel", onTouchEnd);
     };
-    // The handlers only use refs, so attaching them once is enough.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- The handlers only use refs, so attaching them once is enough.
   }, []);
 
   // Each device's position, written as the board scrolls, a few times a second at most (and once more on leaving).
@@ -428,12 +429,13 @@ export function Whiteboard({ tabId, notes, placed, renderNote, labels, renderLab
       window.clearTimeout(writeTimer.current);
       if (view.current && moved.current && lastSize.current) savePosition(tabId, view.current, lastSize.current);
     },
-    // The board is a new one for each tab (see the key where it's used).
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- The board is a new one for each tab (see the key where it's used).
     [],
   );
 
   // After every render: measure the notes, find the starting view the first time, and keep the extent right
   // (a note moved, or arrived, or left; the board resized). Then put the scroll position where `view` says.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Meant to run after every render; it only sets state when something differs, so it settles.
   useLayoutEffect(() => {
     const element = scrollRef.current!;
     const measured = new Map<number, { width: number; height: number }>();

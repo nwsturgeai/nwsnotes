@@ -3,32 +3,12 @@
  * command, and working out the reply to speak and the change to make. Pure functions: the page does the
  * saving and keeps the current tab and note.
  */
-import {
-  separatorOf,
-  ALL_TAB_NAME,
-  isLongForm,
-  LIFETIME_ACTIVE,
-  LIFETIME_ARCHIVED,
-  LIFETIME_BIN,
-  LIFETIME_CATEGORY_ID,
-  LIFETIME_NEW,
-  LIFETIME_WAITING,
-  lifetimeOf,
-  linkParts,
-  noteMatchesTab,
-  orderNotes,
-  SHARED_CATEGORY_ID,
-  sortByCategory,
-  sortGroupOf,
-  TITLE_MAX_LENGTH,
-  withoutMarkers,
-  type Category,
-  type LifetimeChange,
-  type Note,
-  type Tab,
-  type Tag,
-  isMenuTab,
-} from "./index";
+import { isLifetimeTag, LIFETIME_ACTIVE, LIFETIME_ARCHIVED, LIFETIME_BIN, LIFETIME_CATEGORY_ID, LIFETIME_NEW, LIFETIME_WAITING, type LifetimeChange, lifetimeOf } from "./lifetime";
+import { isLongForm, type Note, orderNotes, TITLE_MAX_LENGTH } from "./notes";
+import { SHARED_CATEGORY_ID } from "./sharing";
+import { ALL_TAB_NAME, isMenuTab, noteMatchesTab, sortByCategory, sortGroupOf, type Tab } from "./tabs";
+import type { Category, Tag } from "./tags";
+import { linkParts, separatorOf, withoutMarkers } from "./text";
 import { propertyContextOf } from "./properties";
 import { hierarchyTree } from "./hierarchy";
 import { filterRowCategories, filterRowFiltering, filterRowNotes, FILTER_ROW_NONE_ID, matchesSearch, searchWordsOf, type FilterRowChoices } from "./filterRow";
@@ -1285,7 +1265,7 @@ function lifetimeChange(data: ConversationData, tab: Tab | undefined, current: N
   if (refused) return { reply: refused, place };
   const id = { Waiting: LIFETIME_WAITING, Archived: LIFETIME_ARCHIVED, Active: LIFETIME_ACTIVE }[to];
   if (lifetimeOf(current) === id) return { reply: `The current note is already ${to}.`, place };
-  const tagIds = [...current.tagIds.filter((tagId) => lifetimeName(tagId) === undefined), id];
+  const tagIds = [...current.tagIds.filter((tagId) => !isLifetimeTag(tagId)), id];
   const after = afterChange(data, tab, current, { ...current, tagIds }, place);
   return { reply: `The current note is now ${to}.${after.more}`, place: after.place, change: { kind: "lifetime", noteId: current.id, to } };
 }

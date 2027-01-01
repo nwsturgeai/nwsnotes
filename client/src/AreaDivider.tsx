@@ -6,6 +6,7 @@ import { useState, type PointerEvent as ReactPointerEvent, type RefObject } from
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faChevronDown, faChevronUp } from "@fortawesome/free-solid-svg-icons";
 import { EXPANDED_AREA_HEIGHT, SHORT_AREA_HEIGHT, TALL_AREA_HEIGHT, useCustomAreaHeight, useFullTagList, useZoom } from "./stylusMode";
+import "./AreaDivider.css";
 
 /** The add/edit area can't be dragged shorter than this (px). */
 const MIN_AREA_HEIGHT = 60;

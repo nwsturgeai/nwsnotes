@@ -402,6 +402,13 @@ describe("validateTab", () => {
     expect(check({ ...reds, layout: "grid" })).toEqual({ ok: false, error: '"layout" must be "list" or "whiteboard".' });
   });
 
+  it("stores Similar notes while typing only when it's on", () => {
+    const reds = { name: "Typing", categories: [{ categoryId: 1, tagIds: [10] }] };
+    expect(check({ ...reds, similarNotes: true })).toEqual({ ok: true, tab: { ...reds, similarNotes: true } });
+    expect(check({ ...reds, similarNotes: false })).toEqual({ ok: true, tab: reds });
+    expect(check({ ...reds, similarNotes: "yes" })).toEqual({ ok: false, error: '"similarNotes" must be true or false.' });
+  });
+
   it("keeps Show in hierarchy and the sort on a whiteboard tab", () => {
     const places = { name: "Places", categories: [{ categoryId: 2, tagIds: [20, 21] }], sortCategoryId: 2, hierarchy: true, layout: "whiteboard" };
     expect(check(places)).toEqual({ ok: true, tab: places });

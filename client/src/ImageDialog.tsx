@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { imageLinesFor, imageMaxLinesFor } from "@nwsnotes/shared";
 import type { ImageCrop } from "./images";
+import "./ImageDialog.css";
 
 /*
  * The pop-up for an image in typed long details (Specs/long-form.md, "Pasted images"): after Ctrl+V, to crop

@@ -73,6 +73,7 @@ If any text is typed into the search box, the list of notes shown in the main ar
 
 ### Tabs
 - Shared type: `Tab { id, name, categories: { categoryId, tagIds, notTagIds? }[], properties?, parents? }`, checked by a shared function used by both the website and the server, like categories.
+- **Similar notes while typing:** each tab can also have `similarNotes: true`; see [similar-notes.md](similar-notes.md).
 - **"All" is built in:** it isn't stored, always comes first, has no filters, and can't be edited or deleted. No other tab can be called "All".
 - **Ids:** a new tab gets the highest existing tab id + 1, starting at 1, like categories. Ids are only for the app's own use.
 - **Names:** trimmed, can't be empty, at most 20 characters, and unique ignoring upper/lower case.

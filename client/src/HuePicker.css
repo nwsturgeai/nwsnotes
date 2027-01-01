@@ -1,0 +1,43 @@
+.hue-ring {
+  position: relative;
+  margin: 0 auto 1rem;
+}
+
+.hue-swatch {
+  position: absolute;
+  padding: 0;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.hue-swatch.chosen {
+  box-shadow: 0 0 0 3px var(--text);
+}
+
+/* In the ring's middle: the chosen colour as it looks on New/Active, Waiting and Archived notes. */
+.hue-previews {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  /* It covers the ring, so taps must pass through to the swatches. */
+  pointer-events: none;
+}
+
+.hue-preview {
+  width: 7.5rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: #000;
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.hue-preview.none {
+  color: var(--muted);
+}

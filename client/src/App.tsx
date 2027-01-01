@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
-import { ALL_TAB_NAME, withNotesChanges, initialsOf, isMenuTab, tabBarEntries, noteMatchesFilters, noteMatchesTab, propertyContextOf, type Category, type Me, type Note, type NotesChanges, type NotesData, type Tab, type Template, type WhiteboardLabel, type WhiteboardNote, type WhiteboardRect } from "@nwsnotes/shared";
+import { ALL_TAB_NAME, LIFETIME_CATEGORY_ID, withNotesChanges, initialsOf, isMenuTab, tabBarEntries, noteMatchesFilters, noteMatchesTab, propertyContextOf, type Category, type Me, type Note, type NotesChanges, type NotesData, type Tab, type Template, type WhiteboardLabel, type WhiteboardNote, type WhiteboardRect } from "@nwsnotes/shared";
+import { AppStatusContext, type AppStatus } from "./appStatusContext";
 import { ApiError, api, cursorOf, setPageTeam } from "./api";
 import { useUpdateReady } from "./appUpdate";
 import { CategoryEditPage } from "./CategoryEditPage";
+import { LifetimeStatesPage } from "./LifetimeStatesPage";
 import { ConversationPage, type ConversationLine, type ConversationNote } from "./ConversationPage";
 import { ErrorPage } from "./ErrorPage";
 import { BLOCKED_HINT, barEntry, Header } from "./Header";
@@ -29,6 +31,7 @@ import {
   canApplyChanges,
   loadedInFull,
 } from "./offline";
+import { NotebookContext, type Notebook } from "./notebookContext";
 import { registerReminders, turnOffReminders } from "./reminders";
 import { exactPathFor, isTeamPage, lastTabOf, pageFromAddress, pathFor, rememberLastTab, setShownTeam, usePage, type EntryLayout, type Page } from "./route";
 import { HistoryPage } from "./HistoryPage";
@@ -54,6 +57,7 @@ import { isTemporaryTabId, newTemporaryTabId, temporaryTabAsTab, type TemporaryT
 
 /** The same empty list each time, so the editor isn't told the templates changed when there are none. */
 const NO_TEMPLATES: readonly Template[] = [];
+const NO_TABS: Tab[] = [];
 
 type State =
   | { screen: "loading" }
@@ -126,6 +130,11 @@ async function noteChangesSince(cursor: string): Promise<Extract<NotesChanges, {
     if (error instanceof ApiError && (error.isNetworkError || error.isUnauthorized || error.isNotFound)) throw error;
     return undefined;
   }
+}
+
+/** The `remembered` tabs beyond `columns`, for columns shown later (each once, and none `columns` show). */
+function laterTabs(remembered: ColumnTab[], columns: ColumnTab[]): ColumnTab[] {
+  return [...new Set(remembered.slice(columns.length))].filter((tab) => !columns.includes(tab));
 }
 
 export function App() {
@@ -614,6 +623,9 @@ export function App() {
     [applySaved],
   );
 
+  const noteOrderChanged = useCallback((noteOrder: number[]) => applySaved((data) => ({ ...data, noteOrder })), [applySaved]);
+  const notesChanged = useCallback(() => void refreshNotes(), [refreshNotes]);
+
   const endEdit = useCallback(() => setEditingNote(undefined), []);
 
   /**
@@ -629,7 +641,7 @@ export function App() {
   );
 
   /** Every tab, menu tabs included (for Settings and the tab bars). */
-  const allTabs = state.screen === "notes" ? state.data.tabs : [];
+  const allTabs = state.screen === "notes" ? state.data.tabs : NO_TABS;
   /** The tabs that can be selected: every tab but the menu tabs, which only hold other tabs. */
   const tabs = useMemo(() => allTabs.filter((tab) => !isMenuTab(tab)), [allTabs]);
   /** What the tab bars show: tabs not in a menu, and each menu that holds some (see `tabBarEntries`). */
@@ -707,8 +719,6 @@ export function App() {
   const selectedColumnTab: ColumnTab = selectedTab?.id ?? null;
   const rememberedColumns = columnTabs(sideSetting.tabs, allColumnTabs, sideCount);
   const rememberedActive = Math.max(0, Math.min(sideSetting.active, rememberedColumns.length - 1));
-  /** The remembered tabs beyond `columns`, for columns shown later (each once, and none `columns` show). */
-  const laterTabs = (columns: ColumnTab[]) => [...new Set(sideSetting.tabs.slice(columns.length))].filter((tab) => !columns.includes(tab));
   let shownColumns = rememberedColumns;
   // The remembered Active column, while it shows the selected tab (the same tab can be in several columns).
   let activeColumn = rememberedColumns[rememberedActive] === selectedColumnTab ? rememberedActive : rememberedColumns.indexOf(selectedColumnTab);
@@ -720,9 +730,8 @@ export function App() {
   /** Remembers `columns` (and the Active one): the columns beyond those shown keep their remembered tabs. */
   const rememberColumns = useCallback(
     (on: boolean, columns: ColumnTab[], active: number) => {
-      setSideSetting({ on, tabs: [...columns, ...laterTabs(columns)], active });
+      setSideSetting({ on, tabs: [...columns, ...laterTabs(sideSetting.tabs, columns)], active });
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [setSideSetting, sideSetting.tabs],
   );
   useEffect(() => {
@@ -745,7 +754,7 @@ export function App() {
       navigate({ name: "notes", tab: page.tab }, { replace: true });
       return;
     }
-    const remembered = [...shownColumns, ...laterTabs(shownColumns)];
+    const remembered = [...shownColumns, ...laterTabs(sideSetting.tabs, shownColumns)];
     if (remembered.join() !== sideSetting.tabs.join() || activeColumn !== sideSetting.active) rememberColumns(true, shownColumns, activeColumn);
   });
   // ---- "Open tab alongside" (see Specs/long-form.md): from a one-tab long editor to side by side, and Back ----
@@ -818,7 +827,7 @@ export function App() {
       for (const tab of was) if (!kept.includes(tab)) forgetTemporaryFilters(tab.id);
       return kept;
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `shownTabsKey` stands for the columns and the selected tab, which are fresh arrays each render.
   }, [shownTabsKey]);
 
   /**
@@ -864,6 +873,7 @@ export function App() {
     if (selectedTabId === undefined || state.screen !== "notes" || selectedTab) return;
     if (page.name === "notes") navigate({ name: "notes", note: page.note }, { replace: true });
     else lastNotes.current = { name: "notes", note: lastNotes.current.note };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `page.note` is only carried along: a note opening isn't a reason to check the tab.
   }, [selectedTabId, selectedTab, state.screen, page.name, navigate]);
 
   const logout = useCallback(async () => {
@@ -884,6 +894,59 @@ export function App() {
   }, [navigate]);
 
   const sessionExpired = useCallback(() => setState({ screen: "login" }), []);
+
+  const notesData = state.screen === "notes" ? state.data : undefined;
+  /** The notebook, for the notes page and its editors (see notebookContext.ts). */
+  const notebook = useMemo<Notebook | undefined>(
+    () =>
+      notesData && {
+        notes: notesData.notes,
+        noteOrder: notesData.noteOrder ?? [],
+        categories: notesData.categories,
+        userCategories: notesData.categories.filter((category) => !category.system),
+        tabs,
+        allTabHierarchy: notesData.allTabHierarchy ?? false,
+        recentHours,
+        // Copies of the notes saved before whiteboards existed have none.
+        whiteboards: notesData.whiteboards ?? [],
+        whiteboardLabels: notesData.whiteboardLabels ?? [],
+        whiteboardRects: notesData.whiteboardRects ?? [],
+        onNoteAdded: addNote,
+        onNoteUpdated: updateNote,
+        onNoteOrderChanged: noteOrderChanged,
+        onNotesChanged: notesChanged,
+        reloadNotes: refreshNotes,
+        onWhiteboardPlaced: whiteboardPlaced,
+        onWhiteboardBenched: whiteboardBenched,
+        onWhiteboardLabelSaved: whiteboardLabelSaved,
+        onWhiteboardLabelDeleted: whiteboardLabelDeleted,
+        onWhiteboardRectSaved: whiteboardRectSaved,
+        onWhiteboardRectDeleted: whiteboardRectDeleted,
+      },
+    [
+      notesData,
+      tabs,
+      recentHours,
+      addNote,
+      updateNote,
+      noteOrderChanged,
+      notesChanged,
+      refreshNotes,
+      whiteboardPlaced,
+      whiteboardBenched,
+      whiteboardLabelSaved,
+      whiteboardLabelDeleted,
+      whiteboardRectSaved,
+      whiteboardRectDeleted,
+    ],
+  );
+  /** The device's settings, the connection and the login, for the same (see appStatusContext.ts). */
+  const { offline, pendingIds } = offlineState;
+  const appStatus = useMemo<AppStatus>(
+    () => ({ stylusMode, columns, offline, pendingIds, onSessionExpired: sessionExpired }),
+    [stylusMode, columns, offline, pendingIds, sessionExpired],
+  );
+
   /** A message for the settings page after coming back to it (e.g. after changing the password). */
   const [settingsNotice, setSettingsNotice] = useState<string>();
   /** The settings section to open at, after saving or cancelling a category or a tab. */
@@ -919,6 +982,8 @@ export function App() {
       return <NotMemberPage />;
     case "notes":
       return (
+        <AppStatusContext.Provider value={appStatus}>
+        <NotebookContext.Provider value={notebook}>
         <TemplatesContext.Provider value={state.data.templates ?? NO_TEMPLATES}>
         <div className="app">
           <Header
@@ -981,8 +1046,8 @@ export function App() {
               saved={{
                 onNoteAdded: addNote,
                 onNoteUpdated: updateNote,
-                onNoteOrderChanged: (noteOrder) => applySaved((data) => ({ ...data, noteOrder })),
-                onNotesChanged: () => void refreshNotes(),
+                onNoteOrderChanged: noteOrderChanged,
+                onNotesChanged: notesChanged,
               }}
               onSessionExpired={sessionExpired}
             />
@@ -1111,6 +1176,22 @@ export function App() {
             <ServerLogPage onClose={() => navigate({ name: "settings" })} onSessionExpired={sessionExpired} />
           ) : page.name === "history" ? (
             <HistoryPage onReverted={() => void refreshNotes()} onSessionExpired={sessionExpired} />
+          ) : page.name === "category" && page.id === LIFETIME_CATEGORY_ID && team === undefined ? (
+            // Lifetime's page: a Personal notebook's custom Active states.
+            <LifetimeStatesPage
+              categories={state.data.categories}
+              notes={state.data.notes}
+              onSaved={(lifetime) => {
+                saveCategory(lifetime);
+                // A deleted state's notes became Active, and it left the tabs' filters, on the server; reload to match.
+                void refreshNotes();
+              }}
+              onClose={() => {
+                setSettingsSection("categories");
+                navigate({ name: "settings" });
+              }}
+              onSessionExpired={sessionExpired}
+            />
           ) : page.name === "category" ? (
             <CategoryEditPage
               id={page.id}
@@ -1149,7 +1230,6 @@ export function App() {
               id={page.id}
               tabs={allTabs}
               notes={state.data.notes}
-              noteOrder={state.data.noteOrder}
               allTabPlacement={state.data.allTabPlacement ?? "top"}
               allTabHierarchy={state.data.allTabHierarchy ?? false}
               onAllTabSaved={({ placement, hierarchy }) =>
@@ -1168,11 +1248,7 @@ export function App() {
             <NotesPage
               search={search}
               onSearchChange={setSearch}
-              notes={state.data.notes}
-              categories={state.data.categories}
               selectedTab={selectedTab}
-              tabs={tabs}
-              allTabHierarchy={state.data.allTabHierarchy ?? false}
               leftTabs={[
                 ...(allOnLeft ? [{ id: undefined, name: ALL_TAB_NAME, count: tabCounts?.get("all") }] : []),
                 ...barTabs.filter((tab) => tab.placement === "left").map((tab) => barEntry(tab, allTabs, state.data.categories, tabCounts)),
@@ -1225,41 +1301,21 @@ export function App() {
               onOpenNoteChange={(note, options) => navigate({ name: "notes", tab: selectedTab?.id, note }, options)}
               historySkip={historySkip}
               onEditLockChange={setEditLocked}
-              stylusMode={stylusMode}
-              columns={columns}
               tagSelection={tagSelection}
               onTagSelectionChange={setTagSelection}
               editingNote={editingNote}
               onEditStart={setEditingNote}
               onEditEnd={endEdit}
-              onNoteAdded={addNote}
-              onNoteUpdated={updateNote}
-              onWhiteboardPlaced={whiteboardPlaced}
-              onWhiteboardBenched={whiteboardBenched}
-              onWhiteboardLabelSaved={whiteboardLabelSaved}
-              onWhiteboardLabelDeleted={whiteboardLabelDeleted}
-              onWhiteboardRectSaved={whiteboardRectSaved}
-              onWhiteboardRectDeleted={whiteboardRectDeleted}
-              recentHours={recentHours}
-              onNotesChanged={() => void refreshNotes()}
-              reloadNotes={refreshNotes}
-              noteOrder={state.data.noteOrder ?? []}
-              // Copies of the notes saved before whiteboards existed have none.
-              whiteboards={state.data.whiteboards ?? []}
-              whiteboardLabels={state.data.whiteboardLabels ?? []}
-              whiteboardRects={state.data.whiteboardRects ?? []}
-              onNoteOrderChanged={(noteOrder) => applySaved((data) => ({ ...data, noteOrder }))}
               onBulkChange={setBulkActive}
               onUnsavedChange={setNotesUnsaved}
               onUndoBlockedChange={setUndoBlocked}
-              offline={offlineState.offline}
-              pendingIds={offlineState.pendingIds}
               syncNotice={syncNotice}
-              onSessionExpired={sessionExpired}
             />
           )}
         </div>
         </TemplatesContext.Provider>
+        </NotebookContext.Provider>
+        </AppStatusContext.Provider>
       );
   }
 }

@@ -13,6 +13,7 @@ import {
   type BulkTagsRequest,
   type Category,
   type CategoryRequest,
+  type LifetimeStatesRequest,
   type HistoryPage,
   type MadeChange,
   type UndoReply,
@@ -34,6 +35,7 @@ import {
   type AccountChangeRequest,
   type PasswordResetConfirmRequest,
   type PasswordResetRequest,
+  type LoginLinkRequest,
   type ServerLogEntry,
   type UserSummary,
   type UserUpdateRequest,
@@ -322,6 +324,8 @@ export const api = {
   addCategory: (body: CategoryRequest) => request<Category>("POST", "/api/categories", body, changeHeaders()),
   updateCategory: (id: number, body: CategoryRequest) =>
     request<Category>("PUT", `/api/categories/${id}`, body, changeHeaders()),
+  /** The notebook's custom Active states, every one in order (Personal notebooks only); returns the Lifetime category. */
+  setLifetimeStates: (body: LifetimeStatesRequest) => request<Category>("PUT", "/api/categories/lifetime-states", body, changeHeaders()),
   deleteCategory: (id: number) => request<{ ok: true }>("DELETE", `/api/categories/${id}`, undefined, changeHeaders()),
   /** The user categories' order (every id, once each); returns all categories, Lifetime last. */
   tagShares: (tagId: number) => request<TagShare[]>("GET", `/api/tags/${tagId}/shares`),
@@ -418,6 +422,17 @@ export const api = {
   askForPasswordLink: (body: PasswordResetRequest) => request<void>("POST", "/api/password-reset", body),
   checkPasswordLink: (token: string) => request<{ loginName: string }>("POST", "/api/password-reset/check", { token }),
   resetPasswordByLink: (body: PasswordResetConfirmRequest) => request<void>("POST", "/api/password-reset/confirm", body),
+  /** Logging in with an emailed link (public): asking for it, checking and using the link, or typing its code. */
+  askForLoginLink: (body: LoginLinkRequest) => request<void>("POST", "/api/login-link", body),
+  checkLoginLink: (token: string) => request<{ loginName: string }>("POST", "/api/login-link/check", { token }),
+  useLoginLink: (token: string) => {
+    setPageUser(undefined);
+    return request<{ ok: true }>("POST", "/api/login-link/use", { token }, changeHeaders());
+  },
+  useLoginCode: (code: string) => {
+    setPageUser(undefined);
+    return request<{ ok: true }>("POST", "/api/login-link/code", { code }, changeHeaders());
+  },
   /** Account requests waiting to be confirmed (admin only). */
   accountRequests: () => request<AccountRequest[]>("GET", "/api/users/requests"),
   /** Makes the user; `emailed` says whether they were emailed that it's ready. */

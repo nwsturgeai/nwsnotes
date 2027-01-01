@@ -16,7 +16,7 @@ import {
   LIFETIME_ACTIVE,
   LIFETIME_ARCHIVED,
   LIFETIME_BIN,
-  LIFETIME_CATEGORY,
+  lifetimeCategoryWith,
   LIFETIME_CHANGES,
   LIFETIME_NEW,
   LIFETIME_WAITING,
@@ -59,6 +59,12 @@ import {
   withoutMarkers,
   NOTE_CHANGED_ELSEWHERE,
   NOTE_CHANGED_STATUS,
+  isLiveLifetime,
+  lifetimeChoiceProblem,
+  takesLifetimeChoice,
+  validateLifetimeStates,
+  withPortableLifetime,
+  type Tag,
 } from "@nwsnotes/shared";
 import { actingUser } from "./context.js";
 import { databaseUnreachable, type Db } from "./db.js";
@@ -75,6 +81,7 @@ import {
   NOTE_ORDER_ID,
   readOrder,
   readSharedNoteTags,
+  readLifetimeStates,
   loadSnapshot,
   markSetUp,
   nextNoteId,
@@ -99,11 +106,11 @@ export const DAILY_BACKUP_PATTERN = /^notes-\d{4}-\d{2}-\d{2}\.json$/;
 
 /**
  * Contents of each save-file. Version 3 added `whiteboards`, version 4 `whiteboardLabels`, version 5 `images`,
- * version 6 `whiteboardRects`, version 7 `sharedNoteTags`, and version 8 `templates`; older files are read the same way,
- * without them.
+ * version 6 `whiteboardRects`, version 7 `sharedNoteTags`, version 8 `templates`, and version 9 `lifetimeStates`; older
+ * files are read the same way, without them.
  */
 interface SaveFile {
-  version: 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
   savedDateTime: string;
   notes: Note[];
   /** User categories only; the built-in Lifetime category isn't stored. */
@@ -133,6 +140,8 @@ interface SaveFile {
   sharedNoteTags?: SharedNoteTags[];
   /** The notebook's templates. Missing before version 8 (then none). */
   templates?: Template[];
+  /** The notebook's custom Active states. Missing before version 9 (then none). */
+  lifetimeStates?: Tag[];
 }
 
 /** The data the store keeps and saves. */
@@ -172,8 +181,6 @@ function inOrder<T extends { id: number }>(raw: unknown, items: T[], kind: strin
 /** A reminder is sent this late at most (e.g. when the server was down as the note fell due). */
 const REMINDER_LATEST_MS = 24 * 60 * 60 * 1000;
 
-/** Lifetimes that get reminders: not Archived or Bin. */
-const REMINDED_LIFETIMES = [LIFETIME_NEW, LIFETIME_ACTIVE, LIFETIME_WAITING];
 
 /** A due date's options: no reminder, and a Waiting note going back to Active when it's due. */
 interface DueOptions {
@@ -334,7 +341,7 @@ function parseSaveFile(name: string, text: string): ParsedSaveFile {
   }
   if (content.version === 1) {
     return {
-      version: 8,
+      version: 9,
       savedDateTime: content.savedDateTime,
       notes: content.notes.map((note) => ({ ...note, tagIds: [] })),
       categories: [],
@@ -348,9 +355,10 @@ function parseSaveFile(name: string, text: string): ParsedSaveFile {
       images: {},
       sharedNoteTags: [],
       templates: [],
+      lifetimeStates: [],
     };
   }
-  if (![2, 3, 4, 5, 6, 7, 8].includes(content.version) || !Array.isArray(content.categories)) {
+  if (![2, 3, 4, 5, 6, 7, 8, 9].includes(content.version) || !Array.isArray(content.categories)) {
     throw new Error(`Save-file ${name} has an unknown format (version ${String((content as { version?: unknown }).version)}).`);
   }
   // Files saved before tabs existed have no "tabs" list.
@@ -372,6 +380,7 @@ function parseSaveFile(name: string, text: string): ParsedSaveFile {
     whiteboardRects: readWhiteboardRects(content.whiteboardRects),
     sharedNoteTags: readSharedNoteTagsList(content.sharedNoteTags),
     templates: Array.isArray(content.templates) ? content.templates.flatMap((template) => readTemplate(template) ?? []) : [],
+    lifetimeStates: readLifetimeStates(content.lifetimeStates),
     // Checked as they're restored (see restoreImages).
     images: typeof content.images === "object" && content.images !== null ? content.images : {},
   };
@@ -397,6 +406,7 @@ function snapshotOf(content: ParsedSaveFile): Snapshot {
     whiteboardRects: content.whiteboardRects,
     sharedNoteTags: content.sharedNoteTags,
     templates: content.templates,
+    lifetimeStates: content.lifetimeStates,
   };
 }
 
@@ -414,6 +424,7 @@ const EMPTY: Snapshot = {
   whiteboardRects: [],
   sharedNoteTags: [],
   templates: [],
+  lifetimeStates: [],
 };
 
 /** Every tag id in the categories. */
@@ -486,6 +497,8 @@ export class NoteStore {
   private sharedNoteTags: SharedNoteTags[] = [];
   /** The notebook's templates, in the order they were made (see Specs/templates.md). */
   private templates: Template[] = [];
+  /** The notebook's custom Active states (see Specs/lifetime.md, "Custom Active states"). */
+  private lifetimeStates: Tag[] = [];
   private lastSaveMs = 0;
   /** False until the data has been loaded from the database; until then the API answers 503. */
   private ready = false;
@@ -552,6 +565,7 @@ export class NoteStore {
       whiteboardRects: this.whiteboardRects,
       sharedNoteTags: this.sharedNoteTags,
       templates: this.templates,
+      lifetimeStates: this.lifetimeStates,
     };
   }
 
@@ -567,6 +581,7 @@ export class NoteStore {
     this.whiteboardRects = snapshot.whiteboardRects;
     this.sharedNoteTags = snapshot.sharedNoteTags;
     this.templates = snapshot.templates;
+    this.lifetimeStates = snapshot.lifetimeStates;
   }
 
   getAll(): NotesData {
@@ -585,18 +600,23 @@ export class NoteStore {
     };
   }
 
-  /** User categories plus the built-in Lifetime category (which tabs can filter on). */
+  /** User categories plus the built-in Lifetime category with the notebook's custom Active states (which tabs can filter on). */
   private allCategories(): Category[] {
-    return [...this.categories, LIFETIME_CATEGORY];
+    return [...this.categories, this.lifetimeCategory()];
   }
 
-  /** Everything, in the save-file format (version 8), images included: for "Download backup" and the daily backup files. */
+  /** The Lifetime category as this notebook has it: with its custom Active states. */
+  lifetimeCategory(): Category {
+    return lifetimeCategoryWith(this.lifetimeStates);
+  }
+
+  /** Everything, in the save-file format (version 9), images included: for "Download backup" and the daily backup files. */
   async backup(now = new Date()): Promise<{ name: string; content: string }> {
     if (!this.ready) throw databaseUnreachable();
     const notes = this.notes;
     const images = await imagesForBackup(this.db, this.userId, [...new Set(notes.flatMap((note) => imageIdsOf(note.detailsText)))]);
     const content: SaveFile = {
-      version: 8,
+      version: 9,
       savedDateTime: now.toISOString(),
       notes: this.notes,
       categories: this.categories,
@@ -610,6 +630,7 @@ export class NoteStore {
       images,
       sharedNoteTags: this.sharedNoteTags,
       templates: this.templates,
+      lifetimeStates: this.lifetimeStates,
     };
     return { name: fileNameFor(now), content: JSON.stringify(content, null, 2) };
   }
@@ -915,6 +936,8 @@ export class NoteStore {
       ownerName?: string;
       /** A long note to make it a child of, or null to take it out of its parent. Left out, it keeps its parent. */
       parentId?: unknown;
+      /** Active or one of the notebook's custom Active states (see NewNoteRequest). Left out, the note keeps its Lifetime. */
+      lifetime?: unknown;
     } = {},
   ): Promise<Note> {
     return this.enqueue(async () => {
@@ -969,9 +992,17 @@ export class NoteStore {
       if (!isStylusNote(existing) && isStylusNote({ ...title, ...details })) this.checkStylusNoteLimit(options.stylusNoteLimit, options.ownerName);
 
       const now = this.nextSaveTime();
-      // Editing keeps the note's Lifetime, unless it's made Waiting with "Wait now".
+      // Editing keeps the note's Lifetime, unless it's made Waiting with "Wait now", or given Active or a custom Active
+      // state with the Lifetime dropdown. Only a New, Active or custom note takes that: one that has become Waiting,
+      // Archived or Bin since (on another page, or while this edit was offline) keeps its Lifetime.
+      if (options.lifetime !== undefined) {
+        const problem = lifetimeChoiceProblem(options.lifetime, this.lifetimeStates);
+        if (problem) throw new RequestError(400, problem);
+      }
       const madeWaiting = options.waitNow === true && lifetimeOf(existing) !== LIFETIME_WAITING;
-      const newTagIds = [...tagIds.value, madeWaiting ? LIFETIME_WAITING : lifetimeOf(existing)];
+      const chosen =
+        options.lifetime !== undefined && takesLifetimeChoice(lifetimeOf(existing)) ? (options.lifetime as number) : lifetimeOf(existing);
+      const newTagIds = [...tagIds.value, madeWaiting ? LIFETIME_WAITING : chosen];
       const note: Note = {
         id,
         ...title,
@@ -1101,7 +1132,8 @@ export class NoteStore {
 
   /**
    * Multi-select: adds and removes tags on several notes in one save. Adding a single-select tag
-   * removes that category's other tags from the note. Lifetime tags can't be changed this way.
+   * removes that category's other tags from the note. Lifetime tags can't be added or removed this way, but with
+   * `lifetime` (Active or a custom Active state) every note that's New, Active or custom is given it; the others keep theirs.
    * With `parentId`, every note is also put inside that long note (null: taken out of its parent).
    * Returns the updated notes.
    */
@@ -1118,6 +1150,11 @@ export class NoteStore {
       const add = ids(body.addTagIds ?? [], "addTagIds");
       const remove = ids(body.removeTagIds ?? [], "removeTagIds");
       if (noteIds.length === 0) throw new RequestError(400, "Choose at least one note.");
+      const lifetimeChange = body.lifetime !== undefined;
+      if (lifetimeChange) {
+        const problem = lifetimeChoiceProblem(body.lifetime, this.lifetimeStates);
+        if (problem) throw new RequestError(400, problem);
+      }
       const missing = noteIds.find((id) => !this.notes.some((n) => n.id === id));
       if (missing !== undefined) throw new RequestError(404, `There is no note with id ${missing}.`);
       // A new parent for them all: checked against each note, so none goes inside itself or a note inside it.
@@ -1148,7 +1185,8 @@ export class NoteStore {
         }
         // The Lifetime tag stays last, as everywhere else.
         const lifetime = lifetimeOf(note);
-        const newTagIds = [...tagIds.filter((id) => id !== lifetime), lifetime];
+        const newLifetime = lifetimeChange && takesLifetimeChoice(lifetime) ? (body.lifetime as number) : lifetime;
+        const newTagIds = [...tagIds.filter((id) => id !== lifetime), newLifetime];
         const kept = parentChange ? withoutParent(note) : note;
         const next: Note = {
           ...kept,
@@ -1161,7 +1199,7 @@ export class NoteStore {
         return next;
       });
       const which = updated.length === 1 ? label(updated[0]!) : plural(updated.length, "note");
-      const tagsChanged = add.length > 0 || remove.length > 0;
+      const tagsChanged = add.length > 0 || remove.length > 0 || lifetimeChange;
       const moved = !parentChange
         ? undefined
         : parentId !== undefined
@@ -1219,7 +1257,7 @@ export class NoteStore {
         if (typeof base !== "string") throw new RequestError(400, `"baseModifiedDateTime" must be a date and time.`);
         if (base !== existing.lastModifiedDateTime) throw new RequestError(NOTE_CHANGED_STATUS, NOTE_CHANGED_ELSEWHERE);
       }
-      const move = tagsForTabMove(existing, [...this.categories, LIFETIME_CATEGORY], to, from);
+      const move = tagsForTabMove(existing, [...this.categories, this.lifetimeCategory()], to, from);
       if (!move.ok) throw new RequestError(400, move.error);
       const noteOrder = body.noteOrder === undefined || body.noteOrder === null ? undefined : this.validNoteOrder(body.noteOrder, sharedIds);
       // With Show in hierarchy, a new parent too (left out, it keeps its parent).
@@ -1292,7 +1330,7 @@ export class NoteStore {
       const { to, from } = this.tabMoveTabs(body);
       if (body.parentId !== undefined && body.parentId !== (view.parentId ?? null)) throw new RequestError(400, refusal);
       const shared = new Set(sharedCategory?.tags.map((tag) => tag.id) ?? []);
-      const move = tagsForSharedNoteTabMove(view, [...this.categories, ...(sharedCategory ? [sharedCategory] : []), LIFETIME_CATEGORY], to, from);
+      const move = tagsForSharedNoteTabMove(view, [...this.categories, ...(sharedCategory ? [sharedCategory] : []), this.lifetimeCategory()], to, from);
       if (!move.ok) throw new RequestError(400, move.error);
       const own = move.tagIds.filter((id) => !shared.has(id) && !isLifetimeTag(id));
       const current = this.sharedNoteTags.find((row) => row.noteId === view.id);
@@ -1456,7 +1494,7 @@ export class NoteStore {
   dueForReminder(now: Date): Note[] {
     return this.notes.filter((note) => {
       if (note.dueDateTime === undefined || note.reminderSentFor === note.dueDateTime || note.noReminder) return false;
-      if (!REMINDED_LIFETIMES.includes(lifetimeOf(note))) return false;
+      if (!isLiveLifetime(lifetimeOf(note))) return false;
       const late = now.getTime() - Date.parse(note.dueDateTime);
       return late >= 0 && late < REMINDER_LATEST_MS;
     });
@@ -1609,6 +1647,40 @@ export class NoteStore {
             : `Archived to Bin (${plural(count, "note")} moved to the bin)`;
       await this.save(now, { notes }, { record: { summary } });
       return count;
+    });
+  }
+
+  /**
+   * Replaces the notebook's custom Active states (see Specs/lifetime.md, "Custom Active states"), then saves, in one change.
+   * A deleted state's notes become Active, and it's taken out of every tab's filter (a filter left with no tags is
+   * dropped). Like deleting a tag, that's tidying up, so the notes' times stay as they are. Returns the Lifetime category.
+   */
+  setLifetimeStates(raw: unknown): Promise<Category> {
+    return this.enqueue(async () => {
+      const check = validateLifetimeStates(raw, this.lifetimeStates);
+      if (!check.ok) throw new RequestError(400, check.error);
+      const states = check.value;
+      if (JSON.stringify(states) === JSON.stringify(this.lifetimeStates)) return this.lifetimeCategory();
+      const deleted = this.lifetimeStates.filter((state) => !states.some((kept) => kept.id === state.id));
+      const gone = (id: number) => deleted.some((state) => state.id === id);
+      let count = 0;
+      const notes = this.notes.map((note) => {
+        if (!gone(lifetimeOf(note))) return note;
+        count++;
+        return { ...note, tagIds: withLifetime(note, LIFETIME_ACTIVE) };
+      });
+      const tabs = this.tabs.map((tab) =>
+        tab.categories.some((filter) => [...filter.tagIds, ...(filter.notTagIds ?? [])].some(gone))
+          ? { ...tab, categories: filtersWithoutTags(tab.categories, gone) }
+          : tab,
+      );
+      const names = deleted.map((state) => `"${state.name}"`).join(", ");
+      const summary =
+        deleted.length === 0
+          ? "Changed the custom Active states"
+          : `Deleted the custom Active ${deleted.length === 1 ? "state" : "states"} ${names}${count > 0 ? ` (${plural(count, "note")} made Active)` : ""}`;
+      await this.save(this.nextSaveTime(), { lifetimeStates: states, notes, tabs }, { record: { summary } });
+      return this.lifetimeCategory();
     });
   }
 
@@ -1868,7 +1940,7 @@ export class NoteStore {
         ? validateMenuTab(raw, this.tabs)
         : kind === "note"
           ? validateNoteTab(raw, this.tabs, this.pinnableNoteIds(sharedLongForm))
-          : validateTab(raw, this.tabs, [...this.categories, ...shared, LIFETIME_CATEGORY], undefined, this.longNoteIds(sharedLongForm));
+          : validateTab(raw, this.tabs, [...this.categories, ...shared, this.lifetimeCategory()], undefined, this.longNoteIds(sharedLongForm));
       if (!check.ok) throw new RequestError(400, check.error);
 
       const tab: Tab = { id: this.tabs.reduce((max, t) => Math.max(max, t.id), 0) + 1, ...check.tab };
@@ -1895,7 +1967,7 @@ export class NoteStore {
         ? validateMenuTab(raw, this.tabs, existing)
         : kind === "note"
           ? validateNoteTab(raw, this.tabs, this.pinnableNoteIds(sharedLongForm), existing)
-          : validateTab(raw, this.tabs, [...this.categories, ...shared, LIFETIME_CATEGORY], existing, this.longNoteIds(sharedLongForm));
+          : validateTab(raw, this.tabs, [...this.categories, ...shared, this.lifetimeCategory()], existing, this.longNoteIds(sharedLongForm));
       if (!check.ok) throw new RequestError(400, check.error);
 
       const tab: Tab = { id, ...check.tab };
@@ -2282,7 +2354,9 @@ export class NoteStore {
         const current = from.notes.find((n) => n.id === noteId);
         if (!current) throw new RequestError(404, `There is no note with id ${noteId}.`);
         if (to.notes.some((n) => n.id === noteId)) throw new RequestError(409, "That note has already moved.");
-        const plan = await make(current, from.sharedNoteTagsByNote(), to.sharedNoteTagsByNote());
+        const made = await make(current, from.sharedNoteTagsByNote(), to.sharedNoteTagsByNote());
+        // A custom Active state is its notebook's own: the note arrives Active.
+        const plan = { ...made, note: { ...made.note, tagIds: withPortableLifetime(made.note.tagIds) } };
         if (plan.noteLimit !== undefined && to.notes.length >= plan.noteLimit) throw new RequestError(409, plan.fullMessage ?? "That notebook is full.");
         if (isStylusNote(plan.note) && plan.stylusNoteLimit !== undefined && to.notes.filter(isStylusNote).length >= plan.stylusNoteLimit) {
           throw new RequestError(409, plan.fullMessage ?? "That notebook has no room for more stylus notes.");

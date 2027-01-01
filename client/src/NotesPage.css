@@ -1,0 +1,206 @@
+/* The filter row (if any), then the list filling the page, then the fixed-height new-note area. */
+.notes-page {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The left tab strip (when any tabs are set to "Left"), then the filter row and the list to its right. */
+.notes-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.notes-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/*
+ * 150px (short) unless dragged to another height (set inline); anything that doesn't fit scrolls inside
+ * it. Very little side padding, to give notes room.
+ */
+.new-note {
+  flex: none;
+  height: 150px;
+  overflow-y: auto;
+  padding: 0.6rem 4px;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+
+/* Full-tag-list mode (250px, or any height from 180px up): the list shrinks to match. */
+.new-note.full {
+  height: 250px;
+}
+
+/*
+ * The area itself doesn't scroll: the title box or canvas, any message and the buttons stay put, and
+ * only the tags (dropdowns and pills) scroll. The dropdowns' lists are placed on the window, so the
+ * scrolling strip doesn't cut them off. The one exception is the collapsed area with the canvas, which
+ * may be too short for it: there the whole area scrolls (no tags-scroll class).
+ */
+.new-note.tags-scroll,
+.new-note.tags-scroll form,
+.new-note.tags-scroll .new-note-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.new-note.tags-scroll {
+  overflow: hidden;
+  /* The pills scroll right down to the bottom of the page; their own padding (below) is scrolled with them. */
+  padding-bottom: 0;
+}
+
+.new-note.tags-scroll form,
+.new-note.tags-scroll .new-note-row {
+  flex: 1;
+  min-height: 0;
+}
+
+.new-note.tags-scroll .new-note-row {
+  align-items: stretch;
+}
+
+.new-note.tags-scroll .new-note-main > * {
+  flex: none;
+}
+
+.new-note.tags-scroll .new-note-main > .tag-mixed-picker,
+.new-note.tags-scroll .new-note-main > .tag-pill-picker {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Space under the last pills, only seen once scrolled to the end. */
+  padding-bottom: 0.6rem;
+}
+
+/*
+ * Similar notes while typing (Specs/similar-notes.md): a zero-height strip like the divider's, with the panel drawn
+ * upwards from it over the bottom of the list, as wide as the add area's form and centred like it.
+ */
+.similar-notes-anchor {
+  position: relative;
+  z-index: 22;
+  flex: none;
+  height: 0;
+}
+
+.new-note form {
+  box-sizing: border-box;
+  /* The full width, at most 768px, centred on a wider screen. The width is set, not left to stretch: in the
+     expanded area the form is a flex item, which its auto margins would otherwise shrink to fit its contents
+     (narrow with no tag pills, e.g. a new account with no categories). */
+  width: 100%;
+  max-width: 48rem;
+  margin: 0 auto;
+}
+
+.new-note-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+/* The text box or canvas, with messages and the dropdowns or pills under it, left of the buttons. */
+.new-note-main {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The title box is the same height as the 40px Add button beside it. */
+.new-note-main > input[type="text"] {
+  height: 40px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* While listening for a spoken title, its words are grey until recognition finishes (see Specs/voice.md). */
+.new-note-main > input[type="text"].listening {
+  color: var(--muted);
+}
+
+/* The canvas fills the column's width (its 1px border is outside the drawing area). */
+.new-note-main .stylus-pad {
+  width: calc(100% - 2px);
+}
+
+/* Buttons stack as high as the area has room for, in at least two columns (the room for the second is kept even when it's empty). */
+.new-note-buttons {
+  display: grid;
+  flex: none;
+  min-width: 82px;
+  /* One column, as many rows as the area's height has room for (set on the element); "auto" so rows
+     with no button take no room. */
+  grid-template-rows: auto;
+  grid-auto-columns: 40px;
+  grid-auto-flow: column;
+  gap: 2px;
+}
+
+/* Collapsed, the buttons keep their rows' height rather than stretching down the row. */
+.new-note.tags-scroll:not(.full) .new-note-buttons {
+  align-self: flex-start;
+}
+
+/*
+ * In the expanded area there's room for five underneath one another at the tall height (208px of about
+ * 230px): with Clear in stylus mode, or editing a handwritten note, there are five, never more. Dragged
+ * shorter, they wrap into more columns rather than being cut off.
+ */
+.new-note.full .new-note-buttons {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-self: stretch;
+  gap: 2px;
+}
+
+/*
+ * "Tags for this Long note" mode: the add area shows the open long note's tags and parent, in the editor's
+ * white, with the dropdowns bordered as they were in the editor's tags band, so they stand out as the note's.
+ */
+.new-note.long-tags {
+  background: var(--surface);
+}
+
+.new-note.long-tags .tag-dropdown-button {
+  border: 2px solid var(--muted);
+}
+
+.new-note.long-tags .tag-dropdown-button:not(.unset) {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+/* Only the tags scroll, as the pills do in the add area. */
+.new-note.tags-scroll .new-note-main > .long-tags-host {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 0.6rem;
+}
+
+.lf-add-hint {
+  margin: 0.4rem 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* The new-note dropdowns' text can't be selected (a drag or long press would otherwise highlight it). */
+.new-note .tag-pickers {
+  -webkit-user-select: none;
+  user-select: none;
+}

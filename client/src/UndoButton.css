@@ -1,0 +1,32 @@
+.undo-button,
+.stylus-indicator {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 1.2rem;
+}
+
+.undo-button:hover:not(.blocked) {
+  color: var(--text);
+  background: var(--bg);
+}
+
+/* Undo (or Redo), in the top-left corner: the cog's size, as a button. */
+.undo-button {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+
+.undo-button.blocked {
+  opacity: 0.4;
+  cursor: not-allowed;
+}

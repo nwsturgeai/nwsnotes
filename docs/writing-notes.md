@@ -21,6 +21,19 @@ Sometimes a new note belongs at the top of the list. Either:
 - press **Ctrl+Enter** instead of Enter (Cmd+Enter on a Mac), or
 - **hold** the + button for a second. A ring fills around it, then bursts outwards to show it's ready; let go and the note goes to the top.
 
+## Similar notes while typing
+
+On a tab where it's switched on, nwsnotes looks for notes like the one you're typing, so you can change one you already have instead of adding it again. Once you've typed two whole words, any notes with at least two words in common appear just above the box, with those words highlighted: up to three, from your whole notebook, those on other tabs first. Each shows where it is, such as "On Home".
+
+For each one you can:
+
+1. tap the **pencil** to forget what you typed and edit that note instead, or
+2. tap the **arrow into a page** to do the same, but with its tags already changed so that it moves into the tab you're on when you tap the tick. (It's greyed out when that can't be done by editing, for example if the note is in the Bin; hold the pointer over it to see why.)
+
+Untick **All tabs** to look only in the tab you're on, and **Include archived** to leave out Waiting, Archived and Bin notes; both are remembered on the device. The **X** hides the list until your next note. To add your note anyway, just press Enter or tap + as usual.
+
+To switch it on for a tab, see [Tabs](tabs.md).
+
 ## Speaking a note's title
 
 In Chrome or Edge, with the bottom area expanded, there's a **microphone** button under the + button. Tap it and say the title: the words appear in the box as you speak. It stops by itself when you pause, or tap the button (now a red square) to stop sooner.

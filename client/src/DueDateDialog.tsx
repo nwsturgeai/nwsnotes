@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Note } from "@nwsnotes/shared";
 import { DuePlanner } from "./DuePlanner";
+import "./DueDateDialog.css";
 
 /**
  * A note's due date (ISO), whether it has no reminder ("Remind me?" unticked), and whether a Waiting note

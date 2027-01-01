@@ -1,0 +1,296 @@
+/* Full-tag-list mode: every tag as a pill, one category per line. */
+
+.tag-pill-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+}
+
+.tag-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.tag-pill-category {
+  margin-right: 0.2rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+/* The add/edit area: a category's dropdown with its expand button just right of it, the icon 1px from the
+   dropdown (its button is only 1px wider than the icon each side, though as tall as the others). */
+.tag-dropdown-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+
+.tag-dropdown-toggle .category-toggle {
+  width: 18px;
+}
+
+/* Dropdowns with expand buttons sit closer together than the filter row's. */
+.tag-mixed-picker .tag-pickers {
+  column-gap: 0.5rem;
+}
+
+/* Expand (outline circle-plus, after a dropdown) and collapse (outline circle-minus, after a pill line's name). */
+.category-toggle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.category-toggle:hover:not(:disabled) {
+  color: var(--accent);
+  background: var(--editing-bg);
+}
+
+/* A pill line's name and collapse icon are one button, the icon 3px after the name; the 2px after the icon
+   keeps the same space before the first pill as the icon's own button had. */
+.category-toggle.with-name {
+  display: flex;
+  gap: 3px;
+  width: auto;
+  margin-right: 2px;
+}
+
+.category-toggle.with-name .tag-pill-category {
+  margin-right: 0;
+}
+
+.category-toggle.with-name:hover:not(:disabled) .tag-pill-category {
+  color: var(--accent);
+}
+
+.tag-pill {
+  padding: 0.15rem 0.65rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--pill-bg);
+  color: var(--pill-text);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.tag-pill:hover:not(:disabled) {
+  border-color: var(--pill-text);
+}
+
+/* A tag the note has is dark. */
+.tag-pill.chosen {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+/* Multi-select: some of the selected notes have this tag. Halfway between chosen and not. */
+.tag-pill.mixed {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, var(--pill-bg));
+  color: var(--pill-text);
+}
+
+.tag-pill.locked {
+  cursor: default;
+}
+
+.tag-pill.locked .lock-icon {
+  margin: 0 0.3rem 0 0;
+  color: inherit;
+}
+
+/* Not allowed by the tab's filters. */
+.tag-pill.unavailable {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.tag-pickers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-top: 0.5rem;
+}
+
+.tag-dropdown-button {
+  overflow: hidden;
+  min-width: 4.5rem;
+  max-width: 9rem;
+  padding: 0.2rem 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.tag-dropdown-button::after {
+  content: " ▾";
+  color: var(--muted);
+}
+
+/* Fixed by the selected tab. */
+.tag-dropdown-button.locked {
+  cursor: default;
+  background: var(--bg);
+}
+
+.tag-dropdown-button.locked::after {
+  content: none;
+}
+
+.lock-icon {
+  margin: 0 0.3rem;
+  color: var(--muted);
+  font-size: 0.75em;
+}
+
+/* No tag chosen: the button shows the category name, in grey. */
+.tag-dropdown-button.unset,
+.tag-option.unset {
+  color: var(--muted);
+}
+
+/*
+ * A Properties rule that's crossed (notes without it): a box the same size as a check box, drawn by the
+ * app so it can hold a red cross. The real check box is inside it, invisible, so it still takes clicks.
+ */
+.tri-state-box {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  margin: 3px 3px 3px 4px;
+  border: 1.5px solid var(--error);
+  border-radius: 2px;
+  background: var(--surface);
+  color: var(--error);
+  font-size: 10px;
+}
+
+.tri-state-box input {
+  position: absolute;
+  inset: -3px;
+  width: auto;
+  height: auto;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.tri-state-box svg {
+  pointer-events: none;
+}
+
+.tag-option-tick {
+  width: 1rem;
+  color: var(--accent);
+  font-size: 0.85rem;
+}
+
+/* The filter row's note counts: "(4)" after each tag, and the TOTAL line at the bottom (not an option). */
+.tag-count {
+  margin-left: -0.15rem;
+  color: var(--text);
+  font-size: 0.85em;
+}
+
+.tag-count.none {
+  color: var(--muted);
+}
+
+/* The filter row's "select all" and "clear selection": small text, like links, side by side at the top of each list. */
+.tag-dropdown-links {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.tag-dropdown-select-all {
+  display: block;
+  margin: 0;
+  padding: 0.3rem 0.6rem 0.35rem;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 0.85rem;
+  text-decoration: underline;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tag-dropdown-select-all:disabled {
+  color: var(--muted);
+  text-decoration: none;
+  cursor: default;
+}
+
+.tag-dropdown-total {
+  margin-top: 0.25rem;
+  padding: 0.45rem 0.6rem 0.2rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.85rem;
+  cursor: default;
+  user-select: none;
+}
+
+/* The Long filter's list: each option after a caret button that folds away the notes inside it (or a space). */
+.tag-dropdown-tree-row {
+  display: flex;
+  align-items: center;
+}
+
+.tag-dropdown-tree-row:hover {
+  background: var(--bg);
+}
+
+.tag-dropdown-tree-row label {
+  flex: 1;
+  min-width: 0;
+  padding-left: 0.25rem;
+}
+
+.tag-dropdown-tree-row label:hover {
+  background: none;
+}
+
+.tag-dropdown-caret {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.8rem;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+button.tag-dropdown-caret {
+  cursor: pointer;
+}
+
+button.tag-dropdown-caret:hover {
+  color: var(--text);
+}

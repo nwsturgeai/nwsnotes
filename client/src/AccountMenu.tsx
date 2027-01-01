@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { OFFLINE_HINT } from "./Header";
+import "./AccountMenu.css";
 
 export interface AccountMenuProps {
   /** The initials of the account shown (the person's, or the team's), on the button. */

@@ -1,0 +1,68 @@
+/* Room for the "Shared by you" icon after a tag's name, kept on every row so the name boxes line up. */
+.tag-row-sharing {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.4rem;
+  /* As tall as the buttons beside it, so it lines up with them. */
+  height: 24px;
+}
+
+/* A row with small text under its name: its buttons stay level with the name box, not the text. */
+.tag-row.with-note {
+  align-items: flex-start;
+}
+
+/* "Create Tab for this Tag": small text, like a link. */
+.tag-tab-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 0.8rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.tag-tab-link:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.tag-tab-result {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.tag-tab-result.error {
+  color: var(--error);
+}
+
+/* More in a confirmation, under its message (e.g. what deleting a category changes). */
+.confirm-details {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+}
+
+/* The part of a confirmation most worth noticing. */
+.confirm-warning {
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid var(--error);
+  border-radius: 6px;
+  background: var(--error-bg);
+}
+
+.confirm-warning ul {
+  margin: 0.3rem 0 0;
+  padding-left: 1.25rem;
+  font-weight: 700;
+}
+
+/* In "Shared with me", a tag's name (with its owner's) can't be changed, so it's plain text. */
+.tag-row .shared-tag-name {
+  flex: 1;
+  padding: 0.35rem 0;
+}

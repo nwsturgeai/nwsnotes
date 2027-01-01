@@ -14,6 +14,7 @@ import { ApiError, api } from "./api";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { pathFor, type Page } from "./route";
 import { useAskBeforeNavigating } from "./unsavedWork";
+import "./TemplatesPage.css";
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 

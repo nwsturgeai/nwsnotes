@@ -18,9 +18,7 @@ import {
   isLongForm,
   joinDescription,
   lifetimeOf,
-  LIFETIME_ACTIVE,
-  LIFETIME_NEW,
-  LIFETIME_WAITING,
+  isLiveLifetime,
   sameHashtag,
   splitDescription,
   SPOKEN_TIME_ZONE,
@@ -908,7 +906,7 @@ export class GoogleCalendar {
   /** Whether a note has an event: the user's own, due, New, Active or Waiting, and not past due when they connected. */
   private synced(userId: number, note: Note): boolean {
     if (note.dueDateTime === undefined) return false;
-    if (![LIFETIME_NEW, LIFETIME_ACTIVE, LIFETIME_WAITING].includes(lifetimeOf(note))) return false;
+    if (!isLiveLifetime(lifetimeOf(note))) return false;
     return this.accounts.get(userId)?.skipped?.[String(note.id)] !== note.dueDateTime;
   }
 

@@ -67,6 +67,8 @@ function currentPage(list: HTMLElement): number {
  * to run again when what's in the columns changes size (a handwritten note's picture loading), and, for
  * paging sideways, the pages and ways to move between them.
  */
+export type ListColumns = ReturnType<typeof useListColumns>;
+
 export function useListColumns(listRef: RefObject<HTMLDivElement | null>, columns: ColumnsChoice, listShown: boolean) {
   /** The note list's width, for how many columns fit (worked out again whenever it changes). */
   const [listWidth, setListWidth] = useState(0);
@@ -80,7 +82,7 @@ export function useListColumns(listRef: RefObject<HTMLDivElement | null>, column
     observer.observe(list);
     return () => observer.disconnect();
     // Side by side, the one-tab list isn't there; it's a new one when it comes back.
-  }, [listShown]);
+  }, [listRef, listShown]);
   /**
    * The note list's visible height: with several columns, each is filled to this before the next one starts.
    * Only set, never read: a new height re-renders the page, and so fits the columns again (below).
@@ -186,7 +188,7 @@ export function useListColumns(listRef: RefObject<HTMLDivElement | null>, column
     const emptyColumns = columnTotal > 1 && new Set(lefts).size % columnTotal !== 0;
     for (const li of ul.children) li.toggleAttribute("data-last-column", false);
     rows.forEach((li, i) => li.toggleAttribute("data-last-column", emptyColumns && lefts[i] === lastLeft));
-  }, [columnTotal, notePosition]);
+  }, [listRef, columnTotal, notePosition]);
   useLayoutEffect(fitColumns);
 
   /** Shows the start of the list (the first page) or its end (the last page, or the bottom in a single column). */
@@ -199,7 +201,7 @@ export function useListColumns(listRef: RefObject<HTMLDivElement | null>, column
       list.scrollLeft = end === "start" ? 0 : list.scrollWidth;
       notePosition(list);
     },
-    [notePosition],
+    [listRef, notePosition],
   );
 
   /** When a slide to another page is given up on, should the browser never say it has stopped. */
@@ -243,7 +245,7 @@ export function useListColumns(listRef: RefObject<HTMLDivElement | null>, column
         list.scrollTo({ left: p * pageStride(list), behavior: "instant" });
       } else slideTo(list, p);
     },
-    [slideTo],
+    [listRef, slideTo],
   );
 
   /** Paging: shows the page with this note (or anything in it) on, straight away. */
@@ -252,7 +254,7 @@ export function useListColumns(listRef: RefObject<HTMLDivElement | null>, column
     if (!list || !isPaged(list)) return;
     endSlide(list);
     list.scrollLeft = pageOf(list, element) * pageStride(list);
-  }, []);
+  }, [listRef]);
 
   // Paging: which page shows, as the list scrolls; the wheel (up and down) moves a page at a time; and
   // moving the keyboard focus to a note on another page shows that page.
@@ -304,7 +306,7 @@ export function useListColumns(listRef: RefObject<HTMLDivElement | null>, column
       list.removeEventListener("wheel", onWheel);
       list.removeEventListener("focusin", onFocusIn);
     };
-  }, [listShown, finishSlide, notePosition, slideTo]);
+  }, [listRef, listShown, finishSlide, notePosition, slideTo]);
 
   const pages: ListPages = { count: pageCount, current: Math.min(page, pageCount - 1) };
   return { columnTotal, columnsRef, fitColumns, pages, goToPage, showPageOf, jumpTo };

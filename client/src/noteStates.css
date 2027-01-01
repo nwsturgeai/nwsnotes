@@ -1,0 +1,82 @@
+/*
+ * How a note looks in each state (dragged, being edited, Waiting, Archived, in the Bin, selected), wherever
+ * notes are shown: the list, a whiteboard and its bench.
+ */
+
+/* The same specificity as the Waiting/Archived/Bin backgrounds further down, so those win. */
+.note-list li.dragging {
+  background: var(--surface);
+}
+
+.note-list li.editing,
+.board-note.editing {
+  background: var(--editing-bg);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* Waiting, Archived and Bin notes. The black text is deliberately hard to read on Archived and Bin. */
+.note-list li.waiting,
+.board-note.waiting,
+.whiteboard-bench li.waiting,
+.lf-colour.waiting {
+  background: #c0c0c0;
+}
+
+.note-list li.archived,
+.board-note.archived,
+.whiteboard-bench li.archived,
+.lf-colour.archived {
+  background: #606060;
+}
+
+.note-list li.binned,
+.board-note.binned,
+.whiteboard-bench li.binned,
+.lf-colour.binned {
+  background: #b00000;
+}
+
+/* Handwriting on these rows, and on rows tinted with a tag's colour, sits on the row's colour rather than paper. */
+.note-list li.waiting .note-image,
+.note-list li.archived .note-image,
+.note-list li.binned .note-image,
+.note-list li.tinted .note-image,
+.board-note.waiting .note-image,
+.board-note.archived .note-image,
+.board-note.binned .note-image,
+.board-note.tinted .note-image {
+  background: transparent;
+}
+
+/* Light icons, so they stay visible on the dark Archived and Bin rows. */
+.note-list li.archived .note-button,
+.note-list li.binned .note-button,
+.board-note.archived .note-button,
+.board-note.binned .note-button,
+.note-list li.archived .note-grip,
+.note-list li.binned .note-grip,
+.whiteboard-bench li.archived .whiteboard-bench-grip,
+.whiteboard-bench li.binned .whiteboard-bench-grip {
+  color: #f2f2f2;
+}
+
+.note-list li.archived .note-button:hover:not(:disabled),
+.note-list li.binned .note-button:hover:not(:disabled),
+.board-note.archived .note-button:hover:not(:disabled),
+.board-note.binned .note-button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.18);
+  color: #ffffff;
+}
+
+.note-list li.selected .note-select {
+  color: var(--accent);
+}
+
+.note-list li.archived .note-select,
+.note-list li.binned .note-select {
+  color: #f2f2f2;
+}
+
+.note-list li.selected:not(.waiting, .archived, .binned) {
+  background: var(--editing-bg);
+}

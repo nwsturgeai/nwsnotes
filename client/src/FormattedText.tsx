@@ -1,6 +1,7 @@
 import { Fragment, type CSSProperties, type ReactNode } from "react";
 import { IMAGE_FILLER, formatLine, imageLineOf, isTemplatePickLine, linkParts, separatorOf, templateTextLengths, tickboxOf, type FormattedRun, type ImageLine } from "@nwsnotes/shared";
 import { useImageUrl } from "./images";
+import "./FormattedText.css";
 
 /**
  * Text with its *bold*, _underline_, /italic/, -strikethrough- and #highlight# markers applied (see

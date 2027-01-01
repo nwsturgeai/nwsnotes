@@ -1,5 +1,6 @@
 import { useEffect, useImperativeHandle, useRef, useState, type PointerEvent as ReactPointerEvent, type Ref } from "react";
 import { usePenWidth } from "./stylusMode";
+import "./StylusPad.css";
 
 /** The canvas works at this many pixels per CSS pixel; saved images are shown at 1/INK_SCALE of their pixel size. */
 export const INK_SCALE = 2;
@@ -323,10 +324,12 @@ export function StylusPad({
     resizeRef.current = resize;
     return () => observer.disconnect();
     // The pad is remounted (keyed) for each note it edits, so this runs once per image.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Runs once per image (see above); the functions are fresh ones each render.
   }, []);
 
   useEffect(() => {
     if (fill) resizeRef.current?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only as the pad is shown or hidden; `fill` doesn't change for a pad.
   }, [shown]);
 
   /** The drawing context, set up to draw ink, or to erase (clear whatever is under the eraser). */

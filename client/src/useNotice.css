@@ -1,0 +1,33 @@
+/* A short message over the bottom of the list (e.g. a new note hidden by the filters). */
+.toast {
+  position: absolute;
+  bottom: calc(var(--add-area-height, 150px) + 0.75rem);
+  left: 50%;
+  /* Above the long editor, which covers the list. */
+  z-index: 25;
+  max-width: calc(100% - 2rem);
+  padding: 0.5rem 1rem;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--surface);
+  font-size: 0.9rem;
+  transform: translateX(-50%);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
+}
+
+.toast.error {
+  background: var(--error);
+}
+
+/* A notice's button (such as Undo after deleting a label). */
+.toast-action {
+  margin-left: 0.75rem;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}

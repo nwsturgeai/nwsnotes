@@ -1,0 +1,223 @@
+.fmt-tickbox-target {
+  position: relative;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* A link in the details opens with a click or tap (see DetailsTargets); the one drawn underneath shows it. */
+.fmt-link-target {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* A bigger area to tap than the tickbox's few letters. */
+.fmt-tickbox-target::before {
+  content: "";
+  position: absolute;
+  inset: -0.35em -0.3em;
+}
+
+/* Formatting: *bold*, _underline_, /italic/, -strikethrough- and #highlight# (and in long details @red@ and $green$). In the list, bold is the font's real bold. */
+.fmt-bold {
+  font-weight: 700;
+}
+
+.fmt-underline {
+  text-decoration: underline;
+}
+
+.fmt-italic {
+  /* The font has no italic version, so this is the upright letters slanted (widths unchanged). */
+  font-style: italic;
+}
+
+.fmt-strikethrough {
+  text-decoration: line-through;
+}
+
+/* Underlined and struck through together: both lines. */
+.fmt-underline.fmt-strikethrough {
+  text-decoration: underline line-through;
+}
+
+.fmt-highlight {
+  background-color: #ffff00;
+  color: #000;
+}
+
+/* Long details only: @red@ (a pink-red) and $green$ highlights, with black text like the yellow one. */
+.fmt-highlight-red {
+  background-color: #ff9eb5;
+  color: #000;
+}
+
+.fmt-highlight-green {
+  background-color: #7dff8a;
+  color: #000;
+}
+
+/* A web address in a note's title: opens in a new tab. Long ones wrap rather than widen the row. */
+.title-link {
+  color: var(--accent);
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+.fmt-highlight .title-link {
+  color: inherit;
+}
+
+/*
+ * A separator line in long details ("---" or "==="): the characters as typed, then one or two grey
+ * lines across the rest of the width. The line is one box as wide as the text, holding the same
+ * characters from the same place, so every letter stays where it is in the text box above.
+ */
+.fmt-separator {
+  display: inline-flex;
+  width: 100%;
+  align-items: center;
+  vertical-align: top;
+}
+
+.fmt-separator::after {
+  content: "";
+  flex: 1;
+  min-width: 0;
+  margin-left: 0.5ch;
+  border-top: 1px solid #999;
+}
+
+.fmt-separator.double::after {
+  height: 3px;
+  border-bottom: 1px solid #999;
+}
+
+/*
+ * A pasted image in long details (see FormattedText): `--image-lines` lines of text high, made smaller to fit
+ * a narrower box, keeping its shape, against the left. In the text box, its line ("[image:…]") and its filler
+ * lines are there but invisible, and the image is drawn over them from a zero-size anchor at the start of its
+ * line (at the line's top, so it doesn't change the line's height).
+ */
+.fmt-image-line {
+  color: transparent;
+}
+
+.fmt-image-anchor {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  height: 0;
+  vertical-align: top;
+}
+
+.fmt-image {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 100cqw;
+  height: calc(var(--image-lines) * 1.5em);
+  height: calc(var(--image-lines) * 1lh);
+  object-fit: contain;
+  object-position: left top;
+}
+
+/* In Print: in place of its line, as high as its lines. */
+.fmt-image.inline {
+  position: static;
+  display: inline-block;
+  vertical-align: top;
+  width: 100%;
+}
+
+/* Until it's loaded, or when it can't be: a box saying so. */
+.fmt-image-waiting {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: min(100cqw, 16em);
+  border: 1px dashed #999;
+  border-radius: 4px;
+  color: var(--muted);
+  white-space: normal;
+}
+
+.fmt-image-waiting.inline {
+  display: inline-flex;
+  width: 16em;
+}
+
+/* A tickbox starting a line of long details, drawn over its "[ ]" or "[x]" (whose letters are hidden). */
+.fmt-tickbox {
+  position: relative;
+  color: transparent;
+}
+
+.fmt-tickbox::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  box-sizing: border-box;
+  width: 0.85em;
+  height: 0.85em;
+  border: 1.5px solid var(--text);
+  border-radius: 3px;
+  background: var(--surface);
+  transform: translate(-50%, -50%);
+}
+
+.fmt-tickbox.ticked::before {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+/* The tick. */
+.fmt-tickbox.ticked::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  box-sizing: border-box;
+  width: 0.28em;
+  height: 0.5em;
+  border: solid var(--accent-text);
+  border-width: 0 2px 2px 0;
+  transform: translate(-50%, -62%) rotate(45deg);
+}
+
+/* The rest of a ticked line is struck through. */
+.fmt-ticked {
+  text-decoration: line-through;
+}
+
+/* The markers themselves, shown (dimmed) only in the long text box. */
+.fmt-marker {
+  color: var(--muted);
+  -webkit-text-stroke: 0;
+}
+
+/* Template text in long details (Specs/templates.md): dark blue on a faint light blue. Highlights keep their own colour behind it. */
+.fmt-template {
+  color: #1a3a8a;
+}
+
+.fmt-template:not(.fmt-highlight, .fmt-highlight-red, .fmt-highlight-green) {
+  background-color: #e6efff;
+}
+
+/* The markers stay dimmed, as elsewhere. */
+.fmt-template.fmt-marker {
+  color: #7c8db8;
+}
+
+/* "pick" on a "<Template pick>" line: looks like a link, and opens the template menu again (Specs/templates.md). */
+.fmt-pick {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.fmt-pick-target {
+  pointer-events: auto;
+  cursor: pointer;
+}

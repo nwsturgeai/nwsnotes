@@ -1,0 +1,108 @@
+/*
+ * The long editor's colour pane: why the note isn't white in the notes list, in that colour. Its slot takes the
+ * row's free space (the "updated" line and the buttons come first), and wraps: the zero-width spacer holds the
+ * first line, so a pane that doesn't fit goes onto the second, which is cut off. It's shown whole or not at all.
+ */
+.lf-colour-slot {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  height: 32px;
+  overflow: hidden;
+}
+
+.lf-colour-spacer {
+  width: 0;
+  height: 32px;
+}
+
+.lf-colour {
+  flex: none;
+  max-width: 14rem;
+  margin-left: 12px;
+  padding: 3px 10px;
+  overflow: hidden;
+  border: 1px solid #000;
+  border-radius: 4px;
+  color: #000;
+  font-size: 14px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The pane is for reading, unlike the list's deliberately hard-to-read Archived and Bin notes. */
+.lf-colour.archived,
+.lf-colour.binned {
+  color: #fff;
+}
+
+/* The slot has taken the free space: what follows it comes straight after. */
+.lf-colour-slot ~ .lf-live,
+.lf-colour-slot ~ .lf-finish-end {
+  margin-left: 0;
+}
+
+/*
+ * The "updated" line of an editor locked by another window (Specs/long-form.md, "The 'updated' line"): a dot
+ * and how long ago it last showed that window's save. It sits before Export (handwriting) or the due date
+ * (typed), and takes the space the button's own push to the right would have, so the buttons stay together
+ * on its right. It shrinks (and is clipped) before it would push a button out of the row.
+ */
+.lf-live {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-left: auto;
+  margin-right: 8px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.lf-live > span:not(.lf-live-dot) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lf-live-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #16a34a;
+}
+
+.lf-live.offline .lf-live-dot {
+  background: #9ca3af;
+}
+
+/* A new version has just come in: a soft green ring that fades over a second. */
+.lf-live-dot.ring {
+  animation: lf-live-ring 1s ease-out;
+}
+
+@keyframes lf-live-ring {
+  from {
+    box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.35);
+  }
+  to {
+    box-shadow: 0 0 0 4px rgba(22, 163, 74, 0);
+  }
+}
+
+/* The full wording at first; shorter, then just the dot, as the row gets narrower (the full text is always its hint). */
+.lf-live-medium {
+  display: none;
+}
+
+/* The line has taken the free space: the button after it follows straight on. */
+.lf-live + .lf-finish-end {
+  margin-left: 0;
+}

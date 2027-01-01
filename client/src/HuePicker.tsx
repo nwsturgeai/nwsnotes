@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { hueColour, type Shade } from "./colours";
+import "./HuePicker.css";
 
 interface Props {
   tagName: string;

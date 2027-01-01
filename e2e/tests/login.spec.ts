@@ -22,16 +22,25 @@ test("the name is compared ignoring case", async ({ page }) => {
   await expect(accountButton(page)).toBeVisible();
 });
 
-test("the Log in button needs a name and a password", async ({ page }) => {
+test("logging in with a password needs an email and a password, and Enter in the Password box uses it", async ({ page }) => {
   await page.goto("/");
-  const button = page.getByRole("button", { name: "Log in" });
-  await expect(button).toBeDisabled();
+  const button = page.getByRole("button", { name: "Log in with password" });
+  await button.click();
+  await expect(page.getByRole("alert")).toHaveText("Please enter your email address, e.g. pat@example.com.");
   await page.getByLabel("Email").fill(ADMIN);
-  await expect(button).toBeDisabled();
+  await button.click();
+  await expect(page.getByRole("alert")).toHaveText("Please enter your password.");
   await page.getByLabel("Password").fill(PASSWORD);
-  await expect(button).toBeEnabled();
-  await page.getByLabel("Email").fill("");
-  await expect(button).toBeDisabled();
+  await page.getByLabel("Password").press("Enter");
+  await expect(accountButton(page)).toBeVisible();
+});
+
+test("with a password typed, Enter in the Email box logs in with it rather than sending a link", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByLabel("Email").fill(ADMIN);
+  await page.getByLabel("Email").press("Enter");
+  await expect(accountButton(page)).toBeVisible();
 });
 
 test("logging out works even when the service worker isn't running", async ({ page }) => {

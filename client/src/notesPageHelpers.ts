@@ -7,6 +7,12 @@ import type { Due } from "./DueDateDialog";
 import type { TreeEntry } from "./parents";
 import type { TagSelection } from "./TagPickers";
 
+/** Why a button is greyed out while there's no connection. */
+export const OFFLINE_HINT = "Not available offline";
+
+/** Why adding notes waits while a new long note has no title yet. */
+export const LONG_FORM_TITLE_FIRST = "Set the long note's title first";
+
 /** The tags a tab filters on alone in their category (left off its notes' pills, as every note there has them). */
 export function aloneTagIds(filters: Tab["categories"]): number[] {
   return filters.filter((filter) => filter.tagIds.length === 1).map((filter) => filter.tagIds[0]!);
@@ -113,4 +119,9 @@ export function creatorTagLock(note: Note | undefined): { ids: ReadonlySet<numbe
   if (!note?.creator || note.creator.tagIds.length !== 1) return undefined;
   const name = note.creator.name;
   return { ids: new Set(note.creator.tagIds), hint: `Only ${name} can remove this tag, as it's ${name}'s note.` };
+}
+
+/** Whether you may edit (or delete) a note: always your own; one shared with you, if its owner lets you. */
+export function mayChange(note: Note, needed: "edit" | "delete"): boolean {
+  return !note.shared || allows(note.shared.permission, needed);
 }

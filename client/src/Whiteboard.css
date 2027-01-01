@@ -1,0 +1,79 @@
+/* The scrolling board: its scrollbars always show (where the platform allows). Left-drag on empty board pans it. */
+.whiteboard {
+  flex: 1;
+  overflow: scroll;
+  min-height: 0;
+  background: var(--surface);
+  cursor: grab;
+  overscroll-behavior: contain;
+  /* One finger scrolls the board; two fingers zoom it (our own pinch), never the page. */
+  touch-action: pan-x pan-y;
+}
+
+/* Sized to the scroll extent times the zoom. */
+.whiteboard-content {
+  position: relative;
+}
+
+/* Holds the notes at their board coordinates, scaled by the zoom and moved by the extent's top-left (inline). */
+.whiteboard-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+/* Up to 200px wide, fitting its content, and not narrower than about 80px. */
+.whiteboard-item {
+  position: absolute;
+  box-sizing: border-box;
+  width: max-content;
+  cursor: default;
+}
+
+/* The note being dragged: hidden on the board while its copy follows the pointer. */
+.whiteboard-item.drag-source {
+  visibility: hidden;
+}
+
+/* The copy following the pointer, over everything (the bench included), lifted by a shadow. */
+.whiteboard-drag-copy {
+  position: fixed;
+  z-index: 40;
+  pointer-events: none;
+  opacity: 0.9;
+  filter: drop-shadow(0 4px 8px rgb(0 0 0 / 0.3));
+  cursor: grabbing;
+}
+
+.whiteboard-label-item {
+  cursor: grab;
+}
+
+/* Their own layer, so the parts of one rectangle can be raised over another's without rising over labels or notes. */
+.whiteboard-rects {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+}
+
+/* The rectangle's box takes no presses: inside it the board pans as usual. Only its parts below take them. */
+.whiteboard-rect-item {
+  pointer-events: none;
+}
+
+/* The rectangle being drawn. */
+.board-rect-draft {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px dashed var(--accent);
+  pointer-events: none;
+}
+
+/* While drawing is on, the board takes every press (a finger draws rather than scrolling) and shows a crosshair. */
+.whiteboard.drawing,
+.whiteboard.drawing * {
+  cursor: crosshair !important;
+  touch-action: none !important;
+}

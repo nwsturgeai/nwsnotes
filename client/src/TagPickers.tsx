@@ -4,6 +4,7 @@ import { faCaretDown, faCaretRight, faCheck, faLock, faXmark } from "@fortawesom
 import { FILTER_ROW_NONE_ID, LIFETIME_CATEGORY_ID, SHARED_CATEGORY_ID, tagLabel, type Category, type Note, type TabFilter, type Tag } from "@nwsnotes/shared";
 import { faCircleMinusOutline, faCirclePlusOutline } from "./icons";
 import { SharingIcons } from "./sharingIcons";
+import "./TagPickers.css";
 
 /** The tags chosen in each category's dropdown: category id -> tag ids. */
 export type TagSelection = Record<number, number[]>;

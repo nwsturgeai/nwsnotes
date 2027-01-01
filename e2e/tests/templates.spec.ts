@@ -209,6 +209,6 @@ test("templates are kept in the database, in backups, and sent to other pages as
 
   // The backup file has them.
   const file = (await (await page.request.get("/api/notes/download")).json()) as { version: number; templates: unknown };
-  expect(file.version).toBe(8);
+  expect(file.version).toBe(9);
   expect(file.templates).toEqual([{ id: 1, name: "Weekly review", body: "Wins\nWorries" }]);
 });
