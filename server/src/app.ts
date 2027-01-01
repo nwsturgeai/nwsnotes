@@ -6,21 +6,13 @@ import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import { CONNECTION_ID_HEADER } from "@nwsnotes/shared";
 import { ALEXA_TEST_CERTS, ALEXA_TEST_CERT_PATH } from "./fakeAlexa.js";
-import type { AlexaNotes } from "./alexa.js";
+import type { AppDependencies } from "./appDependencies.js";
 import { refreshedSessionToken, requireSession, validSession } from "./auth.js";
 import type { Config } from "./config.js";
 import { actingUser } from "./context.js";
-import type { Db } from "./db.js";
-import type { DictatedCommands } from "./dictation.js";
-import type { Mailer } from "./email.js";
 import { EmailChanges } from "./emailChange.js";
-import type { FakeGoogle } from "./fakeGoogle.js";
-import type { GoogleCalendar } from "./google.js";
 import { MissingImagesError } from "./images.js";
-import type { LiveUpdates } from "./live.js";
-import type { Notebooks } from "./notebooks.js";
 import { PasswordResets } from "./passwordReset.js";
-import type { PushReminders } from "./push.js";
 import { accountOf, makeAccountMiddleware } from "./requestAccount.js";
 import { addAccountRequestRoutes } from "./routes/accountRequests.js";
 import { categoriesRoutes } from "./routes/categories.js";
@@ -40,26 +32,12 @@ import { usersRoutes } from "./routes/users.js";
 import { serverLog } from "./serverLog.js";
 import { makeSessionCookies } from "./sessionCookies.js";
 import { ShareInvites } from "./shareInvite.js";
-import type { Sharing } from "./sharing.js";
-import type { SmsNotes } from "./sms.js";
 import { Teams } from "./teams.js";
 import type { User } from "./users.js";
 
 /** The main website + API app. */
-export function createApp(
-  config: Config,
-  notebooks: Notebooks,
-  live: LiveUpdates,
-  push: PushReminders,
-  db: Db,
-  sharing: Sharing,
-  sms?: SmsNotes,
-  mailer?: Mailer,
-  google?: GoogleCalendar,
-  fakeGoogle?: FakeGoogle,
-  alexa?: AlexaNotes,
-  commands?: DictatedCommands,
-) {
+export function createApp(dependencies: AppDependencies) {
+  const { config, notebooks, live, db, sharing, sms, mailer, google, fakeGoogle, alexa } = dependencies;
   const users = notebooks.users;
   const passwordResets = new PasswordResets(config, users, live, mailer);
   const teams = new Teams(db, users, live, mailer, (req) => passwordResets.siteAddress(req));
@@ -96,20 +74,9 @@ export function createApp(
   };
 
   const context: RouteContext = {
-    config,
-    db,
-    notebooks,
+    ...dependencies,
     users,
     teams,
-    live,
-    push,
-    sharing,
-    sms,
-    mailer,
-    google,
-    fakeGoogle,
-    alexa,
-    commands,
     passwordResets,
     emailChanges,
     shareInvites,
