@@ -113,6 +113,7 @@ function TabForm({
   const [sortCategoryId, setSortCategoryId] = useState<number | undefined>(() =>
     categories.some((category) => category.id === existing?.sortCategoryId) ? existing?.sortCategoryId : undefined,
   );
+  const [untaggedFirst, setUntaggedFirst] = useState(existing?.untaggedFirst === true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -148,6 +149,7 @@ function TabForm({
       ...(menuId !== undefined && { menuId }),
       ...(spokenName.trim() !== "" && { spokenName }),
       ...(sortCategoryId !== undefined && { sortCategoryId }),
+      ...(sortCategoryId !== undefined && untaggedFirst && { untaggedFirst }),
       ...(properties.length > 0 && { properties }),
       ...(parents.length > 0 && { parents }),
       ...(hierarchy && { hierarchy }),
@@ -297,8 +299,22 @@ function TabForm({
         </select>
         <p className="hint" id="tab-sort-hint">
           Groups the tab's notes by their tag in this category, in the category's tag order, with notes that have none
-          last. Within each group, notes keep your order.
+          first or last (below). Within each group, notes keep your order.
         </p>
+        {sortCategoryId !== undefined && (
+          <>
+            <label htmlFor="tab-sort-untagged">Notes with no tag in it</label>
+            <select
+              id="tab-sort-untagged"
+              value={untaggedFirst ? "first" : "last"}
+              disabled={busy}
+              onChange={(event) => setUntaggedFirst(event.target.value === "first")}
+            >
+              <option value="last">At the end</option>
+              <option value="first">At the start</option>
+            </select>
+          </>
+        )}
           </>
         )}
 

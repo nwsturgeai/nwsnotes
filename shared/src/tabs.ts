@@ -36,6 +36,11 @@ export interface Tab {
    */
   sortCategoryId?: number;
   /**
+   * With `sortCategoryId`: notes with no tag in the sort category come first rather than last. Only true is
+   * stored; missing: last.
+   */
+  untaggedFirst?: boolean;
+  /**
    * Rules about the notes themselves (see `PROPERTIES_CATEGORY`), as the filter row's Properties dropdown
    * stores them: a ticked rule's id, or a crossed one's negative. Missing: none.
    */
@@ -109,23 +114,38 @@ export function tabBarEntries<T extends Pick<Tab, "id" | "menu" | "menuId">>(tab
   return tabs.filter((tab) => tab.menuId === undefined && (!isMenuTab(tab) || tabs.some((other) => other.menuId === tab.id)));
 }
 
+/** The category a tab is sorted by, with where its untagged notes go (see `Tab.untaggedFirst`). */
+export type SortCategory = Category & { untaggedFirst?: boolean };
+
+/**
+ * The category a tab is sorted by, if it's sorted and the category still exists. With `untaggedFirst`, a copy
+ * of the category that says so; otherwise the category itself.
+ */
+export function tabSortCategory(tab: Pick<Tab, "sortCategoryId" | "untaggedFirst"> | undefined, categories: readonly Category[]): SortCategory | undefined {
+  if (tab?.sortCategoryId === undefined) return undefined;
+  const category = categories.find((c) => c.id === tab.sortCategoryId);
+  return category && tab.untaggedFirst === true ? { ...category, untaggedFirst: true } : category;
+}
+
 /**
  * Which of a tab's sort groups a note is in: the place, in the category's tag order, of the first of its
- * tags in `category` (its Lifetime, for Lifetime), or after them all if it has none. `tagIds`: the
- * note's tags, if not its own (a note about to be moved to another tab).
+ * tags in `category` (its Lifetime, for Lifetime), or, if it has none, after them all (before them all, -1,
+ * when the category's `untaggedFirst` is set). `tagIds`: the note's tags, if not its own (a note about to be
+ * moved to another tab).
  */
-export function sortGroupOf(note: Note, category: Category, tagIds: number[] = note.tagIds): number {
+export function sortGroupOf(note: Note, category: SortCategory, tagIds: number[] = note.tagIds): number {
   const ids = category.id === LIFETIME_CATEGORY_ID ? [lifetimeOf({ ...note, tagIds })] : tagIds;
   const index = category.tags.findIndex((tag) => ids.includes(tag.id));
-  return index < 0 ? category.tags.length : index;
+  if (index >= 0) return index;
+  return category.untaggedFirst === true ? -1 : category.tags.length;
 }
 
 /**
  * Notes (already in the shared order) sorted by `category`, for a tab that's sorted by it: grouped by
- * their tag in it, in the category's tag order, with notes that have none last. Within each group they
- * keep the order they're in. No category (or one that no longer exists): as they are.
+ * their tag in it, in the category's tag order, with notes that have none last (first with `untaggedFirst`).
+ * Within each group they keep the order they're in. No category (or one that no longer exists): as they are.
  */
-export function sortByCategory<T extends Note>(notes: T[], category: Category | undefined): T[] {
+export function sortByCategory<T extends Note>(notes: T[], category: SortCategory | undefined): T[] {
   if (!category) return notes;
   return notes
     .map((note, index) => ({ note, index, group: sortGroupOf(note, category) }))
@@ -143,6 +163,8 @@ export interface TabRequest {
   spokenName?: string;
   /** The category the tab's notes are sorted by; missing means the usual shared order. */
   sortCategoryId?: number;
+  /** With `sortCategoryId`: notes with no tag in it come first; missing or false means last. */
+  untaggedFirst?: boolean;
   /** Ticked (id) and crossed (negative id) Properties rules; missing or empty means none. */
   properties?: number[];
   /** Parent notes the tab is limited to (long notes' ids, in order: the first is new notes' parent); missing or empty means none. */
@@ -503,6 +525,9 @@ export function validateTab(
     if (!sortCategory) return { ok: false, error: `Category ${String(input.sortCategoryId)} doesn't exist, so the tab can't be sorted by it.` };
     sortCategoryId = sortCategory.id;
   }
+  if (input.untaggedFirst !== undefined && input.untaggedFirst !== null && typeof input.untaggedFirst !== "boolean") {
+    return { ok: false, error: '"untaggedFirst" must be true or false.' };
+  }
   if (input.hierarchy !== undefined && input.hierarchy !== null && typeof input.hierarchy !== "boolean") {
     return { ok: false, error: '"hierarchy" must be true or false.' };
   }
@@ -523,6 +548,8 @@ export function validateTab(
       ...(input.placement === "left" && { placement: "left" }),
       ...(spokenName !== "" && { spokenName }),
       ...(sortCategoryId !== undefined && { sortCategoryId }),
+      // Only kept with a sort.
+      ...(sortCategoryId !== undefined && input.untaggedFirst === true && { untaggedFirst: true }),
       ...(properties.length > 0 && { properties }),
       ...(parents.length > 0 && { parents: parents as number[] }),
       ...(input.hierarchy === true && { hierarchy: true }),

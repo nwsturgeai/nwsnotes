@@ -16,6 +16,7 @@ import {
   PROPERTIES_CATEGORY,
   PROPERTIES_CATEGORY_ID,
   sortByCategory,
+  tabSortCategory,
   validProperties,
   withRowFilters,
   type Note,
@@ -123,11 +124,9 @@ export function useNoteListing({
     return new Set((extraSelection[LONG_FORM_COLLAPSED_ID] ?? []).filter((id) => options.has(id)));
   }, [hierarchyOn, extraSelection, longFormOptions]);
   /** The category a tab is sorted by, if it's sorted (and the category still exists). */
-  const sortCategoryOf = useCallback(
-    (tab: Tab | undefined) => (tab?.sortCategoryId === undefined ? undefined : categories.find((category) => category.id === tab.sortCategoryId)),
-    [categories],
-  );
-  const sortCategory = sortCategoryOf(selectedTab);
+  const sortCategoryOf = useCallback((tab: Tab | undefined) => tabSortCategory(tab, categories), [categories]);
+  // Memoised, as `tabSortCategory` makes a fresh copy for untagged-first.
+  const sortCategory = useMemo(() => sortCategoryOf(selectedTab), [sortCategoryOf, selectedTab]);
   const { tree: visibleTree, parents: treeParents } = useMemo(() => {
     const matching = notes.filter(
       (note) =>
@@ -166,6 +165,7 @@ export function useNoteListing({
       column.tab?.properties ?? [],
       column.tab?.parents ?? [],
       column.tab?.sortCategoryId ?? null,
+      column.tab?.untaggedFirst ?? null,
       column.tab?.hierarchy ?? null,
     ]),
   );

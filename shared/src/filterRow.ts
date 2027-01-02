@@ -6,7 +6,7 @@
 import { withoutImageLines } from "./images";
 import { descendantIds, isLongForm, type Note, orderNotes } from "./notes";
 import { noteMatchesProperties, noteUnderParents, PROPERTIES_CATEGORY_ID, type PropertyContext, validProperties } from "./properties";
-import { noteMatchesFilters, sortByCategory, type Tab, type TabFilter } from "./tabs";
+import { noteMatchesFilters, sortByCategory, tabSortCategory, type Tab, type TabFilter } from "./tabs";
 import type { Category } from "./tags";
 
 /**
@@ -130,8 +130,7 @@ export function filterRowNotes(
       noteMatchesProperties(note, properties, context) &&
       (longShown === undefined || longShown.has(note.id)),
   );
-  const sortCategory = tab?.sortCategoryId === undefined ? undefined : categories.find((category) => category.id === tab.sortCategoryId);
-  return sortByCategory(orderNotes(listed, noteOrder), sortCategory);
+  return sortByCategory(orderNotes(listed, noteOrder), tabSortCategory(tab, categories));
 }
 
 /** The search box's text as the words a note must have (lower case). */

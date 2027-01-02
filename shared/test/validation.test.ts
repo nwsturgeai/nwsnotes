@@ -26,6 +26,8 @@ import {
   validateNoteDetails,
   validateNoteTitle,
   validateTab,
+  sortByCategory,
+  tabSortCategory,
   validateMenuTab,
   isMenuTab,
   isFilterTab,
@@ -409,6 +411,14 @@ describe("validateTab", () => {
     expect(check({ ...reds, similarNotes: "yes" })).toEqual({ ok: false, error: '"similarNotes" must be true or false.' });
   });
 
+  it("stores untagged-first only when it's on and the tab is sorted", () => {
+    const places = { name: "Places", categories: [{ categoryId: 2, tagIds: [20, 21] }] };
+    expect(check({ ...places, sortCategoryId: 2, untaggedFirst: true })).toEqual({ ok: true, tab: { ...places, sortCategoryId: 2, untaggedFirst: true } });
+    expect(check({ ...places, sortCategoryId: 2, untaggedFirst: false })).toEqual({ ok: true, tab: { ...places, sortCategoryId: 2 } });
+    expect(check({ ...places, untaggedFirst: true })).toEqual({ ok: true, tab: places });
+    expect(check({ ...places, sortCategoryId: 2, untaggedFirst: "yes" })).toEqual({ ok: false, error: '"untaggedFirst" must be true or false.' });
+  });
+
   it("keeps Show in hierarchy and the sort on a whiteboard tab", () => {
     const places = { name: "Places", categories: [{ categoryId: 2, tagIds: [20, 21] }], sortCategoryId: 2, hierarchy: true, layout: "whiteboard" };
     expect(check(places)).toEqual({ ok: true, tab: places });
@@ -580,5 +590,23 @@ describe("isWhiteboardLabelId", () => {
     for (const id of ["", "12", "3f2b8c1e9a4d4e6f8b2a1c3d5e7f9a0b", "3f2b8c1e-9a4d-4e6f-8b2a-1c3d5e7f9a0b ", 5, undefined]) {
       expect(isWhiteboardLabelId(id), String(id)).toBe(false);
     }
+  });
+});
+
+describe("sorting a tab by a category", () => {
+  const category: Category = { id: 2, name: "Priority", multiSelect: false, tags: [{ id: 20, name: "High" }, { id: 21, name: "Low" }] };
+  const notes = [note({ id: 1, tagIds: [] }), note({ id: 2, tagIds: [21] }), note({ id: 3, tagIds: [20] }), note({ id: 4, tagIds: [] })];
+  const sorted = (tab: Pick<Tab, "sortCategoryId" | "untaggedFirst">) => sortByCategory(notes, tabSortCategory(tab, [category])).map((n) => n.id);
+
+  it("puts notes with no tag in the category last, or first with untaggedFirst", () => {
+    expect(sorted({ sortCategoryId: 2 })).toEqual([3, 2, 1, 4]);
+    expect(sorted({ sortCategoryId: 2, untaggedFirst: true })).toEqual([1, 4, 3, 2]);
+    expect(sorted({})).toEqual([1, 2, 3, 4]);
+    expect(sorted({ sortCategoryId: 99, untaggedFirst: true })).toEqual([1, 2, 3, 4]);
+  });
+
+  it("gives the category itself unless untagged notes go first", () => {
+    expect(tabSortCategory({ sortCategoryId: 2 }, [category])).toBe(category);
+    expect(tabSortCategory({ sortCategoryId: 2, untaggedFirst: true }, [category])).toEqual({ ...category, untaggedFirst: true });
   });
 });
