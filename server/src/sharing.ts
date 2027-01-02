@@ -45,7 +45,7 @@ import { changeOwners, movesIn, noteBefore } from "./persist.js";
 import { MissingImagesError, requireImages } from "./images.js";
 import { RequestError } from "./errors.js";
 import type { Notebooks } from "./notebooks.js";
-import { label, NoteStore, type TransferPlan } from "./store.js";
+import { label, NoteStore, type ChangeSource, type TransferPlan } from "./store.js";
 import { noteLimitOf, type Account, type User } from "./users.js";
 
 /*
@@ -471,7 +471,7 @@ export class Sharing {
       clientId?: unknown;
       createdDateTime?: unknown;
       tagsChangedDateTime?: unknown;
-      source?: "sms" | "alexa";
+      source?: ChangeSource;
     },
   ): Promise<{ note: Note; created: boolean; ownerId?: number }> {
     const { category, notebooks } = await this.sharedWith(user.id);

@@ -32,3 +32,4 @@ export * from "./whiteboard";
 export * from "./templates";
 export * from "./shareTarget";
 export * from "./similarNotes";
+export * from "./apiNotes";

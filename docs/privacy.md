@@ -8,6 +8,7 @@ nwsnotes is a small, private notes app run by Nick Sturge for himself, family an
 - **Your notes:** everything you write in nwsnotes, with their Tags, Tabs, due dates and History, and your Settings.
 - **If you use text messages:** your phone number, and the texts you send in.
 - **If you use Alexa:** the link between your Amazon account and nwsnotes, and the notes you say.
+- **If you make tokens for your own apps:** each token's name, a scrambled (hashed) form of it, its last 4 characters, and when it was made and last used.
 - **If you connect Google Calendar:** see below.
 - **If you're a guest in a team** (someone without an account, invited by email): your email address and the name you typed when joining, and which teams you're in. A guest has no password.
 

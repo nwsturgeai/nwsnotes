@@ -112,6 +112,21 @@ a:hover {
   font-size: 0.95em;
 }
 
+/* Code to copy (on "Sending notes from your own apps"): kept as written, scrolling sideways when it's wide. */
+.docs-page pre {
+  overflow-x: auto;
+  padding: 0.75rem 1rem;
+  border-radius: 6px;
+  background: var(--pill-bg);
+  line-height: 1.4;
+}
+
+.docs-page pre code {
+  padding: 0;
+  background: none;
+  font-size: 0.85rem;
+}
+
 .docs-page table {
   width: 100%;
   border-collapse: collapse;
