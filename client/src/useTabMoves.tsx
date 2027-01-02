@@ -14,6 +14,7 @@ import {
   type TabMoveChange,
 } from "@nwsnotes/shared";
 import { ApiError, api } from "./api";
+import { afterSaved } from "./offline";
 import { useAppStatus } from "./appStatusContext";
 import { useNotebook } from "./notebookContext";
 import { offerUndo } from "./undo";
@@ -93,7 +94,9 @@ export function useTabMoves({ moveFromTab, setBusyNoteId, setNotice }: TabMovesI
   async function moveNoteToTab(note: Note, to: Tab, changes: TabMoveChange[], parentId: number | undefined, auto: boolean) {
     setBusyNoteId(note.id);
     try {
-      const moved = await api.moveNoteToTab(note.id, { toTabId: to.id, fromTabId: moveFromTab?.id, baseModifiedDateTime: note.lastModifiedDateTime });
+      // A note just added and still being saved is moved once it's saved (it then has no edit to check against).
+      const { ids: [id], waited } = await afterSaved([note.id]);
+      const moved = await api.moveNoteToTab(id!, { toTabId: to.id, fromTabId: moveFromTab?.id, baseModifiedDateTime: waited ? undefined : note.lastModifiedDateTime });
       offerUndo(moved);
       onNoteUpdated(moved);
       // Without the dialog, a notice says what changed.

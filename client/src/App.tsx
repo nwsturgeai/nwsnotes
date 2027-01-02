@@ -140,6 +140,11 @@ function laterTabs(remembered: ColumnTab[], columns: ColumnTab[]): ColumnTab[] {
   return [...new Set(remembered.slice(columns.length))].filter((tab) => !columns.includes(tab));
 }
 
+/** A message from the server as a sentence: with a full stop unless it ends with one already (or "?" or "!"). */
+function withFullStop(text: string): string {
+  return /[.?!]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`;
+}
+
 export function App() {
   const [state, setState] = useState<State>({ screen: "loading" });
   // Before the page is read from the address, which this may change.
@@ -236,7 +241,7 @@ export function App() {
   /** Redraws after the Conversation page changes the selected tab (kept in `lastNotes`, a ref). */
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   /** A short message for the notes page after a sync ("3 offline changes saved"). */
-  const [syncNotice, setSyncNotice] = useState<{ text: string; error?: boolean; key: number }>();
+  const [syncNotice, setSyncNotice] = useState<{ text: string; error?: boolean; sticky?: boolean; key: number }>();
 
   /**
    * Loads everything at startup (and after logging in). If the server can't be reached, the app
@@ -412,7 +417,14 @@ export function App() {
         // A change that was saved as a copy is told of below, not counted here.
         const plain = saved - copies.length;
         const savedText = plain > 0 ? `${plain} offline ${plain === 1 ? "change" : "changes"} saved.` : "";
-        const lostText = lost.length > 0 ? ` The change to ${lost.join(", ")} couldn't be saved and was dropped.` : "";
+        // Each refusal with the server's reason: a new note that wasn't saved isn't anywhere else, so its title is given in full.
+        const lostText = lost
+          .map((change) =>
+            change.newNote
+              ? ` ${change.what.startsWith('"') ? `Your new note ${change.what}` : `A new ${change.what.replace(/^an? /, "")}`} couldn't be saved${change.reason ? `: ${withFullStop(change.reason)}` : "."}`
+              : ` The change to ${change.what} couldn't be saved and was dropped${change.reason ? `: ${withFullStop(change.reason)}` : "."}`,
+          )
+          .join("");
         const copiesText = copies
           .map((copy) =>
             copy.deleted
@@ -420,7 +432,8 @@ export function App() {
               : ` Your offline changes to "${copy.title}" clashed with changes made elsewhere, so they were saved as a new note: "${copy.copyTitle}".`,
           )
           .join("");
-        setSyncNotice({ text: (savedText + lostText + copiesText).trim(), error: lost.length > 0, key: Date.now() });
+        // A refusal stays until it's closed, so what was lost can still be read (and copied).
+        setSyncNotice({ text: (savedText + lostText + copiesText).trim(), error: lost.length > 0, sticky: lost.length > 0, key: Date.now() });
         void refreshNotes();
       },
       onRemapped: (tempId, note) =>
@@ -430,9 +443,14 @@ export function App() {
                 ...prev,
                 data: {
                   ...prev.data,
-                  notes: prev.data.notes.map((n) =>
-                    n.id === tempId ? note : n.parentId === tempId ? { ...n, parentId: note.id } : n,
-                  ),
+                  notes: prev.data.notes
+                    // Already there (a reload brought it in first): the note with the temporary id just goes.
+                    .filter((n) => !(n.id === tempId && prev.data.notes.some((other) => other.id === note.id)))
+                    .map((n) => (n.id === tempId ? note : n.parentId === tempId ? { ...n, parentId: note.id } : n)),
+                  // A note added at the top while it had its temporary id keeps its place (once, if it's in twice).
+                  noteOrder: (prev.data.noteOrder ?? [])
+                    .map((id) => (id === tempId ? note.id : id))
+                    .filter((id, index, order) => order.indexOf(id) === index),
                   // A note placed on a whiteboard while it had its temporary id keeps its place.
                   whiteboards: (prev.data.whiteboards ?? []).map((row) => (row.noteId === tempId ? { ...row, noteId: note.id } : row)),
                 },

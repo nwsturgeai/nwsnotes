@@ -56,6 +56,8 @@ export function accountButton(within: Page | Locator): Locator {
 
 /** Opens Settings from the account menu, on the notes page. */
 export async function openSettings(page: Page) {
+  // What Settings shows (History, the note counts) comes from the server, so a note still being saved is saved first.
+  await allSaved(page);
   await accountButton(page).click();
   await page.getByRole("menuitem", { name: "Settings" }).click();
   await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
@@ -94,6 +96,41 @@ export const test = base.extend<{ resetBeforeEach: void; addAreaStartsCollapsed:
 });
 
 export { expect };
+
+/**
+ * Waits until nothing is waiting in the page's outbox: every change queued on this device (above all a new typed note,
+ * which is saved in the background) has reached the server. For a check of the server's data straight after adding a
+ * note in the add area.
+ */
+export async function allSaved(page: Page) {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            new Promise<number>((resolve) => {
+              const open = indexedDB.open("nwsnotes");
+              open.onerror = () => resolve(0);
+              open.onsuccess = () => {
+                try {
+                  const request = open.result.transaction("kv").objectStore("kv").getAll();
+                  request.onsuccess = () =>
+                    resolve(
+                      (request.result as unknown[])
+                        .map((value) => (value as { outbox?: unknown[] } | undefined)?.outbox?.length ?? 0)
+                        .reduce((sum, count) => sum + count, 0),
+                    );
+                  request.onerror = () => resolve(0);
+                } catch {
+                  resolve(0);
+                }
+              };
+            }),
+        ),
+      { message: "changes still waiting to be saved", timeout: 15_000 },
+    )
+    .toBe(0);
+}
 
 /** Opens the notes page and waits for the list. */
 export async function openNotes(page: Page, address = "/") {

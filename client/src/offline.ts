@@ -35,6 +35,11 @@ import { idbAvailable, idbDelete, idbGet, idbSet } from "./offlineStore";
  * Notes created offline get a temporary negative id (-1001, -1002, ...) until their add is sent;
  * the real id then replaces it everywhere, and later changes made with the temporary id still work.
  *
+ * A typed regular note added on the notes page goes into the outbox online too ("saved in the background"):
+ * it shows straight away and the page is free for the next note while the add is sent. Such an add is sent
+ * like any other, but its save isn't announced ("1 offline change saved"), and it doesn't make the next
+ * reload load everything. If the server refuses it, the note goes and the notice says why (see `LostChange`).
+ *
  * Placing a note on a whiteboard tab, moving it there or benching it (Specs/whiteboard.md) goes the same
  * way: offline it waits in the outbox (behind the add of a note created offline, by its temporary id),
  * and the board shows it straight away. Adding, changing or deleting a whiteboard's text label or rectangle does
@@ -54,7 +59,8 @@ import { idbAvailable, idbDelete, idbGet, idbSet } from "./offlineStore";
  */
 
 type OutboxEntry = { seq: number; sending?: boolean } & (
-  | { kind: "add"; tempId: number; body: NewNoteRequest }
+  /** `background`: added online, saved in the background (see above), rather than added while offline. */
+  | { kind: "add"; tempId: number; body: NewNoteRequest; background?: boolean }
   /**
    * `longForm`: the note is a long note, so if the server finds it changed since `startedFrom` (the version
    * the edit started from; several edits merged into one keep the earliest), or gone, the edit is saved as a
@@ -140,19 +146,25 @@ const listeners = new Set<() => void>();
 let probeTimer: number | undefined;
 
 function publish(change?: Partial<OfflineState>) {
-  if (hasWaiting()) waitedSinceFullLoad = true;
+  if (needsFullLoad()) waitedSinceFullLoad = true;
   state = {
     ...state,
     ...change,
     pendingCount: pending.outbox.length,
     pendingIds: new Set(Object.keys(pending.latest).map(Number)),
   };
+  settleWaiters();
   for (const listener of listeners) listener();
 }
 
-/** Whether there are changes waiting to be sent (or not yet tidied away once sent). */
-function hasWaiting(): boolean {
-  return pending.outbox.length > 0 || Object.keys(pending.latest).length > 0;
+/**
+ * Whether there are changes waiting to be sent (or not yet tidied away once sent) that mean only loading everything
+ * can bring what's shown up to date (see `canApplyChanges`). Not for notes saved in the background and nothing else: one the server refuses isn't on the page once it's
+ * reloaded, as `withPending` leaves out a note with a temporary id that's no longer waiting.
+ */
+function needsFullLoad(): boolean {
+  const background = new Set(pending.outbox.flatMap((entry) => (entry.kind === "add" && entry.background ? [entry.tempId] : [])));
+  return pending.outbox.some((entry) => !(entry.kind === "add" && entry.background)) || Object.keys(pending.latest).some((id) => !background.has(Number(id)));
 }
 
 /** Whether this tab has seen changes waiting since `loadedInFull` (see `canApplyChanges`). */
@@ -160,7 +172,7 @@ let waitedSinceFullLoad = false;
 
 /** Everything was just loaded from the server (GET /api/notes), with the changes waiting laid over it. */
 export function loadedInFull() {
-  waitedSinceFullLoad = hasWaiting();
+  waitedSinceFullLoad = needsFullLoad();
 }
 
 /**
@@ -190,10 +202,11 @@ export function isOffline(): boolean {
 /** What the app does when syncing changes something it shows. */
 interface Handlers {
   /**
-   * The outbox was sent: `saved` changes reached the server; `lost` names notes whose change was rejected;
-   * `copies` are long notes whose offline changes clashed with others (or the note was deleted), saved as new notes.
+   * The outbox was sent: `saved` changes reached the server (not counting notes saved in the background); `lost` are
+   * the changes the server refused; `copies` are long notes whose offline changes clashed with others (or the note
+   * was deleted), saved as new notes. Not called when the only changes sent were notes saved in the background.
    */
-  onSynced: (saved: number, lost: string[], copies: OfflineCopy[]) => void;
+  onSynced: (saved: number, lost: LostChange[], copies: OfflineCopy[]) => void;
   /** A note created offline now has its real id (and the server's version of it). */
   onRemapped: (tempId: number, note: Note) => void;
   /** The session expired; the outbox is kept and sent after logging in again. */
@@ -202,6 +215,16 @@ interface Handlers {
   onPendingChanged: () => void;
   /** Another tab logged this user out. */
   onLoggedOut: () => void;
+}
+
+/** A change the server refused when it was sent from the outbox, so it was dropped. */
+export interface LostChange {
+  /** The note (or label, or rectangle) it was for, e.g. `"Buy milk"` or `a handwritten note`. */
+  what: string;
+  /** Why, as the server said, if it said. */
+  reason?: string;
+  /** It was a new note: the note itself wasn't saved. */
+  newNote: boolean;
 }
 
 /** A long note's offline changes that were saved as a new note, because the note changed (or was deleted) meanwhile. */
@@ -286,8 +309,9 @@ if (channel) {
         await reloadPending();
         publish();
         handlers.onPendingChanged?.();
-        // The tab that queued them may be the only one that thinks it's offline.
-        if (pending.outbox.length > 0) void flush();
+        // The tab that queued them may be the only one that thinks it's offline. (Not for notes saved in the background:
+        // the tab that added them is sending them, and offers them for Undo once sent.)
+        if (pending.outbox.some((entry) => !(entry.kind === "add" && entry.background))) void flush();
       })();
     }
   };
@@ -505,6 +529,13 @@ export function withPending(server: NotesData): NotesData {
   for (const [id, note] of Object.entries(latest)) {
     if (note && Number(id) < 0 && !notes.some((n) => n.id === note.id)) notes.push(note);
   }
+  // One may be there already all the same, with its real id: sent by another tab, whose "data changed" reached this
+  // one before the real id did. It's the same note (the same clientId), so the one with the temporary id goes.
+  const saved = new Set(notes.flatMap((note) => (note.id > 0 && note.clientId ? [note.clientId] : [])));
+  for (let i = notes.length - 1; i >= 0; i--) {
+    const note = notes[i]!;
+    if (note.id < 0 && note.clientId !== undefined && saved.has(note.clientId)) notes.splice(i, 1);
+  }
   // Rows of notes created offline take their real ids; then the whiteboard changes waiting are laid over them.
   const rows = new Map(
     (server.whiteboards ?? []).map((row) => {
@@ -631,13 +662,21 @@ function withParentResolvedIn(body: NewNoteRequest, p: Pending): NewNoteRequest 
   return typeof body.parentId === "number" ? { ...body, parentId: resolveIn(body.parentId, p) } : body;
 }
 
-export async function addNote(body: NewNoteRequest): Promise<Note> {
+/**
+ * Adds a note. `background`: online too, it goes into the outbox and is sent from there, so it shows (with a
+ * temporary id) without waiting for the server; `whenSaved` tells when it's saved. Only where this device can
+ * keep the outbox (IndexedDB): otherwise closing the tab before it's sent would lose the note.
+ */
+export async function addNote(body: NewNoteRequest, options: { background?: boolean } = {}): Promise<Note> {
   // Sent with every add, so an add retried after its reply was lost isn't saved twice.
   const clientId = crypto.randomUUID();
-  const sent = await tryOnline(() =>
-    api.addNote({ ...withParentResolved(body), clientId }),
-  );
-  if (sent !== QUEUE) return sent;
+  const background = options.background === true && !state.offline && (await idbAvailable());
+  if (!background) {
+    const sent = await tryOnline(() =>
+      api.addNote({ ...withParentResolved(body), clientId }),
+    );
+    if (sent !== QUEUE) return sent;
+  }
 
   const now = new Date().toISOString();
   let note: Note | undefined;
@@ -654,11 +693,70 @@ export async function addNote(body: NewNoteRequest): Promise<Note> {
       clientId,
     };
     // The time it was written is kept as its created time.
-    p.outbox.push({ seq: p.nextSeq++, kind: "add", tempId, body: { ...body, clientId, createdDateTime: now } });
+    p.outbox.push({ seq: p.nextSeq++, kind: "add", tempId, body: { ...body, clientId, createdDateTime: now }, ...(background && { background }) });
     p.latest[tempId] = note;
   });
   queued();
   return note!;
+}
+
+// ---- Notes saved in the background -----------------------------------------
+
+/** Those waiting for a note added with a temporary id to be saved (see `whenSaved`), by temporary id. */
+const savedWaiters = new Map<number, ((note: Note | undefined) => void)[]>();
+/** The server's answers to adds this tab sent, kept until `settleWaiters` has passed them on. */
+const sentAdds = new Map<number, Note>();
+
+/**
+ * Resolves with the server's version of a note added with a temporary id once its add is sent (by this tab: the
+ * server's own answer, so it can be offered for Undo; by another tab, the local copy with its real id), or with
+ * undefined if it never will be (the server refused it, or it was deleted before it was sent).
+ */
+export function whenSaved(tempId: number): Promise<Note | undefined> {
+  return new Promise((resolve) => {
+    savedWaiters.set(tempId, [...(savedWaiters.get(tempId) ?? []), resolve]);
+    settleWaiters();
+  });
+}
+
+/** Resolves the `whenSaved` promises that can be by now. */
+function settleWaiters() {
+  for (const [tempId, waiters] of [...savedWaiters]) {
+    const realId = pending.idMap[tempId];
+    const waiting = pending.outbox.some((entry) => entry.kind === "add" && entry.tempId === tempId);
+    if (realId === undefined && waiting) continue;
+    const local = realId === undefined ? undefined : (pending.latest[realId] ?? localNote(realId) ?? data?.notes.find((n) => n.id === tempId));
+    const note = realId === undefined ? undefined : (sentAdds.get(tempId) ?? (local ? { ...local, id: realId } : undefined));
+    savedWaiters.delete(tempId);
+    sentAdds.delete(tempId);
+    for (const waiter of waiters) waiter(note);
+  }
+}
+
+/** The message when an online-only change has to wait for earlier changes that can't be sent now. */
+const STILL_SAVING = "Earlier changes are still being saved. Try again in a moment.";
+
+/**
+ * For a change that only works online (moving a note to another tab, multi-select, ...) on notes given by `ids`:
+ * if one of them is still waiting to be saved (a note just added, saved in the background), waits until the outbox
+ * has been sent, so the change doesn't overtake it. Resolves with the ids as they are then (real ids for temporary
+ * ones), and whether it had to wait. Rejects if what's waiting can't be sent now (offline, say).
+ */
+export async function afterSaved(ids: number[]): Promise<{ ids: number[]; waited: boolean }> {
+  if (!ids.some((id) => id < 0)) return { ids, waited: false };
+  for (;;) {
+    await reloadPending();
+    if (pending.outbox.length === 0) break;
+    if (state.offline) throw new ApiError(STILL_SAVING, "PUT", "/api/notes");
+    const before = pending.outbox.length;
+    if (!flushing) void flush();
+    await flushed;
+    await reloadPending();
+    if (pending.outbox.length >= before) throw new ApiError(STILL_SAVING, "PUT", "/api/notes");
+  }
+  const resolved = ids.map((id) => resolve(id));
+  if (resolved.some((id) => id < 0)) throw new ApiError("That note couldn't be saved.", "PUT", "/api/notes", 404);
+  return { ids: resolved, waited: true };
 }
 
 /**
@@ -1102,8 +1200,9 @@ interface OutboxOwner {
 
 /** What sending the outboxes did, for the notice afterwards. `stopped`: the server couldn't be reached, or the session ended. */
 interface SyncResult {
+  /** Changes sent, not counting notes saved in the background. */
   saved: number;
-  lost: string[];
+  lost: LostChange[];
   copies: OfflineCopy[];
   stopped: boolean;
 }
@@ -1188,6 +1287,8 @@ async function sendOutbox(owner: OutboxOwner, result: SyncResult): Promise<void>
     });
 
     let outcome: "sent" | "dropped" | "stop" = "sent";
+    /** The server couldn't be reached. */
+    let unreachable = false;
     let added: Note | undefined;
     try {
       added = await as(() => send(entry, p));
@@ -1195,6 +1296,7 @@ async function sendOutbox(owner: OutboxOwner, result: SyncResult): Promise<void>
       if (error instanceof ApiError && error.isNetworkError) {
         goOffline();
         outcome = "stop";
+        unreachable = true;
       } else if (error instanceof ApiError && error.isUnauthorized) {
         handlers.onSessionExpired?.();
         outcome = "stop";
@@ -1203,25 +1305,29 @@ async function sendOutbox(owner: OutboxOwner, result: SyncResult): Promise<void>
         const copy = await saveAsCopy(entry, error.status === 404, p, as);
         if (copy === "stop") outcome = "stop";
         else if (copy === "failed") {
-          result.lost.push(named());
+          result.lost.push({ what: named(), newNote: false });
           outcome = "dropped";
         } else {
           result.copies.push(copy);
           if (!owner.other) for (const listener of [...copiedListeners]) listener(resolve(entry.noteId));
         }
       } else if (error instanceof ApiError && error.status !== undefined && error.status < 500) {
-        result.lost.push(named());
+        result.lost.push({ what: named(), reason: error.message, newNote: entry.kind === "add" });
         outcome = "dropped";
       } else {
         outcome = "stop";
       }
     }
 
+    // Kept for `whenSaved` (with the Undo it offers) until the note's real id is stored.
+    if (outcome === "sent" && entry.kind === "add" && added && !owner.other) sentAdds.set(entry.tempId, added);
     if (outcome === "stop") {
       result.stopped = true;
       await owner.change((q) => {
         const first = q.outbox.find((e) => e.seq === entry.seq);
         if (first) delete first.sending;
+        // A note added in the background while the server couldn't be reached was added offline after all.
+        if (first?.kind === "add" && unreachable) delete first.background;
       });
       break;
     }
@@ -1251,7 +1357,7 @@ async function sendOutbox(owner: OutboxOwner, result: SyncResult): Promise<void>
         q.places![placeKey(tabId, realId)] = row && { ...row, noteId: realId };
       }
     });
-    if (outcome === "sent") result.saved++;
+    if (outcome === "sent" && !(entry.kind === "add" && entry.background)) result.saved++;
     if (!owner.other && entry.kind === "add" && added) handlers.onRemapped?.(entry.tempId, added);
   }
 }

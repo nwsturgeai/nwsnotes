@@ -5,6 +5,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { NOTE_CHANGED_ELSEWHERE, type Note } from "@nwsnotes/shared";
 import { ApiError, api } from "./api";
+import { afterSaved } from "./offline";
 import { useAppStatus } from "./appStatusContext";
 import { useNotebook } from "./notebookContext";
 import { offerUndo } from "./undo";
@@ -144,11 +145,13 @@ export function useColumnReorder({
     onNoteUpdated({ ...(parentChanged ? withParent(note, newParentId) : note), tagIds: move.tagIds });
     setBusyNoteId(note.id);
     try {
-      const moved = await api.moveNoteToTab(note.id, {
+      // A note just added and still being saved is moved once it's saved (it then has no edit to check against).
+      const { ids: [id], waited } = await afterSaved([note.id]);
+      const moved = await api.moveNoteToTab(id!, {
         toTabId: toTab.id,
         fromTabId: columnMoveTab(from)?.id,
-        baseModifiedDateTime: note.lastModifiedDateTime,
-        noteOrder: newOrder,
+        baseModifiedDateTime: waited ? undefined : note.lastModifiedDateTime,
+        noteOrder: waited ? newOrder.map((other) => (other === note.id ? id! : other)) : newOrder,
         ...(parentChanged && { parentId: newParentId ?? null }),
       });
       offerUndo(moved);

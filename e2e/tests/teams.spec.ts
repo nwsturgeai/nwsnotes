@@ -285,7 +285,7 @@ test("a team admin opens the team's Settings from the Teams page", async ({ page
   for (const heading of ["Lifetime", "Filters", "Categories", "Tabs", "History", "Backup"]) {
     await expect(page.getByRole("heading", { name: heading, level: 2 })).toBeVisible();
   }
-  for (const heading of ["Reminders", "Text messages", "Alexa", "Google Calendar", "Account", "App version"]) {
+  for (const heading of ["Reminders", "Text messages", "Alexa", "Google Calendar", "Connected apps", "Account", "App version"]) {
     await expect(page.getByRole("heading", { name: heading, level: 2 })).toHaveCount(0);
   }
   await expect(page.getByRole("switch", { name: "Stylus mode" })).toHaveCount(0);

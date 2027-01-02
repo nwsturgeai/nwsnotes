@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { addArea, addAreaPills, addRegularNote, chooseTag, editorMenu, editorMenuItem, expect, longNoteTags, noteRow, openNotes, pills, selectTab, test } from "./fixtures";
+import { allSaved, addArea, addAreaPills, addRegularNote, chooseTag, editorMenu, editorMenuItem, expect, longNoteTags, noteRow, openNotes, pills, selectTab, test } from "./fixtures";
 
 const editor = (page: Page) => page.getByRole("dialog", { name: "Long note" });
 /** Lifetime tag ids. */
@@ -433,6 +433,7 @@ test.describe("with the page loaded", () => {
     // A child shows its parent's title as a pill, like the seed's "Book flights".
     await expect(pills(noteRow(page, "Book the hotel"))).toContainText(["Holiday plans"]);
     await expect(pills(noteRow(page, "Book flights"))).toContainText(["Holiday plans"]);
+    await allSaved(page);
     const parent = await savedNote(page, "Holiday plans");
     expect((await savedNote(page, "Book the hotel"))?.parentId).toBe(parent?.id);
   });

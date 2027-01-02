@@ -43,6 +43,7 @@ import {
 } from "@nwsnotes/shared";
 import { WhiteboardBar, ZoomControls } from "./WhiteboardBench";
 import "./Whiteboard.css";
+import { noteKey } from "./noteKey";
 
 /** How often at most a device's position is written (ms). */
 const REMEMBER_MS = 300;
@@ -603,7 +604,7 @@ export function Whiteboard({ tabId, notes, placed, renderNote, labels, renderLab
   const items = useMemo(
     () =>
       shown.map(({ note, x, y }) => (
-        <div key={note.id} className="whiteboard-item" data-note-id={note.id} style={{ left: x, top: y, maxWidth: WHITEBOARD_NOTE_MAX_WIDTH, minWidth: WHITEBOARD_NOTE_MIN_WIDTH }}>
+        <div key={noteKey(note)} className="whiteboard-item" data-note-id={note.id} style={{ left: x, top: y, maxWidth: WHITEBOARD_NOTE_MAX_WIDTH, minWidth: WHITEBOARD_NOTE_MIN_WIDTH }}>
           {renderNote(note)}
         </div>
       )),

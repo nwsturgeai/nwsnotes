@@ -37,7 +37,7 @@ import {
 import { ApiError } from "./api";
 import { useAppStatus } from "./appStatusContext";
 import { useNotebook } from "./notebookContext";
-import { isWaiting, offlineApi } from "./offline";
+import { isOffline, isWaiting, offlineApi, whenSaved } from "./offline";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DueDateDialog, dueOf, dueRequest, dueTitle, sameDue, type Due } from "./DueDateDialog";
 import { useWarnBeforeLeaving } from "./unsavedWork";
@@ -59,7 +59,7 @@ import { useWhiteboardTab } from "./useWhiteboardTab";
 import { WhiteboardArea } from "./WhiteboardArea";
 import { LeftTabStrip, LeftTabsToggle, type TabEntry } from "./Header";
 import { useLongPress } from "./longPress";
-import { offerUndo } from "./undo";
+import { offerLateUndo, offerUndo } from "./undo";
 import { useLeftTabsHidden } from "./stylusMode";
 import { usePinchZoom } from "./pinchZoom";
 import { MicButton, useVoiceInput } from "./voiceInput";
@@ -88,7 +88,7 @@ import { useSimilarNotes } from "./useSimilarNotes";
 import { specialPills } from "./specialPills";
 import { useListChanges } from "./useListChanges";
 import { useNotesList } from "./useNotesList";
-import { NoticeToast, useNotice } from "./useNotice";
+import { NoticeToasts, useNotice } from "./useNotice";
 import { type NoteItemContext, type NoteListView } from "./NoteItem";
 import { BulkSelectButtons, FilterControls, FilterRow, ListLifetimeButtons } from "./FilterRow";
 import { useLongFormEditors, type EditorTagRules } from "./useLongFormEditors";
@@ -140,7 +140,7 @@ interface Props {
   /** Whether the note being edited can't be saved by using another control (no title, or saving). */
   onEditLockChange: (locked: boolean) => void;
   /** A message from syncing offline changes, shown like the page's own notices. */
-  syncNotice?: { text: string; error?: boolean; key: number };
+  syncNotice?: { text: string; error?: boolean; sticky?: boolean; key: number };
   /** The long note the address says is open ("new" for one with no accepted title yet), or none. */
   openNote: number | "new" | undefined;
   /**
@@ -263,7 +263,8 @@ export function NotesPage({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
   /** A short message over the bottom of the list, e.g. when a new note is hidden by the filters. */
-  const { notice, setNotice } = useNotice();
+  const notices = useNotice();
+  const { setNotice } = notices;
   /** The note whose archive / reinstate / bin button is being handled. */
   const [busyNoteId, setBusyNoteId] = useState<number>();
   /** Edit-order mode: notes get grips for dragging. Not remembered; never on "All". */
@@ -532,6 +533,9 @@ export function NotesPage({
   const board = useWhiteboardTab({ whiteboardTab, visibleNotes, setNotice });
   /** Saving notes' new places, and moving them to other tabs. */
   const order = useNoteOrder({ visibleNotes, sortCategory, setNotice });
+  /** The latest, for when a note saved in the background has been saved (see `afterBackgroundSave`). */
+  const orderRef = useRef(order);
+  orderRef.current = order;
   const tabMoves = useTabMoves({ moveFromTab, setBusyNoteId, setNotice });
   /** Dragging notes in the one-tab list, whose notes and rows follow the drag. */
   const { drag, grip, listedNotes, rows, oneTabChoice } = useListReorder({ listRef, order, tabMoves, visibleNotes, visibleDepths, sortCategory, hierarchyOn });
@@ -872,19 +876,27 @@ export function NotesPage({
         const tagIds = selectedTagIds(userCategories, tagSelection, newNoteConstraints, newNoteExcluded);
         // While a long note is open, new notes are its children; otherwise they go in the chosen parent, if any.
         const parentId = longFormId ?? newParent;
-        const note = await offlineApi.addNote({
-          ...noteTitle,
-          tagIds,
-          ...(parentId !== undefined && { parentId }),
-          ...dueRequest(dueDate),
-        });
-        offerUndo(note);
+        // A typed note is saved in the background: it shows straight away, and the next one can be written while
+        // it's sent. (Handwriting waits for the server, so a refused note's writing isn't lost.)
+        const note = await offlineApi.addNote(
+          {
+            ...noteTitle,
+            tagIds,
+            ...(parentId !== undefined && { parentId }),
+            ...dueRequest(dueDate),
+          },
+          { background: !showCanvas },
+        );
+        // Still being sent (a temporary id), online: it's offered for Undo, and one added at the top keeps its place, once saved.
+        const inBackground = note.id < 0 && !isOffline();
+        if (inBackground) void afterBackgroundSave(note.id, atTop);
+        else offerUndo(note);
         // The due date doesn't carry over to the next note (unlike the tags).
         setDueDate(undefined);
         // A note added offline (a temporary id) can't be ordered yet.
-        if (atTop && note.id > 0) {
+        if (atTop && (note.id > 0 || inBackground)) {
           scrollToTop.current = true;
-          order.addToTopOfTab(note);
+          order.addToTopOfTab(note, !inBackground);
         }
         // A whiteboard puts the note in the middle of its view straight away (offline too).
         const place = whiteboardTab ? await board.placeNewNote(whiteboardTab, note) : undefined;
@@ -917,7 +929,7 @@ export function NotesPage({
           setNotice({ text: "Note added, but it doesn't match the search." });
         } else if (insideCollapsed(note)) {
           setNotice({ text: "Note added, but it's inside a note whose notes are hidden." });
-        } else if (atTop && note.id < 0) {
+        } else if (atTop && note.id < 0 && !inBackground) {
           setNotice({ text: "Added at the bottom: adding at the top isn't available offline." });
         }
       }
@@ -933,6 +945,19 @@ export function NotesPage({
       // Focus after the input is re-enabled.
       if (!showCanvas) requestAnimationFrame(() => inputRef.current?.focus());
     }
+  }
+
+  /**
+   * A note just added, still being saved in the background (`tempId`): once saved, adding it can be undone (unless
+   * something newer is offered by then), and one added at the top has the order saved with its real id. If the server
+   * refuses it, the sync's notice says so.
+   */
+  async function afterBackgroundSave(tempId: number, atTop: boolean) {
+    const addedAt = Date.now();
+    const saved = await whenSaved(tempId);
+    if (!saved) return;
+    offerLateUndo(saved, addedAt);
+    if (atTop) orderRef.current.saveAddedAtTop(tempId, saved);
   }
 
   /** No new note is being written, so notes can be selected. */
@@ -1012,7 +1037,7 @@ export function NotesPage({
 
   // Messages from syncing offline changes show like the page's own.
   useEffect(() => {
-    if (syncNotice) setNotice({ text: syncNotice.text, error: syncNotice.error });
+    if (syncNotice) setNotice({ text: syncNotice.text, error: syncNotice.error, sticky: syncNotice.sticky });
   }, [syncNotice, setNotice]);
 
   /** Notes can be selected in edit-order mode on one tab (side by side, edit-order mode is only for ordering). */
@@ -1309,7 +1334,7 @@ export function NotesPage({
         />
       )}
 
-      {notice && <NoticeToast notice={notice} setNotice={setNotice} />}
+      <NoticeToasts notices={notices} />
 
       {choosingDueDate && (
         <DueDateDialog

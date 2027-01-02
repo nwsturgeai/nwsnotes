@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { addArea, expect, noteRow, noteTitles, openNotes, startSelecting, test } from "./fixtures";
+import { expect, noteRow, noteTitles, openNotes, startSelecting, test } from "./fixtures";
 
 async function addNote(page: Page, title: string) {
   const box = page.getByRole("textbox", { name: "New note" });

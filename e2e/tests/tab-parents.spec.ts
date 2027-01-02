@@ -1,5 +1,5 @@
 import type { APIRequestContext, Page } from "@playwright/test";
-import { addArea, expect, expectTitles, noteRow, openNotes, selectTab, test } from "./fixtures";
+import { allSaved, addArea, expect, expectTitles, noteRow, openNotes, selectTab, test } from "./fixtures";
 
 /*
  * Tabs limited to parent notes (Specs/tabs.md, "Parent notes on tabs"): a tab shows only its parent
@@ -90,6 +90,7 @@ test("new notes on the tab go inside its first parent note, and the Parent pop-u
   await box.fill("Pack bags");
   await box.press("Enter");
   await expect(noteRow(page, "Pack bags")).toBeVisible();
+  await allSaved(page);
   expect((await data(page.request)).notes.find((note) => note.titleText === "Pack bags")?.parentId).toBe(HOLIDAY_PLANS);
 
   // Another parent can be chosen, but only inside the tab's parent notes, and not none.
@@ -107,6 +108,7 @@ test("new notes on the tab go inside its first parent note, and the Parent pop-u
   await box.fill("Book the hotel");
   await box.press("Enter");
   await expect(noteRow(page, "Book the hotel")).toBeVisible();
+  await allSaved(page);
   expect((await data(page.request)).notes.find((note) => note.titleText === "Book the hotel")?.parentId).toBe(hotels.id);
 });
 

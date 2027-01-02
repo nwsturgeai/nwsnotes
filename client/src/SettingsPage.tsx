@@ -5,6 +5,11 @@ import { formatBytes } from "./sizes";
 import {
   ALEXA_NAME,
   ALL_TAB_NAME,
+  API_INGEST_PATH,
+  API_TOKEN_NAME_MAX_LENGTH,
+  API_TOKENS_MAX,
+  type ApiTokenSummary,
+  type CreatedApiToken,
   isFilterTab,
   isMenuTab,
   menuMembers,
@@ -1055,6 +1060,8 @@ export function SettingsPage({
 
           <GoogleCalendarSection notes={notes} onSessionExpired={onSessionExpired} />
 
+          <ConnectedApps onSessionExpired={onSessionExpired} />
+
           {me.admin && (
             <section>
               <h2>Users</h2>
@@ -1419,6 +1426,193 @@ function Alexa({ notes, tabs, onSessionExpired }: { notes: Note[]; tabs: Tab[]; 
         />
       )}
     </section>
+  );
+}
+
+/** A token's date in its list: e.g. "3 Jan 2027". */
+function tokenDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+/**
+ * Connected apps (see Specs/api.md): the tokens the person's own apps and scripts add notes with. A new
+ * token is shown once, in a pop-up with a Copy button; after that only its name and last 4 characters.
+ */
+function ConnectedApps({ onSessionExpired }: { onSessionExpired: () => void }) {
+  const [tokens, setTokens] = useState<ApiTokenSummary[]>();
+  const [name, setName] = useState("");
+  const [created, setCreated] = useState<CreatedApiToken>();
+  const [deleting, setDeleting] = useState<ApiTokenSummary>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  /** The tokens couldn't be fetched (offline, say). */
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    api
+      .apiTokens()
+      .then((found) => {
+        if (current) setTokens(found);
+      })
+      .catch((err: unknown) => {
+        if (!current) return;
+        if (err instanceof ApiError && err.isUnauthorized) onSessionExpired();
+        else setLoadFailed(true);
+      });
+    return () => {
+      current = false;
+    };
+  }, [onSessionExpired]);
+
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await action();
+    } catch (err) {
+      if (err instanceof ApiError && err.isUnauthorized) {
+        onSessionExpired();
+        return;
+      }
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function make(event: FormEvent) {
+    event.preventDefault();
+    void run(async () => {
+      const made = await api.createApiToken(name);
+      setTokens((before) => [...(before ?? []), made.summary]);
+      setName("");
+      setCreated(made);
+    });
+  }
+
+  const address = `${window.location.origin}${API_INGEST_PATH}`;
+
+  return (
+    <section className="connected-apps">
+      <h2>Connected apps</h2>
+      <p>
+        Your own apps and scripts, such as an Outlook macro, can add notes to nwsnotes. Make a token for each one, and
+        have it send notes to <code>{address}</code>. <a href="/docs/api/">How to use it</a>
+      </p>
+      {loadFailed && <p className="hint">Your tokens can't be shown right now. They can be once nwsnotes can be reached.</p>}
+      {tokens && tokens.length > 0 && (
+        <ul className="api-token-list" aria-label="Tokens">
+          {tokens.map((token) => (
+            <li key={token.id}>
+              <span className="api-token-name">{token.name}</span>
+              <span className="hint">
+                ending {token.hint} · made {tokenDate(token.createdDateTime)} ·{" "}
+                {token.lastUsedDateTime ? `last used ${tokenDate(token.lastUsedDateTime)}` : "not used yet"}
+              </span>
+              <button type="button" className="button" disabled={busy} onClick={() => setDeleting(token)} aria-label={`Delete ${token.name}`}>
+                Delete
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {tokens && tokens.length >= API_TOKENS_MAX ? (
+        <p className="hint">You have {API_TOKENS_MAX} tokens, the most there can be. Delete one to make another.</p>
+      ) : (
+        tokens && (
+          <form className="api-token-form" onSubmit={make}>
+            <label htmlFor="api-token-name">New token's name</label>
+            <input
+              id="api-token-name"
+              type="text"
+              maxLength={API_TOKEN_NAME_MAX_LENGTH}
+              placeholder="e.g. Outlook macro"
+              value={name}
+              disabled={busy}
+              onChange={(event) => {
+                setName(event.target.value);
+                setError(undefined);
+              }}
+            />
+            <button type="submit" className="button" disabled={busy || name.trim() === ""}>
+              Make token
+            </button>
+          </form>
+        )
+      )}
+      {error && (
+        <p className="save-error" role="alert">
+          {error}
+        </p>
+      )}
+      {created && <NewTokenDialog created={created} onDone={() => setCreated(undefined)} />}
+      {deleting && (
+        <ConfirmDialog
+          message={`Delete the token "${deleting.name}"? Apps using it will no longer be able to add notes.`}
+          confirmLabel="Delete"
+          onConfirm={() => {
+            const token = deleting;
+            setDeleting(undefined);
+            void run(async () => setTokens(await api.deleteApiToken(token.id)));
+          }}
+          onCancel={() => setDeleting(undefined)}
+        />
+      )}
+    </section>
+  );
+}
+
+/** A new token, shown once, with a Copy button. */
+function NewTokenDialog({ created, onDone }: { created: CreatedApiToken; onDone: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [copied, setCopied] = useState<string>();
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(created.token);
+      setCopied("Copied.");
+    } catch {
+      setCopied("Couldn't copy it: select it and copy it instead.");
+    }
+  }
+
+  return (
+    <dialog
+      ref={ref}
+      className="confirm-dialog new-token-dialog"
+      aria-label="New token"
+      onCancel={(event) => {
+        event.preventDefault();
+        onDone();
+      }}
+    >
+      <p>
+        The token for "{created.summary.name}". Copy it into your app now: it won't be shown again. Anyone who has it can
+        add notes to your notebook, so keep it private.
+      </p>
+      <p className="new-token" data-testid="new-token">
+        {created.token}
+      </p>
+      {copied && (
+        <p className="hint" role="status">
+          {copied}
+        </p>
+      )}
+      <div className="form-buttons">
+        <button type="button" className="button" onClick={() => void copy()}>
+          Copy
+        </button>
+        <button type="button" className="button primary" onClick={onDone} autoFocus>
+          Done
+        </button>
+      </div>
+    </dialog>
   );
 }
 

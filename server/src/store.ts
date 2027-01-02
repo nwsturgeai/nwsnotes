@@ -220,10 +220,14 @@ function dueDateFields(
   };
 }
 
-/** Where a change came from, for the History: texted in, or from Google Calendar. */
-type ChangeSource = "sms" | "alexa" | "calendar";
-const SOURCE_SUFFIX: Record<ChangeSource, string> = { sms: " by text message", alexa: " by Alexa", calendar: " from Google Calendar" };
-const sourceSuffix = (source: ChangeSource | undefined) => (source ? SOURCE_SUFFIX[source] : "");
+/**
+ * Where a change came from, for the History: texted in, said to Alexa, from Google Calendar, or sent by one
+ * of the person's own apps with an API token (`app`: the token's name).
+ */
+export type ChangeSource = "sms" | "alexa" | "calendar" | { app: string };
+const SOURCE_SUFFIX: Record<Exclude<ChangeSource, object>, string> = { sms: " by text message", alexa: " by Alexa", calendar: " from Google Calendar" };
+const sourceSuffix = (source: ChangeSource | undefined) =>
+  source === undefined ? "" : typeof source === "object" ? ` from "${source.app}"` : SOURCE_SUFFIX[source];
 
 /** What a change from Google Calendar does to a note (see calendarUpdate). */
 export interface CalendarChange {
@@ -1781,6 +1785,7 @@ export class NoteStore {
       const tabs = this.tabs.map((tab) => {
         if (!tab.categories.some((filter) => filter.categoryId === id) && tab.sortCategoryId !== id) return tab;
         const { sortCategoryId, ...rest } = tab;
+        delete rest.untaggedFirst;
         return {
           ...(sortCategoryId === id ? rest : tab),
           categories: tab.categories.filter((filter) => filter.categoryId !== id),

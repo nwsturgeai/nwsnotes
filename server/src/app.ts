@@ -6,6 +6,7 @@ import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import { CONNECTION_ID_HEADER } from "@nwsnotes/shared";
 import { ALEXA_TEST_CERTS, ALEXA_TEST_CERT_PATH } from "./fakeAlexa.js";
+import { ApiNotes } from "./apiNotes.js";
 import type { AppDependencies } from "./appDependencies.js";
 import { SESSION_COOKIE, readCookie, refreshedSessionToken, requireSession, sessionMaxMsOf, validSession } from "./auth.js";
 import type { Config } from "./config.js";
@@ -39,7 +40,7 @@ import type { User } from "./users.js";
 
 /** The main website + API app. */
 export function createApp(dependencies: AppDependencies) {
-  const { config, notebooks, live, db, sharing, sms, mailer, google, fakeGoogle, alexa } = dependencies;
+  const { config, notebooks, live, db, sharing, sms, mailer, google, fakeGoogle, alexa, push } = dependencies;
   const users = notebooks.users;
   const passwordResets = new PasswordResets(config, users, live, mailer);
   const teams = new Teams(db, users, live, mailer, (req) => passwordResets.siteAddress(req), config.sessionSecret);
@@ -130,6 +131,14 @@ export function createApp(dependencies: AppDependencies) {
     });
   }
 
+  // --- Adding notes from other apps, with an API token (see Specs/api.md) -----
+  // Before the JSON parser, as it reads its own: even a request it refuses gets an answer pages on other
+  // sites (an Outlook add-in) can read.
+
+  const apiNotes = new ApiNotes(notebooks, sharing, live, push, config.sessionSecret, config.testMode);
+  const apiRouters = apiNotes.routers();
+  app.use(apiRouters.ingest);
+
   // Large enough for a long note's handwritten details: up to 10 pages of up to 2 MB each.
   app.use(express.json({ limit: "24mb" }));
 
@@ -181,6 +190,7 @@ export function createApp(dependencies: AppDependencies) {
     app.use("/api/me/sms", me);
   }
   if (alexaRouters) app.use("/api/me/alexa", alexaRouters.me);
+  app.use("/api/me/api-tokens", apiRouters.me);
 
   // --- Google Calendar (only when it's set up) ------------------------------
 

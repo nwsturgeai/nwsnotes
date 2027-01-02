@@ -6,7 +6,7 @@
 import { isLifetimeTag, LIFETIME_ACTIVE, LIFETIME_ARCHIVED, LIFETIME_BIN, LIFETIME_CATEGORY_ID, LIFETIME_NEW, LIFETIME_WAITING, type LifetimeChange, lifetimeOf } from "./lifetime";
 import { isLongForm, type Note, orderNotes, TITLE_MAX_LENGTH } from "./notes";
 import { SHARED_CATEGORY_ID } from "./sharing";
-import { ALL_TAB_NAME, isMenuTab, noteMatchesTab, sortByCategory, sortGroupOf, type Tab } from "./tabs";
+import { ALL_TAB_NAME, isMenuTab, noteMatchesTab, sortByCategory, sortGroupOf, tabSortCategory, type Tab } from "./tabs";
 import type { Category, Tag } from "./tags";
 import { linkParts, separatorOf, withoutMarkers } from "./text";
 import { propertyContextOf } from "./properties";
@@ -384,7 +384,7 @@ function tabOwnNotes(data: ConversationData, tab: Tab | undefined, notes: Note[]
     notes.filter((note) => noteMatchesTab(note, tab, context)),
     data.noteOrder,
   );
-  const sortCategory = tab?.sortCategoryId === undefined ? undefined : data.categories.find((category) => category.id === tab.sortCategoryId);
+  const sortCategory = tabSortCategory(tab, data.categories);
   return sortByCategory(shown, sortCategory);
 }
 
@@ -1282,7 +1282,7 @@ export function insertedNoteOrder(data: ConversationData, tab: Tab | undefined, 
     .filter((id) => id !== added.id);
   const listed = conversationTabNotes({ ...data, notes }, tab).filter((note) => note.id !== added.id);
   const wanted = aboveId === undefined ? 0 : Math.max(0, listed.findIndex((note) => note.id === aboveId));
-  const sortCategory = tab?.sortCategoryId === undefined ? undefined : data.categories.find((category) => category.id === tab.sortCategoryId);
+  const sortCategory = tabSortCategory(tab, data.categories);
   let target = wanted;
   if (sortCategory) {
     const group = sortGroupOf(added, sortCategory);

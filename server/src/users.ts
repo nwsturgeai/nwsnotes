@@ -1,5 +1,11 @@
+import { createHash, randomBytes } from "node:crypto";
 import {
   ACCOUNT_REQUESTS_MAX,
+  API_TOKEN_PREFIX,
+  API_TOKENS_MAX,
+  readApiTokenName,
+  type ApiTokenSummary,
+  type CreatedApiToken,
   BIN_DAYS_DEFAULT,
   BIN_DAYS_RULE,
   validBinDays,
@@ -78,7 +84,40 @@ export interface UserData {
   alexaUserId?: string;
   /** When it was linked. */
   alexaLinkedDateTime?: string;
+  /** Tokens their own apps add notes with (see Specs/api.md). Only each token's SHA-256 hash is kept. */
+  apiTokens?: StoredApiToken[];
 }
+
+/** An API token as the `users` table keeps it. */
+export interface StoredApiToken {
+  id: string;
+  name: string;
+  /** The token's SHA-256, in hex. The token itself is shown once and never kept. */
+  hash: string;
+  /** Its last 4 characters, to tell tokens apart in Settings. */
+  hint: string;
+  createdDateTime: string;
+  lastUsedDateTime?: string;
+}
+
+/** A token's SHA-256, in hex: tokens are long and random, so a plain hash is enough (unlike passwords). */
+export function apiTokenHash(token: string): string {
+  return createHash("sha256").update(token, "utf8").digest("hex");
+}
+
+/** How a token is listed in Settings. */
+export function apiTokenSummary(token: StoredApiToken): ApiTokenSummary {
+  return {
+    id: token.id,
+    name: token.name,
+    hint: token.hint,
+    createdDateTime: token.createdDateTime,
+    ...(token.lastUsedDateTime !== undefined && { lastUsedDateTime: token.lastUsedDateTime }),
+  };
+}
+
+/** A token's last use is saved at most this often, so each note doesn't write to the database twice. */
+const TOKEN_USE_SAVED_EVERY_MS = 60 * 60 * 1000;
 
 /** The settings every account has, a person's or a team's. */
 export type AccountLimits = Pick<UserData, "noteLimit" | "binDays" | "newDays" | "recentHours">;
@@ -566,6 +605,67 @@ export class Users {
     });
   }
 
+  /** Makes a new API token for the user: the token itself (shown once) and how it's listed. */
+  addApiToken(id: number, rawName: unknown): Promise<CreatedApiToken> {
+    return this.enqueue(async () => {
+      const user = this.required(id);
+      if (isGuest(user)) throw new RequestError(403, GUESTS_CANT);
+      const name = readApiTokenName(rawName);
+      if (!name.ok) throw new RequestError(400, name.error);
+      const tokens = user.apiTokens ?? [];
+      if (tokens.length >= API_TOKENS_MAX) throw new RequestError(409, `You can have at most ${API_TOKENS_MAX} tokens. Delete one you no longer use first.`);
+      const token = `${API_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
+      const stored: StoredApiToken = {
+        id: randomBytes(6).toString("hex"),
+        name: name.name,
+        hash: apiTokenHash(token),
+        hint: token.slice(-4),
+        createdDateTime: new Date().toISOString(),
+      };
+      await this.save({ ...user, apiTokens: [...tokens, stored] });
+      return { token, summary: apiTokenSummary(stored) };
+    });
+  }
+
+  /** Deletes one of the user's API tokens: apps using it can no longer add notes. */
+  deleteApiToken(id: number, tokenId: string): Promise<void> {
+    return this.enqueue(async () => {
+      const user = this.required(id);
+      const tokens = user.apiTokens ?? [];
+      if (!tokens.some((token) => token.id === tokenId)) throw new RequestError(404, "That token has already been deleted.");
+      const rest = tokens.filter((token) => token.id !== tokenId);
+      if (rest.length > 0) await this.save({ ...user, apiTokens: rest });
+      else {
+        const { apiTokens: _tokens, ...without } = user;
+        await this.save(without);
+      }
+    });
+  }
+
+  /** The user an API token belongs to, and which of theirs it is. Undefined for a token that isn't (or is no longer) one. */
+  byApiToken(token: string): { user: User; token: StoredApiToken } | undefined {
+    if (!token.startsWith(API_TOKEN_PREFIX)) return undefined;
+    const hash = apiTokenHash(token);
+    for (const user of this.users.values()) {
+      const found = user.apiTokens?.find((stored) => stored.hash === hash);
+      if (found) return { user, token: found };
+    }
+    return undefined;
+  }
+
+  /** Notes that a token has just been used (saved at most once an hour). */
+  async touchApiToken(id: number, tokenId: string): Promise<void> {
+    const now = Date.now();
+    const current = this.users.get(id)?.apiTokens?.find((token) => token.id === tokenId);
+    if (!current || (current.lastUsedDateTime !== undefined && now - Date.parse(current.lastUsedDateTime) < TOKEN_USE_SAVED_EVERY_MS)) return;
+    await this.enqueue(async () => {
+      const user = this.users.get(id);
+      if (!user?.apiTokens?.some((token) => token.id === tokenId)) return;
+      const lastUsedDateTime = new Date(now).toISOString();
+      await this.save({ ...user, apiTokens: user.apiTokens.map((token) => (token.id === tokenId ? { ...token, lastUsedDateTime } : token)) });
+    });
+  }
+
   /** Checks a login: the user, or why not. */
   checkLogin(rawName: unknown, rawPassword: unknown): User | "incorrect" | "disabled" | "waiting" {
     if (!this.ready) throw databaseUnreachable();
@@ -890,7 +990,7 @@ export class Users {
       await this.db.query("DELETE FROM nwsnotes.team_members");
       await this.db.query("DELETE FROM nwsnotes.guest_invites");
       const admin = this.required(ADMIN_ID);
-      const { noteLimit: _limit, binDays: _binDays, newDays: _newDays, recentHours: _recentHours, smsConfirmations: _confirmations, ...asStarted } = withoutAlexa(withoutPhone(admin));
+      const { noteLimit: _limit, binDays: _binDays, newDays: _newDays, recentHours: _recentHours, smsConfirmations: _confirmations, apiTokens: _tokens, ...asStarted } = withoutAlexa(withoutPhone(admin));
       await this.save({
         ...asStarted,
         loginName: adminLoginName,

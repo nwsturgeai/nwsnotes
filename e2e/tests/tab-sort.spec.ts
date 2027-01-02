@@ -70,6 +70,34 @@ test("a tab can be sorted by a category in its editor, including one it's filter
   await expect(page.getByLabel("Sort by")).toHaveCount(0);
 });
 
+test("notes with no tag in the sort category can come first", async ({ page }) => {
+  await page.goto("/settings/tabs/1");
+  // Only offered once the tab is sorted.
+  await expect(page.getByLabel("Notes with no tag in it")).toHaveCount(0);
+  await page.getByLabel("Sort by").selectOption({ label: "Topic" });
+  const untagged = page.getByLabel("Notes with no tag in it");
+  await expect(untagged).toHaveValue("last");
+  await untagged.selectOption({ label: "At the start" });
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("heading", { name: "Tabs", exact: true })).toBeVisible();
+
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await selectTab(page, "Work");
+  await expectTitles(page, ["Plan the team meeting", "Old invoice", "Read the quarterly report"]);
+  const tabs = ((await (await page.request.get("/api/notes")).json()) as { tabs: { id: number; untaggedFirst?: boolean }[] }).tabs;
+  expect(tabs.find((tab) => tab.id === WORK_TAB)?.untaggedFirst).toBe(true);
+
+  // Back to the end.
+  await page.goto("/settings/tabs/1");
+  await expect(page.getByLabel("Notes with no tag in it")).toHaveValue("first");
+  await page.getByLabel("Notes with no tag in it").selectOption({ label: "At the end" });
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("heading", { name: "Tabs", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "← Notes" }).click();
+  await selectTab(page, "Work");
+  await expectTitles(page, SORTED);
+});
+
 test("the server checks the sort category, and deleting the category clears it", async ({ page }) => {
   await openNotes(page);
   // A category the tab is filtered on can be chosen.

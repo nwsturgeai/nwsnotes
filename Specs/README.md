@@ -28,6 +28,7 @@ requirements first, then the "Agreed technical decisions" for that area.
 | [sharing.md](sharing.md) | Sharing tags with other users: permission levels, "Shared with me", global note and tag ids |
 | [text-messages.md](text-messages.md) | Adding notes by text message (e.g. dictated in the car): the Twilio number, linking phones, choosing a tab, spoken names for tabs, notifications |
 | [alexa.md](alexa.md) | Adding notes by Alexa: a private skill, "Nick Notes", linking Alexa, the same commands as texts, what Alexa says |
+| [api.md](api.md) | Adding notes from other apps: API tokens in Settings, POST /api/ingest, CORS for add-ins |
 | [docs.md](docs.md) | Help pages: public static HTML pages written in Markdown, served by the same server |
 | [hosting.md](hosting.md) | The VM and deployment |
 | [testing.md](testing.md) | Automated tests |
