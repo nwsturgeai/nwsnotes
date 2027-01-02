@@ -2,7 +2,8 @@
  * A long note's Edit button in a list (the one-tab list or a side-by-side column; not on a whiteboard).
  * A click opens the note here, as before. Held down for a second (a long press), it shows a menu of where to
  * open it: "Edit here", "Edit in new column" (one tab, when side by side would fit: side by side comes on, this
- * tab in both columns and the note in the second) or "Edit in other column" (side by side).
+ * tab in both columns and the note in the second) or "Edit in other column" (side by side). Ctrl-click (Cmd-click
+ * on a Mac) does whichever of the last two can be done; if neither can, the browser opens a new tab as usual.
  * See Specs/long-form.md, "Choosing where a long note opens".
  */
 import { useEffect, useRef, useState } from "react";
@@ -85,14 +86,14 @@ export function LongNoteEditButton({
   }, [disabled]);
 
   const sideBySide = column !== undefined && sideColumnCount > 1;
+  const inNewColumn = openInNewColumn && (() => openInNewColumn(note));
+  const inOtherColumn = sideBySide ? () => openInColumn(otherColumn(column, sideColumnCount)) : undefined;
+  /** What Ctrl-click does: the column option that can be done, if any (not while a regular note is edited). */
+  const modifierAction = holdEnabled ? (inNewColumn ?? inOtherColumn) : undefined;
   const items: { label: string; hint?: string; action: (() => void) | undefined }[] = [
     { label: "Edit here", action: openHere },
-    { label: "Edit in new column", hint: newColumnHint, action: openInNewColumn && (() => openInNewColumn(note)) },
-    {
-      label: "Edit in other column",
-      hint: "Only side by side",
-      action: sideBySide ? () => openInColumn(otherColumn(column, sideColumnCount)) : undefined,
-    },
+    { label: "Edit in new column", hint: newColumnHint, action: inNewColumn },
+    { label: "Edit in other column", hint: "Only side by side", action: inOtherColumn },
   ];
 
   return (
@@ -102,6 +103,7 @@ export function LongNoteEditButton({
         label={label}
         disabled={disabled}
         href={href}
+        title={modifierAction ? `${label} (Ctrl+click: edit in ${inNewColumn ? "new" : "other"} column)` : undefined}
         className={hold.held ? "held" : undefined}
         elementRef={(element) => {
           button.current = element;
@@ -117,6 +119,14 @@ export function LongNoteEditButton({
           onContextMenu: (event) => {
             if (pressedWith.current !== "mouse") event.preventDefault();
           },
+        }}
+        onModifierClick={(event) => {
+          // The click after a long press made with Ctrl down: the long press has already acted.
+          if (hold.isLongPressClick(event)) return true;
+          if (!modifierAction) return false;
+          setMenu(undefined);
+          modifierAction();
+          return true;
         }}
         onClick={(event) => {
           if (hold.isLongPressClick(event)) return;
