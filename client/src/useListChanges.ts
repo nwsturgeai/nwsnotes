@@ -15,7 +15,7 @@ import { useAppStatus } from "./appStatusContext";
 import { dueOf, dueRequest, sameDue, type Due } from "./DueDateDialog";
 import { useNotebook } from "./notebookContext";
 import { mayChange } from "./notesPageHelpers";
-import { isWaiting, offlineApi } from "./offline";
+import { afterSaved, isWaiting, offlineApi } from "./offline";
 import { offerUndo } from "./undo";
 import type { SetNotice } from "./useNotice";
 
@@ -72,7 +72,8 @@ export function useListChanges({ visibleNotes, busyNoteId, setBusyNoteId, setNot
     if (listLifetimeBusy || noteIds.length === 0) return;
     setListLifetimeBusy(true);
     try {
-      const result = await api.bulkLifetime(action, noteIds);
+      // Notes just added and still being saved are changed once they're saved.
+      const result = await api.bulkLifetime(action, (await afterSaved(noteIds)).ids);
       offerUndo(result);
       if (result.count > 0) onNotesChanged();
     } catch (error) {

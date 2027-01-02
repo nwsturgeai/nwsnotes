@@ -1,17 +1,27 @@
 /* A short message over the bottom of the list (e.g. a new note hidden by the filters). */
-.toast {
+.toasts {
   position: absolute;
   bottom: calc(var(--add-area-height, 150px) + 0.75rem);
   left: 50%;
   /* Above the long editor, which covers the list. */
   z-index: 25;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  width: max-content;
   max-width: calc(100% - 2rem);
+  transform: translateX(-50%);
+}
+
+.toast {
   padding: 0.5rem 1rem;
   border-radius: 6px;
   background: var(--text);
   color: var(--surface);
   font-size: 0.9rem;
-  transform: translateX(-50%);
+  /* A note's title given in full can be long. */
+  overflow-wrap: anywhere;
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
 }
 
@@ -29,5 +39,19 @@
   color: inherit;
   font: inherit;
   font-weight: 600;
+  cursor: pointer;
+}
+
+/* A sticky notice's close button. */
+.toast-close {
+  margin-left: 0.75rem;
+  padding: 0 0.25rem;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 1.2rem;
+  line-height: 1;
+  vertical-align: middle;
   cursor: pointer;
 }

@@ -71,6 +71,17 @@ export function offerUndo(result: unknown, options: { longFormNoteId?: number } 
 }
 
 /**
+ * Offers to undo a change that reached the server later than it was made (`madeAt`, ms), such as a note saved in
+ * the background: only if nothing newer has been offered since, and the change is still recent enough to undo.
+ */
+export function offerLateUndo(result: unknown, madeAt: number) {
+  if (Date.now() - madeAt >= UNDO_WINDOW_MS) return;
+  const offer = read();
+  if (offer && offer.at > madeAt && offer.userId === pageUser()) return;
+  offerUndo(result);
+}
+
+/**
  * Adds a follow-on change to the Undo offered for `first` (e.g. the order saved after a note added at the
  * top), so one Undo takes back both. Does nothing if something else is offered by now.
  */

@@ -12,6 +12,14 @@ Once the app is installed, nwsnotes is in Android's share menu. Share some text 
 
 The title is the shared page's title or the email's subject when the other app sends one; otherwise it's the first line of the text. A link shared along with the text goes on its own line at the end. It works offline too: the note is sent when the connection is back.
 
+## On a slow connection
+
+A typed note you add appears in the list straight away, and you can write the next one at once: it's saved in the background. A small **clock** beside its date shows it's still being saved, and goes once it is. Undo appears once it's saved.
+
+If a note can't be saved (for example, you've reached your limit of notes), it goes from the list again and a red message says why. The message gives the note's text in full and stays until you close it with **×**, so you can copy the text and add it again later.
+
+Handwritten notes still wait until they're saved before they appear.
+
 ## Without a connection
 
 The app keeps a copy of your notes on the device, so you can still read them, add notes, and edit or archive them with no connection. A small **cloud with a line through it** at the top shows you're offline, and says how many changes are waiting. They're sent by themselves as soon as the connection is back.

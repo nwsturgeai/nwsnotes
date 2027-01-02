@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { isLifetimeTag, LIFETIME_ACTIVE } from "@nwsnotes/shared";
 import { ApiError, api } from "./api";
+import { afterSaved } from "./offline";
 import { useAppStatus } from "./appStatusContext";
 import { useNotebook } from "./notebookContext";
 import type { BulkTagChanges } from "./TagPickers";
@@ -92,8 +93,10 @@ export function useMultiSelect({ choosingParent, saving, setSaving, setSaveError
     setSaving(true);
     setSaveError(undefined);
     try {
+      // Notes just added and still being saved are changed once they're saved.
+      const { ids: noteIds } = await afterSaved(bulk.noteIds);
       const updated = await api.bulkTags({
-        noteIds: bulk.noteIds,
+        noteIds,
         addTagIds: changes.filter(([, chosen]) => chosen).map(([id]) => id),
         removeTagIds: changes.filter(([, chosen]) => !chosen).map(([id]) => id),
         ...(bulk.parent !== undefined && { parentId: bulk.parent }),

@@ -168,8 +168,10 @@ export function useNoteOrder({ visibleNotes, sortCategory, setNotice }: NoteOrde
   /**
    * Puts a just-added note at the top of the tab: straight before the first note the tab lists (or at the
    * very front if it lists none), shown at once, then the shared order is saved in the background.
+   * `save` false: a note still being saved in the background (a temporary id) is only shown there, until
+   * `saveAddedAtTop` saves the order once it has its real id.
    */
-  function addToTopOfTab(note: Note) {
+  function addToTopOfTab(note: Note, save = true) {
     const order = fullOrderWithout(note.id);
     const listed = visibleNotes.filter((other) => other.id !== note.id);
     const first = listed[0];
@@ -181,6 +183,28 @@ export function useNoteOrder({ visibleNotes, sortCategory, setNotice }: NoteOrde
         : 0;
     const next = [...order.slice(0, at), note.id, ...order.slice(at)];
     onNoteOrderChanged(next);
+    if (save) saveOrderAfterAdd(next, note);
+  }
+
+  /**
+   * A note added at the top while it was saved in the background (`tempId`) now is (`saved`): the order shown,
+   * with its real id, is saved. If a reload has taken its place away meanwhile, it's put at the top again.
+   * Works whether or not what's shown has taken the real id yet.
+   */
+  function saveAddedAtTop(tempId: number, saved: Note) {
+    if (!noteOrder.includes(tempId) && !noteOrder.includes(saved.id)) {
+      addToTopOfTab(saved);
+      return;
+    }
+    const next = orderNotes(notes, noteOrder)
+      .map((note) => (note.id === tempId ? saved.id : note.id))
+      .filter((id, index, order) => order.indexOf(id) === index);
+    onNoteOrderChanged(next);
+    saveOrderAfterAdd(next, saved);
+  }
+
+  /** Saves the order with a just-added note at the top, as part of the Undo offered for adding it. */
+  function saveOrderAfterAdd(next: number[], note: Note) {
     api.setNoteOrder({ noteOrder: next }).then((saved) => extendUndo(note, saved), (error: unknown) => {
       if (error instanceof ApiError && error.isUnauthorized) {
         onSessionExpired();
@@ -191,5 +215,5 @@ export function useNoteOrder({ visibleNotes, sortCategory, setNotice }: NoteOrde
     });
   }
 
-  return { dragList, withinGroup, atEndOfGroup, treeChoiceAt, saveTreeDrop, orderWith, dropNote, moveToEnd, addToTopOfTab };
+  return { dragList, withinGroup, atEndOfGroup, treeChoiceAt, saveTreeDrop, orderWith, dropNote, moveToEnd, addToTopOfTab, saveAddedAtTop };
 }
