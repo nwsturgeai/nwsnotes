@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, noteRow, openNotes, pills, selectTab, test, openSettings } from "./fixtures";
+import { allSaved, expect, noteRow, openNotes, pills, selectTab, test, openSettings } from "./fixtures";
 
 test.describe("on a note", () => {
   test.beforeEach(async ({ page }) => {
@@ -231,6 +231,8 @@ test.describe("New notes becoming Active", () => {
     await box.press("Enter");
     const added = noteRow(page, "Call the bank");
     await expect(added.getByRole("button", { name: "New" })).toBeVisible();
+    // It's saved in the background: the server is asked about it next.
+    await allSaved(page);
 
     // "Buy milk" was added weeks ago; "Call the bank" only now.
     expect(await check(page, 6 * DAY_MS)).toBe(1);

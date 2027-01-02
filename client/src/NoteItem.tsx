@@ -386,7 +386,7 @@ export function NoteItem({ note, list, ctx }: { note: Note; list: NoteListView; 
             title={`${note.dueDateTime ? "Due" : "Created"} ${new Date(note.dueDateTime ?? note.createdDateTime).toLocaleString()}${note.dueDateTime && note.noReminder ? " (no reminder)" : ""}${returnsWhenDue ? " (returns from Waiting)" : ""}`}
           >
             {pendingIds.has(note.id) && (
-              <FontAwesomeIcon icon={faClock} className="note-pending" title="Waiting to be saved (offline)" />
+              <FontAwesomeIcon icon={faClock} className="note-pending" title={offline ? "Waiting to be saved (offline)" : "Waiting to be saved"} />
             )}
             {/* A due date with no reminder: a crossed-out bell before it. */}
             {note.dueDateTime && note.noReminder && (

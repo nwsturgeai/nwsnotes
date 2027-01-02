@@ -765,7 +765,8 @@ test("a note added in the add area goes on the board, in the middle of the view"
   const note = await boxOf(added);
   expect(Math.abs(note.x + note.width / 2 - (area.x + area.width / 2))).toBeLessThan(40);
   expect(Math.abs(note.y + note.height / 2 - (area.y + area.height / 2))).toBeLessThan(40);
-  // Saved on top.
+  // Saved on top (the note, and so its place, is saved in the background).
+  await expect.poll(async () => (await data(page.request)).whiteboards.filter((row) => row.tabId === HOME).length).toBe(2);
   const saved = (await data(page.request)).whiteboards.find((row) => row.tabId === HOME && row.noteId !== BUY_MILK)!;
   expect(saved.z).toBe(4);
   expect(saved.x).toBe(Math.round(saved.x));
@@ -783,8 +784,9 @@ test("notes added one after another, with the same title, fan out down and right
   await addNote(page, "Same");
   await expect(boardNote(page, "Same")).toHaveCount(3);
 
+  // The notes, and so their places, are saved in the background.
+  await expect.poll(async () => (await data(page.request)).whiteboards.filter((row) => row.tabId === HOME).length).toBe(3);
   const places = (await data(page.request)).whiteboards.filter((row) => row.tabId === HOME).sort((a, b) => a.z - b.z);
-  expect(places).toHaveLength(3);
   expect(places[1]!.x - places[0]!.x).toBe(16);
   expect(places[1]!.y - places[0]!.y).toBe(16);
   expect(places[2]!.x - places[1]!.x).toBe(16);

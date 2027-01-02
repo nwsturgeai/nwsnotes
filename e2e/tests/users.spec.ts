@@ -1,5 +1,5 @@
 import type { APIRequestContext, Browser, BrowserContext, Page } from "@playwright/test";
-import { ADMIN, PASSWORD, expect, logIn, noteRow, openNotes, test, openSettings, accountButton } from "./fixtures";
+import { allSaved, ADMIN, PASSWORD, expect, logIn, noteRow, openNotes, test, openSettings, accountButton } from "./fixtures";
 
 /** Generated passwords: four groups of four, from lowercase letters and digits without 0, o, 1, l and i. */
 const GENERATED_PASSWORD = /^[a-hjkmnp-z2-9]{4}-[a-hjkmnp-z2-9]{4}-[a-hjkmnp-z2-9]{4}-[a-hjkmnp-z2-9]{4}$/;
@@ -53,6 +53,8 @@ async function addNote(page: Page, title: string) {
   await box.fill(title);
   await box.press("Enter");
   await expect(noteRow(page, title)).toBeVisible();
+  // It's saved in the background: these tests go on to look at what the server has.
+  await allSaved(page);
 }
 
 const tabStrip = (page: Page) => page.getByRole("tablist", { name: "Tabs", exact: true });
@@ -234,7 +236,8 @@ test("live updates reach only the same user's other windows", async ({ page, con
 
   await addNote(page, "For the admin's eyes");
   await expect(noteRow(other, "For the admin's eyes")).toBeVisible({ timeout: 10_000 });
-  expect(otherMessages).toBeGreaterThan(0);
+  // The other window can show the note before it's told (it shares the note waiting to be saved in the background).
+  await expect.poll(() => otherMessages, { timeout: 10_000 }).toBeGreaterThan(0);
 
   // Kim adds a note: the admin's windows aren't told.
   const before = otherMessages;
@@ -540,13 +543,17 @@ test("each user has a note limit, set by the admin, shown to them only when they
   await expect(sam.locator(".note-stats")).toHaveText(/^You have 2 of your 2 notes, taking up /);
   await sam.getByRole("link", { name: "← Notes" }).click();
 
-  // At the limit, adding is refused and the title is kept.
+  // At the limit, adding is refused. The note is saved in the background, so it goes from the list again, and a
+  // notice that stays until it's closed gives its title in full and the reason.
   const box = sam.getByRole("textbox", { name: "New note" });
   await box.fill("Third");
   await box.press("Enter");
-  await expect(sam.getByRole("alert")).toContainText("You've reached your limit of 2 notes. Empty the Bin to make room, or ask the admin for a higher limit.");
-  await expect(box).toHaveValue("Third");
+  const refused = sam.getByRole("alert");
+  await expect(refused).toContainText(
+    `Your new note "Third" couldn't be saved: You've reached your limit of 2 notes. Empty the Bin to make room, or ask the admin for a higher limit.`,
+  );
   await expect(noteRow(sam, "Third")).toHaveCount(0);
+  await expect(box).toHaveValue("");
 });
 
 /** A tiny handwritten image (a 1×1 PNG). */

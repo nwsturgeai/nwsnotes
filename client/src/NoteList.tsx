@@ -7,6 +7,7 @@ import { NoteItem, type NoteItemContext, type NoteListView } from "./NoteItem";
 import { TreeGap, type TreeDropChoice } from "./treeDrop";
 import type { ListColumns } from "./useListColumns";
 import "./NoteList.css";
+import { noteKey } from "./noteKey";
 
 interface Props {
   listRef: RefObject<HTMLDivElement | null>;
@@ -41,7 +42,7 @@ export function NoteList({ listRef, columns, rows, dropChoice, list, ctx, empty,
                   <li key="drag-gap" className="drag-gap" style={{ height: row.gap }} aria-hidden />
                 );
               }
-              return <NoteItem key={row.note.id} note={row.note} list={list} ctx={ctx} />;
+              return <NoteItem key={noteKey(row.note)} note={row.note} list={list} ctx={ctx} />;
             })}
           </ul>
         )}
