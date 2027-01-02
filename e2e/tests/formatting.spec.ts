@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { addArea, expect, noteRow, noteTitles, openNotes, test } from "./fixtures";
+import { addArea, expect, noteRow, noteTitles, openNotes, startSelecting, test } from "./fixtures";
 
 async function addNote(page: Page, title: string) {
   const box = page.getByRole("textbox", { name: "New note" });
@@ -83,12 +83,11 @@ test("web addresses in a title are links that open in a new tab", async ({ page,
   await expect(page.getByRole("textbox", { name: "New note" })).toBeVisible();
 });
 
-test("in multi-select a title's links don't open: tapping selects the note", async ({ page }) => {
+test("in edit-order mode a title's links don't open: tapping selects the note", async ({ page }) => {
   await addNote(page, "Selectable https://example.com/x");
   const row = noteRow(page, "Selectable https://example.com/x");
   await expect(row.getByRole("link")).toHaveCount(1);
-  await page.getByRole("button", { name: "Show all tags" }).click();
-  await addArea(page).getByRole("button", { name: "Select notes to change their tags" }).click();
+  await startSelecting(page);
   await expect(row.getByRole("link")).toHaveCount(0);
   await row.getByText("https://example.com/x").click();
   await expect(row).toHaveAttribute("aria-selected", "true");

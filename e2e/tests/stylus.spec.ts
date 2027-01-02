@@ -126,23 +126,22 @@ test("in stylus mode, the collapsed add area has two columns: Add, Clear and Cre
   await page.setViewportSize({ width: 768, height: 800 });
   await turnOnStylusMode(page);
   const buttons = addArea(page).locator(".new-note-buttons > button");
-  await expect(buttons).toHaveCount(5);
+  await expect(buttons).toHaveCount(4);
   expect(await buttons.evaluateAll((all) => all.map((button) => button.getAttribute("aria-label")))).toEqual([
     "Add",
     "Clear",
     "Create long note",
-    "Select notes to change their tags",
     "Set due date",
   ]);
   const lefts = await buttons.evaluateAll((all) => all.map((button) => button.getBoundingClientRect().left));
   expect(new Set(lefts).size).toBe(2);
 });
 
-test("in stylus mode, the expanded add area's five buttons are in one column", async ({ page }) => {
+test("in stylus mode, the expanded add area's four buttons are in one column", async ({ page }) => {
   await turnOnStylusMode(page);
   await page.getByRole("button", { name: "Show all tags" }).click();
   const buttons = addArea(page).locator(".new-note-buttons > button");
-  await expect(buttons).toHaveCount(5);
+  await expect(buttons).toHaveCount(4);
   const boxes = await buttons.evaluateAll((all) => all.map((button) => button.getBoundingClientRect().left));
   expect(new Set(boxes).size).toBe(1);
 });

@@ -1,6 +1,6 @@
 /*
  * The tags and parent in the notes page's add area, as dropdowns or pills: the new note's, the edited note's or, in
- * multi-select, the selected notes'.
+ * edit-order mode with notes selected, the selected notes'.
  */
 import type { Category, Note } from "@nwsnotes/shared";
 import { useAppStatus } from "./appStatusContext";
@@ -12,7 +12,7 @@ import type { MultiSelect } from "./useMultiSelect";
 
 interface Props {
   multiSelect: MultiSelect;
-  /** Multi-select's Lifetime line, if it's offered. */
+  /** The selected notes' Lifetime line, if it's offered. */
   bulkLifetimeCategory: Category | undefined;
   /** The note being edited, if any, with its choices. */
   editing:
@@ -59,9 +59,10 @@ export function AddAreaTags({
 }: Props) {
   const { notes, userCategories } = useNotebook();
   const { offline } = useAppStatus();
-  const { bulk, bulkParent } = multiSelect;
+  // The pills for the selected notes show only once some are selected (in edit-order mode).
+  const { bulkTagging: bulk, bulkParent } = multiSelect;
   /**
-   * The last line after the categories, at any height: the note's parent (in multi-select, the selected notes').
+   * The last line after the categories, at any height: the note's parent (with notes selected, theirs).
    * In the collapsed area it scrolls with the dropdowns if they don't all fit.
    */
   const parentRow =

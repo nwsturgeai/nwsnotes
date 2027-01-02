@@ -23,7 +23,7 @@ export interface SpecialPillsInput
   tabParentTree: ReadonlySet<number> | undefined;
   /** Ticks only this long note in the Long filter. */
   tickOnlyLongForm: (noteId: number) => void;
-  /** Multi-select is on. */
+  /** Notes can be selected (edit-order mode on one tab), so a tap on a row selects it. */
   selecting: boolean;
   /** Edit-order mode is on. */
   ordering: boolean;
@@ -63,7 +63,7 @@ export function specialPills({
     const size = longNoteSize(note);
     if (size) {
       // Red while it's the parent new notes go inside; tapping it makes it that parent (again to make it none).
-      // Not in multi-select, which needs the row's taps.
+      // Not while notes can be selected, which needs the row's taps.
       // Side by side the selected editor's note is red in every column showing it, or with none selected the
       // add area's Parent pill choice. Tapping the pill of a note open in an editor works its parent button;
       // tapping another's unselects any selected editor and makes it the Parent pill choice.
@@ -107,7 +107,7 @@ export function specialPills({
     if (parent?.titleText !== undefined) {
       const inside = `Inside "${withoutMarkers(parent.titleText)}"`;
       // Tapping it opens the parent in the long editor, as its Edit button does (in this list's column, side by side).
-      // Not in multi-select, which needs the row's taps, nor while ordering; greyed out when its Edit button would be.
+      // Not while notes can be selected, which needs the row's taps, nor while ordering; greyed out when its Edit button would be.
       const canOpen = isLongForm(parent) && mayChange(parent, "edit") && !selecting && !ordering;
       const alreadyOpen = editors.some((editor) => editor.id === parent.id);
       pills.push({

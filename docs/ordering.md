@@ -7,7 +7,10 @@ New notes go at the bottom of the list. You can put your notes in any order you 
 Tap the **edit order** button at the far right of the filter row (the one with lines of different lengths). Each note then gets:
 
 - a **grip** at its left: hold it and drag the note up or down, then let go;
-- **double up** and **double down** arrows, which move the note straight to the top or the bottom.
+- **double up** and **double down** arrows, which move the note straight to the top or the bottom;
+- a **circle**, further left: tap a note to select it, to change the Tags of several notes at once (see [Changing the Tags of several notes at once](multi-select.md)).
+
+In place of the filters, the filter row has **All** and **None**, which select every note in the list or none, and buttons that archive the list's Waiting notes or move its Archived notes to the Bin (only the selected notes, if you've selected some).
 
 Tap the button again (now a clipboard with a tick) when you've finished.
 

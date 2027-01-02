@@ -121,7 +121,7 @@ Every user has initials (as well as a name and an email), shown on the account b
 - **Looks:** the person's initials in a rounded rectangle (a 1.5px border in the icons' grey, 0.8rem bold text), in a target the header's height and at least as wide. Darker, on white, while hovered or open. Labelled "Account menu".
 - **The menu:** clicking it opens a menu like the tab dropdowns', below it and lined up with its right edge, which closes on a choice, a click elsewhere, Escape or a resize. It has **Settings**, which opens the Settings page, and **Teams…**, which opens the Teams page (see [teams.md](teams.md)). Side by side, Settings finishes every open long editor first, as the "…" menu's items do; choosing it doesn't make the column Active.
 - **Offline:** the whole button is greyed out ("Not available offline") and does nothing, as none of its menu works offline. An open menu closes when the connection drops.
-- **While a note is being edited:** the button still opens its menu. With a title, Settings saves the note first, as the cog did. With no title (or while saving, or in multi-select) Settings is greyed out with "Finish or cancel the edit first".
+- **While a note is being edited:** the button still opens its menu. With a title, Settings saves the note first, as the cog did. With no title (or while saving, or while tag changes for selected notes wait to be accepted) Settings is greyed out with "Finish or cancel the edit first".
 - **Tests:** `notes.spec.ts`, `offline.spec.ts`, `side-by-side.spec.ts`, `account.spec.ts`; most other tests open Settings with `openSettings` in `e2e/tests/fixtures.ts`.
 
 ### The Account page

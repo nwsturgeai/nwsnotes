@@ -155,6 +155,17 @@ export function filterRow(page: Page): Locator {
   return page.locator(".filter-row");
 }
 
+/** Turns on edit-order mode, where tapping a note's row selects it (to change the selected notes' tags together). */
+export async function startSelecting(page: Page) {
+  await filterRow(page).getByRole("button", { name: "Edit order" }).click();
+  await expect(filterRow(page).getByRole("button", { name: "Finish ordering" })).toBeVisible();
+}
+
+/** Taps a note's row: in edit-order mode, it selects or unselects the note. */
+export async function tapNote(page: Page, title: string | RegExp) {
+  await noteRow(page, title).locator(".note-body").click();
+}
+
 /** Opens one of the filter row's dropdowns, returning its list of tags (check boxes). */
 export async function openFilter(page: Page, category: string): Promise<Locator> {
   const list = filterRow(page).getByRole("group", { name: category, exact: true });

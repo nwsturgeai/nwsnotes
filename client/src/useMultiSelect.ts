@@ -1,6 +1,6 @@
 /*
- * Multi-select (list-check) mode on the notes page: the selected notes, the tags and parent chosen for them all, and
- * saving those in one go. Whether it can be turned on now is the page's to say.
+ * Selecting notes in edit-order mode on the notes page (one tab): the selected notes, the tags and parent chosen for
+ * them all, and saving those in one go. The page turns it on and off with edit-order mode.
  */
 import { useEffect, useRef, useState } from "react";
 import { isLifetimeTag, LIFETIME_ACTIVE } from "@nwsnotes/shared";
@@ -26,8 +26,8 @@ export interface MultiSelectInput {
   setSaving: (saving: boolean) => void;
   setSaveError: (error: string | undefined) => void;
   setNotice: SetNotice;
-  /** Multi-select mode started or ended (see NotesPage's props). */
-  onBulkChange: (active: boolean) => void;
+  /** Tag or parent changes for the selected notes are waiting to be accepted, or no longer are (see NotesPage's props). */
+  onBulkChange: (pending: boolean) => void;
 }
 
 export type MultiSelect = ReturnType<typeof useMultiSelect>;
@@ -35,27 +35,37 @@ export type MultiSelect = ReturnType<typeof useMultiSelect>;
 export function useMultiSelect({ choosingParent, saving, setSaving, setSaveError, setNotice, onBulkChange }: MultiSelectInput) {
   const { notes, onNoteUpdated } = useNotebook();
   const { onSessionExpired } = useAppStatus();
-  /** Undefined when it's off. It never overlaps editing, a long note or edit-order mode. */
+  /** Undefined when notes can't be selected (outside edit-order mode, or side by side). It never overlaps editing or a long note. */
   const [bulk, setBulk] = useState<BulkSelection>();
-  const bulkActive = bulk !== undefined;
+  /** Some notes are selected: the add area shows the pills for them, in place of adding a note. */
+  const bulkSelecting = bulk !== undefined && bulk.noteIds.length > 0;
+  /** The selection, while notes are selected. */
+  const bulkTagging = bulkSelecting ? bulk : undefined;
   /** Something has been changed, so the selection is locked and Accept shows. */
   const bulkChanged = bulk !== undefined && (bulk.changes.size > 0 || bulk.parent !== undefined);
 
   const onBulkChangeRef = useRef(onBulkChange);
   onBulkChangeRef.current = onBulkChange;
-  useEffect(() => onBulkChangeRef.current(bulkActive), [bulkActive]);
+  useEffect(() => onBulkChangeRef.current(bulkChanged), [bulkChanged]);
   // Leaving the page ends it, so the tabs aren't left blocked.
   useEffect(() => () => onBulkChangeRef.current(false), []);
 
-  /** Turns it on with these notes selected. Notes shared with you can be too: they get your own tags (never their owner's). */
-  function startBulk(noteIds: number[]) {
-    setBulk({ noteIds, changes: new Map() });
+  /** Lets notes be selected, with none selected yet. Notes shared with you can be too: they get your own tags (never their owner's). */
+  function startBulk() {
+    setBulk({ noteIds: [], changes: new Map() });
     setSaveError(undefined);
   }
 
-  /** Turns it off, discarding any selections and pill clicks. */
+  /** Stops notes being selected, discarding any selections and pill clicks. */
   function stopBulk() {
     setBulk(undefined);
+    setSaveError(undefined);
+  }
+
+  /** Unselects every note and discards any pill clicks, leaving notes selectable. */
+  function clearBulk() {
+    if (!bulk) return;
+    setBulk({ noteIds: [], changes: new Map() });
     setSaveError(undefined);
   }
 
@@ -101,7 +111,8 @@ export function useMultiSelect({ choosingParent, saving, setSaving, setSaveError
       });
       offerUndo(updated);
       for (const note of updated) onNoteUpdated(note);
-      setBulk(undefined);
+      // Still in edit-order mode, with nothing selected.
+      setBulk({ noteIds: [], changes: new Map() });
       setNotice({ text: `${updated.length} ${updated.length === 1 ? "note" : "notes"} updated.` });
     } catch (error) {
       if (error instanceof ApiError && error.isUnauthorized) {
@@ -115,12 +126,12 @@ export function useMultiSelect({ choosingParent, saving, setSaving, setSaveError
     }
   }
 
-  // Escape turns list-check off, like its button.
+  // Escape unselects the notes, like the add area's Cancel.
   useEffect(() => {
-    if (!bulk) return;
+    if (!bulkSelecting) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      // Escape in the parent pop-up only closes the pop-up.
-      if (event.key === "Escape" && !saving && !choosingParent) stopBulk();
+      // Escape in the parent pop-up only closes the pop-up, and during a drag it only cancels the drag.
+      if (event.key === "Escape" && !saving && !choosingParent && !document.querySelector(".note-list li.dragging")) clearBulk();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
@@ -128,7 +139,7 @@ export function useMultiSelect({ choosingParent, saving, setSaving, setSaveError
 
   /** The selected notes' parent: theirs if they share one, "(mixed)" if not, until one is chosen for them all. */
   const bulkParent = (() => {
-    if (!bulk) return undefined;
+    if (!bulk || !bulkSelecting) return undefined;
     if (bulk.parent !== undefined) return { parentId: bulk.parent ?? undefined, mixed: false };
     const parents = new Set(notes.filter((note) => bulk.noteIds.includes(note.id)).map((note) => note.parentId));
     return parents.size > 1 ? { parentId: undefined, mixed: true } : { parentId: [...parents][0], mixed: false };
@@ -136,11 +147,13 @@ export function useMultiSelect({ choosingParent, saving, setSaving, setSaveError
 
   return {
     bulk,
-    bulkActive,
+    bulkSelecting,
+    bulkTagging,
     bulkChanged,
     bulkParent,
     startBulk,
     stopBulk,
+    clearBulk,
     toggleBulkNote,
     selectBulkNotes,
     changeBulkTags,

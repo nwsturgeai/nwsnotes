@@ -38,7 +38,7 @@ When a test fails, it should be easy to see what went wrong.
   - **lifetime:** waiting, archive, reinstate, bin, Reset New, Archived to Bin and Empty Bin, with their confirmations and counts.
   - **tabs and filters:** switching tabs, the filter row, its counts and TOTAL, reset filters, search, and the "…" menu at narrow widths.
   - **ordering:** edit-order mode and dragging a note; the shared order (a note on two tabs keeps its place relative to the others on both, "All" included, and adding at the top there); making the shared order from older per-tab orders, the higher tab winning; going back in the History.
-  - **multi-select:** selecting notes, All/None, and bulk tag changes.
+  - **multi-select:** selecting notes in edit-order mode, All/None, Cancel and Escape, bulk tag changes, the tabs until a pill is clicked, and the Lifetime buttons with notes selected.
   - **long:** creating, editing, autosave, cancel and delete, child notes, converting a note, matching the tab, the formatting overlay lining up, and tickboxes (ticking, Undo, and spacing out a typed `[]`).
   - **formatting:** `*bold*`, `_underline_`, `/italic/`, `-strikethrough-` and `#highlight#` in the list, words like "and/or" left alone, and titles starting `[x]` not shown as tickboxes.
   - **stylus:** drawing a handwritten note, the eraser, and pen width.

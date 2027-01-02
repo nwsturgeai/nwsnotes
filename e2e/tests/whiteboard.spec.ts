@@ -791,16 +791,12 @@ test("notes added one after another, with the same title, fan out down and right
   expect(places[2]!.y - places[1]!.y).toBe(16);
 });
 
-test("adding at the top adds as usual on a whiteboard, with no edit-order button, and multi-select is greyed out", async ({ page }) => {
+test("adding at the top adds as usual on a whiteboard, with no edit-order button (so no selecting notes)", async ({ page }) => {
   await makeWhiteboard(page, HOME);
   await page.goto(`/?tab=${HOME}`);
   await expect(board(page)).toBeVisible();
 
   await expect(filterRow(page).getByRole("button", { name: /Edit order|Finish ordering/ })).toHaveCount(0);
-  await page.getByRole("button", { name: "Show all tags" }).click();
-  const select = page.locator(".new-note").getByRole("button", { name: "Select notes to change their tags" });
-  await expect(select).toBeDisabled();
-  await expect(select).toHaveAttribute("title", "Not available on a whiteboard");
 
   // Ctrl+Enter is a plain add: on the board, and no order saved.
   let orderSaved = false;
@@ -816,7 +812,6 @@ test("adding at the top adds as usual on a whiteboard, with no edit-order button
   await page.goto(`/?tab=${WORK}`);
   await expect(page.locator(".note-list")).toBeVisible();
   await expect(filterRow(page).getByRole("button", { name: "Edit order" })).toBeVisible();
-  await expect(page.locator(".new-note").getByRole("button", { name: "Select notes to change their tags" })).toBeEnabled();
 });
 
 test("a note added offline goes on the board, and its place is saved with it once back online", async ({ page, context }) => {

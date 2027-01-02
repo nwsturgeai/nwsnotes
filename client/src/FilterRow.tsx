@@ -17,7 +17,7 @@ import "./FilterRow.css";
  * While collapsed: the row's items that were narrowing the list when it collapsed (dropdowns with something
  * chosen, an open search), kept until it expands again, so a dropdown unticked while collapsed stays where
  * it is. `key`: the tab it was taken on; `dropdowns`: every dropdown then, so a new set of them (another
- * tab, or back from multi-select) takes it again.
+ * tab, or back from edit-order mode) takes it again.
  */
 type CollapsedLead = { key: unknown; dropdowns: HTMLElement[]; chosen: Set<HTMLElement>; search: boolean };
 
@@ -141,7 +141,7 @@ export function FilterRow({ filtering, end, tabKey, children }: { filtering: boo
   );
 }
 
-/** Multi-select: in place of the filters, buttons that select every listed note, or none (until a pill is clicked: `fixed`). */
+/** Edit-order mode: in place of the filters, buttons that select every listed note, or none (until a pill is clicked: `fixed`). */
 export function BulkSelectButtons({ fixed, onSelectAll, onSelectNone }: { fixed: boolean; onSelectAll: () => void; onSelectNone: () => void }) {
   return (
     <div className="bulk-select-all" role="group" aria-label="Select notes">
@@ -168,20 +168,22 @@ export function BulkSelectButtons({ fixed, onSelectAll, onSelectNone }: { fixed:
 }
 
 /**
- * Edit-order mode: in place of the dropdowns and search, buttons that change the listed notes' Lifetime:
- * the `waiting` notes that may be archived, and the `archived` ones that may be binned (`anyArchived`:
- * whether there are Archived notes at all, binnable or not).
+ * Edit-order mode: in place of the dropdowns and search, buttons that change the listed notes' Lifetime (or, with
+ * notes `selected`, the selected notes'): the `waiting` notes that may be archived, and the `archived` ones that may
+ * be binned (`anyArchived`: whether there are Archived notes in the list at all, binnable or not).
  */
 export function ListLifetimeButtons({
   waiting,
   archived,
   anyArchived,
+  selected,
   disabled,
   onChange,
 }: {
   waiting: number[];
   archived: number[];
   anyArchived: boolean;
+  selected: boolean;
   disabled: boolean;
   onChange: (action: "waiting-to-archived" | "archived-to-bin", noteIds: number[]) => void;
 }) {
@@ -191,7 +193,7 @@ export function ListLifetimeButtons({
         <button
           type="button"
           className="small-button"
-          title="Archive every Waiting note in this list"
+          title={selected ? "Archive the selected Waiting notes" : "Archive every Waiting note in this list"}
           disabled={disabled}
           onClick={() => onChange("waiting-to-archived", waiting)}
         >
@@ -202,14 +204,15 @@ export function ListLifetimeButtons({
         <button
           type="button"
           className="small-button"
-          title="Move every Archived note in this list to the bin"
+          title={selected ? "Move the selected Archived notes to the bin" : "Move every Archived note in this list to the bin"}
           disabled={disabled}
           onClick={() => onChange("archived-to-bin", archived)}
         >
           Archived → Bin ({archived.length})
         </button>
       ) : (
-        anyArchived && <span className="list-lifetime-note">No permission to move to bin</span>
+        // With notes selected, only when some of them are Archived.
+        anyArchived && !selected && <span className="list-lifetime-note">No permission to move to bin</span>
       )}
     </div>
   );
@@ -242,7 +245,7 @@ export function FilterControls({
   /** The row's choices, and changing them. */
   extraSelection: TagSelection;
   setExtraSelection: (selection: TagSelection) => void;
-  /** Held still (an edit, or multi-select), and why. */
+  /** Held still (an edit, or notes selected), and why. */
   rowBlocked: boolean;
   rowHint: string;
   /** The note counts beside each choice. */

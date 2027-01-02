@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { addArea, expect, noteRow, openNotes, selectTab, test } from "./fixtures";
+import { addArea, expect, noteRow, openNotes, selectTab, startSelecting, tapNote, test } from "./fixtures";
 
 /**
  * Voice input (Specs/voice.md). Headless Chromium can't hear, so the browser's speech recognition is
@@ -119,9 +119,9 @@ test("the collapsed area shows as many extra buttons as fit in two columns, in o
       .locator(".new-note-buttons > button")
       .evaluateAll((all) => new Set(all.map((button) => button.getBoundingClientRect().left)).size);
 
-  // The standard short height: three high in two columns, so six: every one that applies.
+  // The standard short height: three high in two columns, so six: room for every one that applies.
   await expect.poll(height).toBe(150);
-  await expect.poll(() => buttonLabels(page)).toEqual(["Add", "Speak the note title", "Create long note", "Clear", "Select notes to change their tags", "Set due date"]);
+  await expect.poll(() => buttonLabels(page)).toEqual(["Add", "Speak the note title", "Create long note", "Clear", "Set due date"]);
   expect(await buttonLefts()).toBe(2);
   // Shorter: the lowest priority goes first, down to Add and the microphone.
   await shrinkArea(page, 10);
@@ -152,7 +152,6 @@ test("the microphone is under Add or Update in the expanded area, only for typed
     "Speak the note title",
     "Create long note",
     "Clear",
-    "Select notes to change their tags",
     "Set due date",
   ]);
 
@@ -161,9 +160,10 @@ test("the microphone is under Add or Update in the expanded area, only for typed
   expect(await buttonLabels(page)).toEqual(["Update", "Speak the note title", "Cancel", "Convert to long note", "Set due date"]);
   await addArea(page).getByRole("button", { name: "Cancel" }).click();
 
-  // Not in multi-select.
-  await addArea(page).getByRole("button", { name: "Select notes to change their tags" }).click();
-  await expect(addArea(page).getByRole("button", { name: "Stop selecting notes" })).toBeVisible();
+  // Not with notes selected (edit-order mode).
+  await startSelecting(page);
+  await tapNote(page, "Garden ideas");
+  await expect(addArea(page).getByRole("button", { name: "Unselect the notes" })).toBeVisible();
   await expect(mic(page)).toHaveCount(0);
 });
 

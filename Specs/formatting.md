@@ -46,7 +46,7 @@ The whole app should use the font Atkinson Hyperlegible.
 - **Where:** typed note titles in the notes list, and the long editor's text box (typed details). Links are found within each formatted run, so a link can be bold, highlighted etc. Titles shown as plain text elsewhere, title boxes and Print don't have links.
 - **In long details:** the display layer draws the link (underlined, in the accent colour), and the layer above the text box (the one with the tickboxes to click) has an invisible link exactly over it, so a click or tap on it opens the address; anything else reaches the text box as before. A tap on a link doesn't move the cursor or bring up the keyboard; to put the cursor inside an address, tap next to it and use the arrow keys. Links open while the details can't be changed too (locked by another window, read only offline, or the stylus-mode padlock closed), but not while the title is being edited. In the text box a link wraps as the rest of the text does, so it lines up with the text box.
 - **Opening:** an `<a>` with `target="_blank"` and `rel="noopener noreferrer"`. In the installed Android app (Chrome), a page outside the app opens in a Custom Tab over the app. The click doesn't reach the note row.
-- **Multi-select:** titles have no links, so a tap anywhere on the row selects it as before.
+- **Selecting notes (edit-order mode):** titles have no links, so a tap anywhere on the row selects it as before.
 - **Looks:** underlined in the accent colour (inside a highlight it keeps the highlight's black). A long address wraps rather than widening the row.
 
 ### Tickboxes

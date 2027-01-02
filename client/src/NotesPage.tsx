@@ -74,7 +74,7 @@ import {
 import { useListColumns } from "./useListColumns";
 import { AreaDivider, collapsedButtonSlots, useAreaHeight } from "./AreaDivider";
 import { AddAreaTags } from "./AddAreaTags";
-import { AcceptBulkButton, MultiSelectButton } from "./MultiSelectButtons";
+import { AcceptBulkButton, CancelBulkButton } from "./MultiSelectButtons";
 import { useLifetimeLine } from "./useLifetimeLine";
 import { useMultiSelect } from "./useMultiSelect";
 import { useNewNoteRules } from "./useNewNoteRules";
@@ -131,11 +131,11 @@ interface Props {
   editingNote: Note | undefined;
   onEditStart: (note: Note) => void;
   onEditEnd: () => void;
-  /** Multi-select mode started or ended; the app blocks the tabs and Settings while it's on, as during an edit. */
-  onBulkChange: (active: boolean) => void;
+  /** Tag changes for the notes selected in edit-order mode started or stopped waiting to be accepted; the app blocks the tabs and Settings meanwhile, as during an edit. */
+  onBulkChange: (pending: boolean) => void;
   /** Whether there's unsaved work on the page (an edit, a long note, a title being written), which hides "Reload". */
   onUnsavedChange: (unsaved: boolean) => void;
-  /** Whether the header's Undo button is greyed out: while a note or long note is open, or in multi-select. */
+  /** Whether the header's Undo button is greyed out: while a note or long note is open, or notes are selected. */
   onUndoBlockedChange: (blocked: boolean) => void;
   /** Whether the note being edited can't be saved by using another control (no title, or saving). */
   onEditLockChange: (locked: boolean) => void;
@@ -271,10 +271,10 @@ export function NotesPage({
 
   /** The Parent pop-up is open (for the note being added or edited, or the selected notes). */
   const [choosingParent, setChoosingParent] = useState(false);
-  /** Multi-select (list-check) mode, for bulk tag editing. */
+  /** Selecting notes in edit-order mode (one tab), to change their tags together. */
   const multiSelect = useMultiSelect({ choosingParent, saving, setSaving, setSaveError, setNotice, onBulkChange });
-  const { bulk, bulkActive, bulkChanged, startBulk, stopBulk, toggleBulkNote, selectBulkNotes } = multiSelect;
-  /** Whether the new-note canvas has writing on it, so list-check can't start over an unsaved note. */
+  const { bulk, bulkSelecting, bulkTagging, bulkChanged, startBulk, stopBulk, clearBulk, toggleBulkNote, selectBulkNotes } = multiSelect;
+  /** Whether the new-note canvas has writing on it, so notes can't be selected over an unsaved note. */
   const [padInked, setPadInked] = useState(false);
   /** While a handwritten note is being edited: its writing has been changed (written on, rubbed out or cleared). */
   const editInkChanged = useRef(false);
@@ -328,18 +328,18 @@ export function NotesPage({
     isHeld,
     pinnedNoteId,
     draft: title.trim() !== "" || padInked,
-    blocked: editingNote !== undefined || bulkActive,
+    blocked: editingNote !== undefined || bulkSelecting,
     collapsed: collapsedCategories,
     onCollapsedChange: setCollapsedCategories,
   });
   const { tagsMode, tagsTargetKey, setAddingRegular } = longTags;
 
-  const unsaved = editingNote !== undefined || editors.length > 0 || pinnedOpen || bulkActive || title.trim() !== "" || padInked;
+  const unsaved = editingNote !== undefined || editors.length > 0 || pinnedOpen || bulkSelecting || title.trim() !== "" || padInked;
   const onUnsavedChangeRef = useRef(onUnsavedChange);
   onUnsavedChangeRef.current = onUnsavedChange;
   useEffect(() => onUnsavedChangeRef.current(unsaved), [unsaved]);
   useEffect(() => () => onUnsavedChangeRef.current(false), []);
-  const undoBlocked = editingNote !== undefined || editors.length > 0 || pinnedOpen || bulkActive;
+  const undoBlocked = editingNote !== undefined || editors.length > 0 || pinnedOpen || bulkSelecting;
   const onUndoBlockedChangeRef = useRef(onUndoBlockedChange);
   onUndoBlockedChangeRef.current = onUndoBlockedChange;
   useEffect(() => onUndoBlockedChangeRef.current(undoBlocked), [undoBlocked]);
@@ -363,8 +363,8 @@ export function NotesPage({
   /** The add/edit area's height: dragged with the divider, or one of the standard heights. */
   const area = useAreaHeight({
     handwrittenLongForm,
-    // Not with a handwritten long note open, nor in multi-select.
-    resizeDisabled: handwrittenLongForm || bulkActive,
+    // Not with a handwritten long note open, nor with notes selected.
+    resizeDisabled: handwrittenLongForm || bulkSelecting,
     pageRef: notesPageRef,
   });
   const { areaHeight, fullTagList } = area;
@@ -387,9 +387,9 @@ export function NotesPage({
 
   /**
    * The canvas is shown in stylus mode, and when editing a handwritten note whatever the mode. Neither
-   * it nor the title box shows in multi-select mode.
+   * it nor the title box shows while notes are selected (edit-order mode).
    */
-  const showCanvas = !bulkActive && (editingNote ? editingNote.titleImage !== undefined : stylusMode);
+  const showCanvas = !bulkSelecting && (editingNote ? editingNote.titleImage !== undefined : stylusMode);
 
   /**
    * Voice input (see Specs/voice.md): a microphone button under Add or Update, where there's room for it,
@@ -402,34 +402,31 @@ export function NotesPage({
   /**
    * The extra buttons under the core ones (Accept or Add/Update, Cancel, Clear with the canvas), in order of priority. The
    * expanded area shows every one that applies. The collapsed area shows them in one column, only as many as
-   * fit under the core buttons, dropping the lowest priority first as it gets shorter. In multi-select the
-   * list-check button (to stop) is a core button.
+   * fit under the core buttons, dropping the lowest priority first as it gets shorter. With notes selected (edit-order
+   * mode), Accept and Cancel are the core buttons, and there are no extras.
    */
   const extraButtons = (
     // While a long note is open, Clear (back to its tags) comes first, so it's always there.
-    tagsTargetKey !== undefined ? (["clear", "mic", "long", "due", "multi", "order"] as const) : (["mic", "long", "clear", "due", "multi", "order"] as const)
+    tagsTargetKey !== undefined ? (["clear", "mic", "long", "due", "order"] as const) : (["mic", "long", "clear", "due", "order"] as const)
   ).filter((button) => {
     // Showing a long note's tags, the button columns are left empty.
     if (tagsMode) return false;
     switch (button) {
       case "mic":
-        return voice.supported && !bulkActive && !showCanvas;
+        return voice.supported && !bulkSelecting && !showCanvas;
       case "long":
-        return !bulkActive;
+        return !bulkSelecting;
       case "due":
-        return !bulkActive && editingNote?.shared === undefined;
+        return !bulkSelecting && editingNote?.shared === undefined;
       case "clear":
         // Empties the title box. With the canvas, Clear is a core button instead (and while editing, Cancel is).
-        return !bulkActive && !showCanvas && !editingNote;
-      case "multi":
-        // Not available side by side, so no (greyed-out) button there.
-        return !editingNote && !bulkActive && sideBySide === undefined;
+        return !bulkSelecting && !showCanvas && !editingNote;
       case "order":
         // Side by side only (one tab has the filter row's button).
-        return sideBySide !== undefined && !bulkActive;
+        return sideBySide !== undefined && !bulkSelecting;
     }
   });
-  const coreButtonCount = bulk ? (bulkChanged ? 2 : 1) : 1 + (editingNote ? 1 : 0) + (showCanvas ? 1 : 0);
+  const coreButtonCount = bulkTagging ? (bulkChanged ? 2 : 1) : 1 + (editingNote ? 1 : 0) + (showCanvas ? 1 : 0);
   const buttonSlots = fullTagList ? undefined : collapsedButtonSlots(areaHeight);
   /**
    * On a window wide enough that the area's 48rem form doesn't fill it, the collapsed area keeps every extra
@@ -445,7 +442,7 @@ export function NotesPage({
       ? 0
       : Math.max(2, Math.ceil((coreButtonCount + shownExtraCount) / buttonSlots)) - Math.max(2, Math.ceil((coreButtonCount + fittedExtras) / buttonSlots));
   const micShown = shownExtras.has("mic");
-  // Losing the button (the area made too short for it), multi-select or changing tab cancels listening, taking its words out of the box.
+  // Losing the button (the area made too short for it), selecting notes or changing tab cancels listening, taking its words out of the box.
   useEffect(() => {
     if (!micShown) cancelVoice();
   }, [micShown, cancelVoice]);
@@ -455,7 +452,7 @@ export function NotesPage({
   useEffect(() => {
     if (offline) finishVoice();
   }, [offline, finishVoice]);
-  /** The Lifetime line that editing a note and multi-select offer, when the notebook has custom Active states. */
+  /** The Lifetime line that editing a note and the selected notes' pills offer, when the notebook has custom Active states. */
   const { editCategoriesFor, bulkLifetimeCategory, chosenLifetime } = useLifetimeLine();
 
   /**
@@ -523,7 +520,7 @@ export function NotesPage({
   const similar = useSimilarNotes({
     selectedTab,
     title,
-    blocked: editingNote !== undefined || bulkActive || showCanvas || tagsMode,
+    blocked: editingNote !== undefined || bulkSelecting || showCanvas || tagsMode,
     propertyContext,
   });
 
@@ -938,7 +935,7 @@ export function NotesPage({
     }
   }
 
-  /** Why list-check can't be turned on now, if it can't. */
+  /** No new note is being written, so notes can be selected. */
   const titleEmpty = showCanvas ? !padInked : title.trim() === "";
   /**
    * While a note is being edited, the tabs, Settings, filter row, edit-order button and other notes' buttons
@@ -1002,47 +999,49 @@ export function NotesPage({
     return () => document.removeEventListener("click", onClick, true);
   }, [editOpen]);
 
-  const listCheckHint = offline
-    ? OFFLINE_HINT
-    : sideBySide
-      ? "Not available side by side"
-      : whiteboardTab
-        ? "Not available on a whiteboard"
-        : editingNote || oneTabEditor
-      ? "Finish or cancel the edit first"
-      : ordering
-        ? "Finish ordering first"
-        : !titleEmpty
-          ? "Add or clear the new note first"
-          : undefined;
-
   // A whiteboard has no edit-order mode.
   useEffect(() => {
     if (whiteboardTab) setOrdering(false);
   }, [whiteboardTab]);
 
-  // Note ordering needs the server: edit-order mode ends if the connection drops.
+  // Note ordering needs the server: edit-order mode ends if the connection drops (once tag changes waiting to be
+  // accepted have been accepted or cancelled: Accept waits for the connection).
   useEffect(() => {
-    if (offline) setOrdering(false);
-  }, [offline]);
+    if (offline && !bulkChanged) setOrdering(false);
+  }, [offline, bulkChanged]);
 
   // Messages from syncing offline changes show like the page's own.
   useEffect(() => {
     if (syncNotice) setNotice({ text: syncNotice.text, error: syncNotice.error });
   }, [syncNotice, setNotice]);
 
-  /** The list-check button: turns multi-select on (a long press starts with every listed note selected) or off. */
-  function toggleBulk(selectAll = false) {
-    if (bulk) {
-      stopBulk();
-    } else if (!listCheckHint) {
-      startBulk(selectAll ? visibleNotes.map((note) => note.id) : []);
-      setPadInked(false);
-    }
-  }
+  /** Notes can be selected in edit-order mode on one tab (side by side, edit-order mode is only for ordering). */
+  const selectable = ordering && !sideBySide && !whiteboardTab;
+  useEffect(() => {
+    if (selectable) startBulk();
+    else stopBulk();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only when notes become selectable or stop being.
+  }, [selectable]);
 
-  /** Multi-select's long press: holding the button for a second turns it on with every listed note selected. */
-  const bulkHold = useLongPress(!bulk && listCheckHint === undefined && !saving, () => toggleBulk(true), showCanvas);
+  // Switching tab unselects the notes (the tabs are blocked once a pill has been clicked).
+  useEffect(() => {
+    clearBulk();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only on switching tab.
+  }, [selectedTab?.id]);
+
+  /**
+   * Selects or unselects a note, or (`noteIds`) selects exactly these. Not while a new note is being written: the add
+   * area would swap it for the selected notes' pills.
+   */
+  function selectNotes(change: { noteId: number } | { noteIds: number[] }) {
+    const selecting = "noteId" in change || change.noteIds.length > 0;
+    if (!bulkSelecting && selecting && !titleEmpty) {
+      setNotice({ text: "Add or clear the new note first.", error: true });
+      return;
+    }
+    if ("noteId" in change) toggleBulkNote(change.noteId);
+    else selectBulkNotes(change.noteIds);
+  }
 
   /**
    * "Add a regular note": the add area goes back to adding regular notes, starting with the long note's own
@@ -1063,10 +1062,10 @@ export function NotesPage({
     if (window.matchMedia("(pointer: fine)").matches) requestAnimationFrame(() => inputRef.current?.focus());
   }
 
-  const editBlocked = blocked || oneTabEditor !== undefined || bulkActive;
-  /** The tabs-like controls (filter row, expand/collapse) are held still during an edit or multi-select. */
-  const rowBlocked = blocked || bulkActive;
-  const rowHint = bulkActive ? "Finish selecting notes first" : "Finish or cancel the edit first";
+  const editBlocked = blocked || oneTabEditor !== undefined || bulkSelecting;
+  /** The tabs-like controls (filter row, expand/collapse) are held still during an edit or while notes are selected. */
+  const rowBlocked = blocked || bulkSelecting;
+  const rowHint = bulkSelecting ? "Finish selecting notes first" : "Finish or cancel the edit first";
   /** Side by side: why edit-order mode can't be turned on now (it can always be turned off). Shared by the "…" menu's item and the new-note area's button. */
   const sideOrderBlocked = offline ? OFFLINE_HINT : editBlocked ? rowHint : editors.length > 0 ? "Finish the long notes first" : undefined;
 
@@ -1076,9 +1075,19 @@ export function NotesPage({
       icon={ordering ? faFinishOrdering : faArrowDownWideShort}
       wide={ordering}
       primary={ordering}
-      label={ordering ? "Finish ordering" : offline ? OFFLINE_HINT : editBlocked ? rowHint : "Edit order"}
+      label={
+        ordering
+          ? bulkChanged
+            ? "Accept or cancel the tag changes first"
+            : "Finish ordering"
+          : offline
+            ? OFFLINE_HINT
+            : editBlocked
+              ? rowHint
+              : "Edit order and select notes"
+      }
       savesEdit
-      disabled={!ordering && (editBlocked || offline)}
+      disabled={ordering ? bulkChanged || saving : editBlocked || offline}
       onClick={() => setOrdering(!ordering)}
     />
   );
@@ -1097,7 +1106,8 @@ export function NotesPage({
     longFormOptions,
     tickOnlyLongForm,
     propertyContext,
-    selecting: bulkActive,
+    // While notes can be selected, a tap on a row selects it.
+    selecting: bulk !== undefined,
     ordering,
     editing: editingNote !== undefined,
     blocked,
@@ -1149,7 +1159,7 @@ export function NotesPage({
     chooseEditingDueDate: () => setChoosingDueDate("list"),
     chooseDueDate: setListDueNote,
     confirmResetNew: () => setConfirmResetNew(true),
-    toggleBulkNote,
+    toggleBulkNote: (noteId) => selectNotes({ noteId }),
   };
 
   return (
@@ -1193,22 +1203,30 @@ export function NotesPage({
             <>
           {/* Yellow while any of its dropdowns has something ticked, or a search is typed, so it's clear the tab's list is narrowed. */}
           <FilterRow filtering={rowFiltering || searchWords.length > 0} end={orderButton} tabKey={selectedTab?.id ?? "all"}>
-            {bulk ? (
-              // Multi-select: the filters stay as they are (hidden), and these select every listed note, or none.
-              <BulkSelectButtons
-                fixed={bulkChanged}
-                onSelectAll={() => selectBulkNotes(visibleNotes.map((note) => note.id))}
-                onSelectNone={() => selectBulkNotes([])}
-              />
-            ) : ordering ? (
-              // Edit-order mode: in place of the dropdowns and search, buttons that change the listed notes' Lifetime.
-              <ListLifetimeButtons
-                waiting={listChanges.listedWaiting}
-                archived={listChanges.listedArchived}
-                anyArchived={listChanges.anyListedArchived}
-                disabled={listChanges.listLifetimeBusy || drag !== undefined}
-                onChange={(action, noteIds) => void listChanges.changeListedLifetimes(action, noteIds)}
-              />
+            {ordering ? (
+              // Edit-order mode: the filters stay as they are (hidden). In their place, "All" and "None", which select
+              // every listed note or none, and buttons that change the Lifetime of the listed notes (or the selected ones).
+              <>
+                {bulk && (
+                  <BulkSelectButtons
+                    fixed={bulkChanged}
+                    onSelectAll={() => selectNotes({ noteIds: visibleNotes.map((note) => note.id) })}
+                    onSelectNone={() => selectNotes({ noteIds: [] })}
+                  />
+                )}
+                <ListLifetimeButtons
+                  waiting={bulkTagging ? listChanges.listedWaiting.filter((id) => bulkTagging.noteIds.includes(id)) : listChanges.listedWaiting}
+                  archived={bulkTagging ? listChanges.listedArchived.filter((id) => bulkTagging.noteIds.includes(id)) : listChanges.listedArchived}
+                  anyArchived={listChanges.anyListedArchived}
+                  selected={bulkTagging !== undefined}
+                  // Not while tag changes wait to be accepted, as the list would change under them.
+                  disabled={listChanges.listLifetimeBusy || drag !== undefined || bulkChanged || saving}
+                  onChange={(action, noteIds) => {
+                    void listChanges.changeListedLifetimes(action, noteIds);
+                    clearBulk();
+                  }}
+                />
+              </>
             ) : (
               <FilterControls
                 extraCategories={extraCategories}
@@ -1319,21 +1337,21 @@ export function NotesPage({
 
       {choosingParent && (
         <ParentDialog
-          parentId={bulk ? multiSelect.bulkParent?.parentId : editingNote ? editParent : newParent}
+          parentId={bulkTagging ? multiSelect.bulkParent?.parentId : editingNote ? editParent : newParent}
           childId={editingNote?.id}
-          childIds={bulk?.noteIds}
-          owner={bulk ? undefined : editingNote ? noteOwner(editingNote) : newNoteOwner}
+          childIds={bulkTagging?.noteIds}
+          owner={bulkTagging ? undefined : editingNote ? noteOwner(editingNote) : newNoteOwner}
           // A new note on a tab with parent notes must go inside one of them, so it shows in the tab.
           within={editingNote || parentEditor ? undefined : tabParentTree}
           onSet={(parentId) => {
-            if (bulk) multiSelect.changeBulkParent(parentId);
+            if (bulkTagging) multiSelect.changeBulkParent(parentId);
             else if (editingNote) setEditParent(parentId);
             else setNewParentChoice(parentId ?? null);
             setChoosingParent(false);
           }}
-          // Set & Save (adding or editing a regular note, not in list-check): sets it, then saves the note as Add or Update would (once it has a title).
+          // Set & Save (adding or editing a regular note, not for selected notes): sets it, then saves the note as Add or Update would (once it has a title).
           onSetAndSave={
-            bulk
+            bulkTagging
               ? undefined
               : (parentId) => {
                   if (editingNote) setEditParent(parentId);
@@ -1428,7 +1446,7 @@ export function NotesPage({
           <div className="new-note-row">
             {/* The dropdowns or pills sit under the title, using the space beside the buttons. */}
             <div className="new-note-main">
-            {bulk ? null : showCanvas ? (
+            {bulkTagging ? null : showCanvas ? (
               <StylusPad
                 // A fresh pad for each note edited (loaded with its image), and an empty one for new notes.
                 key={editingNote ? `edit-${editingNote.id}` : "new"}
@@ -1511,7 +1529,7 @@ export function NotesPage({
               onCollapsedChange={setCollapsedCategories}
               disabled={saving}
               // Not while a long note is open, whose new notes go inside it.
-              showParent={!parentEditor || bulkActive}
+              showParent={!parentEditor || bulkSelecting}
               hasPossibleParents={hasPossibleParents}
               parentId={editingNote ? editParent : newParent}
               onChooseParent={() => setChoosingParent(true)}
@@ -1523,9 +1541,10 @@ export function NotesPage({
               // Collapsed: one column as high as the area has room for; more core buttons than that start another.
               style={buttonSlots === undefined ? undefined : { gridTemplateRows: `repeat(${buttonSlots}, auto)` }}
             >
-              {/* Multi-select: Accept appears (above list-check) once a pill has been clicked. */}
-              {bulk && bulkChanged && <AcceptBulkButton saving={saving} onAccept={() => void multiSelect.acceptBulk()} />}
-              {!bulk && (
+              {/* With notes selected (edit-order mode): Accept appears (above Cancel) once a pill has been clicked. */}
+              {bulkTagging && bulkChanged && <AcceptBulkButton saving={saving} onAccept={() => void multiSelect.acceptBulk()} />}
+              {bulkTagging && <CancelBulkButton saving={saving} onCancel={clearBulk} />}
+              {!bulkTagging && (
                 <button
                   type="submit"
                   className={addHold.held ? "icon-button primary add-button held" : "icon-button primary add-button"}
@@ -1555,7 +1574,6 @@ export function NotesPage({
               {micShown && <MicButton voice={voice} disabled={saving || addBlocked} offline={offline} />}
               {/* Drawn on the screen rather than in the add area, so they aren't cut off at its edges. */}
               {addHold.rings}
-              {bulkHold.rings}
               {editingNote && (
                 <button
                   type="button"
@@ -1640,10 +1658,6 @@ export function NotesPage({
                 >
                   <FontAwesomeIcon icon={faDeleteLeft} />
                 </button>
-              )}
-              {/* Where there's room (always while on, to stop): multi-select notes to change their tags together. Inverted while on. Not while editing. */}
-              {(bulk || shownExtras.has("multi")) && (
-                <MultiSelectButton active={bulkActive} saving={saving} hint={listCheckHint} hold={bulkHold} onToggle={() => toggleBulk()} />
               )}
               {/* Where there's room: the due date of the note being added or edited. Filled in while it has one. */}
               {/* Only a note's owner sets its due date. */}

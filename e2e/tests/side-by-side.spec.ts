@@ -327,12 +327,14 @@ test("on a window too narrow for two columns, one tab shows, and the columns com
   await isActive(page, 1);
 });
 
-test("multi-select isn't available side by side", async ({ page }) => {
+test("side by side, edit-order mode is only for ordering: notes can't be selected", async ({ page }) => {
   await turnOn(page);
   await page.getByRole("button", { name: "Show all tags" }).click();
-  // The new-note area doesn't show the button at all (it would only ever be greyed out), and has Reorder notes instead.
-  await expect(page.locator(".new-note").getByRole("button", { name: "Select notes to change their tags" })).toHaveCount(0);
-  await expect(page.locator(".new-note").getByRole("button", { name: "Reorder notes" })).toBeVisible();
+  await page.locator(".new-note").getByRole("button", { name: "Reorder notes" }).click();
+  await expect(page.locator(".note-grip").first()).toBeVisible();
+  await expect(page.locator(".note-select")).toHaveCount(0);
+  await column(page, 0).locator("li[data-note-id] .note-body").first().click();
+  await expect(page.locator('li[aria-selected="true"]')).toHaveCount(0);
 });
 
 test("the column headers can't be used while a note being edited has no title", async ({ page }) => {

@@ -1,5 +1,5 @@
 import { request as newRequest, type APIRequestContext, type Page } from "@playwright/test";
-import { addArea, expect, expectTitles, filterRow, noteRow, noteTitles, openNotes, pills, shareTag, test, openSettings } from "./fixtures";
+import { addArea, expect, expectTitles, filterRow, noteRow, noteTitles, openNotes, pills, shareTag, startSelecting, tapNote, test, openSettings } from "./fixtures";
 
 /*
  * The Undo / Redo button on the notes page (Specs/undo.md). The seed's All tab lists these notes; "Buy
@@ -175,14 +175,14 @@ test("Undo is hidden offline, and a change made offline doesn't bring it up", as
   await context.setOffline(false);
 });
 
-test("multi-select tag changes can be undone", async ({ page }) => {
+test("tag changes for selected notes can be undone", async ({ page }) => {
   await noteRow(page, "Old invoice").getByRole("button", { name: "Move to bin" }).click();
   await expect(undoButton(page)).toBeVisible();
   await page.getByRole("button", { name: "Show all tags" }).click();
-  await addArea(page).getByRole("button", { name: "Select notes to change their tags" }).click();
-  // Greyed out while selecting.
+  await startSelecting(page);
+  await tapNote(page, "Garden ideas");
+  // Greyed out while notes are selected.
   await expect(undoButton(page)).toHaveAttribute("aria-disabled", "true");
-  await noteRow(page, "Garden ideas").locator(".note-body").click();
   await addArea(page).getByRole("group", { name: "Topic" }).getByRole("button", { name: "Reading", exact: true }).click();
   await addArea(page).getByRole("button", { name: "Accept bulk tag updates" }).click();
   await expect(undoButton(page)).toHaveAccessibleName('Undo: Changed the tags on "Garden ideas"');

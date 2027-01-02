@@ -81,8 +81,6 @@ test("what needs the server can't be used offline", async ({ page, context }) =>
 
   await expect(accountButton(page)).toHaveAttribute("aria-disabled", "true");
   await expect(filterRow(page).getByRole("button", { name: /offline/i })).toBeDisabled();
-  await page.getByRole("button", { name: "Show all tags" }).click();
-  await expect(page.getByRole("button", { name: "Select notes to change their tags" })).toBeDisabled();
 
   await context.setOffline(false);
   await expect(offlineIcon(page)).toHaveCount(0, { timeout: 20_000 });

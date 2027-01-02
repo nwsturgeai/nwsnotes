@@ -1,5 +1,5 @@
 import { request as newRequest, type APIRequestContext, type Page } from "@playwright/test";
-import { addArea, addAreaPills, expect, noteRow, openNotes, openSettings, pills, shareTag, test } from "./fixtures";
+import { addArea, addAreaPills, expect, noteRow, openNotes, openSettings, pills, shareTag, startSelecting, tapNote, test } from "./fixtures";
 
 /*
  * Custom Active states (Specs/lifetime.md, "Custom Active states"): a Personal notebook's own Lifetime tags, with the
@@ -83,7 +83,7 @@ test("custom Active states are made in Settings, given by editing a note, and un
   await expect(noteRow(page, "Garden ideas").getByRole("button", { name: "Waiting" })).toBeVisible();
 });
 
-test("multi-select gives New and Active notes a custom state, leaving Waiting ones as they are", async ({ page }) => {
+test("selecting notes gives New and Active notes a custom state, leaving Waiting ones as they are", async ({ page }) => {
   const admin = page.request;
   expect((await setStates(admin, [{ name: "Urgent" }])).ok()).toBe(true);
   const plan = (await data(admin)).notes.find((note) => note.titleText === "Plan the team meeting")!;
@@ -91,8 +91,8 @@ test("multi-select gives New and Active notes a custom state, leaving Waiting on
   await openNotes(page);
 
   await page.getByRole("button", { name: "Show all tags" }).click();
-  await addArea(page).getByRole("button", { name: "Select notes to change their tags" }).click();
-  for (const title of ["Buy milk", "Garden ideas", "Plan the team meeting"]) await noteRow(page, title).locator(".note-body").click();
+  await startSelecting(page);
+  for (const title of ["Buy milk", "Garden ideas", "Plan the team meeting"]) await tapNote(page, title);
   const lifetime = addArea(page).getByRole("group", { name: "Lifetime" });
   await expect(lifetime.locator("button.tag-pill")).toHaveText(["Active", "Urgent"]);
   await lifetime.getByRole("button", { name: "Urgent", exact: true }).click();

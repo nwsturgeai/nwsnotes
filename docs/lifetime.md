@@ -24,7 +24,7 @@ Each note has buttons on its right:
 In your Personal notebook you can add up to 5 **custom Active states** of your own, such as "Urgent" or "This week". A note in one of them behaves exactly like an Active note: it has the same buttons, gets its reminders, and shows in any tab that shows Active notes. The state shows as a pill on the note, and you can give it a colour, as you can a tag.
 
 - **Making them:** in **Settings**, under **Lifetime**, follow the **custom Active states** link (or tap **Lifetime** in the list of categories). Add, rename, reorder, colour or delete them there, then press **Save**.
-- **Putting notes in one:** edit the note and choose the state in its **Lifetime** line, then press **Update**. To change several notes at once, select them with the list-check button and choose the state in the **Lifetime** line. Waiting, archived and binned notes keep their Lifetime. Nothing else puts a note in a custom state.
+- **Putting notes in one:** edit the note and choose the state in its **Lifetime** line, then press **Update**. To change several notes at once, select them in edit order (see [Changing the Tags of several notes at once](multi-select.md)) and choose the state in the **Lifetime** line. Waiting, archived and binned notes keep their Lifetime. Nothing else puts a note in a custom state.
 - **Taking a note out:** choose **Active** when editing it, or put it on hold and **reinstate** it, which always makes it plain Active.
 - **Deleting a state** makes its notes Active again. You can undo that with [History](history.md).
 - **Tabs:** a tab that shows Active notes shows these too. To make a tab of one state, tick just that state under Lifetime.

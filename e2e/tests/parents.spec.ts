@@ -1,5 +1,5 @@
 import { request as newRequest, type APIRequestContext, type Page } from "@playwright/test";
-import { addArea, expect, noteRow, noteTitles, openNotes, pills, selectTab, shareTag, test } from "./fixtures";
+import { addArea, expect, noteRow, noteTitles, openNotes, pills, selectTab, shareTag, startSelecting, tapNote, test } from "./fixtures";
 
 /*
  * Parent notes: any note, long ones included, can go inside a long note, making a tree. The
@@ -196,10 +196,8 @@ test("tapping a child note's parent pill opens the parent in the long editor", a
   await editor(page).getByRole("button", { name: "Finish" }).click();
   await expect(editor(page)).toHaveCount(0);
 
-  // In multi-select it's plain, so a tap selects the row like the rest of it.
-  await page.getByRole("button", { name: "Show all tags" }).click();
-  await addArea(page).getByRole("button", { name: "Select notes to change their tags" }).click();
-  await expect(addArea(page).getByRole("button", { name: "Stop selecting notes" })).toBeVisible();
+  // In edit-order mode it's plain, so a tap selects the row like the rest of it.
+  await startSelecting(page);
   await expect(noteRow(page, "Book flights").locator("li.special.parent").getByRole("button")).toHaveCount(0);
 });
 
@@ -599,17 +597,17 @@ test("the Parent pop-up folds away the notes inside a long note, at every depth"
   await expect(titles()).toHaveCount(4);
 });
 
-/** Turns on multi-select and selects these notes. */
+/** Turns on edit-order mode and selects these notes. */
 async function selectNotes(page: Page, titles: (string | RegExp)[]) {
   await page.getByRole("button", { name: "Show all tags" }).click();
-  await addArea(page).getByRole("button", { name: "Select notes to change their tags" }).click();
-  for (const title of titles) await noteRow(page, title).locator(".note-body").click();
+  await startSelecting(page);
+  for (const title of titles) await tapNote(page, title);
 }
 
 const bulkParentPill = (page: Page) => addArea(page).getByRole("group", { name: "Parent" }).getByRole("button");
 const undoButton = (page: Page) => page.getByRole("banner").locator(".undo-button");
 
-test("multi-select sets one parent for every selected note, in one change that Undo reverses", async ({ page }) => {
+test("selecting notes sets one parent for every selected note, in one change that Undo reverses", async ({ page }) => {
   await openNotes(page);
   await selectNotes(page, ["Garden ideas", "Buy milk"]);
   // Neither has a parent; adding Book flights (inside Holiday plans) makes them differ.
@@ -620,10 +618,10 @@ test("multi-select sets one parent for every selected note, in one change that U
   await expect(addArea(page).getByRole("button", { name: "Accept bulk tag updates" })).toHaveCount(0);
 
   await bulkParentPill(page).click();
-  // Escape closes only the pop-up: multi-select stays on.
+  // Escape closes only the pop-up: the notes stay selected.
   await page.keyboard.press("Escape");
   await expect(parentDialog(page)).toHaveCount(0);
-  await expect(addArea(page).getByRole("button", { name: "Stop selecting notes" })).toBeVisible();
+  await expect(addArea(page).getByRole("button", { name: "Unselect the notes" })).toBeVisible();
 
   await bulkParentPill(page).click();
   await parentDialog(page).getByRole("checkbox", { name: "Holiday plans", exact: true }).check();
@@ -646,7 +644,7 @@ test("multi-select sets one parent for every selected note, in one change that U
   expect((await savedNote(page.request, "Book flights"))?.parentId).toBe(HOLIDAY_PLANS);
 });
 
-test("multi-select's Parent pop-up greys out the selected notes and the notes inside them, and (none) takes notes out", async ({ page }) => {
+test("the selected notes' Parent pop-up greys out the selected notes and the notes inside them, and (none) takes notes out", async ({ page }) => {
   await addNote(page.request, "Flight options", { long: true, parentId: HOLIDAY_PLANS });
   await addNote(page.request, "Packing list", { long: true });
   await openNotes(page);
@@ -657,10 +655,9 @@ test("multi-select's Parent pop-up greys out the selected notes and the notes in
   await expect(parentDialog(page).getByRole("checkbox", { name: "Packing list", exact: true })).toBeEnabled();
   await parentDialog(page).getByRole("button", { name: "Cancel" }).click();
   await expect(bulkParentPill(page)).toHaveText("(none)");
-  await addArea(page).getByRole("button", { name: "Stop selecting notes" }).click();
+  await addArea(page).getByRole("button", { name: "Unselect the notes" }).click();
 
   // Both inside Holiday plans: choosing (none) takes them out, with a tag change in the same step.
-  await addArea(page).getByRole("button", { name: "Select notes to change their tags" }).click();
   await noteRow(page, "Book flights").locator(".note-body").click();
   await noteRow(page, /^Flight options/).locator(".note-body").click();
   await expect(bulkParentPill(page)).toHaveText("Holiday plans");
@@ -675,7 +672,7 @@ test("multi-select's Parent pop-up greys out the selected notes and the notes in
   for (const title of ["Book flights", "Flight options"]) expect((await savedNote(page.request, title))?.parentId).toBeUndefined();
 });
 
-test("multi-select shows no Parent line when there's no long note to choose", async ({ page }) => {
+test("selecting notes shows no Parent line when there's no long note to choose", async ({ page }) => {
   await page.request.put(`/api/notes/${HOLIDAY_PLANS}/lifetime`, { data: { lifetime: "Bin" } });
   await openNotes(page);
   await selectNotes(page, ["Garden ideas"]);
