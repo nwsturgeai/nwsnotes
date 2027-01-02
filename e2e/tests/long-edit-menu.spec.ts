@@ -152,3 +152,38 @@ test("side by side with three columns, Edit in other column opens the note in th
   await expect(editorIn(page, 1)).toBeVisible();
   await expect(editorIn(page, 2)).toHaveCount(0);
 });
+
+test("in one tab, Ctrl-click on a long note's Edit button does Edit in new column, without the menu", async ({ page }) => {
+  await selectTab(page, "Home");
+  await expect(holidayEdit(page)).toHaveAttribute("title", "Edit note (Ctrl+click: edit in new column)");
+  await holidayEdit(page).click({ modifiers: ["Control"] });
+  await expect(menu(page)).toHaveCount(0);
+  await expect(page.locator(".side-column")).toHaveCount(2);
+  await expect(columnTab(page, 1)).toHaveAccessibleName("Tab: Home");
+  await expect(editorIn(page, 1)).toBeVisible();
+  await expect(editorIn(page, 0)).toHaveCount(0);
+  // No new browser tab opened.
+  expect(page.context().pages()).toHaveLength(1);
+});
+
+test("side by side, Ctrl-click on a long note's Edit button does Edit in other column", async ({ page }) => {
+  await turnOnSideBySide(page);
+  await chooseColumnTab(page, 0, "Home");
+  await chooseColumnTab(page, 1, "All");
+  await expect(holidayEdit(page, 0)).toHaveAttribute("title", "Edit note (Ctrl+click: edit in other column)");
+  await holidayEdit(page, 0).click({ modifiers: ["Control"] });
+  await expect(editorIn(page, 1)).toBeVisible();
+  await expect(editorIn(page, 0)).toHaveCount(0);
+  expect(page.context().pages()).toHaveLength(1);
+});
+
+test("where two columns don't fit, Ctrl-click on a long note's Edit button is left to the browser (a new tab)", async ({ page }) => {
+  await selectTab(page, "Home");
+  await page.setViewportSize({ width: 550, height: 800 });
+  await expect(holidayEdit(page)).toHaveAttribute("title", "Edit note");
+  const newTab = page.context().waitForEvent("page");
+  await holidayEdit(page).click({ modifiers: ["Control"] });
+  await newTab;
+  await expect(page.locator(".side-column")).toHaveCount(0);
+  await expect(editor(page)).toHaveCount(0);
+});

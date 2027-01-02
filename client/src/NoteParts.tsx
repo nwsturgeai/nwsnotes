@@ -18,6 +18,8 @@ export function IconButton({
   href,
   elementRef,
   pressHandlers,
+  onModifierClick,
+  title,
   className: extraClass,
 }: {
   icon: IconDefinition;
@@ -48,6 +50,13 @@ export function IconButton({
     onPointerCancel?: (event: ReactPointerEvent<HTMLElement>) => void;
     onContextMenu?: (event: ReactMouseEvent<HTMLElement>) => void;
   };
+  /**
+   * For a link (`href`): a Ctrl-click (Cmd-click on a Mac, without Shift or Alt) is offered here first. Returns
+   * whether it took it; if not, the browser handles it as usual (a new tab).
+   */
+  onModifierClick?: (event: ReactMouseEvent) => boolean;
+  /** For a link (`href`): its tooltip, if not `label`. */
+  title?: string;
   /** More classes, as well as `note-button`. */
   className?: string;
 }) {
@@ -62,10 +71,15 @@ export function IconButton({
         // Still announced as a button, like the others beside it; the address is for the browser's new-tab gestures.
         role="button"
         aria-label={label}
-        title={label}
+        title={title ?? label}
         onClick={(event) => {
+          const modifier = event.ctrlKey || event.metaKey;
+          if (event.button === 0 && modifier && !event.shiftKey && !event.altKey && onModifierClick?.(event)) {
+            event.preventDefault();
+            return;
+          }
           // Let the browser handle anything but a plain left-click.
-          if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          if (event.button !== 0 || modifier || event.shiftKey || event.altKey) return;
           event.preventDefault();
           onClick(event);
         }}
