@@ -24,6 +24,7 @@ These are kept separately on each of your devices, so your phone and tablet can 
 - **Text messages:** link your phone, to add notes by text, even by voice from the car. See [Texting notes in, from the car](text-messages.md).
 - **Alexa:** link an Echo, to add notes by saying them. See [Adding notes by Alexa](alexa.md).
 - **Google Calendar:** connect your Google account, so notes with a due date show in Google Calendar and events you add there become notes. See [Google Calendar](google-calendar.md).
+- **Connected apps:** make tokens your own apps and scripts (an Outlook macro, say) use to add notes. See [Sending notes from your own apps](api.md).
 - **Backup:** **Download backup** saves a copy of all your notes, Categories, tabs and templates to a file.
 
 ## Your account

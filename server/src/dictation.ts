@@ -78,6 +78,38 @@ function cutToLimit(title: string): { title: string; cut: boolean } {
 }
 
 /**
+ * The tags a note added to a tab gets: the first tag of each category the tab filters on (they're in the
+ * category's tag order), and the tab's shared tags. Lifetime isn't set: new notes are always New. Crossed
+ * tags are left out: a new note never has them anyway.
+ */
+export function tabTagIds(tab: Tab): { sharedTagIds: number[]; ownTagIds: number[] } {
+  const shared = tab.categories.find((filter) => filter.categoryId === SHARED_CATEGORY_ID && filter.tagIds.length > 0);
+  const ownTagIds = tab.categories
+    .filter((filter) => filter.categoryId !== LIFETIME_CATEGORY_ID && filter.categoryId !== SHARED_CATEGORY_ID)
+    .flatMap((filter) => filter.tagIds.slice(0, 1));
+  return { sharedTagIds: shared?.tagIds ?? [], ownTagIds };
+}
+
+/**
+ * The parent a note added to `tab` gets: the first of the tab's parent notes that's a long note in the
+ * notebook the note goes into (the user's own, or with `sharedTagId`, that tag's owner's). Undefined
+ * when the tab has none, or none of them can hold the note.
+ */
+export async function tabParentFor(sharing: Sharing, user: User, tab: Tab, sharedTagId: number | undefined): Promise<number | undefined> {
+  if (!tab.parents?.length) return undefined;
+  const ownerId =
+    sharedTagId === undefined
+      ? undefined
+      : (await sharing.sharedCategories(user.id)).flatMap((category) => category.tags).find((tag) => tag.id === sharedTagId)?.ownerId;
+  for (const id of tab.parents) {
+    const parent = await sharing.resolve(user.id, id).catch(() => undefined);
+    if (!parent || !isLongForm(parent.note)) continue;
+    if (parent.kind === "own" ? sharedTagId === undefined : parent.owner.id === ownerId) return id;
+  }
+  return undefined;
+}
+
+/**
  * Carrying out a dictated command (see Specs/text-messages.md and Specs/alexa.md), whether it was texted
  * or said to Alexa: Add, New, Due, Reset New, Email tab, or (with no command word) a note with no tags.
  * Each channel checks who sent it first, and turns the outcome into its own reply and notifications.
@@ -160,12 +192,11 @@ export class DictatedCommands {
   ): Promise<DictationOutcome> {
     try {
       const { title, cut } = cutToLimit(fullTitle);
-      // The first tag of each category the tab filters on (they're in the category's tag order). Lifetime
-      // isn't set: new notes are always New. A tab of tags shared with the user adds to their owner's
-      // notebook, which needs one shared tag chosen: a dictated note can't choose between several. The
-      // tab's own tags go on it too (the user's own, in their notebook).
-      // Crossed tags are left out: a new note never has them anyway.
-      const shared = tab?.categories.find((filter) => filter.categoryId === SHARED_CATEGORY_ID && filter.tagIds.length > 0);
+      // A tab of tags shared with the user adds to their owner's notebook, which needs one shared tag
+      // chosen: a dictated note can't choose between several. The tab's own tags go on it too (the user's
+      // own, in their notebook).
+      const { sharedTagIds, ownTagIds } = tab ? tabTagIds(tab) : { sharedTagIds: [], ownTagIds: [] };
+      const shared = sharedTagIds.length > 0 ? { tagIds: sharedTagIds } : undefined;
       if (shared && shared.tagIds.length > 1) {
         log(`not saved: tab ${tab!.id} has several shared tags, for user ${user.id}.`);
         return {
@@ -173,11 +204,8 @@ export class DictatedCommands {
           reason: `the tab "${tab!.name}" has several tags shared with you, so ${source === "sms" ? "a text" : "Alexa"} can't choose one. Add it in the app.`,
         };
       }
-      const ownTagIds = (tab?.categories ?? [])
-        .filter((filter) => filter.categoryId !== LIFETIME_CATEGORY_ID && filter.categoryId !== SHARED_CATEGORY_ID)
-        .flatMap((filter) => filter.tagIds.slice(0, 1));
       const tagIds = shared ? [...shared.tagIds, ...ownTagIds] : ownTagIds;
-      const parentId = tab ? await this.parentFor(user, tab, shared?.tagIds[0]) : undefined;
+      const parentId = tab ? await tabParentFor(this.sharing, user, tab, shared?.tagIds[0]) : undefined;
       let added;
       try {
         added = await actingUser.run({ userId: user.id, displayName: user.displayName }, () =>
@@ -215,25 +243,6 @@ export class DictatedCommands {
       console.error(`Couldn't add user ${user.id}'s ${source === "sms" ? "texted" : "dictated"} note:`, error);
       return { kind: "not-saved", reason: "nwsnotes can't save right now. Please send it again later." };
     }
-  }
-
-  /**
-   * The parent a note added to `tab` gets: the first of the tab's parent notes that's a long note in the
-   * notebook the note goes into (the user's own, or with `sharedTagId`, that tag's owner's). Undefined
-   * when the tab has none, or none of them can hold the note.
-   */
-  private async parentFor(user: User, tab: Tab, sharedTagId: number | undefined): Promise<number | undefined> {
-    if (!tab.parents?.length) return undefined;
-    const ownerId =
-      sharedTagId === undefined
-        ? undefined
-        : (await this.sharing.sharedCategories(user.id)).flatMap((category) => category.tags).find((tag) => tag.id === sharedTagId)?.ownerId;
-    for (const id of tab.parents) {
-      const parent = await this.sharing.resolve(user.id, id).catch(() => undefined);
-      if (!parent || !isLongForm(parent.note)) continue;
-      if (parent.kind === "own" ? sharedTagId === undefined : parent.owner.id === ownerId) return id;
-    }
-    return undefined;
   }
 
   /** "Reset New": the user's New notes become Active, with the shared ones they may edit (as the Settings button). */

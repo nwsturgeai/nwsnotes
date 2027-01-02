@@ -52,6 +52,8 @@ import {
   type GoogleStatus,
   type AlexaLinkCode,
   type AlexaStatus,
+  type ApiTokenSummary,
+  type CreatedApiToken,
   type SmsLinkCode,
   type SmsStatus,
   type TabRequest,
@@ -402,6 +404,10 @@ export const api = {
   alexaStatus: () => request<AlexaStatus>("GET", "/api/me/alexa"),
   alexaLinkCode: () => request<AlexaLinkCode>("POST", "/api/me/alexa/link-code"),
   alexaUnlink: () => request<AlexaStatus>("DELETE", "/api/me/alexa"),
+  /** Connected apps: the tokens other apps add notes with (the token itself is only ever in the answer that makes it). */
+  apiTokens: () => request<ApiTokenSummary[]>("GET", "/api/me/api-tokens"),
+  createApiToken: (name: string) => request<CreatedApiToken>("POST", "/api/me/api-tokens", { name }),
+  deleteApiToken: (id: string) => request<ApiTokenSummary[]>("DELETE", `/api/me/api-tokens/${encodeURIComponent(id)}`),
   /** Google Calendar: whether it's connected, and disconnecting it (connecting is a visit to GOOGLE_CONNECT_PATH). */
   googleStatus: () => request<GoogleStatus>("GET", "/api/google"),
   googleDisconnect: () => request<GoogleStatus>("POST", "/api/google/disconnect"),
