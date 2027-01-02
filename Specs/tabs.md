@@ -249,17 +249,17 @@ If any text is typed into the search box, the list of notes shown in the main ar
 
 ### Sorting a tab by a category
 A tab can have its notes sorted by a category: they're grouped by their tag in that category, in the category's tag order (e.g. High, then Medium, then Low).
-- **Stored on the tab:** an optional `sortCategoryId`, sent and checked with the tab's name and filters (`POST` and `PUT /api/tabs`). Tabs without it are in the usual order.
+- **Stored on the tab:** an optional `sortCategoryId`, sent and checked with the tab's name and filters (`POST` and `PUT /api/tabs`). Tabs without it are in the usual order. With it, an optional `untaggedFirst` (only `true` is stored, and only with a sort): notes with no tag in the category come first instead of last.
 - **Which categories:** any category, Lifetime and "Shared with me" included, and including those the tab is filtered on (even to a single tag: in a multi-select category its notes can have other tags of it too).
 - **"All" can't be sorted:** its page keeps only the placement switch.
-- **The editor:** below the filters, a "Sort by" dropdown: "Nothing (the usual order)" (the default), then every category in the usual order. None is greyed out. Hint: "Groups the tab's notes by their tag in this category, in the category's tag order, with notes that have none last. Within each group, notes keep your order."
-- **Groups:** a note is in the group of its tag in the category; in a multi-select category with several, the first of them in the category's tag order. Lifetime uses the note's Lifetime (Active if it has none). Notes with no tag in the category come last, in one group. There are no headings between groups.
+- **The editor:** below the filters, a "Sort by" dropdown: "Nothing (the usual order)" (the default), then every category in the usual order. None is greyed out. Hint: "Groups the tab's notes by their tag in this category, in the category's tag order, with notes that have none first or last (below). Within each group, notes keep your order." Once a category is chosen, a second dropdown below it, "Notes with no tag in it": "At the end" (the default) or "At the start".
+- **Groups:** a note is in the group of its tag in the category; in a multi-select category with several, the first of them in the category's tag order. Lifetime uses the note's Lifetime (Active if it has none). Notes with no tag in the category come last, in one group (first, with "At the start"). There are no headings between groups.
 - **Within a group:** notes keep the usual shared order.
 - **Show in hierarchy:** the groups are worked out first, then child notes are listed under their parents as usual, even when a child is in a different group from its parent.
 - **Side by side:** each column is sorted by its own tab's category, if it has one.
 - **Edit-order mode:** the list stays sorted. A note can only be dragged among the notes of its own group: the gap stays at the nearest place within the group. "Move to top" and "Move to bottom" move it to the top or bottom of its group, and are greyed out when it's already there. Dragging onto another tab works as usual. Dragging into another side-by-side column whose tab is sorted places the note within the group of the tags it will have there.
 - **Adding a note:** it goes at the bottom of its group (at the top of its group when added at the top).
-- **If the category goes:** deleting it clears the sort from every tab sorted by it. A tab sorted by "Shared with me" is in the usual order while nothing is shared with the user, and its editor then opens with "Nothing".
+- **If the category goes:** deleting it clears the sort (and "At the start") from every tab sorted by it. A tab sorted by "Shared with me" is in the usual order while nothing is shared with the user, and its editor then opens with "Nothing".
 - **Tests:** `tab-sort.spec.ts`.
 
 ## Pinned notes (pseudo-tabs)

@@ -1785,6 +1785,7 @@ export class NoteStore {
       const tabs = this.tabs.map((tab) => {
         if (!tab.categories.some((filter) => filter.categoryId === id) && tab.sortCategoryId !== id) return tab;
         const { sortCategoryId, ...rest } = tab;
+        delete rest.untaggedFirst;
         return {
           ...(sortCategoryId === id ? rest : tab),
           categories: tab.categories.filter((filter) => filter.categoryId !== id),
