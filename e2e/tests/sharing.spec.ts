@@ -1,5 +1,5 @@
 import type { APIRequestContext, Browser, Page } from "@playwright/test";
-import { addArea, expect, filterRow, logIn, noteRow, openNotes, pills, shareTag, sharingRequestLink, test, accountButton } from "./fixtures";
+import { addArea, expect, filterRow, logIn, noteRow, openNotes, pills, shareTag, sharingRequestLink, startSelecting, tapNote, test, accountButton } from "./fixtures";
 
 /*
  * Sharing tags, in the app: the owner's share dialog, and what a recipient sees and can do. The seed is
@@ -213,15 +213,16 @@ test("a recipient puts their own tags on shared notes, which only they see", asy
   await openNotes(sam);
   const milk = noteRow(sam, "Buy milk");
 
-  // Read-only: multi-select can select it, and gives it Errands.
+  // Read-only: edit-order mode can select it, and gives it Errands.
   await sam.getByRole("button", { name: "Show all tags" }).click();
-  await addArea(sam).getByRole("button", { name: "Select notes to change their tags" }).click();
+  await startSelecting(sam);
   await milk.locator(".note-body").click();
   await addArea(sam).getByRole("group", { name: "Mine" }).getByRole("button", { name: "Errands", exact: true }).click();
   await addArea(sam).getByRole("button", { name: "Accept bulk tag updates" }).click();
   await expect(sam.getByRole("status")).toHaveText("1 note updated.");
   // Pills go in category order: Sam's own categories first, then "Shared with me", then Lifetime.
   await expect(pills(milk)).toHaveText(["Errands", "Shopping (Admin)", "New"]);
+  await filterRow(sam).getByRole("button", { name: "Finish ordering" }).click();
 
   // With edit permission, editing it: Sam's own categories can change, "Shared with me" can't.
   await shareThroughApi(page.request, SHOPPING, "sam@example.com", "edit");
@@ -384,13 +385,15 @@ test("the owner's shared tags show the icon in the tag pickers", async ({ page, 
   await page.keyboard.press("Escape");
   await addArea(page).getByRole("button", { name: "Show Topic as pills" }).click();
 
-  // Its pills ("Show all tags") do, and so do multi-select's.
+  // Its pills ("Show all tags") do, and so do the selected notes' (edit-order mode).
   await page.getByRole("button", { name: "Show all tags" }).click();
   await expect(icon(addArea(page), "Shopping")).toHaveCount(1);
   await expect(addArea(page).getByRole("button", { name: "Shopping", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Select notes to change their tags" }).click();
+  await startSelecting(page);
+  await tapNote(page, "Buy milk");
   await expect(icon(addArea(page), "Shopping")).toHaveCount(1);
-  await page.getByRole("button", { name: "Stop selecting notes" }).click();
+  await addArea(page).getByRole("button", { name: "Unselect the notes" }).click();
+  await filterRow(page).getByRole("button", { name: "Finish ordering" }).click();
 
   // The tabs' list in Settings, and a tab's dropdowns.
   await page.goto("/settings");

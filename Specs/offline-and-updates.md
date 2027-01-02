@@ -131,7 +131,7 @@ A page that already has the notes is sent only what changed, not every note agai
   - Logging in or out closes the live-update connections the browser's old cookie opened (only that browser's; other devices have their own cookies), so the other tabs find out straight away.
 - **Not available offline:**
   - The settings page, and with it category editing and tag reordering. The account button (whose menu has Settings) is greyed out with the hint "Not available offline". If the connection drops while the settings page is open, it's replaced by a short message saying settings need a connection, with a "← Notes" link.
-  - Bulk tag updates: the list-check button is greyed out, with the same hint. If multi-select is already on when the connection drops, Accept is greyed out until it's back.
+  - Bulk tag updates: edit-order mode (where notes are selected) can't be turned on, with the same hint. If tag changes for selected notes are waiting when the connection drops, Accept is greyed out until it's back, and edit-order mode stays on until they're accepted or cancelled.
   - Note ordering: the Edit order button is greyed out, with the same hint. If edit-order mode is on when the connection drops, it turns off.
   - The "New" pill's "reset the New tags" pop-up, and the long editor's Cancel for a note created online (deleting needs the server). Cancel still works for a long note created offline.
 - **Showing the state:**

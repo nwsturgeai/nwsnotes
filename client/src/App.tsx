@@ -206,19 +206,19 @@ export function App() {
    * While set, the tabs, the account menu's Settings and the other notes' edit icons are blocked.
    */
   const [editingNote, setEditingNote] = useState<Note>();
-  /** Multi-select (bulk tag editing) is on: the tabs and the account menu's Settings are blocked, as during an edit. */
-  const [bulkActive, setBulkActive] = useState(false);
+  /** Tag changes for notes selected in edit-order mode wait to be accepted: the tabs and the account menu's Settings are blocked, as during an edit. */
+  const [bulkPending, setBulkPending] = useState(false);
   /** The notes page has unsaved work, so the "new version" notice (whose Reload would lose it) is hidden. */
   const [notesUnsaved, setNotesUnsaved] = useState(false);
   /** A note or long note is open, or notes are being selected: the Undo button is greyed out. */
   const [undoBlocked, setUndoBlocked] = useState(false);
   /** The note being edited has no title (or is being saved), so nothing else can be used until it's finished. */
   const [editLocked, setEditLocked] = useState(false);
-  /** The tabs and the account menu's Settings are blocked: while an edit can't be saved by using them (see NotesPage), or in multi-select. */
-  const tabsBlocked = (editingNote !== undefined && editLocked) || bulkActive;
-  // While a note is being edited (whose tabs save it first) or notes are being selected, Back and Forward
+  /** The tabs and the account menu's Settings are blocked: while an edit can't be saved by using them (see NotesPage), or while tag changes for selected notes wait. */
+  const tabsBlocked = (editingNote !== undefined && editLocked) || bulkPending;
+  // While a note is being edited (whose tabs save it first) or tag changes for selected notes wait, Back and Forward
   // do nothing, rather than change tab under the edit or the selection.
-  historyBlocked.current = page.name === "notes" && (editingNote !== undefined || bulkActive);
+  historyBlocked.current = page.name === "notes" && (editingNote !== undefined || bulkPending);
   const updateReady = useUpdateReady();
   /** Numbers each background reload, so only the newest one's result is used. */
   const latestRefresh = useRef(0);
@@ -725,8 +725,8 @@ export function App() {
   const sideBySideAvailable = sideBySideOffered && fitCount >= 2;
   /** Why "Side by side" can't be chosen just now, if it's offered but can't. */
   const sideBySideHint = sideBySideAvailable ? undefined : "Needs a wider window";
-  /** Side by side just now: turned on, with room for two columns, and not while multi-select is on (it waits until that ends). */
-  const sideBySide = state.screen === "notes" && sideSetting.on && sideBySideAvailable && !bulkActive;
+  /** Side by side just now: turned on, with room for two columns, and not while tag changes for selected notes wait (it waits until they're accepted or cancelled). */
+  const sideBySide = state.screen === "notes" && sideSetting.on && sideBySideAvailable && !bulkPending;
   /**
    * The temporary tabs as tabs: after the top tabs in the strip, and in the side-by-side columns' dropdowns. Side by
    * side, with no filter row, each is limited to its note as a parent note instead of by its Long filter.
@@ -835,7 +835,7 @@ export function App() {
       return;
     }
     // Forward to the page after it: side by side again, with the same columns, the one-tab editor going into the first.
-    if (sideSetting.on || !sideBySideAvailable || bulkActive) return;
+    if (sideSetting.on || !sideBySideAvailable || bulkPending) return;
     layoutControl.current?.toSide();
     sideOpened.current = true;
     setThirdColumn(false);
@@ -898,7 +898,7 @@ export function App() {
    */
   function openHierarchyBeside(note: Note, column: number | undefined) {
     if (column === undefined) {
-      if (sideBySide || !sideBySideAvailable || bulkActive) return;
+      if (sideBySide || !sideBySideAvailable || bulkPending) return;
       openAlongside(startHierarchyTab(note));
       return;
     }
@@ -1352,7 +1352,7 @@ export function App() {
                     }
                   : undefined
               }
-              alongside={sideBySideAvailable && !sideBySide && !bulkActive ? { tabEntries, onOpen: openAlongside } : undefined}
+              alongside={sideBySideAvailable && !sideBySide && !bulkPending ? { tabEntries, onOpen: openAlongside } : undefined}
               layoutControl={layoutControl}
               onViewHierarchy={openHierarchy}
               onViewHierarchyBeside={openHierarchyBeside}
@@ -1365,7 +1365,7 @@ export function App() {
               editingNote={editingNote}
               onEditStart={setEditingNote}
               onEditEnd={endEdit}
-              onBulkChange={setBulkActive}
+              onBulkChange={setBulkPending}
               onUnsavedChange={setNotesUnsaved}
               onUndoBlockedChange={setUndoBlocked}
               syncNotice={syncNotice}

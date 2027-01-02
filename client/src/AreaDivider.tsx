@@ -166,7 +166,7 @@ export function AreaDivider({ area, overEditor }: { area: AreaHeight; overEditor
       aria-label={label}
       title={label}
       // Not with a handwritten long note open (the area stays short for its canvas), nor in
-      // multi-select, which needs the pills. With a typed long note it can be changed.
+      // while notes are selected, which needs the pills. With a typed long note it can be changed.
       disabled={resizeDisabled}
       onClick={() => area.save(target)}
     >

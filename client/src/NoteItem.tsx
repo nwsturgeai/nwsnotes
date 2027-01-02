@@ -79,7 +79,7 @@ export interface NoteListView {
 export interface NoteItemContext {
   /** All categories, including the built-in Lifetime one. */
   categories: Category[];
-  /** Multi-select: the selected notes and the pills clicked so far. Undefined when it's off. */
+  /** Edit-order mode on one tab: the selected notes (maybe none) and the pills clicked so far. Undefined otherwise. */
   bulk: { noteIds: number[]; changes: BulkTagChanges; parent?: number | null } | undefined;
   /** The note being edited in the add area, if any. */
   editingNote: Note | undefined;
@@ -91,7 +91,7 @@ export interface NoteItemContext {
   busyNoteId: number | undefined;
   /** Edit-order mode. */
   ordering: boolean;
-  /** The filter row and other tab-like controls are held still (an edit, or multi-select). */
+  /** The filter row and other tab-like controls are held still (an edit, or notes selected). */
   rowBlocked: boolean;
   /** The note being edited is being saved. */
   saving: boolean;
@@ -129,7 +129,7 @@ export interface NoteItemContext {
   chooseDueDate: (note: Note) => void;
   /** A New pill: asks whether to reset the New tags. */
   confirmResetNew: () => void;
-  /** Multi-select: selects or unselects the note. */
+  /** Edit-order mode on one tab: selects or unselects the note. */
   toggleBulkNote: (noteId: number) => void;
 }
 
@@ -212,8 +212,15 @@ export function NoteItem({ note, list, ctx }: { note: Note; list: NoteListView; 
         ...(hue !== undefined && { background: noteBackground(note, hue) }),
         ...(dragging && list.drag && { top: list.drag.top, left: list.drag.left, width: list.drag.width, height: list.drag.height }),
       }}
-      // Multi-select: tapping anywhere on the row toggles it (the greyed buttons do nothing).
-      onClick={bulk ? () => toggleBulkNote(note.id) : undefined}
+      // Edit-order mode on one tab: tapping the row selects or unselects it, anywhere but its grip and its buttons.
+      onClick={
+        bulk
+          ? (event) => {
+              if ((event.target as Element).closest(".note-grip, .note-actions, .note-caret")) return;
+              toggleBulkNote(note.id);
+            }
+          : undefined
+      }
       aria-selected={bulk ? selected : undefined}
     >
       {bulk && (
@@ -259,7 +266,7 @@ export function NoteItem({ note, list, ctx }: { note: Note; list: NoteListView; 
         {note.titleImage !== undefined ? (
           <HandwrittenTitle image={note.titleImage} />
         ) : (
-          // In multi-select a tap on a link selects the note, like a tap anywhere else on the row.
+          // While notes can be selected, a tap on a link selects the note, like a tap anywhere else on the row.
           <FormattedText text={note.titleText ?? ""} links={!bulk} />
         )}
         <TagPills
@@ -268,7 +275,7 @@ export function NoteItem({ note, list, ctx }: { note: Note; list: NoteListView; 
           extra={pillsFor(note, list)}
           hideTagIds={list.hideTagIds}
           showSharing
-          // In multi-select the New pill is plain, so tapping it selects the note like the rest of the row.
+          // While notes can be selected the New pill is plain, so tapping it selects the note like the rest of the row.
           // Offline it's plain too: resetting the New tags needs the server.
           onNewClick={bulk || offline || !canEdit || openElsewhere ? undefined : confirmResetNew}
           newClickDisabled={resettingNew}

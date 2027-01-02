@@ -36,7 +36,7 @@ interface Props {
   notesPage?: Page;
   onSelectTab: (id: number | undefined) => void;
   /**
-   * While a note being edited has no title (or in multi-select), the tabs and the account menu's Settings
+   * While a note being edited has no title (or tag changes for selected notes wait), the tabs and the account menu's Settings
    * are blocked. With a title, using them saves the note first (see NotesPage's `data-saves-edit`).
    */
   editing: boolean;

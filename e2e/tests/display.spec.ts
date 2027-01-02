@@ -337,11 +337,11 @@ test("on a wide screen the new-note area is centred, its title box as wide as in
   const right = area.x + area.width - (form.x + form.width);
   expect(Math.abs(left - right)).toBeLessThan(2);
 
-  // Collapsed at 150px, Add and the five extras (with Clear) fill the two columns of buttons the area always has,
+  // Collapsed at 150px, Add and the four extras (with Clear) fit in the two columns of buttons the area always has,
   // so the form stays 768px wide (the title box is 768px less two columns and their gaps).
   await expect(page.locator(".new-note")).not.toHaveClass(/\bfull\b/);
   const buttons = page.locator(".new-note .new-note-buttons > button");
-  await expect(buttons).toHaveCount(6);
+  await expect(buttons).toHaveCount(5);
   const lefts = await buttons.evaluateAll((all) => new Set(all.map((button) => button.getBoundingClientRect().left)).size);
   expect(lefts).toBe(2);
   expect(Math.round((await page.locator(".new-note form").boundingBox())!.width)).toBe(768);
@@ -349,7 +349,7 @@ test("on a wide screen the new-note area is centred, its title box as wide as in
 
   // Once the form fills the area, the two columns still hold them all.
   await page.setViewportSize({ width: 768, height: 800 });
-  await expect(buttons).toHaveCount(6);
+  await expect(buttons).toHaveCount(5);
 });
 
 
@@ -383,13 +383,13 @@ test("the add area's height is dragged with the mouse, remembered, and chevrons 
   expect(await heightOf()).toBe(175);
   await expect(area).not.toHaveClass(/\bfull\b/);
   await expect(toggles).toHaveCount(2);
-  await expect(area.getByRole("button", { name: "Select notes to change their tags" })).toBeVisible();
+  await expect(area.getByRole("button", { name: "Set due date" })).toBeVisible();
 
   // ...and from 180px it is, with all the expanded area's buttons.
   await dragBy(5);
   expect(await heightOf()).toBe(180);
   await expect(area).toHaveClass(/\bfull\b/);
-  await expect(area.getByRole("button", { name: "Select notes to change their tags" })).toBeVisible();
+  await expect(area.getByRole("button", { name: "Set due date" })).toBeVisible();
   await dragBy(20);
   expect(await heightOf()).toBe(200);
   await expect(area).toHaveClass(/\bfull\b/);

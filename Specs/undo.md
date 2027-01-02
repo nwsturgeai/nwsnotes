@@ -13,7 +13,7 @@ afterwards. Going back further is done from the History page (see "History and r
 - **Icons:** `fa-arrow-rotate-left` for Undo and `fa-arrow-rotate-right` for Redo. (Reinstate on a note uses `fa-rotate-left`, which looks different.)
 - **Tooltip and label:** what it will do, e.g. `Undo: Archived "Buy milk"` or `Redo: Archived "Buy milk"`, from the change's History summary.
 - **"Made here":** this browser tab. Changes made in another tab, on another device, by text message, or by someone a tag is shared with don't bring up the button. The offer is kept for the tab (`sessionStorage`), so it survives a reload until its 5 minutes are up.
-- **Greyed out** (with the hint "Finish or cancel the edit first") while a note or long note is being edited, and in multi-select.
+- **Greyed out** (with the hint "Finish or cancel the edit first") while a note or long note is being edited, and while notes are selected (edit-order mode).
 - **Offline:** the button is hidden while offline, and a change queued offline never brings it up.
 - **Afterwards:** a short message under the top bar says `Undone: Archived "Buy milk"` (or `Redone: …`), in the green of the "new version" notice, for 5 seconds (with an OK button to close it). The notes reload. There's no confirmation pop-up, since Redo is right there.
 - **Changed since:** if a change since (made anywhere: another device, someone a tag is shared with, a Settings page) touched the same notes, the undo is refused: "That note has changed since, so it can't be undone here. Use History to go back further." (For a change only to the order, it's refused if the order changed since.) The message shows in red for 10 seconds, and the button goes.

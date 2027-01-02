@@ -23,7 +23,7 @@ A user (the **owner**) can share any of their own tags with other users (**recip
 - On the owner's notes, the pill of a tag they've shared shows one icon after the tag's name, for what the most generous of its shares allows: people (`fa-users`) if the shares are all read only; people with a pencil on their bottom right corner if anyone has edit; people with a trash can on their bottom right corner if anyone has edit-and-delete. The app draws the pencil and trash can itself (a longer pencil than `fa-pencil`; a trash can with its lid joined on and two slots), with a gap cut out of the people round them. Hovering says what it means, e.g. "Shared by you; someone can edit".
 - **Tabs:** a tab that filters on a tag alone in its category hides that tag's pills, and so would hide these icons too. So a tab that filters on any of the owner's shared tags shows the same icons after its name (and count), for the most generous share among those tags. Top tabs and left tabs both show them. To make room, tabs are 20px wider than before at their narrowest: 75px, or 95px with tab counts on.
 - **Settings:** the same icon shows after a shared tag's name in the categories' summary on the Settings page, and after its name box on its category's page (every tag row there keeps room for it, so the name boxes line up). Not in the tabs' "…" menu. While any share of the tag waits for someone to accept it, both places show an hourglass (`fa-hourglass-half`, "Shared by you; waiting for someone to accept") in place of the people icon. Elsewhere, the icon counts only shares in use. The share dialog marks a waiting person "Waiting for them to accept".
-- **Tag pickers:** the icon also follows a shared tag's name in the dropdown lists of the filter row, the add area, a tab's page and the long editor; in the add area's pills (full tag list) and multi-select's pills; and in the tabs' list in Settings (the tags a tab filters on). Not on a closed dropdown's button. Inside a checkbox label or button it's hidden from screen readers (it still has its hover text), so the control's name stays the tag's name.
+- **Tag pickers:** the icon also follows a shared tag's name in the dropdown lists of the filter row, the add area, a tab's page and the long editor; in the add area's pills (full tag list) and the selected notes' pills (edit-order mode); and in the tabs' list in Settings (the tags a tab filters on). Not on a closed dropdown's button. Inside a checkbox label or button it's hidden from screen readers (it still has its hover text), so the control's name stays the tag's name.
 - Recipients don't see these icons. They change straight away when the owner changes a tag's sharing, on all the owner's devices.
 
 ### What each level allows
@@ -60,9 +60,9 @@ A note's Lifetime is shared: if a recipient archives one of the owner's notes, i
 - **Limits:** the owner's note limit and stylus-note limit apply. When one is reached, the recipient is told, e.g. "Pat's notebook is full, so this note can't be added." (not the owner's "Empty the Bin…" message).
 - **Resetting New:** for a recipient, clicking the New pill resets New only on the notes they can change (their own, and the owner's notes shared with them at edit level or above). On a note shared read-only, the New pill does nothing.
 
-### Multi-select
-- In list-check mode, the owner's shared notes can be selected, at any level: bulk tag changes give them only the recipient's own tags.
-- "Shared with me" pills aren't offered in list-check mode.
+### Multi-select (selecting notes in edit-order mode)
+- In edit-order mode, the owner's shared notes can be selected, at any level: bulk tag changes give them only the recipient's own tags.
+- "Shared with me" pills aren't offered for selected notes.
 - The bulk Lifetime buttons in edit-order mode follow the recipient's level. "Waiting → Archive (N)" includes the owner's notes shared with them at edit level or above. "Archived → Bin (N)" includes them only at edit-and-delete. Notes they can't change are skipped and aren't counted in N.
 
 ### Other features
@@ -125,7 +125,7 @@ Before sharing is built, note ids and tag ids become unique across all users. It
 - **Notes shared with you:** read-only notes have no buttons: an eye (`fa-eye`, "Shared by Pat, to read only") in their place. Edit adds Edit, Waiting/Reinstate and Archive. Edit and delete also adds Move to bin. Edit-order mode's Move to top / Move to bottom work on every note.
 - **Editing one:** the "Shared with me" dropdown (or pills) is greyed out, in the long editor too; the user's own categories work. There's no due-date button.
 - **New notes:** the app checks a note with shared tags before sending it, with the server's messages.
-- **Multi-select:** shared notes can be selected (All selects them too), and get only your own tags; "Shared with me" pills aren't offered, and the Parent pill is greyed out while a shared note is selected.
+- **Selecting notes (edit-order mode):** shared notes can be selected (All selects them too), and get only your own tags; "Shared with me" pills aren't offered, and the Parent pill is greyed out while a shared note is selected.
 - **Settings' Lifetime counts:** Reset New counts your own New notes and the shared ones you may edit. Archived to Bin and Empty Bin count only your own.
 
 ### Live updates

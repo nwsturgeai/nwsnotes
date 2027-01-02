@@ -1,11 +1,10 @@
-/* Multi-select's buttons in the notes page's add area: list-check (to start and stop) and Accept. */
+/* The add area's buttons while notes are selected in edit-order mode: Accept and Cancel. */
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faCheck, faListCheck } from "@fortawesome/free-solid-svg-icons";
+import { faCheck, faX } from "@fortawesome/free-solid-svg-icons";
 import { useAppStatus } from "./appStatusContext";
-import type { useLongPress } from "./longPress";
 import { OFFLINE_HINT } from "./notesPageHelpers";
 
-/** Accept: shown (above list-check) once a pill has been clicked. */
+/** Accept: shown (above Cancel) once a pill has been clicked. */
 export function AcceptBulkButton({ saving, onAccept }: { saving: boolean; onAccept: () => void }) {
   const { offline } = useAppStatus();
   return (
@@ -23,34 +22,18 @@ export function AcceptBulkButton({ saving, onAccept }: { saving: boolean; onAcce
   );
 }
 
-/** List-check: inverted while on. `hint`: why it can't be turned on now, if it can't. `hold`: its long press, which selects every note. */
-export function MultiSelectButton({
-  active,
-  saving,
-  hint,
-  hold,
-  onToggle,
-}: {
-  active: boolean;
-  saving: boolean;
-  hint: string | undefined;
-  hold: ReturnType<typeof useLongPress>;
-  onToggle: () => void;
-}) {
+/** Cancel: unselects every note and discards the pills clicked, back to adding notes (still in edit-order mode). */
+export function CancelBulkButton({ saving, onCancel }: { saving: boolean; onCancel: () => void }) {
   return (
     <button
       type="button"
-      className={active ? "icon-button primary" : hold.held ? "icon-button held" : "icon-button"}
-      aria-label={active ? "Stop selecting notes" : "Select notes to change their tags"}
-      aria-pressed={active}
-      title={active ? "Stop selecting notes (no changes)" : (hint ?? "Select notes to change their tags (hold to select them all)")}
-      disabled={saving || (!active && hint !== undefined)}
-      {...hold.handlers}
-      onClick={(event) => {
-        if (!hold.isLongPressClick(event)) onToggle();
-      }}
+      className="icon-button"
+      aria-label="Unselect the notes"
+      title="Unselect the notes (no changes)"
+      disabled={saving}
+      onClick={onCancel}
     >
-      <FontAwesomeIcon icon={faListCheck} />
+      <FontAwesomeIcon icon={faX} />
     </button>
   );
 }
