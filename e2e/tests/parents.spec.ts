@@ -1,5 +1,5 @@
 import { request as newRequest, type APIRequestContext, type Page } from "@playwright/test";
-import { addArea, expect, noteRow, noteTitles, openNotes, pills, selectTab, shareTag, test } from "./fixtures";
+import { allSaved, addArea, expect, noteRow, noteTitles, openNotes, pills, selectTab, shareTag, test } from "./fixtures";
 
 /*
  * Parent notes: any note, long ones included, can go inside a long note, making a tree. The
@@ -215,10 +215,13 @@ test("the Parent line sets, changes and clears the parent of notes being added a
   await box.fill("Pack bags");
   await box.press("Enter");
   await expect(pills(noteRow(page, "Pack bags"))).toHaveText(["New", "Holiday plans"]);
+  await allSaved(page);
   expect((await savedNote(page.request, "Pack bags"))?.parentId).toBe(HOLIDAY_PLANS);
   await chooseParent(page, undefined);
   await box.fill("Unrelated");
   await box.press("Enter");
+  await expect(noteRow(page, "Unrelated")).toBeVisible();
+  await allSaved(page);
   expect((await savedNote(page.request, "Unrelated"))?.parentId).toBeUndefined();
 
   // Editing: the pill starts on the note's parent; Update saves a new one, or none.
@@ -295,6 +298,7 @@ test("with one long note ticked in the filter, new notes start inside it", async
   await box.press("Enter");
   // It's inside, so it stays in the list.
   await expect(noteRow(page, "Buy sun cream")).toBeVisible();
+  await allSaved(page);
   expect((await savedNote(page.request, "Buy sun cream"))?.parentId).toBe(HOLIDAY_PLANS);
 });
 
@@ -317,6 +321,7 @@ test("tapping a note's Long pill makes it the parent of new notes, and that pill
   await box.fill("Pack bags");
   await box.press("Enter");
   await expect(noteRow(page, "Pack bags")).toBeVisible();
+  await allSaved(page);
   expect((await savedNote(page.request, "Pack bags"))?.parentId).toBe(HOLIDAY_PLANS);
 
   // Tapping another moves the red to it; tapping the red one again leaves new notes with no parent.

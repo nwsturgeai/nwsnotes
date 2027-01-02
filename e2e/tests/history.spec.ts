@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, expectTitles, noteRow, openNotes, setFilter, test, openSettings } from "./fixtures";
+import { allSaved, expect, expectTitles, noteRow, openNotes, setFilter, test, openSettings } from "./fixtures";
 
 /** The seed's notes as the All tab lists them. */
 const ALL = ["Plan the team meeting", "Buy milk", "Read the quarterly report", "Old invoice", "", "Holiday plans", "Book flights", "Garden ideas"];
@@ -79,6 +79,7 @@ test("going back undoes every later change: notes, edits, Lifetime and settings"
   await expect(noteRow(page, "Old invoice").getByRole("button", { name: "Move to bin" })).toBeVisible();
   // The note added later is gone; new notes still get new ids.
   await addNote(page, "After going back");
+  await allSaved(page);
   const response = await page.request.get("/api/notes");
   const data = (await response.json()) as { notes: { id: number; titleText?: string }[] };
   expect(data.notes.find((note) => note.titleText === "After going back")?.id).toBe(11);

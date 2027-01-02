@@ -1,5 +1,5 @@
 import type { APIRequestContext, Browser, BrowserContext, Page } from "@playwright/test";
-import { ADMIN, PASSWORD, expect, logIn, noteRow, openNotes, test, openSettings, accountButton } from "./fixtures";
+import { allSaved, ADMIN, PASSWORD, expect, logIn, noteRow, openNotes, test, openSettings, accountButton } from "./fixtures";
 
 /** Generated passwords: four groups of four, from lowercase letters and digits without 0, o, 1, l and i. */
 const GENERATED_PASSWORD = /^[a-hjkmnp-z2-9]{4}-[a-hjkmnp-z2-9]{4}-[a-hjkmnp-z2-9]{4}-[a-hjkmnp-z2-9]{4}$/;
@@ -53,6 +53,8 @@ async function addNote(page: Page, title: string) {
   await box.fill(title);
   await box.press("Enter");
   await expect(noteRow(page, title)).toBeVisible();
+  // It's saved in the background: these tests go on to look at what the server has.
+  await allSaved(page);
 }
 
 const tabStrip = (page: Page) => page.getByRole("tablist", { name: "Tabs", exact: true });
