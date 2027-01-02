@@ -607,7 +607,8 @@ test.describe("\"Wait now\"", () => {
 
     const row = noteRow(page, "Chase the plumber");
     await expect(row.getByRole("button", { name: "Reinstate" })).toBeVisible();
-    expect(await tagIdsOf(page, "Chase the plumber")).toContain(WAITING);
+    // It's saved in the background.
+    await expect.poll(() => tagIdsOf(page, "Chase the plumber")).toContain(WAITING);
     expect(await latestHistory(page)).toBe('Added "Chase the plumber" as Waiting');
   });
 

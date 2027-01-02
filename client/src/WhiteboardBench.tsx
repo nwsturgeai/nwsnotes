@@ -24,6 +24,7 @@ import {
 import { noteBackground, noteHue } from "./colours";
 import { shortTitle } from "./parents";
 import "./WhiteboardBench.css";
+import { noteKey } from "./noteKey";
 
 /** How many characters of a title a bench row shows. */
 const BENCH_TITLE_CHARS = 20;
@@ -158,7 +159,7 @@ export function Bench({
             const colour = rowColour(note, categories);
             return (
               <li
-                key={note.id}
+                key={noteKey(note)}
                 data-bench-note-id={note.id}
                 className={colour.className}
                 style={colour.background !== undefined ? { background: colour.background } : undefined}

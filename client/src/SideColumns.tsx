@@ -15,6 +15,7 @@ import type { NoteListing } from "./useNoteListing";
 import type { NoteOrder } from "./useNoteOrder";
 import type { SetNotice } from "./useNotice";
 import "./SideColumns.css";
+import { noteKey } from "./noteKey";
 
 interface Props {
   sideBySide: SideBySideView;
@@ -165,7 +166,7 @@ export function SideColumns({ sideBySide, listing, order, reorder, ctx, longForm
                   <li key="drag-gap" className="drag-gap" style={{ height: row.gap }} aria-hidden />
                 )
               ) : (
-                <NoteItem key={row.note.id} note={row.note} list={list} ctx={ctx} />
+                <NoteItem key={noteKey(row.note)} note={row.note} list={list} ctx={ctx} />
               ),
             )}
           </SideColumn>
